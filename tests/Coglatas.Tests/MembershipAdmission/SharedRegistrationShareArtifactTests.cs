@@ -1,3 +1,4 @@
+using Coglatas.Application.Auth;
 using Coglatas.Web.Models;
 
 namespace Coglatas.Tests.MembershipAdmission;
@@ -32,6 +33,30 @@ public sealed class SharedRegistrationShareArtifactTests
         Assert.True(Convert.FromBase64String(share.PngBase64).SequenceEqual(AqQrDocuments.Png(share.Url)));
         Assert.Null(SharedRegistrationShareArtifact.TryCreate(origin, "portal.example.test", token, Guid.Empty));
     }
+
+    [Fact]
+    public void IssuedResponseKeepsTenantAndCredentialAtTheShareBoundary()
+    {
+        var tenantId = Guid.NewGuid();
+        var token = new string('a', 64);
+        var issuedAt = DateTimeOffset.UnixEpoch;
+        var metadata = new SharedRegistrationLinkMetadata(Guid.NewGuid(), Guid.NewGuid(), 2, 0,
+            issuedAt, issuedAt.AddDays(1), null, 1);
+        var share = Assert.IsType<SharedRegistrationShareArtifact>(SharedRegistrationShareArtifact.TryCreate(
+            new Uri("https://portal.example.test/"), "portal.example.test", token, tenantId));
+        var response = new SharedRegistrationIssuedResponse(new SharedRegistrationLinkIssued(metadata, token),
+            share, tenantId);
+
+        Assert.Same(metadata, response.Link);
+        Assert.Equal(tenantId, response.TenantId);
+        Assert.Equal(token, response.Token);
+        var responseShare = Assert.IsType<SharedRegistrationShareArtifact>(response.Share);
+        Assert.Same(share, responseShare);
+        Assert.Equal("#shared=" + response.Token + "&tenant=" + tenantId.ToString("D"),
+            new Uri(responseShare.Url).Fragment);
+        Assert.Equal(nameof(SharedRegistrationIssuedResponse), response.ToString());
+    }
+
 
     [Theory]
     [InlineData("https://foreign.example.test/", "portal.example.test")]
