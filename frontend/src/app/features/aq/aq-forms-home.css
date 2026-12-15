@@ -1,9 +1,8 @@
 :host { display: block; container-type: inline-size; }
 
 .forms-home {
-  max-inline-size: 78rem;
-  margin-inline: auto;
-  padding: clamp(1rem, 4cqi, 3rem);
+  min-inline-size: 0;
+  padding-block: var(--coglatas-space-2);
   overflow-wrap: anywhere;
 }
 

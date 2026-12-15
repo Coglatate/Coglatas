@@ -139,7 +139,6 @@ const copy = {
   imports: [NgTemplateOutlet, RouterLink, AqWorkspaceDraftEditor, AqWorkspacePublication, AqWorkspaceResults, AqAppearanceSettings, AqFormHistory, AqDesignPreview, AqWorkspaceSurveySharingSettings],
   styleUrl: './aq-page.css',
   styles: [`
-    .aq-page.aq-editor-page { max-inline-size: 84rem; }
     .aq-form-settings { display: grid; gap: var(--coglatas-space-4); max-inline-size: 52rem; }
     .aq-form-settings h3, .aq-form-settings h4 { margin-block-start: 0; }
     .aq-form-settings dt { font-weight: 650; }
@@ -163,7 +162,7 @@ const copy = {
   `],
   host: { '(window:beforeunload)': 'warnBeforeMetadataUnload($event)' },
   template: `
-    <section class="aq-page" [class.aq-editor-page]="view === 'edit'" [attr.lang]="i18n.localeTag()">
+    <section class="aq-page" [attr.lang]="i18n.localeTag()">
       @if (view === 'catalogue') {
         <a routerLink="/aq/forms">{{ labels().back }}</a>
       } @else {

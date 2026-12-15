@@ -87,10 +87,13 @@
 }
 
 .app-shell__main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
   grid-row: 3;
   min-width: 0;
   min-height: 0;
-  padding: 16px 24px;
+  padding: var(--coglatas-space-4) var(--coglatas-space-6);
   overflow: auto;
   overflow-wrap: anywhere;
 }
