@@ -99,7 +99,7 @@ public sealed class SurveyQuestionDraft : Entity, ITenantEntity
     private sealed record HeaderDraftEnvelope([property: JsonRequired] int HeaderDraftVersion,
         [property: JsonRequired] HeaderDraftQuestions Questions, [property: JsonRequired] SurveySection[] Sections);
     private sealed record HeaderDraftQuestions([property: JsonRequired] SurveyDraftQuestion[] Items,
-        [property: JsonRequired] StoredDraftHeader Header, string? RulesJson, FormDesignPreset? PublicThemePreset,
+        [property: JsonRequired] StoredDraftHeader? Header, string? RulesJson, FormDesignPreset? PublicThemePreset,
         FormDesignTheme? CustomTheme);
     private sealed record StoredDraftHeader(Guid VersionId, FormDesignAsset? Asset);
     private sealed record BranchDraftEnvelope([property: JsonRequired] int BranchDraftVersion,
@@ -122,7 +122,7 @@ public sealed class SurveyQuestionDraft : Entity, ITenantEntity
         {
             var design = payload.Deserialize<HeaderDraftEnvelope>(ThemeDraftStorage);
             if (design is not { HeaderDraftVersion: 1, Sections: { } sections, Questions: { Items: { } questions,
-                Header: { Asset: { } asset } header } } || header.VersionId == Guid.Empty)
+                Header: { Asset: var asset } header } } || header.VersionId == Guid.Empty || asset is null)
                 throw new InvalidOperationException("The saved survey draft has an unsupported header.");
             var assets = design.Questions;
             return new DraftContent(questions, sections, assets.PublicThemePreset, assets.RulesJson,

@@ -222,7 +222,7 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
         using var response = await client.SendAsync(request);
         var body = await response.Content.ReadAsStringAsync();
         Assert.True(response.IsSuccessStatusCode, body);
-        using var receipt = System.Text.Json.JsonDocument.Parse(body);
+        using var receipt = JsonDocument.Parse(body);
         return (receipt.RootElement.GetProperty("fileObjectId").GetGuid(), Convert.ToHexStringLower(SHA256.HashData(bytes)));
     }
 }
