@@ -17,6 +17,7 @@ import { confirmAqDraftDiscard } from './aq-draft-exit.guard';
 import { AqFormHistory } from './aq-form-history';
 import { AqWorkspaceDraftEditor, type AqDraftRecovery } from './aq-workspace-draft-editor';
 import { AqWorkspaceResults } from './aq-workspace-results';
+import { AqWorkspaceSurveySharingSettings } from './aq-workspace-survey-sharing-settings';
 import { AqPublicationReviewRecovery, AqWorkspacePublication } from './aq-workspace-publication';
 
 interface CatalogueScope {
@@ -42,6 +43,7 @@ interface SurveySummary {
   canPublishFirstVersion?: boolean;
   canReadHistory?: boolean;
   canManageOwnPublication?: boolean;
+  canChangeWorkspaceSharing?: boolean;
   canEditPublishedMetadata?: boolean;
 }
 type SurveyStateFilter = '' | 'draft' | 'published';
@@ -134,7 +136,7 @@ const copy = {
 } as const;
 
 @Component({
-  imports: [NgTemplateOutlet, RouterLink, AqWorkspaceDraftEditor, AqWorkspacePublication, AqWorkspaceResults, AqAppearanceSettings, AqFormHistory, AqDesignPreview],
+  imports: [NgTemplateOutlet, RouterLink, AqWorkspaceDraftEditor, AqWorkspacePublication, AqWorkspaceResults, AqAppearanceSettings, AqFormHistory, AqDesignPreview, AqWorkspaceSurveySharingSettings],
   styleUrl: './aq-page.css',
   styles: [`
     .aq-page.aq-editor-page { max-inline-size: 84rem; }
@@ -215,6 +217,9 @@ const copy = {
               }
               <ng-container [ngTemplateOutlet]="metadataEditor" [ngTemplateOutletContext]="{ $implicit: form }" />
             </section>
+            @if (form.canChangeWorkspaceSharing === true) {
+              <app-aq-workspace-survey-sharing-settings [formId]="form.id" [authorityScope]="scope()" />
+            }
             @if (form.canReadHistory === true) {
               <section class="aq-panel" aria-labelledby="aq-form-settings-history">
                 <h3 id="aq-form-settings-history">{{ labels().historySettings }}</h3>

@@ -14,7 +14,8 @@ public sealed partial class AqSurveyManagementService
 
         var form = await store.FindAsync<FormDefinition>(form => form.Id == formId && form.TenantId == tenantId &&
             form.Purpose == FormPurpose.Survey && form.Status != FormStatus.Archived && form.DeletedAt == null, token);
-        if (form is null)
+        if (form is null || (form is { WorkspaceId: { } directWorkspace, GroupId: null, ProjectId: null } &&
+            !await AllowsWorkspaceSurveyManagedAccessAsync(actor, directWorkspace, formId, token)))
             return false;
 
         var parentWorkspace = await ResolveFormWorkspaceAsync(form.WorkspaceId, form.GroupId, form.ProjectId, token);
@@ -35,7 +36,8 @@ public sealed partial class AqSurveyManagementService
             return false;
 
         var scope = await eventAuthorization.ReadAsync(target.EventId, actor, EditQuestions, token);
-        return scope is { } context && context.Project.WorkspaceId == workspaceId;
+        return scope is { } context && context.Project.WorkspaceId == workspaceId &&
+            await privacy.AllowsFormAsync(actor, workspaceId, target.FormDefinitionId, token);
     }
 
     public async Task<IReadOnlySet<string>> ReadWorkspaceEditorPresenceQuestionsAsync(

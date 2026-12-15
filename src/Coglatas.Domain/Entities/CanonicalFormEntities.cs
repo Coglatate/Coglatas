@@ -29,6 +29,9 @@ public sealed class FormDefinition : SoftDeletableEntity, ITenantEntity
     public string? Description { get; private set; }
     public string? WorkspaceConfirmationMessage { get; private set; }
     public string? WorkspaceContentSettingsJson { get; private set; }
+    public bool WorkspaceTeachersExcluded { get; private set; }
+    public bool WorkspaceAdministratorsExcluded { get; private set; }
+    public long WorkspaceSharingRevision { get; private set; } = 1;
     public FormPurpose Purpose { get; private init; }
     public FormStatus Status { get; private set; } = FormStatus.Draft;
     public long VersionNo { get; private set; } = 1;
@@ -106,6 +109,20 @@ public sealed class FormDefinition : SoftDeletableEntity, ITenantEntity
 
         WorkspaceConfirmationMessage = confirmationMessage;
         WorkspaceContentSettingsJson = contentSettingsJson;
+    }
+
+    public void ChangeWorkspaceSurveySharing(Guid actor, long expectedRevision, bool shareWithTeachers, bool shareWithAdministrators)
+    {
+        if (WorkspaceId is null || GroupId is not null || ProjectId is not null ||
+            Purpose != FormPurpose.Survey || IsDeleted || Status == FormStatus.Archived ||
+            actor == Guid.Empty || CreatedByUserId != actor || WorkspaceSharingRevision != expectedRevision)
+            throw new InvalidOperationException("Only the current Workspace Survey owner may change sharing.");
+        if (WorkspaceTeachersExcluded == !shareWithTeachers && WorkspaceAdministratorsExcluded == !shareWithAdministrators)
+            return;
+
+        WorkspaceSharingRevision = checked(WorkspaceSharingRevision + 1);
+        WorkspaceTeachersExcluded = !shareWithTeachers;
+        WorkspaceAdministratorsExcluded = !shareWithAdministrators;
     }
 
     public void SetWorkspaceSurveyArchived(bool archive)

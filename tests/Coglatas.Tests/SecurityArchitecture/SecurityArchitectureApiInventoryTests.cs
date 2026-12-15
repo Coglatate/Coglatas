@@ -322,6 +322,17 @@ public sealed class SecurityArchitectureApiInventoryTests
             Assert.True(surveyMetadata.GetProperty("authenticatedUserRequired").GetBoolean());
             Assert.Equal("ENDPOINT", surveyMetadata.GetProperty("policySource").GetString());
 
+            foreach (var method in new[] { "GET", "PUT" })
+            {
+                var sharing = Assert.Single(protectedHttp, row =>
+                    row.GetProperty("normalizedPath").GetString() == "/api/v1/core/forms/{formId}/workspace-sharing" &&
+                    row.GetProperty("method").GetString() == method);
+                Assert.Equal(typeof(AqSurveyManagementController).FullName, sharing.GetProperty("controller").GetString());
+                Assert.False(sharing.GetProperty("allowAnonymous").GetBoolean());
+                Assert.True(sharing.GetProperty("authenticatedUserRequired").GetBoolean());
+                Assert.Equal("ENDPOINT", sharing.GetProperty("policySource").GetString());
+            }
+
             var eventPublication = Assert.Single(protectedHttp, row =>
                 row.GetProperty("normalizedPath").GetString() == "/api/v1/core/events/{eventId}/publish" &&
                 row.GetProperty("method").GetString() == "POST");

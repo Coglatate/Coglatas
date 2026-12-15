@@ -25,9 +25,14 @@ public sealed partial class AqSurveyManagementService
 
         string[] actions = [WorkspacePublicationAction, WorkspaceReceptionAction, WorkspaceReceptionWindowAction,
             WorkspaceSubmissionReviewAction, WorkspaceCodeAction];
-        return await PageAsync<AuditLog, AqWorkspaceSurveyPublicationHistoryItem>(
+        var page = await PageAsync<AuditLog, AqWorkspaceSurveyPublicationHistoryItem>(
             (after, take, ct) => store.PageFormHistoryAsync(formId, actions, [], after, take, ct),
             formId, cursor, pageSize, ToWorkspacePublicationHistoryItem, token, "workspace-publication-history");
+        if (!page.IsSuccess)
+            return page;
+
+        owner = await RequireWorkspacePublicationAuthorityAsync(formId, token);
+        return owner.IsSuccess ? page : Failure<AqManagementPage<AqWorkspaceSurveyPublicationHistoryItem>>(owner.ErrorDetail!);
     }
 
     private static AqWorkspaceSurveyPublicationHistoryItem ToWorkspacePublicationHistoryItem(AuditLog row)

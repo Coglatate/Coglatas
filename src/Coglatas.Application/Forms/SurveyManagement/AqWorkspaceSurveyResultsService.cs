@@ -216,12 +216,14 @@ public sealed class AqWorkspaceSurveyResultsService(
         CancellationToken token, bool allowOwn) =>
         (await workspaces.CanViewWorkspace(actor.UserId, workspaceId, token) &&
             await capabilities.HasActiveGrantAsync(actor.UserId, actor.TenantId, "feedback.read.managed",
-                CapabilityScopeType.Workspace, workspaceId, token)) ||
+                CapabilityScopeType.Workspace, workspaceId, token) &&
+            await surveyManagement.AllowsWorkspaceSurveyManagedAccessAsync(actor.UserId, workspaceId, formId, token)) ||
         (allowOwn && await surveyManagement.HasOwnFormAuthoringAsync(actor.UserId, workspaceId, formId, token));
 
     private async Task<bool> CanExportAsync(FeedbackActor actor, Guid workspaceId, Guid formId,
         string mode, CancellationToken token) =>
-        await capabilities.HasActiveGrantAsync(actor.UserId, actor.TenantId, "feedback.export." + mode,
-            CapabilityScopeType.Workspace, workspaceId, token) ||
+        (await capabilities.HasActiveGrantAsync(actor.UserId, actor.TenantId, "feedback.export." + mode,
+            CapabilityScopeType.Workspace, workspaceId, token) &&
+            await surveyManagement.AllowsWorkspaceSurveyManagedAccessAsync(actor.UserId, workspaceId, formId, token)) ||
         await surveyManagement.HasOwnFormAuthoringAsync(actor.UserId, workspaceId, formId, token);
 }
