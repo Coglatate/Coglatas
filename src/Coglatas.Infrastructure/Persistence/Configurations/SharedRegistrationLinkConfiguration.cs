@@ -15,6 +15,7 @@ public sealed class SharedRegistrationLinkConfiguration : IEntityTypeConfigurati
             table.HasCheckConstraint("CK_shared_registration_links_hash", "\"TokenHash\" ~ '^[0-9A-F]{64}$'");
         });
         builder.ConfigureAuditableEntity();
+        builder.Property(row => row.IssuedAtUtc);
         builder.Property(row => row.TokenHash).HasMaxLength(64).IsRequired();
         builder.Property(row => row.VersionNo).IsConcurrencyToken();
         builder.HasIndex(row => row.TokenHash).IsUnique();

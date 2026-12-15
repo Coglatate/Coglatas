@@ -39,13 +39,13 @@ public sealed partial class WorkspaceAdmissionMembershipStagingPostgreSqlTests
                         var members = db.ChangeTracker.Entries<WorkspaceMember>()
                             .Where(entry => entry.State == EntityState.Added).Select(entry => entry.Entity).ToList();
                         Assert.Equal(2, members.Count);
-                        Assert.All(members, member =>
+                        foreach (var member in members)
                         {
                             Assert.Equal(fixture.TenantId, member.TenantId);
                             Assert.Equal(fixture.WorkspaceId, member.WorkspaceId);
                             Assert.Equal(WorkspaceRole.Member, member.Role);
                             Assert.Equal(MembershipStatus.Active, member.Status);
-                        });
+                        }
                         Assert.Equal(2, db.ChangeTracker.Entries<ConversationMember>()
                             .Count(entry => entry.State == EntityState.Added));
                         Assert.Equal(2, db.ChangeTracker.Entries<AuditLog>()
@@ -106,7 +106,7 @@ public sealed partial class WorkspaceAdmissionMembershipStagingPostgreSqlTests
 
                 var staleSession = new WorkspaceAdmissionMembershipStager(db, tenant, actor, new FixedClock(Now.AddDays(2)));
                 Assert.False(await staleSession.StageAsync(fixture.TenantId, fixture.WorkspaceId, fixture.Intents));
-                Assert.Empty(db.ChangeTracker.Entries().Where(entry => entry.State == EntityState.Added));
+                Assert.DoesNotContain(db.ChangeTracker.Entries(), entry => entry.State == EntityState.Added);
                 await transaction.RollbackAsync();
                 await AssertNoEffectsAsync(connectionString, fixture);
             });
@@ -151,7 +151,7 @@ public sealed partial class WorkspaceAdmissionMembershipStagingPostgreSqlTests
                         new FixedActor(fixture.ManagerId, fixture.SessionId), new FixedClock(Now));
                     Assert.False(await stager.StageAsync(fixture.TenantId, fixture.WorkspaceId, [fixture.Intents[0]]));
                     Assert.False(await stager.StageAsync(fixture.TenantId, fixture.WorkspaceId, [fixture.Intents[1]]));
-                    Assert.Empty(db.ChangeTracker.Entries().Where(entry => entry.State == EntityState.Added));
+                    Assert.DoesNotContain(db.ChangeTracker.Entries(), entry => entry.State == EntityState.Added);
                     await transaction.RollbackAsync();
                 }
 
@@ -206,31 +206,31 @@ public sealed partial class WorkspaceAdmissionMembershipStagingPostgreSqlTests
             await using var db = fixture.Factory.CreateDbContext();
             var requests = await db.Set<WorkspaceAdmissionRequest>().AsNoTracking().ToListAsync();
             Assert.Equal(2, requests.Count);
-            Assert.All(requests, request =>
+            foreach (var request in requests)
             {
                 Assert.Equal(WorkspaceAdmissionRequestStatus.Approved, request.Status);
                 Assert.Equal(2L, request.VersionNo);
                 Assert.Equal(fixture.Graph.ManagerId, request.ReviewedByUserId);
-            });
+            }
             var members = await db.WorkspaceMembers.AsNoTracking().Where(member =>
                 member.WorkspaceId == fixture.Graph.WorkspaceId && member.UserId != fixture.Graph.ManagerId).ToListAsync();
             Assert.Equal(fixture.Graph.Intents.Select(item => item.ApplicantUserId).Order().ToArray(),
                 members.Select(member => member.UserId).Order().ToArray());
-            Assert.All(members, member =>
+            foreach (var member in members)
             {
                 Assert.Equal(WorkspaceRole.Member, member.Role);
                 Assert.Equal(MembershipStatus.Active, member.Status);
-            });
+            }
             var participants = await db.ConversationMembers.AsNoTracking()
                 .Where(member => member.ConversationId == fixture.Graph.GeneralId).ToListAsync();
             Assert.Equal(members.Select(member => member.UserId).Order().ToArray(),
                 participants.Select(member => member.UserId).Order().ToArray());
-            Assert.All(participants, member =>
+            foreach (var member in participants)
             {
                 Assert.Equal(ConversationMemberRole.Member, member.Role);
                 Assert.False(member.CanManageMembers);
                 Assert.True(member.CanRead);
-            });
+            }
             Assert.Equal(2, await db.AuditLogs.CountAsync(row =>
                 row.Action == WorkspaceAdmissionMembershipStager.RequiredAuditAction));
             Assert.Equal(2, await db.AuditLogs.CountAsync(row =>
@@ -346,14 +346,14 @@ public sealed partial class WorkspaceAdmissionMembershipStagingPostgreSqlTests
             Assert.Equal(3, rows.Length);
             Assert.Equal(new[] { firstReceipt.RequestId, secondReceipt.RequestId, thirdReceipt.RequestId }.Order().ToArray(),
                 rows.Select(row => row.RequestId).Order().ToArray());
-            Assert.All(rows, row =>
+            foreach (var row in rows)
             {
                 Assert.Equal(WorkspaceAdmissionRequestStatus.Pending, row.Status);
                 Assert.True(row.ReviewAllowed);
                 Assert.Equal(1L, row.RequestVersion);
                 Assert.Equal(row.LinkId == first.LinkId ? 3L : 2L, row.LinkVersion);
                 Assert.Contains("Synthetic", row.ApplicantName, StringComparison.Ordinal);
-            });
+            }
 
             var serialized = JsonSerializer.Serialize(new { links1, links2, rows });
             Assert.DoesNotContain(first.Token, serialized, StringComparison.Ordinal);
@@ -776,32 +776,32 @@ public sealed partial class WorkspaceAdmissionMembershipStagingPostgreSqlTests
             member.TenantId == fixture.TenantId && member.WorkspaceId == fixture.WorkspaceId &&
             member.UserId != fixture.ManagerId).ToListAsync();
         Assert.Equal(ids, members.Select(member => member.UserId).Order().ToArray());
-        Assert.All(members, member =>
+        foreach (var member in members)
         {
             Assert.Equal(WorkspaceRole.Member, member.Role);
             Assert.Equal(MembershipStatus.Active, member.Status);
             Assert.Equal(Now, member.JoinedAt);
-        });
+        }
         var participants = await db.ConversationMembers.AsNoTracking()
             .Where(member => member.ConversationId == fixture.GeneralId).ToListAsync();
         Assert.Equal(ids, participants.Select(member => member.UserId).Order().ToArray());
-        Assert.All(participants, member =>
+        foreach (var member in participants)
         {
             Assert.Equal(ConversationMemberRole.Member, member.Role);
             Assert.True(member.CanRead);
             Assert.True(member.CanPost);
             Assert.True(member.CanCreateThread);
             Assert.False(member.CanManageMembers);
-        });
+        }
         var audits = await db.AuditLogs.AsNoTracking().Where(row => row.TenantId == fixture.TenantId).ToListAsync();
         Assert.Equal(2, audits.Count);
-        Assert.All(audits, audit =>
+        foreach (var audit in audits)
         {
             Assert.Equal(WorkspaceAdmissionMembershipStager.RequiredAuditAction, audit.Action);
             Assert.Equal(fixture.ManagerId, audit.ActorUserId);
             Assert.Equal(fixture.WorkspaceId, audit.WorkspaceId);
             Assert.NotNull(audit.MetadataJson);
-        });
+        }
         var events = await db.OutboxEvents.AsNoTracking().Where(row => row.TenantId == fixture.TenantId).ToListAsync();
         Assert.Equal(4, events.Count);
         Assert.All(events, item => Assert.Equal("Security.AuthorizationStateChanged.v1", item.EventType));

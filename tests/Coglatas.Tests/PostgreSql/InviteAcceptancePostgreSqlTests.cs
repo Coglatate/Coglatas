@@ -444,7 +444,7 @@ public sealed class InviteAcceptancePostgreSqlTests
 
             var results = await Task.WhenAll(RegisterAsync("shared-duplicate@example.invalid"),
                 RegisterAsync("SHARED-DUPLICATE@example.invalid"));
-            Assert.Single(results.Where(result => result.IsSuccess));
+            Assert.Single(results, result => result.IsSuccess);
             await using var verify = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
             Assert.Equal(1, (await verify.SharedRegistrationLinks.SingleAsync(row => row.Id == link.Id)).RegistrationCount);
             Assert.Equal(1, await verify.Users.CountAsync(row => row.NormalizedEmail == "SHARED-DUPLICATE@EXAMPLE.INVALID"));
