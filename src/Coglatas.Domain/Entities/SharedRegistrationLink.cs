@@ -56,7 +56,7 @@ public sealed class SharedRegistrationLink : AuditableEntity, ITenantEntity
         };
     }
 
-    public bool IsOpen(DateTimeOffset now) =>
+    private bool IsOpen(DateTimeOffset now) =>
         RevokedAtUtc is null && now >= IssuedAtUtc && now < ExpiresAtUtc;
 
     public bool CanRegister(DateTimeOffset now) => IsOpen(now) && RegistrationCount < RegistrationLimit;
