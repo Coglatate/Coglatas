@@ -345,10 +345,12 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
         const toggleSignIn = landing.getByTestId('shared-registration-toggle-sign-in');
         await expect(toggleSignIn).toBeEnabled();
         await toggleSignIn.click();
-        await landing.locator('input[name="email"]').fill(emails[0]);
-        await landing.locator('input[name="password"]').fill(inviteePassword);
+        const signInForm = landing.getByTestId('shared-registration-sign-in-form');
+        await expect(signInForm).toBeVisible();
+        await signInForm.locator('input[name="email"]').fill(emails[0]);
+        await signInForm.locator('input[name="password"]').fill(inviteePassword);
         checkpoint('existing-account-login');
-        const signIn = landing.getByRole('button', { name: 'Sign in', exact: true });
+        const signIn = signInForm.getByRole('button', { name: 'Sign in', exact: true });
         await signIn.click({ trial: true });
         const [signedIn] = await Promise.all([observe(landing, 'POST', '/api/auth/login'),
           signIn.click({ timeout: 10_000 })]);
