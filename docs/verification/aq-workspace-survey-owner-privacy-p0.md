@@ -16,9 +16,19 @@ The candidate adds a revision-checked creator-only settings endpoint, persisted
 policy and rollback guard, and extra checks on the canonical Workspace catalogue,
 form authorization, results/export admission, editor presence and draft hints.
 The privacy setting is independent of the question publication version.
-A localized settings panel and native owner/Workspace-admin HTTP regression cases are present as unexecuted source candidates.
-The migration and model metadata require actual EF model parity and native
-upgrade/downgrade testing.
+The localized panel binds each settings receipt to the current form and access
+scope. Focused Angular tests exercise independent choices, reload on conflicts,
+and ignoring a stale response after the scope changes.
+
+The managed Event catalogue and editor, linked presentation feedback and
+exports, realtime editor access and reception notices now check the current
+Workspace sharing policy. Presentation or Event aggregates without a per-form
+partition are denied if they contain a Survey the actor cannot read. The existing
+public response flow remains available under its existing publication policy.
+
+Initial native PostgreSQL controls passed for populated migration and rollback,
+protected API inventory, and live Workspace owner/admin and Event-linked reads.
+These controls do not qualify every role, caller or runtime boundary.
 
 ## Required follow-up before any merge or exposure
 
@@ -36,8 +46,9 @@ upgrade/downgrade testing.
   shared positive controls, owner-only negatives, owner preservation, public
   response continuity, attempted self-grant bypass, cross-tenant denials,
   revocation, existing export grants, stale revision and concurrent updates.
-- Update canonical route and OpenAPI inventories, security classification,
-  migration controls, UI/browser coverage and user-facing transparency.
+- Preserve the canonical route and OpenAPI inventories, security classification,
+  migration controls, UI/browser coverage and user-facing transparency on the
+  final combined candidate.
 - Decide any school-required sharing policy with the authorized owner; no
   emergency bypass is introduced here. Verify persisted role reclassification,
   all dual-role cases, and no cross-scope or stale authority disclosure.

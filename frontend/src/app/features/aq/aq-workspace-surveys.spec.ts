@@ -114,6 +114,30 @@ describe('AQ workspace survey forms', () => {
     expect(revision?.nextElementSibling?.textContent?.trim()).toBe('1');
   });
 
+  it.each([false, true])('only reads sharing settings for an editor authorized to change them (%s)', canChange => {
+    const sharingPath = 'forms/selected/workspace-sharing';
+    const read = vi.fn((path: string) => {
+      if (path === sharingPath) return of({
+        formId: 'selected', shareWithTeachers: true, shareWithAdministrators: false, revision: 2,
+      });
+      if (path.endsWith('/question-draft')) return of({ revision: 0, questions: [] });
+      if (path.endsWith('/versions')) return of({ items: [] });
+      return of({ id: 'selected', title: 'Selected form', versionNo: 1, canChangeWorkspaceSharing: canChange });
+    });
+    const fixture = render(read, undefined, undefined, 'edit', 'selected', 'settings');
+    const root = fixture.nativeElement as HTMLElement;
+    const panel = root.querySelector('app-aq-workspace-survey-sharing-settings');
+    if (canChange) {
+      expect(read).toHaveBeenCalledWith(sharingPath);
+      expect(panel?.textContent).toContain('Privacy and sharing');
+      expect(Array.from(panel!.querySelectorAll<HTMLInputElement>('input[type=checkbox]'), input => input.checked))
+        .toEqual([true, false]);
+    } else {
+      expect(read).not.toHaveBeenCalledWith(sharingPath);
+      expect(panel).toBeNull();
+    }
+  });
+
   it.each([false, true])('opens publication after the first question version (own author: %s)', onlyOwnAuthoring => {
     const form = { id: 'survey', title: 'Feedback', versionNo: 1, canPublishFirstVersion: true, canReadHistory: !onlyOwnAuthoring };
     const field = { fieldKey: 'question', label: 'How was it?', type: 'text', required: false };

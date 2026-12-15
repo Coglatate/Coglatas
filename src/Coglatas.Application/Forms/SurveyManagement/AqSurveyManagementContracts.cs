@@ -22,6 +22,16 @@ public interface IAqSurveyManagementStore
     Task<IReadOnlyList<SurveyTemplate>> PageTemplatesByTitleAsync(
         Expression<Func<SurveyTemplate, bool>> predicate, Guid? after, int take, bool descending,
         CancellationToken cancellationToken);
+
+    Task<bool> HasVisibleFormAsync(Guid formId, Expression<Func<FormDefinition, bool>> visibility,
+        CancellationToken cancellationToken);
+    Task<bool> HasRestrictedSurveyLinkAsync(Guid tenantId, Guid actor, Guid eventId, Guid? presentationId,
+        bool teacher, bool administrator, CancellationToken cancellationToken);
+    Task<IReadOnlyList<Guid>> ReadLinkedPresentationIdsAsync(Guid formId, CancellationToken cancellationToken);
+    Task<IReadOnlyList<Guid>> ReadVisibleTargetIdsAsync(Guid eventId, Guid[] targetIds,
+        Expression<Func<FormDefinition, bool>> visibility, CancellationToken cancellationToken);
+    Task<IReadOnlyList<SurveyCampaign>> PageVisibleCampaignsAsync(Guid eventId,
+        Expression<Func<FormDefinition, bool>> visibility, Guid? after, int take, CancellationToken cancellationToken);
     Task<IReadOnlyList<FormDefinition>> PageWorkspaceFormsAsync(
         Expression<Func<FormDefinition, bool>> predicate, Guid? after, int take, string? sort, string? reception,
         DateTimeOffset now, CancellationToken cancellationToken);
@@ -44,7 +54,7 @@ public interface IAqSurveyManagementStore
         string[] publicationActions, Guid? after, int take, CancellationToken cancellationToken);
 
     Task<IReadOnlyList<AqEventHistoryAudit>> PageEventManagementHistoryAsync(Guid eventId, AqEventHistoryActions actions,
-        Guid? after, int take, CancellationToken cancellationToken);
+        Expression<Func<FormDefinition, bool>> visibility, Guid? after, int take, CancellationToken cancellationToken);
 
     Task<FormVersion?> FindCommonVersionAsync(Guid formId, Guid versionId, CancellationToken cancellationToken);
     Task<TargetQuestionSetVersion?> FindPublishedAdditionalVersionAsync(Guid targetId, Guid versionId,

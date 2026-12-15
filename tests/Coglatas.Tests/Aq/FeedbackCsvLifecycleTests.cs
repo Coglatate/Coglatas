@@ -1,6 +1,7 @@
 using System.Text;
 using Coglatas.Application.Common;
 using Coglatas.Application.Common.Interfaces;
+using Coglatas.Application.Forms.SurveyManagement;
 using Coglatas.Application.Projects;
 using Coglatas.Application.Security.Redaction;
 using Coglatas.Application.SurveyFeedback;
@@ -346,7 +347,7 @@ public sealed class FeedbackCsvLifecycleTests
 
     private sealed class Fixture : ICurrentTenant, ICurrentUser, IClock, IProjectAuthorizationService,
         ITenantRepository, IWorkspaceRepository, ICapabilityGrantEvaluator, ISurveyFeedbackRepository, IFeedbackCsvRepository,
-        ISessionRepository, ICreateIdempotencyCoordinator, IUnitOfWork, IAuditLogger
+        ISessionRepository, ICreateIdempotencyCoordinator, IUnitOfWork, IAuditLogger, IAqLinkedSurveyPrivacy
     {
         private readonly Dictionary<(string Operation, string Key), CreateIdempotencyContext> _claims = [];
         private readonly Guid _requester = Guid.NewGuid();
@@ -390,8 +391,12 @@ public sealed class FeedbackCsvLifecycleTests
         public DateTimeOffset UtcNow { get; set; } = DateTimeOffset.UnixEpoch.AddYears(50);
 
         public FeedbackCsvService CreateService() =>
-            new(new SurveyFeedbackAuthorization(this, this, this, this, this, this, this, this),
+            new(new SurveyFeedbackAuthorization(this, this, this, this, this, this, this, this, this),
                 this, this, this, this, this, this, new CanonicalRedactionService(), this);
+
+        public Task<bool> AllowsLinkedFeedbackAsync(
+            Guid tenantId, Guid actor, Guid workspaceId, Guid eventId, Guid? presentationId, CancellationToken token) =>
+            Task.FromResult(true);
 
         public Task<TenantUser?> GetTenantUserAsync(Guid tenantId, Guid userId, CancellationToken cancellationToken) =>
             Task.FromResult(tenantId == TenantId

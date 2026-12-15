@@ -17,7 +17,7 @@ public sealed class SecurityArchitectureApiInventoryTests
     [
         (typeof(AqRosterImportController), 2),
         (typeof(AqSurveyEntryCodesController), 14),
-        (typeof(AqSurveyManagementController), 91),
+        (typeof(AqSurveyManagementController), 93),
         (typeof(AqWorkspaceEditorPresenceController), 2),
         (typeof(FeedbackCsvController), 12),
         (typeof(FeedbackInvitationsController), 8),
@@ -310,6 +310,17 @@ public sealed class SecurityArchitectureApiInventoryTests
             Assert.False(surveyMetadata.GetProperty("allowAnonymous").GetBoolean());
             Assert.True(surveyMetadata.GetProperty("authenticatedUserRequired").GetBoolean());
             Assert.Equal("ENDPOINT", surveyMetadata.GetProperty("policySource").GetString());
+
+            foreach (var method in new[] { "GET", "PUT" })
+            {
+                var sharing = Assert.Single(protectedHttp, row =>
+                    row.GetProperty("normalizedPath").GetString() == "/api/v1/core/forms/{formId}/workspace-sharing" &&
+                    row.GetProperty("method").GetString() == method);
+                Assert.Equal(typeof(AqSurveyManagementController).FullName, sharing.GetProperty("controller").GetString());
+                Assert.False(sharing.GetProperty("allowAnonymous").GetBoolean());
+                Assert.True(sharing.GetProperty("authenticatedUserRequired").GetBoolean());
+                Assert.Equal("ENDPOINT", sharing.GetProperty("policySource").GetString());
+            }
 
             var eventPublication = Assert.Single(protectedHttp, row =>
                 row.GetProperty("normalizedPath").GetString() == "/api/v1/core/events/{eventId}/publish" &&

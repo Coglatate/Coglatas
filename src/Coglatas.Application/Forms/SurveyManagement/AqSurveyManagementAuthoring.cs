@@ -523,10 +523,13 @@ public sealed partial class AqSurveyManagementService
         Guid eventId, string? cursor, int pageSize, CancellationToken cancellationToken)
     {
         var scope = await RequireEventAsync(eventId, Manage, cancellationToken);
-        return scope.IsSuccess
-            ? await PageAsync<SurveyCampaign, AqCampaignSummary>(x => x.EventId == eventId,
-                eventId, cursor, pageSize, ToCampaign, cancellationToken)
-            : Failure<AqManagementPage<AqCampaignSummary>>(scope.ErrorDetail!);
+        if (!scope.IsSuccess)
+            return Failure<AqManagementPage<AqCampaignSummary>>(scope.ErrorDetail!);
+        var (actor, _, project) = scope.Value!;
+        var visibility = await privacy.VisibleFormsAsync(actor, project.WorkspaceId, cancellationToken);
+        return await PageAsync<SurveyCampaign, AqCampaignSummary>(
+            (after, take, token) => store.PageVisibleCampaignsAsync(eventId, visibility, after, take, token),
+            eventId, cursor, pageSize, ToCampaign, cancellationToken);
     }
 
     public async Task<Result<AqCampaignSummary>> GetCampaignAsync(Guid campaignId, CancellationToken cancellationToken)
@@ -548,7 +551,8 @@ public sealed partial class AqSurveyManagementService
                 && x.Purpose == FormPurpose.Survey && x.DeletedAt == null && x.Status != FormStatus.Archived &&
                 (x.ProjectId == scope.Project.Id || x.WorkspaceId == scope.Project.WorkspaceId ||
                     scope.Project.GroupId != null && x.GroupId == scope.Project.GroupId), token);
-            if (definition is null)
+            if (definition is null ||
+                !await privacy.AllowsFormAsync(scope.Actor, scope.Project.WorkspaceId, definition.Id, token))
                 return NotFound<AqCampaignSummary>();
             var item = SurveyCampaign.Create(scope.Event, scope.Project, definition);
             store.Add(item);
@@ -914,7 +918,11 @@ public sealed partial class AqSurveyManagementService
         if (item is null)
             return NotFound<(EventScope, SurveyCampaign)>();
         var scope = await RequireEventAsync(item.EventId, capability, token, includeArchived);
-        return scope.IsSuccess ? Success((scope.Value!, item)) : Failure<(EventScope, SurveyCampaign)>(scope.ErrorDetail!);
+        if (!scope.IsSuccess)
+            return Failure<(EventScope, SurveyCampaign)>(scope.ErrorDetail!);
+        var current = scope.Value!;
+        return await privacy.AllowsFormAsync(current.Actor, current.Project.WorkspaceId, item.FormDefinitionId, token)
+            ? Success((current, item)) : NotFound<(EventScope, SurveyCampaign)>();
     }
 
     public async Task<Result<FileImageCandidate>> ReadTargetDesignImageCandidateAsync(
@@ -925,7 +933,9 @@ public sealed partial class AqSurveyManagementService
             return Failure<FileImageCandidate>(target.ErrorDetail!);
         var candidate = await fileActivity.ReadWorkspaceImageCandidateAsync(target.Value.Event.Project.WorkspaceId,
             fileObjectId, versionId, cancellationToken);
-        return candidate.IsSuccess ? candidate : NotFound<FileImageCandidate>();
+        if (!candidate.IsSuccess || !(await RequireTargetAsync(targetId, Manage, cancellationToken)).IsSuccess)
+            return NotFound<FileImageCandidate>();
+        return candidate;
     }
 
     public async Task<Result<FileImageCandidate>> ReadWorkspaceSurveyDesignImageCandidateAsync(
@@ -956,7 +966,11 @@ public sealed partial class AqSurveyManagementService
         if (item is null)
             return NotFound<(EventScope, SurveyTarget)>();
         var scope = await RequireEventAsync(item.EventId, capability, token);
-        return scope.IsSuccess ? Success((scope.Value!, item)) : Failure<(EventScope, SurveyTarget)>(scope.ErrorDetail!);
+        if (!scope.IsSuccess)
+            return Failure<(EventScope, SurveyTarget)>(scope.ErrorDetail!);
+        var current = scope.Value!;
+        return await privacy.AllowsFormAsync(current.Actor, current.Project.WorkspaceId, item.FormDefinitionId, token)
+            ? Success((current, item)) : NotFound<(EventScope, SurveyTarget)>();
     }
 
     private Task<PublishedSurveySchema?> CurrentPublicationAsync(SurveyTarget item, CancellationToken token) =>

@@ -36,7 +36,8 @@ public sealed partial class AqSurveyManagementService
             return false;
 
         var scope = await eventAuthorization.ReadAsync(target.EventId, actor, EditQuestions, token);
-        return scope is { } context && context.Project.WorkspaceId == workspaceId;
+        return scope is { } context && context.Project.WorkspaceId == workspaceId &&
+            await privacy.AllowsFormAsync(actor, workspaceId, target.FormDefinitionId, token);
     }
 
     public async Task<IReadOnlySet<string>> ReadWorkspaceEditorPresenceQuestionsAsync(

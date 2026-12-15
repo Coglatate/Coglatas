@@ -3,7 +3,8 @@ using Coglatas.Domain.Entities;
 
 namespace Coglatas.Application.Forms.SurveyManagement;
 
-public sealed class AqReceptionNoticeAuthorization(IAqSurveyManagementStore store, AqManagedEventAuthorization events)
+public sealed class AqReceptionNoticeAuthorization(
+    IAqSurveyManagementStore store, AqManagedEventAuthorization events, AqWorkspaceSurveyPrivacy privacy)
 {
     public async Task<(Guid EventId, Guid WorkspaceId)?> ResolveAsync(
         Guid targetId, Guid recipientId, string? logicalKey, CancellationToken cancellationToken)
@@ -22,6 +23,8 @@ public sealed class AqReceptionNoticeAuthorization(IAqSurveyManagementStore stor
             return null;
 
         var scope = await events.ReadAsync(target.EventId, recipientId, AqManagedEventAuthorization.ManageCapability, cancellationToken);
-        return scope is { } current ? (current.Event.Id, current.Project.WorkspaceId) : null;
+        return scope is { } current &&
+            await privacy.AllowsFormAsync(recipientId, current.Project.WorkspaceId, target.FormDefinitionId, cancellationToken)
+            ? (current.Event.Id, current.Project.WorkspaceId) : null;
     }
 }

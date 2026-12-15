@@ -23,6 +23,49 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
     public Task OwnerPrivacyTreatsTeacherWithWorkspaceAdminRoleAsAdministrator() =>
         AssertWorkspaceRoleSharingAsync(WorkspaceRole.Admin, SystemRole.Teacher, teacher: false);
 
+    [PostgreSqlFact]
+    public Task OwnerPrivacyAppliesToLinkedEventManagement() =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
+        {
+            const string core = "/api/v1/core";
+            var eventRoute = $"{core}/events/{activity.Id:D}";
+            await GrantOperatorAsync(database, host, project);
+            await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+            var member = await db.WorkspaceMembers.SingleAsync(row =>
+                row.WorkspaceId == host.Workspace.Id && row.UserId == host.Actor.Id);
+            member.Role = WorkspaceRole.Admin;
+            var form = FormDefinition.Create(host.Tenant.Id, host.Recipient.Id, host.Workspace.Id,
+                null, null, FormPurpose.Survey, "Synthetic Event-linked Workspace form");
+            db.Add(form);
+            await db.SaveChangesAsync();
+            await host.LoginAsync();
+
+            await WriteAsync(host.Client, HttpMethod.Patch, eventRoute + "/feedback-settings", new
+            {
+                expectedVersionNo = 1L, startAt = activity.StartsAt, endAt = activity.EndsAt, timeZone = "UTC"
+            });
+            var catalogue = eventRoute + "/survey-campaigns";
+            var campaign = await WriteAsync(host.Client, HttpMethod.Post, catalogue,
+                new AqCreateCampaignRequest(form.Id, null), HttpStatusCode.Created);
+            var campaignId = campaign.GetProperty("id").GetGuid();
+            var detail = $"{core}/survey-campaigns/{campaignId:D}";
+            Assert.Equal(campaignId, (await GetAsync(host.Client, detail)).GetProperty("id").GetGuid());
+            Assert.Contains((await GetAsync(host.Client, catalogue)).GetProperty("items").EnumerateArray(),
+                row => row.GetProperty("id").GetGuid() == campaignId);
+
+            form.ChangeWorkspaceSurveySharing(host.Recipient.Id, 1, true, false);
+            await db.SaveChangesAsync();
+
+            using (var denied = await host.Client.GetAsync(detail))
+                Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+            Assert.DoesNotContain((await GetAsync(host.Client, catalogue)).GetProperty("items").EnumerateArray(),
+                row => row.GetProperty("id").GetGuid() == campaignId);
+
+            form.ChangeWorkspaceSurveySharing(host.Recipient.Id, 2, false, true);
+            await db.SaveChangesAsync();
+            Assert.Equal(campaignId, (await GetAsync(host.Client, detail)).GetProperty("id").GetGuid());
+        });
+
     private static Task AssertWorkspaceRoleSharingAsync(WorkspaceRole workspaceRole, SystemRole systemRole, bool teacher) =>
         PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(
             PostgreSqlTestEnvironment.RequireConnectionString(), async database =>

@@ -33,26 +33,36 @@ function isReceipt(value: SharingReceipt | null | undefined, formId: string): va
 
 @Component({
   selector: 'app-aq-workspace-survey-sharing-settings',
+  styleUrl: './aq-page.css',
+  styles: [`
+    h3 { margin-block-start: 0; }
+    fieldset { display: grid; gap: .75rem; min-inline-size: 0; margin: .75rem 0 0; padding: 0; border: 0; }
+    label { display: flex; align-items: baseline; gap: .5rem; }
+    button { justify-self: start; }
+  `],
   template: `
-    <section class="aq-panel" aria-labelledby="aq-workspace-sharing-heading">
+    <section class="aq-panel" aria-labelledby="aq-workspace-sharing-heading" [attr.aria-busy]="saving()">
       <h3 id="aq-workspace-sharing-heading">{{ labels().heading }}</h3>
       @if (failed()) {
         <p role="alert">{{ labels().failed }}</p>
         <button type="button" (click)="reload()">{{ labels().reload }}</button>
       } @else if (receipt(); as current) {
-        <fieldset [disabled]="saving()">
+        <p id="aq-workspace-sharing-description">{{ labels().description }}</p>
+        <fieldset [disabled]="saving()" aria-labelledby="aq-workspace-sharing-heading"
+                  aria-describedby="aq-workspace-sharing-description">
           <label>
             <input type="checkbox" [checked]="shareWithTeachers()"
-              (change)="shareWithTeachers.set($any($event.target).checked)" />
+              (change)="shareWithTeachers.set($any($event.target).checked); saved.set(false)" />
             {{ labels().teachers }}
           </label>
           <label>
             <input type="checkbox" [checked]="shareWithAdministrators()"
-              (change)="shareWithAdministrators.set($any($event.target).checked)" />
+              (change)="shareWithAdministrators.set($any($event.target).checked); saved.set(false)" />
             {{ labels().administrators }}
           </label>
-          <p>{{ labels().description }}</p>
-          <button type="button" [disabled]="shareWithTeachers() === current.shareWithTeachers && shareWithAdministrators() === current.shareWithAdministrators" (click)="save()">
+          <button type="button" class="coglatas-button coglatas-button--primary"
+                  [disabled]="shareWithTeachers() === current.shareWithTeachers && shareWithAdministrators() === current.shareWithAdministrators"
+                  (click)="save()">
             {{ labels().save }}
           </button>
         </fieldset>
@@ -69,7 +79,12 @@ export class AqWorkspaceSurveySharingSettings {
   private readonly api = inject(AqApi);
   private readonly i18n = inject(I18nService);
   protected readonly labels = computed(() => copy[this.i18n.locale()]);
-  protected readonly receipt = signal<SharingReceipt | null>(null);
+  private readonly confirmed = signal<{ authority: unknown; value: SharingReceipt } | null>(null);
+  protected readonly receipt = computed(() => {
+    const current = this.confirmed();
+    return current && current.authority === this.authorityScope() && current.value.formId === this.formId()
+      ? current.value : null;
+  });
   protected readonly shareWithTeachers = signal(false);
   protected readonly shareWithAdministrators = signal(false);
   protected readonly failed = signal(false);
@@ -85,7 +100,7 @@ export class AqWorkspaceSurveySharingSettings {
       const authority = this.authorityScope();
       this.reloadRevision();
       const generation = ++this.generation;
-      this.receipt.set(null);
+      this.confirmed.set(null);
       this.shareWithTeachers.set(false);
       this.shareWithAdministrators.set(false);
       this.failed.set(false);
@@ -96,7 +111,7 @@ export class AqWorkspaceSurveySharingSettings {
         next: value => {
           if (generation !== this.generation || this.formId() !== id || this.authorityScope() !== authority) return;
           if (!isReceipt(value, id)) { this.failed.set(true); return; }
-          this.receipt.set(value);
+          this.confirmed.set({ authority, value });
           this.shareWithTeachers.set(value.shareWithTeachers);
           this.shareWithAdministrators.set(value.shareWithAdministrators);
         },
@@ -137,17 +152,17 @@ export class AqWorkspaceSurveySharingSettings {
         this.saving.set(false);
         if (!isReceipt(value, id) || value.shareWithTeachers !== teachers ||
             value.shareWithAdministrators !== administrators || value.revision !== current.revision + 1) {
-          this.receipt.set(null);
+          this.confirmed.set(null);
           this.failed.set(true);
           return;
         }
-        this.receipt.set(value);
+        this.confirmed.set({ authority, value });
         this.saved.set(true);
       },
       error: () => {
         if (!isCurrent()) return;
         this.saving.set(false);
-        this.receipt.set(null);
+        this.confirmed.set(null);
         this.failed.set(true);
       },
     });
