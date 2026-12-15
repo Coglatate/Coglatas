@@ -99,7 +99,7 @@ route_boolean_keys=(
   backend backend_ef backend_tests backend_pr07b backend_pr07c backend_pr07d
   frontend frontend_build frontend_unit frontend_architecture frontend_license_guard
   frontend_storybook frontend_playwright avmig_contract avmig_selftests security
-  security_dotnet security_compose security_migration security_image functional aq_browser
+  security_dotnet security_compose security_migration security_image functional aq_browser shared_registration_browser
 )
 
 assert_output_contract() {
@@ -843,5 +843,32 @@ git -C "$repo" mv tests/aq-acceptance/probe.txt docs/probe.txt
 head="$(commit_all "$repo" rename)"
 output="$(route_repo "$repo" "$base" "$head" merge_group)"
 assert_routes "$output" "AQ browser rename out" functional=true aq_browser=true
+
+# Shared registration selection must include both integration directions and direct owners.
+repo="$tmp_root/shared-registration-scope"
+init_repo "$repo" Auth
+mkdir -p "$repo/frontend/src/app/features/projects" "$repo/src/Coglatas.Web/Controllers" "$repo/docs"
+printf 'Original\n' > "$repo/frontend/src/app/features/projects/probe.ts"
+printf 'Original\n' > "$repo/src/Coglatas.Web/Controllers/SharedRegistrationController.cs"
+printf 'Original\n' > "$repo/docs/plan.md"
+base="$(commit_all "$repo" base)"
+printf 'Changed\n' > "$repo/frontend/src/app/features/projects/probe.ts"
+head="$(commit_all "$repo" unrelated-runtime)"
+output="$(route_repo "$repo" "$base" "$head" pull_request main topic/project)"
+assert_routes "$output" "shared unrelated runtime" functional=true shared_registration_browser=false
+output="$(route_repo "$repo" "$base" "$head" pull_request integration/member-onboarding topic/project)"
+assert_routes "$output" "shared integration target" functional=true shared_registration_browser=true
+output="$(route_repo "$repo" "$base" "$head" pull_request main integration/member-onboarding)"
+assert_routes "$output" "shared integration source" functional=true shared_registration_browser=true
+output="$(route_repo "$repo" "$base" "$head" merge_group refs/heads/integration/member-onboarding refs/heads/gh-readonly-queue/test)"
+assert_routes "$output" "shared integration merge group" functional=true shared_registration_browser=true
+printf 'Changed\n' > "$repo/src/Coglatas.Web/Controllers/SharedRegistrationController.cs"
+owner_head="$(commit_all "$repo" owner)"
+output="$(route_repo "$repo" "$head" "$owner_head" pull_request main topic/registration)"
+assert_routes "$output" "shared direct controller owner" functional=true shared_registration_browser=true
+printf 'Changed\n' > "$repo/docs/plan.md"
+docs_head="$(commit_all "$repo" docs-only)"
+output="$(route_repo "$repo" "$owner_head" "$docs_head" pull_request integration/member-onboarding topic/docs)"
+assert_documentation_only "$output" "shared integration documentation only"
 
 echo "route-main-ci-changes regression tests passed ($(wc -l < "$tmp_root/router-invocations.txt") route invocations)"

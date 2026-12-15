@@ -20,7 +20,7 @@ public sealed partial class AqSurveyManagementService
 {
     public async Task<Result<AqWorkspaceSurveyPublication>> GetWorkspacePublicationAsync(Guid formId, CancellationToken token)
     {
-        var owner = await RequireWorkspacePublicationAuthorityAsync(formId, token);
+        var owner = await RequireWorkspacePublicationAuthorityAsync(formId, token, allowOwnAuthor: true);
         if (!owner.IsSuccess)
             return Failure<AqWorkspaceSurveyPublication>(owner.ErrorDetail!);
 
@@ -34,7 +34,9 @@ public sealed partial class AqSurveyManagementService
         Guid formId, AqWorkspaceSurveyPublishRequest request, CancellationToken cancellationToken) =>
         store.WriteAsync(async token =>
         {
-            var owner = await RequireWorkspacePublicationAuthorityAsync(formId, token);
+            // Header review/approval retains its existing management boundary.
+            var owner = await RequireWorkspacePublicationAuthorityAsync(formId, token,
+                allowOwnAuthor: request.HeaderReviewDigest is null);
             if (!owner.IsSuccess)
                 return Failure<AqWorkspaceSurveyPublication>(owner.ErrorDetail!);
 
@@ -108,7 +110,7 @@ public sealed partial class AqSurveyManagementService
         Guid formId, AqWorkspaceSurveyReceptionRequest request, CancellationToken cancellationToken) =>
         store.WriteAsync(async token =>
         {
-            var owner = await RequireWorkspacePublicationAuthorityAsync(formId, token);
+            var owner = await RequireWorkspacePublicationAuthorityAsync(formId, token, allowOwnAuthor: true);
             if (!owner.IsSuccess)
                 return Failure<AqWorkspaceSurveyPublication>(owner.ErrorDetail!);
             var requestedChanges = (request.ReceptionOpen.HasValue ? 1 : 0) + (request.Window is not null ? 1 : 0) +
@@ -156,7 +158,7 @@ public sealed partial class AqSurveyManagementService
         Guid formId, AqChangeCodeRequest request, CancellationToken cancellationToken) =>
         store.WriteAsync(async token =>
         {
-            var owner = await RequireWorkspacePublicationAuthorityAsync(formId, token);
+            var owner = await RequireWorkspacePublicationAuthorityAsync(formId, token, allowOwnAuthor: true);
             if (!owner.IsSuccess)
                 return Failure<AqChangedCode>(owner.ErrorDetail!);
 
@@ -181,7 +183,7 @@ public sealed partial class AqSurveyManagementService
         Func<AqPresentationQrEntry, Result<AqQrArtifact<T>>> generate, CancellationToken cancellationToken) =>
         store.WriteAsync(async token =>
         {
-            var owner = await RequireWorkspacePublicationAuthorityAsync(formId, token);
+            var owner = await RequireWorkspacePublicationAuthorityAsync(formId, token, allowOwnAuthor: true);
             if (!owner.IsSuccess)
                 return Failure<T>(owner.ErrorDetail!);
 
@@ -213,15 +215,21 @@ public sealed partial class AqSurveyManagementService
         store.FindAsync<WorkspaceSurveyPublication>(item => item.FormDefinitionId == formId, token);
 
     private async Task<Result<(Workspace Workspace, FormDefinition Form)>> RequireWorkspacePublicationAuthorityAsync(
-        Guid formId, CancellationToken token)
+        Guid formId, CancellationToken token, bool allowOwnAuthor = false)
     {
-        var result = await RequireFormAsync(formId, token);
+        var result = await RequireFormAsync(formId, token, allowOwnAuthor: allowOwnAuthor);
         if (!result.IsSuccess)
             return Failure<(Workspace, FormDefinition)>(result.ErrorDetail!);
 
         var form = result.Value!;
-        if (form.WorkspaceId is not { } workspaceId || form.Status == FormStatus.Archived ||
-            !await HasAsync(currentUser.UserId!.Value, workspaceId, Manage, token))
+        if (form.WorkspaceId is not { } workspaceId || form.Status == FormStatus.Archived)
+            return NotFound<(Workspace, FormDefinition)>();
+
+        var actor = currentUser.UserId!.Value;
+        var managed = await HasAsync(actor, workspaceId, Manage, token) &&
+            await forms.CanCreateForm(actor, form.WorkspaceId, form.GroupId, form.ProjectId, token) &&
+            await HasAsync(actor, workspaceId, EditQuestions, token);
+        if (!managed && (!allowOwnAuthor || !await HasOwnFormAuthoringAsync(actor, form, token)))
         {
             return NotFound<(Workspace, FormDefinition)>();
         }

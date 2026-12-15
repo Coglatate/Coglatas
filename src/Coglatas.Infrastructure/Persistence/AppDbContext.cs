@@ -50,6 +50,7 @@ public sealed class AppDbContext(
     public DbSet<User> Users => Set<User>();
     public DbSet<Session> Sessions => Set<Session>();
     public DbSet<Invite> Invites => Set<Invite>();
+    public DbSet<SharedRegistrationLink> SharedRegistrationLinks => Set<SharedRegistrationLink>();
     public DbSet<Workspace> Workspaces => Set<Workspace>();
     public DbSet<IdempotencyRecord> IdempotencyRecords => Set<IdempotencyRecord>();
     public DbSet<WorkspaceMember> WorkspaceMembers => Set<WorkspaceMember>();

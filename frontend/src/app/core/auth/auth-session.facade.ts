@@ -236,6 +236,40 @@ export class AuthSessionFacade {
       );
     });
   }
+  /** Anonymous-only credential exchange. No automatic replay after an uncertain response. */
+  registerBySharedLink(model: { token: string; displayName: string; email: string; password: string; tenantId?: string },
+    isCurrent: () => boolean): Observable<AuthSessionSnapshot | null> {
+    return defer(() => {
+      const http = this.createBackendHttpClient();
+      if (!http || this.sessionState().isAuthenticated || !isCurrent()) return of(null);
+      this.invalidateSessionReads();
+      const boundary = this.sessionBoundary;
+      const snapshot = this.sessionState();
+      const current = () => boundary === this.sessionBoundary && snapshot === this.sessionState() &&
+        !snapshot.isAuthenticated && isCurrent();
+
+      return this.csrfTokens.ensureToken(this.csrfCacheKey()).pipe(
+        switchMap((csrfToken) => current()
+          ? http.post<LoginResponseDto>('/api/auth/register-by-shared-link', model, {
+              withCredentials: true,
+              headers: { [csrfToken.headerName]: csrfToken.token }
+            })
+          : of(null)),
+        switchMap(response => {
+          if (!response || !current()) return of(null);
+          const userId = mapCurrentUserResponse(response).userId;
+          // Rehydrate from the newly established cookie, not only the POST response.
+          this.clearSessionState('anonymous');
+          return this.bootstrap().pipe(map(result => isCurrent() && result.isAuthenticated &&
+            result.currentUser?.userId === userId && result.currentUser.workspaces.length > 0 &&
+            result.currentTenant?.isAvailable === true && !result.currentTenant.isPlatformScope &&
+            (!model.tenantId || result.currentTenant.tenantId === model.tenantId)
+              ? result : null));
+        })
+      );
+    });
+  }
+
   refreshCurrentUser(): Observable<AuthSessionSnapshot | null> {
     const http = this.createBackendHttpClient();
     if (!http) {
@@ -321,6 +355,19 @@ export class AuthSessionFacade {
       );
     });
   }
+  /**
+   * Capture a non-secret, conservative client request boundary. A same-user
+   * login, logout or any replacement session/tenant snapshot invalidates it.
+   * The server still owns actual session and membership authority.
+   */
+  captureCurrentRequestGuard(): () => boolean {
+    const boundary = this.sessionBoundary;
+    const snapshot = this.sessionState();
+    return () => boundary === this.sessionBoundary && snapshot === this.sessionState() &&
+      snapshot.isAuthenticated && snapshot.currentTenant?.isAvailable === true &&
+      !snapshot.currentTenant.isPlatformScope;
+  }
+
   csrfCacheKey(): string {
     const tenant = this.sessionState().currentTenant;
     return tenant?.tenantId ?? tenant?.tenantSlug ?? 'tenant-unresolved';

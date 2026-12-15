@@ -30,6 +30,7 @@ keys=(
   security_image
   functional
   aq_browser
+  shared_registration_browser
 )
 
 write_output() {
@@ -98,6 +99,7 @@ security_image=false
 frontend_features=()
 functional=false
 aq_browser=false
+shared_registration_browser=false
 functional_reason="validated-documentation-only"
 
 # Only positively identified documentation is exempt from real-stack coverage.
@@ -111,6 +113,12 @@ while IFS= read -r -d '' functional_path; do
     docs/*.md|docs/*.rst|docs/*.txt|README.md|README.dev-env.md|README.dev-docker.md|CONTRIBUTING.md|COPYRIGHT.md|THIRD_PARTY_NOTICES.md|AGENTS.md|LICENSE|LICENSE.md|LICENSE.txt)
       ;;
     *) functional=true ;;
+  esac
+  # Shared registration and the dependencies that can invalidate its real browser journey.
+  case "$functional_path" in
+    .github/workflows/ci.yml|tests/ui/*shared-registration*|tests/ui/mbj02-invite-acceptance.mjs|infra/compose/test/shared-registration-browser.yml|infra/compose/test/real-backend-smoke.yml|scripts/ci/functional-compose-harness.sh|scripts/ci/package-pr-functional-runtime.sh|scripts/ci/restore-main-build-artifacts.sh|scripts/ci/route-main-ci-changes.sh|scripts/ci/test-route-main-ci-changes.sh|governance/required-checks.json) shared_registration_browser=true ;;
+    src/Coglatas.Application/Auth/*|src/Coglatas.Application/Tenancy/*|src/Coglatas.Application/Common/*|src/Coglatas.Application/MembershipAdmission/*|src/Coglatas.Domain/Entities/SharedRegistrationLink.cs|src/Coglatas.Domain/Entities/IdentityEntities.cs|src/Coglatas.Infrastructure/Persistence/SharedRegistrationLinkRepository.cs|src/Coglatas.Infrastructure/Persistence/Configurations/SharedRegistrationLinkConfiguration.cs|src/Coglatas.Infrastructure/Persistence/Migrations/*|src/Coglatas.Infrastructure/Persistence/AppDbContext.cs|src/Coglatas.Infrastructure/DependencyInjection.cs) shared_registration_browser=true ;;
+    src/Coglatas.Web/Controllers/SharedRegistrationController.cs|src/Coglatas.Web/Controllers/AuthController.cs|src/Coglatas.Web/Models/SharedRegistrationShareArtifact.cs|src/Coglatas.Web/Configuration/*|src/Coglatas.Web/Security/*|src/Coglatas.Web/Middleware/*|src/Coglatas.Web/Services/HttpTenantResolver.cs|src/Coglatas.Web/Program.cs|frontend/src/main.ts|frontend/src/app/app.routes.ts|frontend/src/app/core/*|frontend/src/app/features/auth/*|frontend/src/app/features/workspaces/shared-registration-links/*|frontend/src/app/features/workspaces/workspace-members-page/*|frontend/src/app/features/workspaces/member-management.facade.ts|frontend/src/app/shared/*|package*.json|frontend/package*.json|global.json|Directory.Build.*|Directory.Packages.*) shared_registration_browser=true ;;
   esac
   # Preserve the AQ suite owners and include shared runtime contracts that can
   # invalidate browser evidence without editing an AQ feature file.
@@ -132,8 +140,12 @@ if [[ "$functional" == "true" ]]; then
   if [[ "${base_ref#refs/heads/}" == integration/aq-forms-expansion || "${head_ref#refs/heads/}" == integration/aq-forms-expansion ]]; then
     aq_browser=true
   fi
+  if [[ "${base_ref#refs/heads/}" == integration/member-onboarding || "${head_ref#refs/heads/}" == integration/member-onboarding ]]; then
+    shared_registration_browser=true
+  fi
 else
   aq_browser=false
+  shared_registration_browser=false
 fi
 
 add_unique() {
@@ -784,6 +796,7 @@ if [[ -n "$summary_file" ]]; then
     echo "- backend: $backend"
     echo "- Functional: $functional ($functional_reason)"
     echo "- AQ browser regression: $aq_browser"
+    echo "- Shared registration browser regression: $shared_registration_browser"
     echo "  - EF migration/model validation: $backend_ef"
     echo "  - main tests: $backend_tests ($backend_test_scope${backend_test_filter:+: $backend_test_filter})"
     echo "  - TASK-V1-PR07-B: $backend_pr07b"
