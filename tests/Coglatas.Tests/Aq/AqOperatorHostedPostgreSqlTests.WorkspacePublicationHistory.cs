@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using Coglatas.Application.Forms.SurveyManagement;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
@@ -127,6 +128,17 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 Assert.Equal(["link-issued", "version-activated"], changes.Select(item => item.GetProperty("kind").GetString()));
                 Assert.Equal(version.Id, changes[1].GetProperty("questionVersionId").GetGuid());
                 Assert.Equal(1, changes[1].GetProperty("questionVersionNo").GetInt64());
+                Assert.Equal(2, changes.Length);
+                var activation = Assert.IsType<AqWorkspaceSurveyPublicationHistoryItem>(
+                    changes[1].Deserialize<AqWorkspaceSurveyPublicationHistoryItem>(JsonSerializerOptions.Web));
+                var persistedActivation = await db.AuditLogs.AsNoTracking().SingleAsync(row =>
+                    row.TenantId == host.Tenant.Id && row.Action == "aq.workspace-survey.publish");
+                Assert.Equal(persistedActivation.Id, activation.Id);
+                Assert.Equal(persistedActivation.CreatedAt, activation.RecordedAtUtc);
+                Assert.Equal("version-activated", activation.Kind);
+                Assert.Equal(published.GetProperty("versionNo").GetInt64(), activation.PublicationRevision);
+                Assert.Equal(version.Id, activation.QuestionVersionId);
+                Assert.Equal(1, activation.QuestionVersionNo);
                 Assert.DoesNotContain(issued.GetProperty("entryRef").GetString()!, older.GetRawText());
                 using var mismatched = await host.Client.GetAsync(
                     $"/api/v1/core/forms/{otherForm.Id:D}/workspace-publication/history?cursor={cursor}");
@@ -145,6 +157,10 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 var item = Assert.Single((await GetAsync(host.Client, catalogueRoute)).GetProperty("items").EnumerateArray());
                 Assert.Equal("notStarted", item.GetProperty("workspacePublicationState").GetString());
                 Assert.False(item.GetProperty("canReadWorkspaceResponses").GetBoolean());
+                var scheduledSurvey = Assert.IsType<AqFormSummary>(item.Deserialize<AqFormSummary>(JsonSerializerOptions.Web));
+                Assert.Equal(form.Id, scheduledSurvey.Id);
+                Assert.Equal("notStarted", scheduledSurvey.WorkspacePublicationState);
+                Assert.False(scheduledSurvey.CanReadWorkspaceResponses);
                 Grant("feedback.read.managed");
                 await db.SaveChangesAsync();
                 var authorized = Assert.Single((await GetAsync(host.Client, catalogueRoute)).GetProperty("items").EnumerateArray());

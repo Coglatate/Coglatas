@@ -59,7 +59,7 @@ public sealed class WorkspaceSurveyExportRuntime(FeedbackCsvService exports, IFe
         Add(services, storageRoot);
     }
 
-    internal static void Add(IServiceCollection services, string storageRoot)
+    private static void Add(IServiceCollection services, string storageRoot)
     {
         FeedbackExportRequestHosting.Add(services, storageRoot);
         services.AddScoped<IFeedbackExportEnrollment, EfFeedbackExportEnrollment>();

@@ -242,6 +242,32 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 var detailAnswer = Assert.Single(visibleDetail.GetProperty("answers").EnumerateArray());
                 Assert.Equal("Second question", detailAnswer.GetProperty("label").GetString());
                 Assert.Equal("Synthetic response", detailAnswer.GetProperty("value").GetString());
+                var typedDetail = Assert.IsType<AqWorkspaceResponseDetail>(
+                    visibleDetail.Deserialize<AqWorkspaceResponseDetail>(JsonSerializerOptions.Web));
+                var expectedVersionNo = publication.GetProperty("versionNo").GetInt32();
+                Assert.Equal(persistedResponse.Id, typedDetail.Id);
+                Assert.Equal(persistedResponse.SubmittedAtUtc, typedDetail.SubmittedAt);
+                Assert.Equal(versionId, typedDetail.VersionId);
+                Assert.Equal(expectedVersionNo, typedDetail.VersionNo);
+                Assert.Equal("submitted", typedDetail.Status);
+                var typedAnswer = Assert.Single(typedDetail.Answers);
+                Assert.Equal("Second question", typedAnswer.Label);
+                Assert.Equal("Synthetic response", typedAnswer.Value?.GetString());
+
+                var catalogueJson = await GetAsync(host.Client, responseCatalogue);
+                Assert.False(catalogueJson.TryGetProperty("nextCursor", out _));
+                var catalogue = Assert.IsType<AqWorkspaceResponseCatalogue>(
+                    catalogueJson.Deserialize<AqWorkspaceResponseCatalogue>(JsonSerializerOptions.Web));
+                Assert.Equal(1, catalogue.Total);
+                Assert.Equal(1, catalogue.MatchingTotal);
+                Assert.Null(catalogue.NextCursor);
+                var catalogueItem = Assert.Single(catalogue.Items);
+                Assert.Equal(persistedResponse.Id, catalogueItem.Id);
+                Assert.Equal(persistedResponse.SubmittedAtUtc, catalogueItem.SubmittedAt);
+                Assert.Equal(versionId, catalogueItem.VersionId);
+                Assert.Equal(expectedVersionNo, catalogueItem.VersionNo);
+                Assert.Equal("submitted", catalogueItem.Status);
+
                 Assert.Equal(1, (await GetAsync(host.Client, responseCatalogue + "?search=SYNTHETIC"))
                     .GetProperty("matchingTotal").GetInt64());
                 Assert.Equal(0, (await GetAsync(host.Client, responseCatalogue + "?search=%25"))

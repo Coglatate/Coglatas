@@ -278,7 +278,7 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             await AssertEventReportCountAsync("1");
             await using (var controls = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database))
             {
-                var settings = await controls.Set<EventFeedbackSettings>().SingleAsync(row => row.EventId == activity.Id);
+                var settings = await controls.Set<EventFeedbackSettings>().SingleAsync(setting => setting.EventId == activity.Id);
                 settings.SetResultsStop(settings.VersionNo, true);
                 await controls.SaveChangesAsync();
                 await AssertEventReportCountAsync("0");
@@ -372,7 +372,8 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             {
                 var entries = history.RootElement.GetProperty("data").GetProperty("items").EnumerateArray()
                     .Where(item => item.GetProperty("kind").GetString()!.StartsWith("feedback-", StringComparison.Ordinal)).ToArray();
-                Assert.Equal(new[] { "feedback-report-disposed", "feedback-report-opened", "feedback-submission-voided", "feedback-visibility-changed" },
+                string[] expectedModerationHistoryKinds = ["feedback-report-disposed", "feedback-report-opened", "feedback-submission-voided", "feedback-visibility-changed"];
+                Assert.Equal(expectedModerationHistoryKinds,
                     entries.Select(item => item.GetProperty("kind").GetString()).Order(StringComparer.Ordinal));
                 Assert.All(entries, item =>
                 {

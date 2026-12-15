@@ -261,24 +261,21 @@ public sealed partial class AqSurveyManagementService
             var title = request.Title.Trim();
             var description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim();
             var previousMessage = form.WorkspaceConfirmationMessage;
-            if (request.Confirmation is { } confirmation)
+            if (request.Confirmation is not null || request.ContentSettings is not null)
             {
+                var patch = new WorkspaceSurveyContentPatch(
+                    expectedVersion,
+                    request.Confirmation is { } confirmation ? new(confirmation.Message) : null,
+                    request.ContentSettings is { } settings ? new(settings.Settings) : null);
                 try
                 {
-                    form.SetWorkspaceConfirmationMessage(expectedVersion, confirmation.Message);
+                    form.UpdateWorkspaceSurveyContent(patch);
                 }
-                catch (ArgumentException)
+                catch (ArgumentException exception) when (exception.ParamName == nameof(WorkspaceSurveyContentPatch.Confirmation))
                 {
                     return Invalid<AqFormSummary>("The confirmation message must be plain text of at most 1000 characters.");
                 }
-            }
-            if (request.ContentSettings is { } contentChange)
-            {
-                try
-                {
-                    form.SetWorkspaceContentSettings(expectedVersion, contentChange.Settings);
-                }
-                catch (ArgumentException)
+                catch (ArgumentException exception) when (exception.ParamName == nameof(WorkspaceSurveyContentPatch.Localization))
                 {
                     return Invalid<AqFormSummary>("Choose Japanese or English, with translations of at most 4000 characters.");
                 }
@@ -586,7 +583,7 @@ public sealed partial class AqSurveyManagementService
         var settings = await store.FindAsync<EventFeedbackSettings>(x => x.EventId == scoped.Value.Campaign.EventId, cancellationToken);
         var rows = await store.PageAsync<SurveyTarget>(x => x.CampaignId == campaignId, after, pageSize + 1, cancellationToken);
         var publishedIds = rows.Take(pageSize).Select(x => x.PublishedSchemaId).OfType<Guid>().ToArray();
-        var schemas = await store.PageAsync<PublishedSurveySchema>(x => publishedIds.Contains(x.Id), null, pageSize, cancellationToken);
+        var schemas = await store.PageAsync<PublishedSurveySchema>(x => Enumerable.Contains(publishedIds, x.Id), null, pageSize, cancellationToken);
         var bySchemaId = schemas.ToDictionary(x => x.Id);
         var items = rows.Take(pageSize).Select(item => ToTarget(item,
             item.PublishedSchemaId is { } id ? bySchemaId.GetValueOrDefault(id) : null, settings)).ToArray();
@@ -928,8 +925,8 @@ public sealed partial class AqSurveyManagementService
             return NotFound<FileImageCandidate>();
 
         var current = await RequireFormAsync(formId, cancellationToken);
-        return current.IsSuccess &&
-            current.Value is { Status: not FormStatus.Archived } form && form.WorkspaceId == workspaceId
+        return current is { IsSuccess: true, Value: { Status: not FormStatus.Archived } form } &&
+            form.WorkspaceId == workspaceId
             ? candidate : NotFound<FileImageCandidate>();
     }
 

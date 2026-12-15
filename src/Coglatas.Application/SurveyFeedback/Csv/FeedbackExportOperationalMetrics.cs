@@ -98,7 +98,7 @@ public sealed class FeedbackExportOperationalMetrics : IDisposable
         if (result.CompletedPages is < 0 or > 100 || result.ObservedScopes < 0 ||
             result.ObservedScopes > result.CompletedPages * 100 ||
             result.UnavailableScopes < 0 || result.UnavailableScopes > result.ObservedScopes ||
-            (result.AuthorityUnavailable && result.SweepCompleted))
+            result is { AuthorityUnavailable: true, SweepCompleted: true })
             throw new ArgumentException("The maintenance cycle observation is invalid.");
 
         Add(_maintenanceCycles, 1, result.AuthorityUnavailable ? "authority_unavailable" :

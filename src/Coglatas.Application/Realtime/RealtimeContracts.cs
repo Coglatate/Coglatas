@@ -33,13 +33,13 @@ public static class RealtimeEventCatalog
     };
 
     public static bool IsWorkspaceDraftInvalidation(DurableEventEnvelope envelope) =>
-        envelope.EventType == WorkspaceDraftInvalidated && envelope.AggregateType == "Form" &&
-        envelope.AggregateVersion is null && envelope.Actor == RealtimeActor.System() &&
+        envelope is { EventType: WorkspaceDraftInvalidated, AggregateType: "Form", AggregateVersion: null } &&
+        envelope.Actor == RealtimeActor.System() &&
         envelope.CorrelationId is null && envelope.CausationId is null &&
         envelope.Payload.ValueKind == JsonValueKind.Object && !envelope.Payload.EnumerateObject().Any();
 
     public static bool IsSurveyCatalogueInvalidation(DurableEventEnvelope envelope) =>
-        envelope.EventType == SurveyCatalogueInvalidated && envelope.AggregateType == "Workspace" &&
+        envelope is { EventType: SurveyCatalogueInvalidated, AggregateType: "Workspace" } &&
         envelope.AggregateId != Guid.Empty && envelope.AggregateVersion is null && envelope.Actor == RealtimeActor.System() &&
         envelope.CorrelationId is null && envelope.CausationId is null &&
         envelope.Payload.ValueKind == JsonValueKind.Object && !envelope.Payload.EnumerateObject().Any();

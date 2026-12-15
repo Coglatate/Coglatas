@@ -23,5 +23,14 @@ public sealed record WorkspaceSurveyContentSettings(string DefaultLanguage, stri
     }
 }
 
+public sealed record WorkspaceSurveyContentPatch(
+    long ExpectedVersionNo,
+    WorkspaceSurveyContentPatch.ConfirmationChange? Confirmation,
+    WorkspaceSurveyContentPatch.LocalizationChange? Localization)
+{
+    public sealed record ConfirmationChange(string? Message);
+    public sealed record LocalizationChange(WorkspaceSurveyContentSettings? Settings);
+}
+
 public sealed record WorkspaceSurveyLocalizedContent(
     string DefaultLanguage, string? DefaultInstructions, string? InstructionsJa, string? InstructionsEn);
