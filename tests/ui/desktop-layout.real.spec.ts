@@ -62,7 +62,7 @@ async function open(page: Page, path: string, ready: string) {
 
 async function sample(
   page: Page, info: TestInfo, name: string, contentSelector: string,
-  options: { fullWidth?: boolean; command?: string; dialog?: boolean } = {},
+  options: { fullWidth?: boolean; command?: string; dialog?: boolean; editorPanels?: boolean } = {},
 ) {
   const result = await page.evaluate(({ shell, main, contentSelector, command, dialog }) => {
     function box(selector: string) {
@@ -131,6 +131,15 @@ async function sample(
     const command = page.locator(options.command);
     if (result.viewport.width < 1024) await command.scrollIntoViewIfNeeded();
     await expect.soft(command, name + ' command reachable in the viewport').toBeInViewport({ ratio: 0.95 });
+  }
+  if (options.editorPanels && result.viewport.width >= 1366) {
+    const { outline, canvas, inspector } = result.panels;
+    expect(outline && canvas && inspector, 'visible desktop editor panes').toBeTruthy();
+    if (outline && canvas && inspector) {
+      expect.soft(outline.x + outline.width, 'outline precedes canvas').toBeLessThanOrEqual(canvas.x + 1);
+      expect.soft(canvas.x + canvas.width, 'canvas precedes inspector').toBeLessThanOrEqual(inspector.x + 1);
+      expect.soft(canvas.width, 'canvas is the widest editor pane').toBeGreaterThan(Math.max(outline.width, inspector.width));
+    }
   }
   if (options.dialog) expect(result.panels.dialog, name).not.toBeNull();
   if (result.panels.dialog) {
@@ -205,7 +214,11 @@ for (const [width, height] of viewports) {
           await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
           await expect(page.locator(editor)).toHaveAttribute('lang', new RegExp('^' + locale));
           await expect(page.locator(save)).toBeVisible();
-          await sample(page, info, role + '-questions', editor, { fullWidth: true, command: save });
+          await sample(page, info, role + '-questions', editor, {
+            fullWidth: true,
+            command: save,
+            editorPanels: role === 'workspaceAdmin',
+          });
 
           if (role === 'workspaceAdmin') {
             await open(page, editPath + '?view=publication', 'app-aq-workspace-publication');

@@ -3,7 +3,7 @@
   min-inline-size: 0;
 }
 
-.aq-authoring-layout:not([hidden]) {
+.aq-authoring-layout:where(:not([hidden])) {
   display: grid;
   gap: 1rem;
   min-inline-size: 0;
