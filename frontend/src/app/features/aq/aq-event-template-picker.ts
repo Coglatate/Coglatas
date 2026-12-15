@@ -9,6 +9,7 @@ import { AqApi, aqSegment, Page, SurveyField } from './aq-api';
 
 type Scope = 'personal' | 'workspace' | 'tenant';
 type Library = Scope | 'all';
+const allLibraries: readonly Library[] = ['all', 'personal', 'workspace', 'tenant'];
 interface Template { id: string; title: string; scope: Scope }
 interface Version { id: string; title: string; versionNo: number }
 interface Preview extends Version { fields: SurveyField[] }
@@ -65,10 +66,9 @@ const labels = {
   template: `
     <label>{{ text().library }}
       <select [disabled]="disabled()" (change)="selectLibrary($any($event.target).value)">
-        <option value="all" [selected]="library() === 'all'">{{ text().all }}</option>
-        @for (scope of scopes; track scope) {
+        @for (scope of libraries(); track scope) {
           <option [value]="scope" [disabled]="!scopeIds()[scope]" [selected]="library() === scope">
-            {{ text().scopes[scope] }}
+            {{ scope === 'all' ? text().all : text().scopes[scope] }}
           </option>
         }
       </select>
@@ -126,13 +126,13 @@ const labels = {
 export class AqEventTemplatePicker {
   readonly workspaceId = input.required<string>();
   readonly disabled = input(false);
+  readonly libraries = input<readonly Library[]>(allLibraries);
   readonly selection = output<AqEventTemplateChoice | null>();
 
   private readonly api = inject(AqApi);
   private readonly destroy = inject(DestroyRef);
   private readonly i18n = inject(I18nService);
   private readonly auth = inject(AuthSessionFacade);
-  protected readonly scopes = ['personal', 'workspace', 'tenant'] as const;
   protected readonly library = signal<Library>('all');
   protected readonly scopeIds = computed(() => {
     const tenant = this.auth.currentTenant();
@@ -176,12 +176,16 @@ export class AqEventTemplatePicker {
     }));
     effect(() => {
       this.scopeIds();
-      untracked(() => this.loadTemplates());
+      const libraries = this.libraries();
+      untracked(() => {
+        if (!libraries.includes(this.library()) && libraries.length) this.library.set(libraries[0]);
+        this.loadTemplates();
+      });
     });
   }
 
   protected selectLibrary(library: Library): void {
-    if (!this.scopeIds()[library]) return;
+    if (!this.libraries().includes(library) || !this.scopeIds()[library]) return;
     this.library.set(library);
     this.loadTemplates();
   }
@@ -199,7 +203,7 @@ export class AqEventTemplatePicker {
     }
     const scopeType = this.library();
     const scopeId = this.scopeIds()[scopeType];
-    if (!scopeId) return;
+    if (!scopeId || !this.libraries().includes(scopeType)) return;
     const query = this.query();
     this.read(this.api.read<Page<Template>>('survey-templates', {
       scopeType, scopeId,

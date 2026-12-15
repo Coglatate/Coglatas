@@ -10,6 +10,7 @@ import { I18nService } from '../../core/i18n/i18n.service';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
 import { WorkspaceSelectionFacade } from '../../core/workspace/workspace-selection.facade';
 import { AqApi, Page, aqSegment } from './aq-api';
+import { AqDefaultTemplateSettings } from './aq-default-template-settings';
 import { AqPersonalTemplateHistory } from './aq-personal-template-history';
 import { AqSurveyCopyPicker, type SurveyCopySource } from './aq-survey-copy-picker';
 
@@ -31,6 +32,7 @@ const copy = {
     back: 'Forms', heading: 'Personal templates', library: 'Browse templates', new: 'New personal template',
     scope: 'Template scope', scopes: { personal: 'Personal', workspace: 'Workspace', tenant: 'Tenant' },
     scopeHeading: { workspace: 'Workspace templates', tenant: 'Tenant templates' },
+    defaultSettings: 'Default survey template settings',
     newScoped: 'New template', sharedEmpty: 'This template library is empty.',
     readOnly: 'You can view templates and version history here.',
     history: 'Version history', current: 'Current', historyFailed: 'Version history could not be loaded.',
@@ -57,6 +59,7 @@ const copy = {
     back: 'フォーム', heading: '個人テンプレート', library: 'テンプレートを見る', new: '個人テンプレートを作成',
     scope: 'テンプレートの範囲', scopes: { personal: '個人', workspace: 'ワークスペース', tenant: 'テナント' },
     scopeHeading: { workspace: 'ワークスペースのテンプレート', tenant: 'テナントのテンプレート' },
+    defaultSettings: '既定のアンケートテンプレート設定',
     newScoped: 'テンプレートを作成', sharedEmpty: 'この範囲にはテンプレートがありません。',
     readOnly: 'テンプレートと公開履歴を確認できます。',
     history: '公開履歴', current: '現在の版', historyFailed: '公開履歴を読み込めませんでした。',
@@ -82,7 +85,8 @@ const copy = {
 } as const;
 
 @Component({
-  imports: [RouterLink, LucideArrowLeft, LucideLibraryBig, LucidePlus, AqSurveyCopyPicker, AqPersonalTemplateHistory],
+  imports: [RouterLink, LucideArrowLeft, LucideLibraryBig, LucidePlus, AqDefaultTemplateSettings,
+    AqSurveyCopyPicker, AqPersonalTemplateHistory],
   templateUrl: './aq-personal-templates.html',
   styleUrl: './aq-personal-templates.css',
 })
@@ -112,6 +116,7 @@ export class AqPersonalTemplates {
   }, { equal: (a, b) => a?.key === b?.key });
 
   protected readonly libraryScope = signal<TemplateScope>('personal');
+  protected readonly settingsOpen = signal(false);
   protected readonly libraryScopes: readonly TemplateScope[] = ['personal', 'workspace', 'tenant'];
   private readonly access = signal<TemplateAccess | null>(null);
   protected readonly canManage = computed(() => {
@@ -160,6 +165,7 @@ export class AqPersonalTemplates {
       this.sourceGeneration++;
       this.confirmedScope.set(null);
       this.access.set(null);
+      this.settingsOpen.set(false);
       this.returnFocus = undefined;
       this.page.set(null);
       this.templateSearch.set('');
@@ -179,6 +185,7 @@ export class AqPersonalTemplates {
   protected chooseScope(kind: TemplateScope): void {
     if (!this.scope() || this.saving() || kind === this.libraryScope()) return;
     this.libraryScope.set(kind);
+    this.settingsOpen.set(false);
     this.historyId.set(null);
     this.cancel();
     this.notice.set(null);

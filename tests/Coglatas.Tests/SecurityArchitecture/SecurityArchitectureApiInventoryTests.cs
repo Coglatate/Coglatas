@@ -17,7 +17,7 @@ public sealed class SecurityArchitectureApiInventoryTests
     [
         (typeof(AqRosterImportController), 2),
         (typeof(AqSurveyEntryCodesController), 14),
-        (typeof(AqSurveyManagementController), 93),
+        (typeof(AqSurveyManagementController), 95),
         (typeof(AqWorkspaceEditorPresenceController), 2),
         (typeof(FeedbackCsvController), 12),
         (typeof(FeedbackInvitationsController), 8),
@@ -193,6 +193,17 @@ public sealed class SecurityArchitectureApiInventoryTests
                     Assert.True(row.GetProperty("authorizationRequired").GetBoolean());
                     Assert.True(row.GetProperty("authenticatedUserRequired").GetBoolean());
                 });
+            }
+            foreach (var method in new[] { "GET", "PUT" })
+            {
+                var policy = Assert.Single(protectedHttp, row =>
+                    row.GetProperty("normalizedPath").GetString() ==
+                        "/api/v1/core/forms/survey-template-defaults/{scopeType}/{scopeId}" &&
+                    row.GetProperty("method").GetString() == method);
+                Assert.Equal(typeof(AqSurveyManagementController).FullName, policy.GetProperty("controller").GetString());
+                Assert.False(policy.GetProperty("allowAnonymous").GetBoolean());
+                Assert.True(policy.GetProperty("authenticatedUserRequired").GetBoolean());
+                Assert.Equal("ENDPOINT", policy.GetProperty("policySource").GetString());
             }
             foreach (var suffix in new[] { "qr-share", "qr-export/selected" })
             {

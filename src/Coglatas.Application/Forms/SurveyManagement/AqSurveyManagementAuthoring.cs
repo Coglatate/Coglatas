@@ -29,15 +29,18 @@ public sealed partial class AqSurveyManagementService
         if (!await CanOpenWorkspaceCatalogueAsync(actor, workspaceId, token))
         {
             var onlyOwnAuthoring = !templateManagement && await HasOwnWorkspaceAuthoringAsync(actor, workspaceId, token);
-            return Success(new AqWorkspaceSurveyAccess(onlyOwnAuthoring, OnlyOwnAuthoring: onlyOwnAuthoring));
+            return Success(await WithDefaultTemplateAccessAsync(
+                new AqWorkspaceSurveyAccess(onlyOwnAuthoring, OnlyOwnAuthoring: onlyOwnAuthoring), workspaceId, token));
         }
 
         if (!templateManagement)
-            return Success(new AqWorkspaceSurveyAccess(true));
+            return Success(await WithDefaultTemplateAccessAsync(new AqWorkspaceSurveyAccess(true), workspaceId, token));
 
         var canManageWorkspaceTemplates = await AuthorizeTemplateScopeAsync(new("workspace", workspaceId), write: true, token);
         var canManageTenantTemplates = await AuthorizeTemplateScopeAsync(new("tenant", currentTenant.TenantId), write: true, token);
-        return Success(new AqWorkspaceSurveyAccess(true, canManageWorkspaceTemplates.IsSuccess, canManageTenantTemplates.IsSuccess));
+        return Success(await WithDefaultTemplateAccessAsync(
+            new AqWorkspaceSurveyAccess(true, canManageWorkspaceTemplates.IsSuccess, canManageTenantTemplates.IsSuccess),
+            workspaceId, token));
     }
 
     private async Task<bool> CanOpenWorkspaceCatalogueAsync(Guid actor, Guid workspaceId, CancellationToken token) =>
@@ -339,20 +342,34 @@ public sealed partial class AqSurveyManagementService
                 && await HasAsync(actor, parent.Value, EditQuestions, token);
             if (!fullCreation)
             {
-                // The dedicated capability is not a general form/scope creation
-                // grant. This slice admits only a new blank Workspace Survey.
+                // Own authoring admits only a new Workspace Survey. Any template is server-selected.
                 if (workspaceId is not { } ownWorkspace || groupId is not null || projectId is not null ||
                     request.CopyFrom is not null || request.Template is not null ||
-                    request.StandardTemplateVersion is not null ||
+                    request.StandardTemplateVersion is not null || request.SkipDefaultTemplate ||
                     !await HasOwnWorkspaceAuthoringAsync(actor, ownWorkspace, token))
                     return NotFound<AqFormCreated>();
             }
             if (request.Description is { Length: > 4000 })
                 return Invalid<AqFormCreated>("The survey description must be at most 4000 characters.");
+            var hasExplicitSource = request.CopyFrom is not null || request.Template is not null ||
+                request.StandardTemplateVersion is not null;
+            if (request.CreationIntentId == Guid.Empty ||
+                (hasExplicitSource && (request.CreationIntentId is not null || request.SkipDefaultTemplate)))
+                return Invalid<AqFormCreated>("Use one Survey creation option and its applicable intent.");
+
+            string? requestDigest = null;
+            if (request.CreationIntentId is { } intent)
+            {
+                requestDigest = SurveyCreationRequestDigest(request);
+                if (await ReplaySurveyCreationAsync(actor, intent, requestDigest, token) is { } replay)
+                    return replay;
+            }
             var description = request.Description;
             IReadOnlyList<SurveyField>? draftFields = null;
             SurveyTemplateVersion? templateVersion = null;
+            Guid? templateIntentId = null;
             var createdAction = "aq.form.create";
+
             if (request.Template is { } selected)
             {
                 if (request.CopyFrom is not null || request.StandardTemplateVersion is not null)
@@ -361,8 +378,12 @@ public sealed partial class AqSurveyManagementService
                 if (!version.IsSuccess)
                     return Failure<AqFormCreated>(version.ErrorDetail!);
                 templateVersion = version.Value!;
+                templateIntentId = selected.IntentId;
                 var prior = await store.FindAsync<SurveyTemplateInstantiation>(row =>
                     row.ActorId == actor && row.IntentId == selected.IntentId, token);
+                if (await store.FindAsync<SurveyCreationIntent>(row => row.ActorId == actor &&
+                        row.IntentId == selected.IntentId, token) is not null)
+                    return Conflict<AqFormCreated>("The template creation intent was already used.");
                 if (prior is not null)
                 {
                     var existing = await store.FindAsync<FormDefinition>(row => row.Id == prior.FormId &&
@@ -374,6 +395,19 @@ public sealed partial class AqSurveyManagementService
                         : Conflict<AqFormCreated>("The template creation intent was already used.");
                 }
                 draftFields = templateVersion.ReadFields();
+                createdAction = "aq.form.template.instantiate";
+            }
+            var policy = await ResolveDefaultTemplateAsync(parent.Value, token);
+            if (!policy.Available)
+                return DefaultTemplateUnavailable<AqFormCreated>();
+            if (policy.Mode == SurveyDefaultTemplateMode.Required && (hasExplicitSource || request.SkipDefaultTemplate))
+                return Failure<AqFormCreated>(new("DefaultTemplateRequired",
+                    "Create this Survey with the configured required template."));
+            if (!hasExplicitSource && !request.SkipDefaultTemplate && policy.Template is { } provisioned)
+            {
+                templateVersion = provisioned.Version;
+                draftFields = provisioned.Fields;
+                templateIntentId = request.CreationIntentId ?? Guid.NewGuid();
                 createdAction = "aq.form.template.instantiate";
             }
             if (request.StandardTemplateVersion is { } template)
@@ -410,8 +444,10 @@ public sealed partial class AqSurveyManagementService
             var form = FormDefinition.Create(currentTenant.TenantId, actor, workspaceId, groupId, projectId,
                 FormPurpose.Survey, request.Title, description);
             store.Add(form);
-            if (request.Template is { } sourceTemplate && templateVersion is not null)
-                store.Add(SurveyTemplateInstantiation.Record(form, templateVersion, sourceTemplate.IntentId));
+            if (templateVersion is not null && templateIntentId is { } templateIntent)
+                store.Add(SurveyTemplateInstantiation.Record(form, templateVersion, templateIntent));
+            if (request.CreationIntentId is { } creationIntent && requestDigest is not null)
+                store.Add(SurveyCreationIntent.Record(form, creationIntent, requestDigest));
             if (draftFields is not null)
             {
                 var draft = SurveyQuestionDraft.Create(form);
@@ -430,7 +466,12 @@ public sealed partial class AqSurveyManagementService
                 if (workspaceId is { } draftWorkspace)
                     await StageWorkspaceDraftInvalidationAsync(form.Id, draftWorkspace, token);
             }
-            await AuditAsync(actor, createdAction, form.Id, token);
+            await AuditAsync(actor, createdAction, form.Id, token, templateVersion is null ? null
+                : new Dictionary<string, object?>
+                {
+                    ["templateVersionId"] = templateVersion.Id, ["appliedDefault"] = !hasExplicitSource,
+                    ["policyRevision"] = hasExplicitSource ? null : policy.Policy?.Revision
+                });
             return Success(new AqFormCreated(form.Id, "draft", form.VersionNo));
         }, cancellationToken);
 

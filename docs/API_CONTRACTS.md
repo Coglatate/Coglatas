@@ -1467,6 +1467,12 @@ draft-edit authority for each recipient. Editors read the authorized HTTP draft
 again after outstanding operations settle. Reconnect catch-up still reads HTTP
 when an event was missed. Delayed and duplicate events carry no draft snapshot.
 
+## Default Survey templates
+
+`GET` and `PUT /api/v1/core/forms/survey-template-defaults/{scopeType}/{scopeId}` manage the default at the specified `tenant` or `workspace` scope. The policy pins a published template version. A write includes the current `expectedRevision`, the requested `mode`, and the selected `templateId` and `templateVersionId` for `default` or `required`. Workspace `inherit` uses the Tenant setting and `disabled` turns off automatic initialization when the Tenant does not require its own version. Use a fresh read after an edit conflict.
+
+In Survey creation, a Tenant `required` policy takes precedence over the Workspace setting. An authorized full author may choose another approved source or explicitly skip a `default` policy. An Own Workspace author can use the resolved default through regular creation and retains the existing restriction on explicit source IDs. The creation client supplies a stable `creationIntentId` for retries. The resolved version initializes an independent draft through the existing instantiation path and leaves the existing Survey access model in place.
+
 ## Workspace Survey appearance and public lifecycle
 
 Workspace Survey question drafts expose an optional `inheritedTheme` on reads and accept the existing appearance payload on revision-checked draft saves. A null preset resets the selection to Workspace defaults. Built-in presets and custom palettes share the Event survey scalar tokens. Submit appearance and branching updates in separate revision-checked requests. Each update preserves the other saved settings. Workspace question-version publication validates contrast and pins the resolved appearance to that immutable version. The active Workspace survey projects its selected version's pinned appearance. Existing versions with no pin keep the default public rendering. The Workspace contract supports scalar theme tokens.

@@ -36,16 +36,30 @@
         <section class="sources" aria-labelledby="survey-sources">
           <h2 id="survey-sources">{{ copy.source }}</h2>
           <div class="source-options" role="group" [attr.aria-label]="copy.source">
-            <div class="source-card" [class.source-card--selected]="source() === 'blank'">
-              <button type="button" [attr.aria-pressed]="source() === 'blank'" aria-describedby="survey-source-blank-description"
-                      [disabled]="phase === 'saving'" (click)="chooseSource('blank')">
-                <svg lucideFilePlus aria-hidden="true"></svg>
-                <strong>{{ copy.blank }}</strong>
-                @if (source() === 'blank') { <svg class="source-marker" lucideCheck aria-hidden="true"></svg> }
-              </button>
-              <p id="survey-source-blank-description">{{ copy.blankInfo }}</p>
-            </div>
-            @if (!onlyOwnAuthoring()) {
+            @if (hasDefault()) {
+              <div class="source-card" [class.source-card--selected]="source() === 'default'">
+                <button type="button" [attr.aria-pressed]="source() === 'default'"
+                        aria-describedby="survey-source-default-description"
+                        [disabled]="phase === 'saving'" (click)="chooseSource('default')">
+                  <svg lucideFileText aria-hidden="true"></svg>
+                  <strong>{{ copy.schoolDefault }}</strong>
+                  @if (source() === 'default') { <svg class="source-marker" lucideCheck aria-hidden="true"></svg> }
+                </button>
+                <p id="survey-source-default-description">{{ defaultMode() === 'required' ? copy.schoolRequired : copy.schoolDefaultInfo }}</p>
+              </div>
+            }
+            @if (canChooseBlank()) {
+              <div class="source-card" [class.source-card--selected]="source() === 'blank'">
+                <button type="button" [attr.aria-pressed]="source() === 'blank'" aria-describedby="survey-source-blank-description"
+                        [disabled]="phase === 'saving'" (click)="chooseSource('blank')">
+                  <svg lucideFilePlus aria-hidden="true"></svg>
+                  <strong>{{ copy.blank }}</strong>
+                  @if (source() === 'blank') { <svg class="source-marker" lucideCheck aria-hidden="true"></svg> }
+                </button>
+                <p id="survey-source-blank-description">{{ copy.blankInfo }}</p>
+              </div>
+            }
+            @if (canChooseAlternative()) {
               <div class="source-card" [class.source-card--selected]="source() === 'standard'">
                 <button type="button" [attr.aria-pressed]="source() === 'standard'" aria-describedby="survey-source-standard-description"
                         [disabled]="phase === 'saving'" (click)="chooseSource('standard')">
@@ -182,6 +196,7 @@
           <section class="starting-point" [attr.aria-label]="copy.preview" aria-live="polite">
             <h3>{{ copy.preview }}</h3>
             @switch (source()) {
+              @case ('default') { <p>{{ copy.schoolDefault }}</p> }
               @case ('blank') { <p>{{ copy.blank }}</p> }
               @case ('standard') {
                 <p>{{ copy.standard }}</p>
@@ -229,10 +244,16 @@
               }
             }
           </section>
+          @if (defaultPolicyError() ?? (defaultUnavailable() ? 'defaultUnavailable' : null); as warning) {
+            <p role="alert">{{ copy[warning] }}</p>
+            <button class="coglatas-button coglatas-button--secondary" type="button"
+                    (click)="checkAccess()">{{ copy.retry }}</button>
+          }
           @if (saveError()) { <p role="alert">{{ copy.saveError }}</p> }
           @if (phase === 'saving') { <p role="status">{{ copy.saving }}</p> }
           <button class="coglatas-button coglatas-button--primary create-submit" type="submit"
-                  [disabled]="phase === 'saving' || (source() === 'library' && !selectedTemplate()) || (source() === 'copy' && !copySelection())">{{ copy.create }}</button>
+                  [disabled]="phase === 'saving' || defaultUnavailable() || !!defaultPolicyError() ||
+                    (source() === 'library' && !selectedTemplate()) || (source() === 'copy' && !copySelection())">{{ copy.create }}</button>
         </form>
       </div>
     }
