@@ -2,7 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
-import { of, Subject, throwError } from 'rxjs';
+import { of, Subject, throwError, type Observable } from 'rxjs';
 
 import { AuthSessionFacade, DEFAULT_AUTH_SESSION } from '../../core/auth/auth-session.facade';
 import { I18nService } from '../../core/i18n/i18n.service';
@@ -17,7 +17,7 @@ const source = { id: 'source-form', title: 'Source form', state: 'published' };
 const version = { id: 'source-version', versionNo: 2 };
 const field = { fieldKey: 'q-1', label: 'Reviewed source question', type: 'text', required: true };
 
-function backend(path: string, query?: Record<string, string>) {
+function backend(path: string, query?: Record<string, string>): Observable<unknown> {
   switch (path) {
     case 'forms/workspace-access': return of({ canOpenCatalogue: true });
     case 'survey-templates': return of({ items: [existing, { ...existing, id: 'other', scope: 'workspace' }] });
@@ -45,7 +45,9 @@ function render(command = vi.fn(), read = vi.fn(backend)) {
         currentTenant: () => DEFAULT_AUTH_SESSION.currentTenant,
       } },
       { provide: I18nService, useValue: { locale: () => 'en', localeTag: () => 'en' } },
-      { provide: RealtimeFacade, useValue: { authorizationRevision } },
+      { provide: RealtimeFacade, useValue: {
+        authorizationRevision, registerProtectedStateClearer: () => () => {}, registerCatchUp: () => () => {},
+      } },
       { provide: WorkspaceSelectionFacade, useValue: {
         selection: signal({ status: 'selected', workspaceId: 'workspace-a' }), transitionRevision: signal(0),
       } },
@@ -78,6 +80,116 @@ function render(command = vi.fn(), read = vi.fn(backend)) {
 }
 
 describe('AQ personal template management', () => {
+  const defaultsPath = 'forms/survey-template-defaults/';
+  const emptyPin = {
+    templateId: null, templateVersionId: null, templateTitle: null,
+    templateVersionTitle: null, templateVersionNumber: null, available: true,
+  };
+  const tenantVersion = { id: 'tenant-version-2', title: 'Pinned classroom version', versionNo: 2 };
+  const tenantTemplate = { id: 'tenant-template', title: 'Classroom template', scope: 'tenant' };
+  const tenantPin = {
+    templateId: tenantTemplate.id, templateVersionId: tenantVersion.id, templateTitle: tenantTemplate.title,
+    templateVersionTitle: tenantVersion.title, templateVersionNumber: 2, available: true,
+  };
+
+  it('shows inherited Workspace state and saves a chosen published version as the Workspace default', () => {
+    const workspacePath = defaultsPath + 'workspace/workspace-a';
+    const current = { mode: 'inherit', revision: 0, ...emptyPin, effective: { mode: 'default', scope: 'tenant', ...tenantPin } };
+    const saved = { mode: 'default', revision: 1, ...tenantPin, effective: { mode: 'default', scope: 'workspace', ...tenantPin } };
+    const read = vi.fn((path: string, query?: Record<string, string>) => {
+      if (path === 'forms/workspace-access') return of({ canOpenCatalogue: true, canManageWorkspaceTemplates: true });
+      if (path === workspacePath) return of(current);
+      if (path === 'survey-templates' && query?.['scopeType'] === 'tenant') return of({ items: [tenantTemplate] });
+      if (path === 'survey-templates/' + tenantTemplate.id + '/versions') return of({ items: [tenantVersion] });
+      if (path === 'survey-templates/' + tenantTemplate.id + '/versions/' + tenantVersion.id) {
+        return of({ ...tenantVersion, fields: [field] });
+      }
+      return backend(path, query);
+    });
+    const command = vi.fn().mockReturnValue(of(saved));
+    const { button, click, root, fixture } = render(command, read);
+    expect(button('Default survey template settings')).toBeUndefined();
+    click('Workspace');
+    click('Default survey template settings');
+    const section = root.querySelector('app-aq-default-template-settings')!;
+    expect(section.textContent).toContain('Tenant policy');
+    expect(section.textContent).toContain(tenantVersion.title);
+    const select = (index: number, value: string) => {
+      const control = section.querySelectorAll<HTMLSelectElement>('select')[index];
+      control.value = value;
+      control.dispatchEvent(new Event('change'));
+      fixture.detectChanges();
+    };
+    expect(section.querySelector('select')?.value).toBe('inherit');
+    select(0, 'default');
+    expect(button('Save default template').disabled).toBe(true);
+    select(1, 'tenant');
+    select(2, tenantTemplate.id);
+    select(3, tenantVersion.id);
+    expect(section.textContent).toContain(field.label);
+    section.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    fixture.detectChanges();
+    expect(command).toHaveBeenCalledExactlyOnceWith('PUT', workspacePath, {
+      expectedRevision: 0, mode: 'default', templateId: tenantTemplate.id, templateVersionId: tenantVersion.id,
+    });
+    expect(section.textContent).toContain('Default template settings saved.');
+    expect(section.textContent).toContain('Workspace policy');
+  });
+
+  it('shows the Tenant requirement without allowing the Workspace to override it', () => {
+    const command = vi.fn();
+    const read = vi.fn((path: string, query?: Record<string, string>) => {
+      if (path === 'forms/workspace-access') return of({ canOpenCatalogue: true, canManageWorkspaceTemplates: true });
+      if (path === defaultsPath + 'workspace/workspace-a') {
+        return of({ mode: 'disabled', revision: 5, ...emptyPin, effective: { mode: 'required', scope: 'tenant', ...tenantPin } });
+      }
+      return backend(path, query);
+    });
+    const { button, click, root } = render(command, read);
+    click('Workspace');
+    click('Default survey template settings');
+    const section = root.querySelector('app-aq-default-template-settings')!;
+    expect(section.textContent).toContain('Required');
+    expect(section.textContent).toContain('This workspace inherits that requirement');
+    expect(section.querySelector('select')?.disabled).toBe(true);
+    expect(button('Save default template')).toBeUndefined();
+    expect(command).not.toHaveBeenCalled();
+    click('Tenant');
+    expect(button('Default survey template settings')).toBeUndefined();
+    expect(root.querySelector('app-aq-default-template-settings')).toBeNull();
+  });
+
+  it('excludes Inherit for Tenant settings, clears a pin and asks for reload after a conflict', () => {
+    const tenantPath = defaultsPath + 'tenant/' + DEFAULT_AUTH_SESSION.currentTenant?.tenantId;
+    const current = { mode: 'default', revision: 5, ...tenantPin, effective: { mode: 'default', scope: 'tenant', ...tenantPin } };
+    const read = vi.fn((path: string, query?: Record<string, string>) => {
+      if (path === 'forms/workspace-access') return of({ canOpenCatalogue: true, canManageTenantTemplates: true });
+      if (path === tenantPath) return of(current);
+      return backend(path, query);
+    });
+    const command = vi.fn().mockReturnValue(throwError(() => new HttpErrorResponse({ status: 409 })));
+    const { button, click, root, fixture } = render(command, read);
+    click('Tenant');
+    click('Default survey template settings');
+    const section = root.querySelector('app-aq-default-template-settings')!;
+    const mode = section.querySelector('select')!;
+    expect(mode.value).toBe('default');
+    expect(Array.from(mode.options, option => option.value)).toEqual(['disabled', 'default', 'required']);
+    mode.value = 'disabled';
+    mode.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    section.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    fixture.detectChanges();
+    expect(command).toHaveBeenCalledExactlyOnceWith('PUT', tenantPath, {
+      expectedRevision: 5, mode: 'disabled', templateId: null, templateVersionId: null,
+    });
+    expect(section.querySelector('[role="alert"]')?.textContent).toContain('The setting changed');
+    expect(button('Save default template').disabled).toBe(true);
+    click('Reload settings');
+    expect(read).toHaveBeenLastCalledWith(tenantPath);
+    expect(section.querySelector('select')?.value).toBe('default');
+  });
+
   it('uses the current library title search for every page and clears it on authorization change', () => {
     const workshop = { ...existing, title: 'Workshop' };
     const read = vi.fn((path: string, query?: Record<string, string>) => {

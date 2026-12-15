@@ -6489,6 +6489,92 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Coglatas.Domain.Entities.SurveyCreationIntent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ActorId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("FormId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("IntentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("RequestDigest")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("FormId", "TenantId");
+
+                    b.HasIndex("TenantId", "FormId")
+                        .IsUnique();
+
+                    b.HasIndex("TenantId", "ActorId", "IntentId")
+                        .IsUnique();
+
+                    b.ToTable("survey_creation_intents", (string)null);
+                });
+
+            modelBuilder.Entity("Coglatas.Domain.Entities.SurveyDefaultTemplatePolicy", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Mode")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<long>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid?>("TemplateId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("TemplateVersionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("WorkspaceId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("TenantId", "WorkspaceId")
+                        .IsUnique();
+
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("TenantId", "WorkspaceId"), false);
+
+                    b.HasIndex("WorkspaceId", "TenantId");
+
+                    b.HasIndex("TemplateVersionId", "TemplateId", "TenantId");
+
+                    b.ToTable("survey_default_template_policies", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_survey_default_template_policies_mode", "(\"Mode\" IN ('Default', 'Required') AND \"TemplateId\" IS NOT NULL AND \"TemplateVersionId\" IS NOT NULL)\nOR (\"Mode\" = 'Disabled' AND \"TemplateId\" IS NULL AND \"TemplateVersionId\" IS NULL)\nOR (\"Mode\" = 'Inherit' AND \"WorkspaceId\" IS NOT NULL AND \"TemplateId\" IS NULL AND \"TemplateVersionId\" IS NULL)");
+
+                            t.HasCheckConstraint("CK_survey_default_template_policies_revision", " \"Revision\" > 0 ");
+                        });
+                });
+
             modelBuilder.Entity("Coglatas.Domain.Entities.SurveyEventAppearance", b =>
                 {
                     b.Property<Guid>("Id")
@@ -11381,6 +11467,37 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
                         .HasPrincipalKey("Id", "TenantId", "FormDefinitionId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Coglatas.Domain.Entities.SurveyCreationIntent", b =>
+                {
+                    b.HasOne("Coglatas.Domain.Entities.FormDefinition", null)
+                        .WithMany()
+                        .HasForeignKey("FormId", "TenantId")
+                        .HasPrincipalKey("Id", "TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Coglatas.Domain.Entities.SurveyDefaultTemplatePolicy", b =>
+                {
+                    b.HasOne("Coglatas.Domain.Entities.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Coglatas.Domain.Entities.Workspace", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId", "TenantId")
+                        .HasPrincipalKey("Id", "TenantId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Coglatas.Domain.Entities.SurveyTemplateVersion", null)
+                        .WithMany()
+                        .HasForeignKey("TemplateVersionId", "TemplateId", "TenantId")
+                        .HasPrincipalKey("Id", "TemplateId", "TenantId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Coglatas.Domain.Entities.SurveyEventAppearance", b =>

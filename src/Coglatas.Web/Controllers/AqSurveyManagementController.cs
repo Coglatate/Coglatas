@@ -20,7 +20,7 @@ namespace Coglatas.Web.Controllers;
 [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status403Forbidden, "application/json")]
 [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status404NotFound, "application/json")]
 [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status500InternalServerError, "application/json")]
-public sealed class AqSurveyManagementController(AqSurveyManagementService service, AqWorkspaceSurveyResultsService workspaceResults,
+public sealed partial class AqSurveyManagementController(AqSurveyManagementService service, AqWorkspaceSurveyResultsService workspaceResults,
     WorkspaceSurveyExportRuntime? durableExports = null) : ControllerBase
 {
     [HttpPost("events/{eventId:guid}/publish")]
@@ -661,7 +661,8 @@ public sealed class AqSurveyManagementController(AqSurveyManagementService servi
             "AuthenticationRequired" => StatusCodes.Status401Unauthorized,
             "CapabilityDenied" or "RestrictedFieldDenied" => StatusCodes.Status403Forbidden,
             "NotFound" => StatusCodes.Status404NotFound,
-            "RowVersionConflict" or "InvalidStateTransition" or "ConcurrentModification" => StatusCodes.Status409Conflict,
+            "RowVersionConflict" or "InvalidStateTransition" or "ConcurrentModification" or
+                "DefaultTemplateUnavailable" or "DefaultTemplateRequired" => StatusCodes.Status409Conflict,
             _ => StatusCodes.Status400BadRequest
         };
         return StatusCode(status, ApiEnvelope.Error(HttpContext, status,

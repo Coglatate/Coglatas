@@ -26,6 +26,12 @@ interface CatalogueScope {
   readonly authorizationRevision: number;
 }
 
+interface CatalogueCreationAccess {
+  canOpenCatalogue: boolean;
+  onlyOwnAuthoring?: boolean;
+  defaultTemplateMode?: 'disabled' | 'default' | 'required';
+}
+
 interface SurveySummary {
   id: string;
   title: string;
@@ -241,10 +247,10 @@ const copy = {
           [recovery]="draftRecovery()" (recoveryConsumed)="draftRecovery.set(undefined)"
           (closed)="closeEditor()" (published)="publicationCompleted($event)" />
       } @else {
-        @if (view === 'catalogue' && page()) {
+        @if ((view === 'catalogue' && page()) || (createAllowed() && useDedicatedCreation())) {
           <a [routerLink]="[...catalogueLink(), 'new']">{{ labels().newHeading }}</a>
         }
-        @if (page() || createAllowed()) {
+        @if ((page() || createAllowed()) && !useDedicatedCreation()) {
         <form (submit)="create($event)">
           <fieldset class="aq-form-fields aq-grid" [disabled]="busy() || uncertainCreation()">
           <label>{{ labels().title }}
@@ -512,11 +518,13 @@ export class AqWorkspaceSurveys {
       key: JSON.stringify([scope.workspaceId, scope.tenantId, scope.actorId, scope.authorizationRevision]) }] : [];
   });
   private revision = 0;
+  private creationAccessRevision = 0;
   private previousEditorScope?: { workspaceId: string; tenantId: string; actorId: string; formId: string };
   protected readonly draftRecovery = signal<AqDraftRecovery | undefined>(undefined);
   protected readonly publicationReviewRecovery = signal<AqPublicationReviewRecovery | undefined>(undefined);
   protected readonly page = signal<Page<SurveySummary> | null>(null);
   protected readonly createAllowed = signal(false);
+  protected readonly useDedicatedCreation = signal(true);
   protected readonly searchText = signal('');
   protected readonly selectedState = signal<SurveyStateFilter>('');
   private readonly catalogueFilters = signal<{ search: string; state: SurveyStateFilter }>({ search: '', state: '' });
@@ -591,6 +599,7 @@ export class AqWorkspaceSurveys {
       this.revision++;
       this.page.set(null);
       this.createAllowed.set(false);
+      this.useDedicatedCreation.set(true);
       this.editing.set(null);
       this.searchText.set('');
       this.selectedState.set('');
@@ -768,6 +777,7 @@ export class AqWorkspaceSurveys {
     }
     const { search, state } = this.catalogueFilters();
     const query = { ...(cursor ? { cursor } : {}), ...(search ? { search } : {}), ...(state ? { state } : {}) };
+    if (!cursor) this.loadCatalogueCreationAccess(scope);
     this.api.read<Page<SurveySummary>>('workspaces/' + aqSegment(scope.workspaceId) + '/survey-forms', query)
       .pipe(takeUntilDestroyed(this.destroy)).subscribe({
         next: value => {
@@ -779,6 +789,24 @@ export class AqWorkspaceSurveys {
       });
   }
 
+  private loadCatalogueCreationAccess(scope: CatalogueScope): void {
+    const request = ++this.creationAccessRevision;
+    this.api.read<CatalogueCreationAccess>('forms/workspace-access', { workspaceId: scope.workspaceId })
+      .pipe(takeUntilDestroyed(this.destroy)).subscribe({
+        next: access => {
+          if (scope === this.scope() && request === this.creationAccessRevision) this.applyCreationAccess(access);
+        },
+        error: () => {
+          if (scope === this.scope() && request === this.creationAccessRevision) this.useDedicatedCreation.set(true);
+        },
+      });
+  }
+
+  private applyCreationAccess(access: CatalogueCreationAccess): void {
+    this.useDedicatedCreation.set(!access?.canOpenCatalogue || access.onlyOwnAuthoring === true ||
+      access.defaultTemplateMode === 'default' || access.defaultTemplateMode === 'required');
+  }
+
   private loadRouteView(scope: CatalogueScope, revision: number): void {
     const formId = this.routeForm();
     this.createAllowed.set(false);
@@ -787,8 +815,8 @@ export class AqWorkspaceSurveys {
       this.busy.set(false);
       return;
     }
-    const request: Observable<SurveySummary | { canOpenCatalogue: boolean }> = this.view === 'create'
-      ? this.api.read<{ canOpenCatalogue: boolean }>('forms/workspace-access', { workspaceId: scope.workspaceId })
+    const request: Observable<SurveySummary | CatalogueCreationAccess> = this.view === 'create'
+      ? this.api.read<CatalogueCreationAccess>('forms/workspace-access', { workspaceId: scope.workspaceId })
       : this.api.read<SurveySummary>(
         'workspaces/' + aqSegment(scope.workspaceId) + '/survey-forms/' + aqSegment(formId!));
     request.pipe(takeUntilDestroyed(this.destroy)).subscribe({
@@ -796,6 +824,7 @@ export class AqWorkspaceSurveys {
         if (!this.current(scope, revision) || formId !== this.routeForm()) return;
         this.busy.set(false);
         if (result && 'canOpenCatalogue' in result && result.canOpenCatalogue) {
+          this.applyCreationAccess(result);
           this.createAllowed.set(true);
         } else if (result && 'id' in result && result.id === formId) {
           if (!this.mayOpenPublication(result)) this.publicationReviewRecovery.set(undefined);
@@ -899,7 +928,8 @@ export class AqWorkspaceSurveys {
     const scope = this.scope();
     const title = this.title().trim();
     const description = this.description().trim();
-    if (!scope || !title || description.length > this.descriptionLimit || !(this.page() || this.createAllowed()) || this.busy() || this.uncertainCreation()) return;
+    if (!scope || !title || description.length > this.descriptionLimit || !(this.page() || this.createAllowed()) ||
+      this.useDedicatedCreation() || this.busy() || this.uncertainCreation()) return;
     const revision = ++this.revision;
     this.busy.set(true);
     this.failed.set(false);
@@ -939,6 +969,13 @@ export class AqWorkspaceSurveys {
           }
         },
         error: error => {
+          const { code, httpStatus } = normalizeApiError(error);
+          if ((code === 'DefaultTemplateRequired' || code === 'DefaultTemplateUnavailable') && this.current(scope, revision)) {
+            this.creationPending = false;
+            this.busy.set(false);
+            this.useDedicatedCreation.set(true);
+            return;
+          }
           if (this.view !== 'create') {
             this.fail(scope, revision);
             return;
@@ -946,7 +983,6 @@ export class AqWorkspaceSurveys {
           if (!this.current(scope, revision)) return;
           this.creationPending = false;
           this.busy.set(false);
-          const { httpStatus } = normalizeApiError(error);
           if (isTemplateAccessLost(error)) {
             this.createAllowed.set(false);
             this.unavailable.set(true);
