@@ -63,7 +63,7 @@ public sealed class AqSurveyDefaultTemplatePolicyTests
     private static FormVersion PublishedSurvey(Guid tenantId)
     {
         var form = FormDefinition.Create(tenantId, Guid.NewGuid(), Guid.NewGuid(), null, null,
-            FormPurpose.Survey, "Source Survey", null);
+            FormPurpose.Survey, "Source Survey");
         return FormVersion.Publish(form, 1, [new SurveyField("question", "Question", SurveyFieldType.Text, true, [])],
             DateTimeOffset.UtcNow);
     }
