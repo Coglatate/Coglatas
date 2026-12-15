@@ -1,7 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { finalize } from 'rxjs';
+import { finalize, timeout, TimeoutError } from 'rxjs';
 
 import { FrontendApiError } from '../../../core/api/api-error.model';
 import { AppEmptyStateComponent } from '../../../shared/empty-state/app-empty-state/app-empty-state.component';
@@ -66,6 +66,8 @@ interface CreatedInviteDetails {
   readonly inviteUrl: string;
   readonly expiresAt: string;
 }
+
+const INVITE_REQUEST_TIMEOUT_MS = 30_000;
 
 const WORKSPACE_ROLE: Record<WorkspaceRoleName, WorkspaceRoleValue> = {
   Owner: 0,
@@ -175,7 +177,7 @@ export class InviteAdminPageComponent {
     this.status.set('loading');
     this.message.set(null);
     this.http.get<readonly WorkspaceDto[]>('/api/workspaces', { withCredentials: true })
-      .pipe(finalize(() => this.loadingWorkspaces.set(false)))
+      .pipe(timeout(INVITE_REQUEST_TIMEOUT_MS), finalize(() => this.loadingWorkspaces.set(false)))
       .subscribe({
       next: (response) => {
         const workspaces = response.map(toWorkspaceOption).filter((workspace) => workspace.id.length > 0);
@@ -187,7 +189,7 @@ export class InviteAdminPageComponent {
       error: (error: unknown) => {
         const denied = isHttpStatus(error, 401) || isHttpStatus(error, 403);
         this.status.set(denied ? 'permissionDenied' : 'error');
-        this.message.set(denied ? 'Admin access is required.' : 'Workspace API request failed.');
+        this.message.set(denied ? 'Admin access is required.' : error instanceof TimeoutError ? 'Workspace loading timed out. Refresh to try again.' : 'Workspace API request failed.');
       }
     });
   }
@@ -219,6 +221,10 @@ export class InviteAdminPageComponent {
     if (!this.canSubmit()) {
       return;
     }
+    const expiresAt = this.validateExpiresAt();
+    if (expiresAt === undefined) {
+      return;
+    }
 
     this.submitting.set(true);
     this.message.set(null);
@@ -227,12 +233,12 @@ export class InviteAdminPageComponent {
       workspaceId: this.selectedWorkspaceId(),
       email: this.email().trim(),
       role: this.role(),
-      expiresAt: this.toExpiresAtIso()
+      expiresAt
     };
 
     this.http
-      .post<InviteDto>('/api/admin/invites', body)
-      .pipe(finalize(() => this.submitting.set(false)))
+      .post<InviteDto>('/api/admin/invites', body, { withCredentials: true })
+      .pipe(timeout(INVITE_REQUEST_TIMEOUT_MS), finalize(() => this.submitting.set(false)))
       .subscribe({
         next: (invite) => {
           if (this.status() !== 'ready') {
@@ -241,7 +247,12 @@ export class InviteAdminPageComponent {
           const created = toCreatedInviteDetails(invite, body.email);
           this.email.set('');
           this.createdInvite.set(created);
-          this.createdNotice.set(`Invite created for ${created.email}. Copy or send the URL below.`);
+          if (created.inviteUrl) {
+            this.createdNotice.set(`Invite created for ${created.email}. Copy or send the URL below.`);
+          } else {
+            this.createdInvite.set(null);
+            this.message.set('The creation response did not contain an invite URL. Check the invite list before attempting another creation.');
+          }
           this.createDialogOpen.set(false);
           this.loadInvites();
         },
@@ -254,6 +265,10 @@ export class InviteAdminPageComponent {
     if (!this.canSubmitBulk()) {
       return;
     }
+    const expiresAt = this.validateExpiresAt();
+    if (expiresAt === undefined) {
+      return;
+    }
     this.submitting.set(true);
     this.message.set(null);
     this.clearCreatedInvites();
@@ -262,11 +277,11 @@ export class InviteAdminPageComponent {
       workspaceId: this.selectedWorkspaceId(),
       emails,
       role: this.role(),
-      expiresAt: this.toExpiresAtIso()
+      expiresAt
     };
     this.http
       .post<readonly InviteDto[]>('/api/admin/invites/bulk', body, { withCredentials: true })
-      .pipe(finalize(() => this.submitting.set(false)))
+      .pipe(timeout(INVITE_REQUEST_TIMEOUT_MS), finalize(() => this.submitting.set(false)))
       .subscribe({
         next: (invites) => {
           if (this.status() !== 'ready') {
@@ -283,7 +298,15 @@ export class InviteAdminPageComponent {
   }
 
   private handleCreateError(error: unknown): void {
-    this.message.set(this.formatInviteError(error));
+    this.message.set(error instanceof TimeoutError
+      ? 'The invite request timed out. Its outcome is unknown. Check the invite list before repeating the operation.'
+      : this.formatInviteError(error));
+    if (error instanceof TimeoutError) {
+      this.createDialogOpen.set(false);
+      this.revokeDialogOpen.set(false);
+      this.loadInvites();
+      return;
+    }
     if (isHttpStatus(error, 401) || isHttpStatus(error, 403)) {
       this.clearCreatedInvites();
       this.createDialogOpen.set(false);
@@ -302,7 +325,7 @@ export class InviteAdminPageComponent {
     const target = this.revokeTarget();
     if (!target?.id || this.status() !== 'ready' || this.operationBusy()) { return; }
     this.revoking.set(true);
-    this.http.post(`/api/admin/invites/${target.id}/revoke`, {}, { withCredentials: true }).pipe(finalize(() => this.revoking.set(false))).subscribe({
+    this.http.post(`/api/admin/invites/${target.id}/revoke`, {}, { withCredentials: true }).pipe(timeout(INVITE_REQUEST_TIMEOUT_MS), finalize(() => this.revoking.set(false))).subscribe({
       next: () => { this.revokeDialogOpen.set(false); this.revokeTarget.set(null); this.createdNotice.set('Invite revoked.'); this.loadInvites(); },
       error: (error: unknown) => {
         this.handleCreateError(error);
@@ -341,7 +364,7 @@ export class InviteAdminPageComponent {
   private loadInvites(): void {
     this.loadingInviteList.set(true);
     this.http.get<PagedResponseDto<InviteDto>>('/api/admin/invites', { withCredentials: true })
-      .pipe(finalize(() => this.loadingInviteList.set(false)))
+      .pipe(timeout(INVITE_REQUEST_TIMEOUT_MS), finalize(() => this.loadingInviteList.set(false)))
       .subscribe({
         next: (response) => this.invites.set((response.items ?? []).map(toInviteRow)),
         error: (error: unknown) => {
@@ -355,15 +378,23 @@ export class InviteAdminPageComponent {
           } else {
             // A failed listing is not a failed creation. Preserve the only
             // authorized creation response rather than forcing a new issue.
-            this.message.set('Invite list could not be refreshed. Any created links remain available.');
+            this.message.update((message) => [message, 'Invite list could not be refreshed. Any created links remain available.'].filter(Boolean).join(' '));
           }
         }
       });
   }
 
-  private toExpiresAtIso(): string | null {
+  private validateExpiresAt(): string | null | undefined {
     const value = this.expiresAt();
-    return value.length > 0 ? new Date(value).toISOString() : null;
+    if (!value) {
+      return null;
+    }
+    const date = new Date(value);
+    if (!Number.isFinite(date.getTime())) {
+      this.message.set('Enter a valid expiration date and time.');
+      return undefined;
+    }
+    return date.toISOString();
   }
 
   private formatInviteError(error: unknown): string {
