@@ -107,6 +107,15 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 var listed = Assert.Single((await GetAsync(owner, catalogue)).GetProperty("items").EnumerateArray());
                 Assert.Equal(description, listed.GetProperty("description").GetString());
                 var formId = created.GetProperty("id").GetGuid();
+                var workspaceFormRoute = catalogue + "/" + formId.ToString("D");
+                var authorizedDraft = await GetAsync(owner, workspaceFormRoute);
+                Assert.Equal(formId, authorizedDraft.GetProperty("id").GetGuid());
+                Assert.Equal(description, authorizedDraft.GetProperty("description").GetString());
+                Assert.False(authorizedDraft.GetProperty("canPublishFirstVersion").GetBoolean());
+                using (var wrongWorkspace = await owner.GetAsync(
+                    $"/api/v1/core/workspaces/{host.Workspace.Id:D}/survey-forms/{formId:D}"))
+                    Assert.Equal(HttpStatusCode.NotFound, wrongWorkspace.StatusCode);
+
                 var formRoute = forms + "/" + formId.ToString("D");
                 var question = new AqFormField("first", "Synthetic first question", "text", true, null, null);
                 var draft = await WriteAsync(owner, HttpMethod.Put, formRoute + "/question-draft",

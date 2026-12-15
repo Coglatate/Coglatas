@@ -1,12 +1,13 @@
-import { Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
+import { Component, DestroyRef, ElementRef, Injector, afterNextRender, computed, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { ActivatedRoute, RouterLink } from '@angular/router';
-import { EMPTY, catchError, distinctUntilChanged, expand, filter, forkJoin, fromEvent, interval, map, merge, Observable, Subscription, switchMap, take, throwIfEmpty, timer } from 'rxjs';
+import { Location } from '@angular/common';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { EMPTY, catchError, combineLatest, distinctUntilChanged, expand, filter, forkJoin, fromEvent, interval, map, merge, Observable, Subscription, switchMap, take, throwIfEmpty, timer } from 'rxjs';
 import { normalizeApiError } from '../../core/api/api-error.adapter';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
 import { createCryptographicUuid, createLocalOpaqueId } from '../../core/security/client-id';
-import { AnswerValue, AqApi, Page, aqSegment } from './aq-api';
+import { AnswerValue, AqApi, AqFeedbackWorkspaceRef, AQ_FEEDBACK_WORKSPACES_PAGE_SIZE, Page, aqSegment } from './aq-api';
 import { AQ_FEEDBACK_EXPORT_COPY, type AqFeedbackExportStatus } from './aq-feedback-export-copy';
 import { AqQuestionSummaryCard, QuestionSummary } from './aq-summary-card';
 import { AQ_FEEDBACK_MODERATION_COPY, type AqFeedbackModerationStatus } from './aq-feedback-moderation-copy';
@@ -17,16 +18,13 @@ import { AQ_FEEDBACK_DETAIL_COPY, type AqFeedbackDetailStatus } from './aq-feedb
 type Relation = 'own' | 'assigned' | 'granted' | 'managed';
 type ActionMessage = { detailStatus: AqFeedbackDetailStatus } | { exportStatus: AqFeedbackExportStatus } | { followUpTaskCreated: true }
   | { moderationStatus: AqFeedbackModerationStatus };
-interface ActionCapabilities {
+interface ActionCapabilities extends NonNullable<AqFeedbackWorkspaceRef['capabilities']> {
   report: boolean;
   invite: boolean;
   privateNote: boolean;
   share: boolean;
-  exportAggregate: boolean;
-  exportDetail: boolean;
 }
-interface Workspace {
-  presentation: { id: string; eventId: string; title: string };
+interface Workspace extends AqFeedbackWorkspaceRef {
   relations: Relation[];
   capabilities?: ActionCapabilities;
 }
@@ -77,6 +75,7 @@ interface PendingExportCreation {
   readonly presentationId: string;
   readonly mode: ExportMode;
   readonly columns: readonly string[];
+  readonly versionRef: string | null;
   readonly key: string;
 }
 interface ExportStatus {
@@ -317,218 +316,13 @@ export class AqFeedbackHome {
 
 @Component({
   imports: [RouterLink, AqQuestionSummaryCard],
-  styleUrl: './aq-page.css',
-  template: `
-    <section [attr.lang]="i18n.localeTag()" class="aq-page">
-      <a routerLink="/aq/feedback">{{ copy.back }}</a>
-      <h1>{{ copy.title }}</h1>
-      <button type="button" (click)="load()">{{ copy.refresh }}</button>
-      @if (loading()) { <p role="status">{{ copy.loading }}</p> }
-      @if (failed()) { <p role="alert">{{ copy.failed }}</p> }
-      @if (summary(); as totals) {
-        <h2>{{ copy.summary }}</h2>
-        <p class="aq-response-total">{{ copy.responses }} {{ i18n.formatNumber(totals.responses) }}</p>
-        <ul class="aq-list">
-          @for (question of totals.questions; track question.fieldKey) {
-            <li><app-aq-question-summary-card [question]="question" /></li>
-          }
-        </ul>
-        <h2>{{ copy.individual }}</h2>
-        @if (questionFilters().length) {
-          <label>
-            {{ copy.feedbackQuestionFilter }}
-            <select aria-describedby="aq-feedback-question-scope"
-              (change)="filterQuestion($any($event.target).value)">
-              <option value="" [selected]="!selectedQuestion()">{{ copy.allFeedbackQuestions }}</option>
-              @for (question of questionFilters(); track question.fieldKey) {
-                <option [value]="question.fieldKey" [selected]="selectedQuestion() === question.fieldKey">
-                  {{ question.labels?.join(' / ') }}
-                </option>
-              }
-            </select>
-          </label>
-          <p id="aq-feedback-question-scope" class="aq-meta">{{ copy.feedbackQuestionScope }}</p>
-        }
-        <ul class="aq-list">
-          @for (response of rows(); track response.id) {
-            <li>
-              <time [attr.datetime]="response.submittedAt">{{ i18n.formatDateTime(response.submittedAt, dateOptions) }}</time>
-              @for (answer of response.answers; track answer.id) {
-                @if (answer.visibility === 'visible') {
-                  <p><strong>{{ answer.label || copy.unavailableQuestionLabel }}</strong> {{ display(answer) }}</p>
-                  @if (mayReport()) {
-                    <button type="button" [disabled]="actionBusy()" (click)="reportAnswer.set(answer.id)">{{ copy.reportAnswer }}</button>
-                  }
-                } @else if (answer.visibilityVersionNo) {
-                  <p>{{ answer.label || copy.unavailableQuestionLabel }} · <span [attr.lang]="i18n.localeTag()">{{ moderationCopy.hidden }}</span></p>
-                  <button type="button" [attr.lang]="i18n.localeTag()" [disabled]="actionBusy()" (click)="readHidden(answer)">
-                    {{ moderationCopy.readHidden }}
-                  </button>
-                }
-                @if (answer.visibilityVersionNo) {
-                  <button type="button" [attr.lang]="i18n.localeTag()" [disabled]="actionBusy()" (click)="beginModeration(answer)">
-                    {{ answer.visibility === 'visible' ? moderationCopy.hide : moderationCopy.restore }}
-                  </button>
-                }
-              }
-            </li>
-          } @empty {
-            @if (!loading()) { <li>{{ copy.noAnswers }}</li> }
-          }
-        </ul>
-        @if (more()) { <button type="button" [disabled]="loading() || actionBusy()" (click)="load(more())">{{ copy.moreAnswers }}</button> }
-        @if (reportAnswer()) {
-          <form class="aq-panel" (submit)="sendReport($event)">
-            <label>{{ copy.reportReason }} <textarea required [value]="reason()" (input)="reason.set($any($event.target).value)"></textarea></label>
-            <div class="aq-actions">
-              <button type="submit" [disabled]="actionBusy()">{{ copy.submitReport }}</button>
-              <button type="button" (click)="reportAnswer.set('')">{{ copy.cancel }}</button>
-            </div>
-          </form>
-        }
-        @if (hiddenAnswer(); as original) {
-          <p class="aq-panel">{{ original.body }}</p>
-          <button type="button" [attr.lang]="i18n.localeTag()" (click)="hiddenAnswer.set(null)">{{ moderationCopy.closeHidden }}</button>
-        }
-        @if (moderating(); as answer) {
-          <form class="aq-panel" [attr.lang]="i18n.localeTag()" (submit)="moderate($event, answer)">
-            <label>{{ moderationCopy.reason }} <textarea required [value]="moderationReason()" (input)="moderationReason.set($any($event.target).value)"></textarea></label>
-            <div class="aq-actions">
-              <button type="submit" [disabled]="actionBusy()">{{ moderationCopy.confirm }}</button>
-              <button type="button" (click)="moderating.set(null)">{{ moderationCopy.cancel }}</button>
-            </div>
-          </form>
-        }
-        @if (actionMessage(); as message) {
-          <p role="status" [attr.lang]="message.language">{{ message.text }}</p>
-        }
-        @if (actionFailed()) { <p role="alert" [attr.lang]="i18n.localeTag()">{{ exportCopy.actionFailed }}</p> }
-        @if (capabilities()?.invite) {
-          <h2>{{ copy.invitations }}</h2>
-          @if (recipients().length) {
-            <label>{{ copy.recipient }}
-              <select (change)="recipient.set($any($event.target).value)">
-                <option value="">{{ copy.chooseRecipient }}</option>
-                @for (entry of recipients(); track entry.recipientRef) {
-                  <option [value]="entry.recipientRef">{{ entry.label }}</option>
-                }
-              </select>
-            </label>
-            <button type="button" [disabled]="!recipient() || actionBusy()" (click)="invite()">{{ copy.sendInvitation }}</button>
-          } @else { <p>{{ copy.noRecipients }}</p> }
-        }
-        @if (reportQueueAvailable()) {
-          <h2>{{ copy.openReports }}</h2>
-          <ul class="aq-list">
-            @for (entry of reportQueue(); track entry.report.reportId) {
-              <li>
-                <time [attr.datetime]="entry.openedAtUtc">{{ i18n.formatDateTime(entry.openedAtUtc, dateOptions) }}</time>
-                <button type="button" [disabled]="actionBusy()" (click)="reviewReport(entry)">{{ copy.reviewReport }}</button>
-              </li>
-            } @empty { <li>{{ copy.openReportsEmpty }}</li> }
-          </ul>
-          @if (reportQueueMore(); as cursor) {
-            <button type="button" class="aq-more" data-testid="aq-more-reports" [disabled]="reportQueueLoading()"
-              (click)="loadReportQueue(cursor)">{{ copy.moreReports }}</button>
-          }
-          @if (reportUnderReview(); as entry) {
-            <p class="aq-panel">{{ reportOriginalReason() }}</p>
-            @if (followUpTask(); as task) {
-              <a [attr.lang]="i18n.localeTag()" [routerLink]="['/projects', task.projectId, 'tasks', task.taskId]">
-                {{ followUpCopy.open }}
-              </a>
-            } @else if (canCreateFollowUpTask()) {
-              <button type="button" [attr.lang]="i18n.localeTag()" [disabled]="actionBusy()" (click)="createFollowUpTask(entry)">
-                {{ followUpCopy.create }}
-              </button>
-            }
-            <form class="aq-panel" (submit)="resolveReport($event, entry)">
-              <label>{{ copy.resolutionReason }} <textarea required [value]="resolutionReason()" (input)="resolutionReason.set($any($event.target).value)"></textarea></label>
-              <label>{{ copy.resolution }}
-                <select [value]="resolution()" (change)="resolution.set($any($event.target).value)">
-                  <option value="resolve">{{ copy.resolve }}</option>
-                  <option value="dismiss">{{ copy.dismiss }}</option>
-                </select>
-              </label>
-              <button type="submit" [disabled]="actionBusy()">{{ copy.saveResolution }}</button>
-            </form>
-          }
-        }
-        @if (reportQueueFailed()) {
-          <p role="alert">{{ copy.reportPageUnavailable }}</p>
-          @if (!reportQueueAvailable()) {
-            <button type="button" [disabled]="reportQueueLoading()" (click)="loadReportQueue()">{{ copy.retryReports }}</button>
-          }
-        }
-        @if (capabilities()?.privateNote || capabilities()?.share) {
-          <h2>{{ copy.review }}</h2>
-          <form (submit)="writeNote($event)">
-            <label>{{ copy.comment }} <textarea required [value]="noteBody()" (input)="noteBody.set($any($event.target).value)"></textarea></label>
-            <label>{{ copy.audience }}
-              <select (change)="noteKind.set($any($event.target).value)">
-                @if (capabilities()?.privateNote) { <option value="private-notes">{{ copy.privateNote }}</option> }
-                @if (capabilities()?.share) { <option value="shared-feedback">{{ copy.share }}</option> }
-              </select>
-            </label>
-            <button type="submit" [disabled]="actionBusy()">{{ copy.save }}</button>
-          </form>
-          @for (note of privateNotes(); track $index) { <p class="aq-panel">{{ note.body }}</p> }
-        }
-        @if (capabilities()?.exportAggregate || capabilities()?.exportDetail) {
-          <div [attr.lang]="i18n.localeTag()">
-            <h2>{{ exportCopy.title }}</h2>
-            @if (exportCreationPending()) {
-              @if (!actionBusy()) {
-                <p role="status">{{ exportCopy.creationUnconfirmed }}</p>
-              }
-              <button type="button" [disabled]="actionBusy()" (click)="retryExportCreation()">{{ exportCopy.retryCreation }}</button>
-              <button type="button" [disabled]="actionBusy()" (click)="stopCheckingExportCreation()">{{ exportCopy.stopCheckingCreation }}</button>
-            } @else {
-              @if (capabilities()?.exportAggregate) {
-                <button type="button" [disabled]="actionBusy()" (click)="requestExport('aggregate')">{{ exportCopy.prepareAggregate }}</button>
-              }
-              @if (capabilities()?.exportDetail) {
-                <button type="button" [disabled]="actionBusy()" (click)="requestExport('detail')">{{ exportCopy.prepareDetail }}</button>
-              }
-            }
-            @if (exportId() && durableStatus(); as status) {
-              <p role="status">
-                {{ exportCopy.execution[status.state] }}
-                @if (status.attemptCount !== undefined) { {{ exportCopy.attempts }} {{ status.attemptCount }} }
-              </p>
-              @if (exportPending()) {
-                <button type="button" [disabled]="actionBusy()" (click)="checkDurableExport()">{{ exportCopy.checkStatus }}</button>
-                @if (confirmExportCancel()) {
-                  <div role="group" [attr.aria-label]="exportCopy.cancelQuestion">
-                    <p>{{ exportCopy.cancelQuestion }}</p>
-                    <button type="button" [disabled]="actionBusy()" (click)="cancelDurableExport()">{{ exportCopy.confirmCancel }}</button>
-                    <button type="button" [disabled]="actionBusy()" (click)="confirmExportCancel.set(false)">{{ exportCopy.keepExport }}</button>
-                  </div>
-                } @else {
-                  <button type="button" [disabled]="actionBusy()" (click)="confirmExportCancel.set(true)">{{ exportCopy.cancel }}</button>
-                }
-              }
-            }
-            @if (exportId() && (!durableStatus() || durableStatus()?.state === 'ready')) {
-              <button type="button" [disabled]="actionBusy()" (click)="receiveExport('csv')">{{ exportCopy.saveCsv }}</button>
-              <button type="button" [disabled]="actionBusy()" (click)="receiveExport('json')">{{ exportCopy.saveJson }}</button>
-              <button type="button" [disabled]="actionBusy()" (click)="receiveExport('xlsx')">{{ exportCopy.saveXlsx }}</button>
-              <button type="button" [disabled]="actionBusy()" (click)="receiveExport('pdf')">{{ exportCopy.savePdf }}</button>
-            }
-          </div>
-        }
-        @if (shared().length) {
-          <h2>{{ copy.sharedFeedback }}</h2>
-          @for (item of shared(); track $index) {
-            <p class="aq-panel">{{ item.body }}</p>
-          }
-        }
-      }
-    </section>
-  `,
+  styleUrls: ['./aq-page.css', './aq-feedback-detail.css'],
+  templateUrl: './aq-feedback-detail.html',
 })
 export class AqFeedbackDetail {
   private readonly api = inject(AqApi);
+  private readonly injector = inject(Injector);
+  private readonly reportReason = viewChild<ElementRef<HTMLTextAreaElement>>('reportReason');
   private readonly destroyRef = inject(DestroyRef);
   protected readonly i18n = inject(I18nService);
   protected readonly dateOptions: Intl.DateTimeFormatOptions = { dateStyle: 'medium', timeStyle: 'medium' };
@@ -540,6 +334,7 @@ export class AqFeedbackDetail {
     return displayFeedbackAnswer(answer, AQ_FEEDBACK_INBOX_COPY[this.i18n.locale()]);
   }
   protected readonly summary = signal<Summary | null>(null);
+  protected readonly presentationTitle = signal<string | undefined>(undefined);
   protected readonly selectedQuestion = signal('');
   protected readonly questionFilters = computed(() => this.summary()?.questions.filter(question => question.labels?.length) ?? []);
   protected readonly shared = signal<Note[]>([]);
@@ -577,12 +372,25 @@ export class AqFeedbackDetail {
     const result = this.actionResult();
     if (!result) return null;
     const language = this.i18n.localeTag();
-    if ('detailStatus' in result) return { text: this.copy.status[result.detailStatus], language };
-    if ('moderationStatus' in result) return { text: this.moderationCopy.status[result.moderationStatus], language };
-    const text = 'exportStatus' in result ? this.exportCopy.status[result.exportStatus] : this.followUpCopy.created;
-    return { text, language };
+    if ('detailStatus' in result) return { text: this.copy.status[result.detailStatus], language, exportAction: false };
+    if ('moderationStatus' in result) return { text: this.moderationCopy.status[result.moderationStatus], language, exportAction: false };
+    if ('exportStatus' in result) return { text: this.exportCopy.status[result.exportStatus], language, exportAction: true };
+    return { text: this.followUpCopy.created, language, exportAction: false };
+  });
+  protected readonly mayExport = computed(() => {
+    const capabilities = this.capabilities();
+    return capabilities?.exportAggregate === true || capabilities?.exportDetail === true;
+  });
+  protected readonly hasReviewSection = computed(() => {
+    const capabilities = this.capabilities();
+    return capabilities?.invite === true || capabilities?.privateNote === true || capabilities?.share === true ||
+      this.reportQueueAvailable() || this.reportQueueFailed() || this.shared().length > 0;
   });
   private readonly preparedExport = signal<PreparedExport | null>(null);
+  protected readonly activeExportMode = computed(() => {
+    const prepared = this.preparedExport();
+    return prepared && this.canExport(prepared.mode) ? prepared.mode : null;
+  });
   private readonly pendingExportCreation = signal<PendingExportCreation | null>(null);
   protected readonly exportCreationPending = computed(() => {
     const pending = this.pendingExportCreation();
@@ -603,17 +411,51 @@ export class AqFeedbackDetail {
   });
   private generation = 0;
   private id = '';
+  private actionsCursor?: string;
+  private readonly focusExport = signal(false);
+  protected readonly publicationVersionRef = signal<string | null>(null);
+  private readonly focusIndividual = signal(false);
+  private readonly individualHeading = viewChild<ElementRef<HTMLHeadingElement>>('individualHeading');
+  private readonly exportHeading = viewChild<ElementRef<HTMLHeadingElement>>('exportHeading');
 
   constructor() {
-    inject(ActivatedRoute).paramMap.pipe(
-      map(params => params.get('presentationId') ?? ''),
-      distinctUntilChanged(),
+    const route = inject(ActivatedRoute);
+    const router = inject(Router);
+    const location = inject(Location);
+    combineLatest([route.paramMap, route.queryParamMap]).pipe(
+      map(([params, query]) => ({ id: params.get('presentationId') ?? '', versionRef: query.get('versionRef') })),
+      distinctUntilChanged((a, b) => a.id === b.id && a.versionRef === b.versionRef),
       takeUntilDestroyed(),
-    ).subscribe(id => {
+    ).subscribe(({ id, versionRef }) => {
       this.id = id;
+      this.publicationVersionRef.set(versionRef);
+      this.focusExport.set(route.snapshot.fragment === 'aq-feedback-export');
+      this.focusIndividual.set(route.snapshot.fragment === 'aq-feedback-individual');
+      const state = (router.currentNavigation()?.extras.state ?? location.getState()) as {
+        presentationFeedback?: { presentationId?: unknown; cursor?: unknown };
+      } | null;
+      const selection = state?.presentationFeedback;
+      this.actionsCursor = this.focusExport() && selection?.presentationId === id &&
+        typeof selection.cursor === 'string' ? selection.cursor : undefined;
       this.selectedQuestion.set('');
       this.clearExport();
       this.load();
+    });
+    effect(() => {
+      const heading = this.exportHeading()?.nativeElement;
+      if (!this.focusExport() || !this.mayExport() || !heading) return;
+      this.focusExport.set(false);
+      afterNextRender({ write: () => {
+        if (this.exportHeading()?.nativeElement === heading) heading.focus();
+      } }, { injector: this.injector });
+    });
+    effect(() => {
+      const heading = this.individualHeading()?.nativeElement;
+      if (!this.focusIndividual() || !heading || this.loading() || this.failed()) return;
+      this.focusIndividual.set(false);
+      afterNextRender({ write: () => {
+        if (this.individualHeading()?.nativeElement === heading) heading.focus();
+      } }, { injector: this.injector });
     });
     bindFeedbackRefresh(
       () => this.load(undefined, { restoreReport: this.reportUnderReview() }),
@@ -623,6 +465,16 @@ export class AqFeedbackDetail {
         this.load();
       },
     );
+  }
+
+  protected jumpTo(event: MouseEvent): void {
+    const link = event.currentTarget;
+    if (!(link instanceof HTMLAnchorElement) || event.button !== 0 ||
+        event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const heading = link.ownerDocument.getElementById(link.hash.slice(1));
+    if (!heading) return;
+    event.preventDefault();
+    heading.focus();
   }
 
   protected filterQuestion(fieldKey: string): void {
@@ -641,7 +493,9 @@ export class AqFeedbackDetail {
     const generation = ++this.generation;
     const path = 'presentations/' + aqSegment(this.id);
     const fieldKey = this.selectedQuestion();
+    const versionRef = this.publicationVersionRef();
     const rows = this.api.read<Page<FeedbackRow>>(path + '/feedback', {
+      ...(versionRef !== null ? { versionRef } : {}),
       ...(fieldKey ? { fieldKey } : {}),
       ...(cursor ? { cursor } : {}),
     });
@@ -655,7 +509,7 @@ export class AqFeedbackDetail {
         if (generation === this.generation && !this.failed()) this.shared.set(page.items);
       });
     }
-    forkJoin({ rows, summary: this.api.read<Summary>(path + '/feedback-summary') })
+    forkJoin({ rows, summary: this.api.read<Summary>(path + '/feedback-summary', versionRef === null ? undefined : { versionRef }) })
       .pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
         next: data => {
           if (generation !== this.generation) return;
@@ -719,6 +573,20 @@ export class AqFeedbackDetail {
 
   protected mayReport(): boolean {
     return this.capabilities()?.report === true;
+  }
+
+  protected beginReport(answerId: string): void {
+    if (this.reportAnswer() !== answerId) this.reason.set('');
+    this.reportAnswer.set(answerId);
+    afterNextRender({ write: () => {
+      if (this.reportAnswer() === answerId) this.reportReason()?.nativeElement.focus();
+    } }, { injector: this.injector });
+  }
+
+  protected closeReport(trigger: HTMLButtonElement): void {
+    this.reportAnswer.set('');
+    this.reason.set('');
+    trigger.focus();
   }
 
   protected sendReport(event: Event): void {
@@ -833,7 +701,7 @@ export class AqFeedbackDetail {
         'numericLowerQuartile', 'numericUpperQuartile', 'populationStdDev', 'numericFrequencies');
     }
     const pending: PendingExportCreation = {
-      presentationId: this.id, mode, columns, key: createCryptographicUuid(),
+      presentationId: this.id, mode, columns, key: createCryptographicUuid(), versionRef: this.publicationVersionRef(),
     };
     this.pendingExportCreation.set(pending);
     this.sendExportCreation(pending);
@@ -854,7 +722,8 @@ export class AqFeedbackDetail {
     // authorized summary changes while an earlier response is unconfirmed.
     const create = this.api.command<ExportRequest>('POST',
       'presentations/' + aqSegment(pending.presentationId) + '/feedback-export',
-      { mode: pending.mode, columns: pending.columns }, pending.key).pipe(
+      { mode: pending.mode, columns: pending.columns, ...(pending.versionRef !== null ? { versionRef: pending.versionRef } : {}) },
+      pending.key).pipe(
       throwIfEmpty(() => new Error('Missing AQ export creation receipt')),
       map(result => {
         if (typeof result?.exportRequestId !== 'string' || !result.exportRequestId.trim() ||
@@ -952,6 +821,7 @@ export class AqFeedbackDetail {
   protected receiveExport(format: ExportFormat): void {
     const exportId = this.exportId();
     if (!exportId || this.actionBusy()) return;
+    this.actionResult.set(null);
     const path = this.exportPath(exportId);
     this.perform(this.readExportStatus(exportId), { exportStatus: 'checked' }, result => {
       if (result.state !== 'ready') {
@@ -1061,14 +931,18 @@ export class AqFeedbackDetail {
   }
 
   private loadActions(generation: number): void {
-    this.api.read<Page<Workspace>>('me/presentation-feedback', { pageSize: '100' }).pipe(
+    this.api.read<Page<Workspace>>('me/presentation-feedback', {
+      pageSize: AQ_FEEDBACK_WORKSPACES_PAGE_SIZE, ...(this.actionsCursor ? { cursor: this.actionsCursor } : {}),
+    }).pipe(
       catchError(() => {
         if (this.generation === generation && !this.failed()) this.clearExport();
         return EMPTY;
       }), takeUntilDestroyed(this.destroyRef),
     ).subscribe(page => {
       if (this.generation !== generation || this.failed()) return;
-      const capabilities = page.items.find(item => item.presentation.id === this.id)?.capabilities;
+      const workspace = page.items.find(item => item.presentation.id === this.id);
+      const capabilities = workspace?.capabilities;
+      this.presentationTitle.set(workspace?.presentation.title);
       this.capabilities.set(capabilities);
       const pending = this.pendingExportCreation();
       if ((this.preparedExport() && !this.exportId()) ||
@@ -1134,6 +1008,7 @@ export class AqFeedbackDetail {
     }
     this.saveInFlight = false;
     this.capabilities.set(undefined);
+    this.presentationTitle.set(undefined);
     this.recipients.set([]);
     this.privateNotes.set([]);
     this.recipient.set('');
@@ -1149,7 +1024,7 @@ export class AqFeedbackDetail {
   }
 }
 
-export function bindFeedbackRefresh(refresh: () => void, presentationId?: () => string, clear = refresh): void {
+export function bindFeedbackRefresh(refresh: () => void, presentationId?: () => string | undefined, clear = refresh): void {
   const realtime = inject(RealtimeFacade);
   const destroy = inject(DestroyRef);
   const key = createLocalOpaqueId('aq');
@@ -1160,12 +1035,17 @@ export function bindFeedbackRefresh(refresh: () => void, presentationId?: () => 
     takeUntilDestroyed(destroy),
   ).subscribe(refresh);
   realtime.durableEvents$.pipe(
-    filter(event => event.eventType === 'Feedback.PresentationInvalidated.v1' &&
-      (!presentationId || presentationId() === event.aggregateId)),
+    filter(event => {
+      const id = presentationId?.();
+      return event.eventType === 'Feedback.PresentationInvalidated.v1' && (!id || id === event.aggregateId);
+    }),
     takeUntilDestroyed(destroy),
   ).subscribe(refresh);
   effect(() => {
-    if (realtime.initialSynchronizationSettled()) untracked(refresh);
+    if (realtime.initialSynchronizationSettled()) {
+      presentationId?.();
+      untracked(refresh);
+    }
   });
 }
 
@@ -1177,31 +1057,46 @@ interface InboxEntry {
 interface InboxPage extends Page<InboxEntry> { unreadCount: number; unresolvedReportCount?: number }
 
 @Component({
+  selector: 'app-aq-feedback-inbox',
   imports: [RouterLink],
   styleUrl: './aq-page.css',
+  styles: `
+    .aq-page.aq-feedback-inbox-embedded { padding: 0; margin-block-start: 1rem; }
+    .aq-feedback-inbox-embedded > .aq-meta { overflow-wrap: anywhere; }
+    .aq-feedback-inbox-embedded .aq-feedback-inbox-filters { align-items: end; }
+  `,
   template: `
-    <section [attr.lang]="i18n.localeTag()" class="aq-page">
-      <a routerLink="/aq/feedback">{{ copy.presentations }}</a>
-      <h1>{{ copy.title }}</h1>
-      <div class="aq-actions">
+    <section [attr.lang]="i18n.localeTag()" class="aq-page" [class.aq-feedback-inbox-embedded]="presentationId()" aria-labelledby="aq-feedback-inbox-heading">
+      @if (presentationId()) {
+        <h2 id="aq-feedback-inbox-heading">{{ copy.title }}</h2>
+        @if (presentationTitle(); as title) { <p class="aq-meta">{{ title }}</p> }
+      } @else {
+        <a routerLink="/aq/feedback">{{ copy.presentations }}</a>
+        <h1 id="aq-feedback-inbox-heading">{{ copy.title }}</h1>
+      }
+      <div class="aq-actions aq-feedback-inbox-filters">
         <label>{{ copy.readStatus }}
-          <select (change)="readFilter.set($any($event.target).value); load()">
+          <select [value]="readFilter()" [disabled]="!!presentationId() && denied()"
+            (change)="readFilter.set($any($event.target).value); load()">
             <option value="">{{ copy.all }}</option>
             <option value="unread">{{ copy.unread }}</option>
             <option value="read">{{ copy.read }}</option>
           </select>
         </label>
-        <label>{{ copy.reports }}
-          <select (change)="reportFilter.set($any($event.target).value); load()">
-            <option value="">{{ copy.all }}</option>
-            <option value="open">{{ copy.open }}</option>
-            <option value="resolved">{{ copy.resolved }}</option>
-          </select>
-        </label>
+        @if (!presentationId() || canFilterReports()) {
+          <label>{{ copy.reports }}
+            <select [value]="reportFilter()" (change)="reportFilter.set($any($event.target).value); load()">
+              <option value="">{{ copy.all }}</option>
+              <option value="open">{{ copy.open }}</option>
+              <option value="resolved">{{ copy.resolved }}</option>
+            </select>
+          </label>
+        }
         <button type="button" [disabled]="loading()" (click)="load()">{{ copy.refresh }}</button>
       </div>
       @if (loading()) { <p role="status">{{ copy.loading }}</p> }
       @if (failed()) { <p role="alert">{{ copy.failed }}</p> }
+      @if (denied()) { <p role="alert">{{ copy.individualUnavailable }}</p> }
       @if (inbox(); as data) {
         <p>
           {{ copy.unreadCount(i18n.formatNumber(data.unreadCount)) }}
@@ -1212,7 +1107,8 @@ interface InboxPage extends Page<InboxEntry> { unreadCount: number; unresolvedRe
         <ul class="aq-list">
           @for (entry of data.items; track entry.submission.id) {
             <li>
-              <a [routerLink]="['/aq/feedback', entry.submission.presentationId]">{{ copy.feedback }}</a>
+              <a [routerLink]="['/aq/feedback', entry.submission.presentationId]"
+                [fragment]="presentationId() ? 'aq-feedback-individual' : undefined">{{ copy.feedback }}</a>
               <p>
                 <time [attr.datetime]="entry.submission.submittedAt">{{ i18n.formatDateTime(entry.submission.submittedAt, dateOptions) }}</time>
                 · {{ entry.readerState.isRead ? copy.read : copy.unread }}
@@ -1232,6 +1128,8 @@ interface InboxPage extends Page<InboxEntry> { unreadCount: number; unresolvedRe
   `,
 })
 export class AqFeedbackInbox {
+  readonly presentationId = input<string>();
+  readonly presentationTitle = input<string>();
   private readonly api = inject(AqApi);
   private readonly destroyRef = inject(DestroyRef);
   protected readonly i18n = inject(I18nService);
@@ -1248,40 +1146,73 @@ export class AqFeedbackInbox {
   protected readonly loading = signal(false);
   protected readonly failed = signal(false);
   protected readonly busy = signal(false);
+  protected readonly denied = signal(false);
+  protected readonly canFilterReports = signal(false);
   private generation = 0;
+  private readRequest?: Subscription;
+  private mutationRequest?: Subscription;
 
   constructor() {
-    bindFeedbackRefresh(() => this.load());
+    bindFeedbackRefresh(() => this.load(), () => this.presentationId(), () => {
+      if (this.presentationId()) {
+        this.readRequest?.unsubscribe();
+        this.mutationRequest?.unsubscribe();
+        ++this.generation;
+        this.inbox.set(null);
+        this.loading.set(false);
+        this.busy.set(false);
+        this.failed.set(false);
+        this.denied.set(true);
+        this.canFilterReports.set(false);
+        this.readFilter.set('');
+        this.reportFilter.set('');
+      } else {
+        this.load();
+      }
+    });
   }
 
   protected load(cursor?: string): void {
     const generation = ++this.generation;
+    const presentation = this.presentationId();
+    this.readRequest?.unsubscribe();
     this.loading.set(true);
     this.failed.set(false);
+    this.denied.set(false);
     if (!cursor) this.inbox.set(null);
     const params: Record<string, string> = {};
+    if (presentation) params['presentationId'] = presentation;
     if (cursor) params['cursor'] = cursor;
     if (this.readFilter()) params['isRead'] = this.readFilter() === 'read' ? 'true' : 'false';
     if (this.reportFilter()) params['reportStatus'] = this.reportFilter();
-    this.api.read<InboxPage>('feedback/inbox', params).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+    this.readRequest = this.api.read<InboxPage>('feedback/inbox', params).pipe(
+      map(data => {
+        if (presentation && data.items.some(row => row.submission.presentationId !== presentation)) {
+          throw new Error('Unexpected presentation feedback response.');
+        }
+        return data;
+      }),
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe({
       next: data => {
-        if (generation !== this.generation) return;
+        if (generation !== this.generation || presentation !== this.presentationId()) return;
         this.inbox.set(cursor ? { ...data, items: [...this.inbox()?.items ?? [], ...data.items] } : data);
+        this.canFilterReports.set(data.unresolvedReportCount !== undefined);
         this.loading.set(false);
       },
-      error: () => {
-        if (generation !== this.generation) return;
+      error: error => {
+        if (generation !== this.generation || presentation !== this.presentationId()) return;
         this.inbox.set(null);
         this.loading.set(false);
-        this.failed.set(true);
+        this.handleFailure(error);
       },
     });
   }
 
   protected toggle(entry: InboxEntry): void {
-    if (this.busy()) return;
+    if (this.busy() || !this.inbox()?.items.includes(entry)) return;
     this.busy.set(true);
-    this.api.command('PATCH', 'feedback/submissions/' + aqSegment(entry.submission.id) + '/read-state', {
+    this.mutationRequest = this.api.command('PATCH', 'feedback/submissions/' + aqSegment(entry.submission.id) + '/read-state', {
       isRead: !entry.readerState.isRead,
       observedRevision: entry.readerState.observedRevision,
     }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
@@ -1289,11 +1220,22 @@ export class AqFeedbackInbox {
         this.busy.set(false);
         this.load();
       },
-      error: () => {
+      error: error => {
         this.busy.set(false);
         this.inbox.set(null);
-        this.failed.set(true);
+        this.handleFailure(error);
       },
     });
+  }
+
+  private handleFailure(error: unknown): void {
+    const { httpStatus } = normalizeApiError(error);
+    const denied = !!this.presentationId() && (httpStatus === 401 || httpStatus === 403 || httpStatus === 404);
+    this.denied.set(denied);
+    this.failed.set(!denied);
+    if (denied) {
+      this.canFilterReports.set(false);
+      this.reportFilter.set('');
+    }
   }
 }

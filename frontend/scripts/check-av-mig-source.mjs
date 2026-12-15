@@ -18,10 +18,27 @@ const aqWebScreens = {
   '/aq/feedback': 'AqFeedbackHome',
   '/aq/feedback/:presentationId': 'AqFeedbackDetail',
   '/aq/feedback/inbox': 'AqFeedbackInbox',
+  '/aq/forms': 'AqFormsHome',
   '/aq/manage': 'AqManagementIndex',
   '/aq/manage/:eventId': 'AqManagement',
+  '/aq/manage/:eventId/analytics': 'AqEventAnalytics',
+  '/aq/manage/:eventId/evaluation-forms': 'AqManagement',
+  '/aq/manage/:eventId/exports': 'AqEventExports',
+  '/aq/manage/:eventId/feedback': 'AqEventFeedback',
+  '/aq/manage/:eventId/general': 'AqEventGeneral',
+  '/aq/manage/:eventId/participants': 'AqEventParticipants',
+  '/aq/manage/:eventId/presentations': 'AqEventPresentations',
+  '/aq/manage/:eventId/presentations/:presentationId': 'AqPresentationDetail',
+  '/aq/manage/:eventId/publication': 'AqManagement',
+  '/aq/manage/:eventId/reception': 'AqEventReception',
+  '/aq/manage/:eventId/schedule': 'AqEventSchedule',
   '/aq/surveys/:code': 'AqPublicSurvey',
+  '/workspaces/:workspaceId/scoped-surveys': 'AqScopedSurveys',
+  '/workspaces/:workspaceId/scoped-surveys/:ownerType/:ownerId': 'AqScopedSurveys',
   '/workspaces/:workspaceId/survey-forms': 'AqWorkspaceSurveys',
+  '/workspaces/:workspaceId/survey-forms/:formId/edit': 'AqWorkspaceSurveys',
+  '/workspaces/:workspaceId/survey-forms/new': 'AqSurveyCreation',
+  '/workspaces/:workspaceId/survey-templates': 'AqPersonalTemplates',
 };
 
 const isPathInside = (baseDir, targetPath) => {
@@ -332,7 +349,7 @@ export class SourceInventory {
     assert.equal(aq.scope, 'current-web-only', 'AQ Web scope drift');
     assert.equal(aq.avaloniaPromotion, false, 'AQ Web cannot promote Avalonia');
     assert.deepEqual(SourceInventory.unique(aq.routes.map((route) => route.path), 'AQ Web routes'), Object.keys(aqWebScreens), 'AQ Web route addendum drift');
-    const expectedOwners = [...Object.values(aqWebScreens), 'AqApi'].sort();
+    const expectedOwners = [...new Set(Object.values(aqWebScreens)), 'AqApi'].sort();
     assert.deepEqual(SourceInventory.unique(aq.stateOwners.map((owner) => owner.name), 'AQ Web owners'), expectedOwners, 'AQ Web owner registry drift');
 
     const { sources } = context;
@@ -350,7 +367,9 @@ export class SourceInventory {
       assert.equal(route.kind, 'screen', `${route.path}: AQ Web route kind drift`);
       assert.equal(route.component, aqWebScreens[route.path], `${route.path}: AQ Web component role drift`);
       const publicRoute = route.path === '/aq/events/:code' || route.path === '/aq/surveys/:code';
-      const workspaceRoute = route.path === '/workspaces/:workspaceId/survey-forms';
+      const workspaceRoute = route.path === '/workspaces/:workspaceId/survey-templates' ||
+        route.path === '/workspaces/:workspaceId/survey-forms' || route.path.startsWith('/workspaces/:workspaceId/survey-forms/') ||
+        route.path === '/workspaces/:workspaceId/scoped-surveys' || route.path === '/workspaces/:workspaceId/scoped-surveys/:ownerType/:ownerId';
       assert.equal(route.access, publicRoute ? 'public' : workspaceRoute ? 'workspace' : 'signed-in', `${route.path}: AQ Web access drift`);
       SourceInventory.unique(route.stateOwners, `${route.path} AQ Web owners`);
       for (const owner of route.stateOwners) { assert.ok(owners.has(owner), `${route.path}: unknown AQ Web owner ${owner}`); }

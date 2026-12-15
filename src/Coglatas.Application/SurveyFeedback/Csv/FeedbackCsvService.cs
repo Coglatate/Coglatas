@@ -58,9 +58,11 @@ public sealed partial class FeedbackCsvService(
             return Result<FeedbackCsvRequestReceipt>.Failure(keyError);
 
         var newId = Guid.NewGuid();
-        var fingerprint = durable
-            ? Digest(new { presentationId, request.Mode, request.Columns, Execution = "durable" })
-            : Digest(new { presentationId, request.Mode, request.Columns });
+        var fingerprint = request.VersionRef is null
+            ? (durable
+                ? Digest(new { presentationId, request.Mode, request.Columns, Execution = "durable" })
+                : Digest(new { presentationId, request.Mode, request.Columns }))
+            : Digest(new { presentationId, request.Mode, request.Columns, request.VersionRef, Execution = durable ? "durable" : "legacy" });
         var intent = new CreateIdempotencyContext(actor.TenantId, actor.UserId, "survey.feedback.csv.request",
             key!, fingerprint, nameof(SurveyFeedbackExportRequest), newId);
         try
@@ -73,7 +75,7 @@ public sealed partial class FeedbackCsvService(
 
                 var entity = SurveyFeedbackExportRequest.Prepare(newId, actor.TenantId, presentationId, actor.UserId,
                     request.Mode!, JsonSerializer.Serialize(request.Columns), built.Value!,
-                    requestId, clock.UtcNow.Add(PackageLifetime));
+                    requestId, clock.UtcNow.Add(PackageLifetime), request.VersionRef);
                 if (enrollment is null)
                 {
                     repository.AddRequest(entity);
@@ -384,7 +386,7 @@ public sealed partial class FeedbackCsvService(
             return Expired<T>();
 
         var columns = JsonSerializer.Deserialize<string[]>(export.Request.ColumnsJson);
-        var request = new FeedbackCsvRequest(export.Request.Mode, columns);
+        var request = new FeedbackCsvRequest(export.Request.Mode, columns, export.Request.PublicationVersionRef);
         var built = await BuildProjectionAsync(export.Actor, export.Scope.Id, request, project, cancellationToken);
         if (!built.IsSuccess)
             return built;
@@ -413,7 +415,7 @@ public sealed partial class FeedbackCsvService(
         if (!access.IsSuccess)
             return Forward<T, PresentationFeedbackScope>(access);
 
-        var source = await repository.ReadVisibleAsync(access.Value!, FeedbackCsvFormatter.MaxRows, cancellationToken);
+        var source = await repository.ReadVisibleAsync(access.Value!, FeedbackCsvFormatter.MaxRows, cancellationToken, request.VersionRef);
         if (!source.IsSuccess)
             return Forward<T, FeedbackCsvSnapshot>(source);
 
@@ -463,7 +465,7 @@ public sealed partial class FeedbackCsvService(
             return SurveyFeedbackService.Invalid<FeedbackExportWorkInput>();
         }
 
-        var selection = new FeedbackCsvRequest(request.Mode, columns);
+        var selection = new FeedbackCsvRequest(request.Mode, columns, request.PublicationVersionRef);
         if (columns is null || columns.Any(string.IsNullOrWhiteSpace) ||
             !FeedbackCsvFormatter.IsValidRequest(selection))
             return SurveyFeedbackService.Invalid<FeedbackExportWorkInput>();
@@ -473,7 +475,7 @@ public sealed partial class FeedbackCsvService(
         var scope = access.Value!;
         if (scope.TenantId != key.TenantId || scope.Id != request.PresentationId || scope.ResultsStopped)
             return SurveyFeedbackService.NotFound<FeedbackExportWorkInput>();
-        var source = await repository.ReadVisibleAsync(scope, FeedbackCsvFormatter.MaxRows, cancellationToken);
+        var source = await repository.ReadVisibleAsync(scope, FeedbackCsvFormatter.MaxRows, cancellationToken, selection.VersionRef);
         if (!source.IsSuccess)
             return Forward<FeedbackExportWorkInput, FeedbackCsvSnapshot>(source);
 

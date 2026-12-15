@@ -1,16 +1,19 @@
-import { Component, DestroyRef, ElementRef, computed, inject, signal, viewChild } from '@angular/core';
+import { afterNextRender, Component, DestroyRef, ElementRef, Injector, computed, inject, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ActivatedRoute } from '@angular/router';
 import { distinctUntilChanged, map } from 'rxjs';
-import { AnswerValue, AqApi, PublicSurvey, PublicSurveyAttempt, ReceptionReason, Submission, SurveyField, SurveyLabelTranslations } from './aq-api';
+import { AnswerValue, AqApi, aqSegment, PublicSurvey, PublicSurveyAttempt, ReceptionReason, Submission, SurveyField, SurveyLabelTranslations } from './aq-api';
 import { I18nService } from '../../core/i18n/i18n.service';
+import { CoglatasThemeToggleComponent } from '../../shared/theme/coglatas-theme-toggle/coglatas-theme-toggle.component';
 import { AqPublicLanguage } from './aq-public-language';
+import { localizedSurveyLabel, publishedSurveyInstructions, surveyLabelLanguage } from './aq-content-localization';
 import { AqSurveyQuestion } from './aq-survey-question';
 import { AqSurveyThemeStyle } from './aq-survey-theme';
 import { AqDescriptionView } from './aq-description-view';
 import { AQ_PUBLIC_COPY, RECEPTION_REASONS, localizePublicNotice } from './aq-public-copy';
 import { currentSurveyOrderAlgorithmVersion, orderSurveyShuffleGroup } from './aq-attempt-order';
+import { publicBranchPath } from './aq-public-branch-path';
 import { hasSurveyAnswer, surveyPages, validSurveyAnswer } from './aq-survey-pages';
 import { FrontendFeatureFlagsService } from '../../core/feature-flags/frontend-feature-flags.service';
 import { createCryptographicUuid } from '../../core/security/client-id';
@@ -28,20 +31,34 @@ const SYNTHETIC_ATTEMPT_STORAGE_KEY = 'coglatas.aq.synthetic-attempt.v1';
 const REPLAY_DURATION_MS = 24 * 60 * 60 * 1000;
 
 @Component({
-  imports: [AqDescriptionView, AqPublicLanguage, AqSurveyQuestion, AqSurveyThemeStyle],
+  imports: [AqDescriptionView, AqPublicLanguage, AqSurveyQuestion, AqSurveyThemeStyle, CoglatasThemeToggleComponent],
   templateUrl: './aq-public-survey.html',
-  styleUrl: './aq-page.css',
+  styleUrls: ['./aq-page.css', './aq-public-survey.css'],
 })
 export class AqPublicSurvey {
   protected readonly i18n = inject(I18nService);
   protected get copy() { return AQ_PUBLIC_COPY[this.i18n.locale()]; }
   protected readonly survey = signal<PublicSurvey | null>(null);
+  protected readonly contentDefaultLanguage = computed(() => this.survey()?.contentLocalization?.defaultLanguage);
+  protected readonly surveyInstructions = computed(() => {
+    const form = this.survey();
+    return form ? publishedSurveyInstructions(form.contentLocalization, this.i18n.locale(), form.descriptionMarkdown) : null;
+  });
+  protected readonly unavailableHeader = signal('');
+  protected readonly headerImageUrl = computed(() => {
+    const image = this.survey()?.headerImage;
+    return image?.id ? '/api/v1/public/surveys/' + aqSegment(this.code) + '/header/' + aqSegment(image.id) : '';
+  });
+  protected readonly headerUnavailableCopy = computed(() =>
+    this.i18n.locale() === 'ja' ? 'ヘッダー画像を表示できません。' : 'The header image is unavailable.');
   protected readonly loading = signal(false);
   protected readonly loadFailed = signal(false);
   protected readonly answers = signal<ReadonlyMap<string, AnswerValue>>(new Map());
   protected readonly displayName = signal('');
   protected readonly consent = signal(false);
+  protected readonly invalidName = signal(false);
   protected readonly state = signal<SubmissionState>('ready');
+  protected readonly confirmationMessage = signal<string | null>(null);
   protected readonly marked = signal(false);
   protected readonly invalidFields = signal<ReadonlySet<string>>(new Set());
   protected readonly reviewBody = signal<Submission | null>(null);
@@ -62,10 +79,28 @@ export class AqPublicSurvey {
     return (this.survey()?.fields ?? []).filter(field => hasSurveyAnswer(values.get(field.fieldKey))).length;
   });
   protected readonly pageIndex = signal(0);
-  protected readonly pages = computed(() => surveyPages(this.survey()?.fields ?? []));
+  protected readonly branching = computed(() => this.survey()?.branchSnapshot);
+  protected readonly pages = computed(() => {
+    const fields = this.survey()?.fields ?? [];
+    return this.branching()
+      ? fields.map((field, start) => ({ section: field.constraints?.section, fields: [field], start }))
+      : surveyPages(fields);
+  });
+  protected readonly branchPath = computed(() => {
+    const snapshot = this.branching();
+    return snapshot ? publicBranchPath(snapshot, this.answers()) : undefined;
+  });
+  protected readonly pathPosition = computed(() => this.branchPath()?.indexOf(this.pageIndex()) ?? this.pageIndex());
+  protected readonly nextPage = computed(() => this.branching()
+    ? this.branchPath()?.[this.pathPosition() + 1]
+    : this.pageIndex() + 1 < this.pages().length ? this.pageIndex() + 1 : undefined);
+  protected readonly previousPage = computed(() => this.branching()
+    ? this.branchPath()?.[this.pathPosition() - 1]
+    : this.pageIndex() > 0 ? this.pageIndex() - 1 : undefined);
   protected readonly responsePage = computed(() => this.pages()[this.pageIndex()]);
   private readonly outcome = viewChild<ElementRef<HTMLElement>>('outcome');
   private readonly responseForm = viewChild<ElementRef<HTMLFormElement>>('responseForm');
+  private readonly injector = inject(Injector);
   private readonly api = inject(AqApi);
   private readonly destroyRef = inject(DestroyRef);
   private code = '';
@@ -88,10 +123,11 @@ export class AqPublicSurvey {
       this.formChanged.set(false);
       this.submissionClosedReason.set(undefined);
       this.answers.set(new Map());
-      this.displayName.set('');
+      this.setDisplayName('');
       this.consent.set(false);
       this.invalidFields.set(new Set());
       this.state.set('ready');
+      this.confirmationMessage.set(null);
       this.load();
     });
   }
@@ -173,7 +209,7 @@ export class AqPublicSurvey {
   protected reloadPublication(): void {
     if (this.state() !== 'publicationChanged') return;
     this.answers.set(new Map());
-    this.displayName.set('');
+    this.setDisplayName('');
     this.consent.set(false);
     this.invalidFields.set(new Set());
     this.formChanged.set(true);
@@ -195,6 +231,12 @@ export class AqPublicSurvey {
 
   private finishLoad(survey: PublicSurvey, generation: number): void {
     if (generation !== this.generation) return;
+    const snapshot = survey.branchSnapshot;
+    if (snapshot && (snapshot.version !== 1 || snapshot.questions.length !== survey.fields.length ||
+        snapshot.questions.some((question, index) => question.fieldKey !== survey.fields[index].fieldKey))) {
+      this.failLoad(generation);
+      return;
+    }
     this.survey.set(survey);
     this.marked.set(this.readMarker(survey.localMarkerKey));
     this.loading.set(false);
@@ -252,11 +294,26 @@ export class AqPublicSurvey {
   }
 
   protected displayLabel(label: string, translations?: SurveyLabelTranslations): string {
-    return translations?.[this.i18n.locale()] ?? label;
+    return localizedSurveyLabel(label, translations, this.i18n.locale(), this.contentDefaultLanguage());
+  }
+
+  protected labelLanguage(translations?: SurveyLabelTranslations): string | undefined {
+    return surveyLabelLanguage(translations, this.i18n.locale(), this.contentDefaultLanguage());
   }
 
   protected setAnswer(key: string, value: AnswerValue): void {
-    this.answers.update(previous => new Map(previous).set(key, value));
+    const updated = new Map(this.answers()).set(key, value);
+    const snapshot = this.branching();
+    if (snapshot) {
+      const path = publicBranchPath(snapshot, updated);
+      if (path) {
+        const reached = new Set(path.map(index => snapshot.questions[index].fieldKey));
+        for (const fieldKey of updated.keys()) {
+          if (!reached.has(fieldKey)) updated.delete(fieldKey);
+        }
+      }
+    }
+    this.answers.set(updated);
     this.invalidFields.update(previous => {
       const updated = new Set(previous);
       updated.delete(key);
@@ -264,10 +321,24 @@ export class AqPublicSurvey {
     });
   }
 
+  protected setDisplayName(value: string): void {
+    this.displayName.set(value);
+    this.invalidName.set(false);
+  }
+
   protected openResponsePage(index: number): void {
     if (index < 0 || index >= this.pages().length) return;
     this.pageIndex.set(index);
-    setTimeout(() => this.responseForm()?.nativeElement.focus());
+    this.focusResponse('#aq-response-section');
+  }
+
+  private focusResponse(selector: string): void {
+    const generation = this.generation;
+    afterNextRender(() => {
+      if (generation !== this.generation) return;
+      const form = this.responseForm()?.nativeElement;
+      (form?.querySelector<HTMLElement>(selector) ?? form)?.focus();
+    }, { injector: this.injector });
   }
 
   protected submit(event: Event): void {
@@ -275,24 +346,39 @@ export class AqPublicSurvey {
     const survey = this.survey();
     if (!survey || survey.receptionState !== 'open' || this.marked() ||
         (this.state() !== 'ready' && this.state() !== 'rejected')) return;
+    if (this.readMarker(survey.localMarkerKey)) {
+      this.markCurrentResponseAsDuplicate();
+      return;
+    }
 
     const values = this.answers();
-    const hasNextPage = this.pageIndex() + 1 < this.pages().length;
-    const fields = hasNextPage ? this.responsePage()?.fields ?? [] : survey.fields;
-    const invalid = fields.filter(field => !validSurveyAnswer(field, values.get(field.fieldKey)));
+    const nextPage = this.nextPage();
+    const path = this.branchPath();
+    if (this.branching() && (!path || this.pathPosition() < 0)) return;
+    const applicableFields = path ? path.map(index => survey.fields[index]) : survey.fields;
+    const fields = nextPage === undefined ? applicableFields : this.responsePage()?.fields ?? [];
+    const controls = this.responseForm()?.nativeElement.querySelectorAll<HTMLElement>('[data-response-field]') ?? [];
+    const invalidControlKeys = new Set(Array.from(controls)
+      .filter(question => question.querySelector('input:invalid, textarea:invalid'))
+      .map(question => question.dataset['responseField']));
+    const invalid = fields.filter(field =>
+      invalidControlKeys.has(field.fieldKey) || !validSurveyAnswer(field, values.get(field.fieldKey)));
     this.invalidFields.set(new Set(invalid.map(field => field.fieldKey)));
     const name = survey.nameMode === 'anonymous' ? '' : this.displayName().trim();
     if (survey.nameMode === 'requiredName' && !name) {
-      if (this.pageIndex() !== 0) this.openResponsePage(0);
+      this.invalidName.set(true);
+      this.pageIndex.set(0);
+      this.focusResponse('#aq-respondent-name');
       return;
     }
     if (invalid.length) {
       const invalidPage = this.pages().findIndex(page => page.fields.includes(invalid[0]));
-      if (invalidPage !== this.pageIndex()) this.openResponsePage(invalidPage);
+      this.pageIndex.set(invalidPage);
+      this.focusResponse('fieldset[aria-invalid="true"]');
       return;
     }
-    if (hasNextPage) {
-      this.openResponsePage(this.pageIndex() + 1);
+    if (nextPage !== undefined) {
+      this.openResponsePage(nextPage);
       return;
     }
 
@@ -300,7 +386,7 @@ export class AqPublicSurvey {
       versionRef: survey.versionRef,
       schemaDigest: survey.schemaDigest,
       ...(survey.attempt ? { attemptReference: survey.attempt.reference } : {}),
-      answers: survey.fields.flatMap(field => {
+      answers: applicableFields.flatMap(field => {
         const value = values.get(field.fieldKey);
         return hasSurveyAnswer(value) ? [{ fieldKey: field.fieldKey, value }] : [];
       }),
@@ -321,7 +407,7 @@ export class AqPublicSurvey {
     if (this.state() !== 'review') return;
     this.reviewBody.set(null);
     this.state.set('ready');
-    setTimeout(() => this.responseForm()?.nativeElement.focus());
+    this.focusResponse('#aq-response-section');
   }
 
   protected confirm(): void {
@@ -353,7 +439,9 @@ export class AqPublicSurvey {
           if (!sameSchema || offered.title !== previous.title || offered.nameMode !== previous.nameMode ||
               offered.accountOptInAvailable !== previous.accountOptInAvailable) {
             this.answers.set(new Map());
-            this.displayName.set('');
+            this.pageIndex.set(0);
+            this.invalidFields.set(new Set());
+            this.setDisplayName('');
             this.consent.set(false);
             this.formChanged.set(true);
             this.showOutcome('ready');
@@ -364,7 +452,7 @@ export class AqPublicSurvey {
             return;
           }
           if (this.marked()) {
-            this.state.set('ready');
+            this.markCurrentResponseAsDuplicate();
             return;
           }
           this.startAttempt(body);
@@ -463,7 +551,7 @@ export class AqPublicSurvey {
     this.state.set('sending');
     this.replacementUnavailable.set(false);
     this.api.submit(attempt.code, attempt.body, attempt.key).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: () => {
+      next: receipt => {
         if (generation !== this.generation) return;
         const marker = attempt.localMarkerKey;
         if (marker) this.writeMarker(marker);
@@ -471,6 +559,7 @@ export class AqPublicSurvey {
         this.answers.set(new Map());
         this.displayName.set('');
         this.consent.set(false);
+        this.confirmationMessage.set(typeof receipt.confirmationMessage === 'string' ? receipt.confirmationMessage : null);
         this.showOutcome('accepted');
       },
       error: (error: unknown) => {
@@ -520,6 +609,15 @@ export class AqPublicSurvey {
     } catch {
       return false;
     }
+  }
+
+  private markCurrentResponseAsDuplicate(): void {
+    this.answers.set(new Map());
+    this.setDisplayName('');
+    this.consent.set(false);
+    this.formChanged.set(false);
+    this.marked.set(true);
+    this.showOutcome('ready');
   }
 
   private writeMarker(key: string): void {

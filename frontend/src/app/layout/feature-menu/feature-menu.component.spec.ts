@@ -45,6 +45,7 @@ describe('FeatureMenuComponent', () => {
       ['/workspaces/workspace-a/files', 'files'],
       ['/workspaces/workspace-a/projects', 'projects'],
       ['/workspaces/workspace-a/members', 'workspaces'],
+      ['/workspaces/workspace-a/survey-templates', 'forms'],
       ['/dm/group-a', 'dm'],
     ])(`selects the owning destination for %s with collapsed menu ${collapsed}`, async (url, destination) => {
       const fixture = await createFeatureMenu(collapsed);
@@ -52,6 +53,7 @@ describe('FeatureMenuComponent', () => {
         ...navigationItems,
         { id: 'teams', label: 'Teams', route: '/teams' },
         { id: 'dm', label: 'DM', route: '/dm' },
+        { id: 'forms', label: 'Forms', route: '/aq/forms' },
       ]);
       await TestBed.inject(Router).navigateByUrl(url);
       fixture.detectChanges();

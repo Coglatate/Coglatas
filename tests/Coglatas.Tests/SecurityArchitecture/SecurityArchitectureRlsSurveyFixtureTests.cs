@@ -73,6 +73,38 @@ public sealed class SecurityArchitectureRlsSurveyFixtureTests
                         ("workspace", ((Workspace)fixture.Entities["workspaces"]).Id));
                     Assert.Equal(1, workspaceCount);
 
+                    var headerBindings = await PostgreSqlMigrationTestDatabase.QueryAsync(database, """
+                        SELECT CASE WHEN header."WorkspaceSurveyPublicationId" IS NULL THEN 'event' ELSE 'workspace' END
+                        FROM survey_published_headers AS header
+                        JOIN file_versions AS source_version
+                          ON (source_version."Id", source_version."TenantId", source_version."FileObjectId") =
+                             (header."SourceFileVersionId", header."TenantId", header."SourceFileObjectId")
+                        JOIN file_objects AS source
+                          ON (source."Id", source."TenantId", source."WorkspaceId") =
+                             (header."SourceFileObjectId", header."TenantId", header."WorkspaceId")
+                        JOIN attachments AS attachment
+                          ON (attachment."FileObjectId", attachment."TenantId", attachment."WorkspaceId") =
+                             (source."Id", source."TenantId", source."WorkspaceId")
+                        LEFT JOIN workspace_survey_publications AS workspace_publication
+                          ON (workspace_publication."Id", workspace_publication."TenantId", workspace_publication."FormVersionId") =
+                             (header."WorkspaceSurveyPublicationId", header."TenantId", header."FormVersionId")
+                        LEFT JOIN survey_targets AS target
+                          ON (target."Id", target."TenantId", target."PublishedSchemaId") =
+                             (header."SurveyTargetId", header."TenantId", header."PublishedSurveySchemaId")
+                        WHERE header."TenantId" = @tenant AND header."WorkspaceId" = @workspace
+                          AND source_version."HashSha256" = header."SourceContentSha256"
+                          AND source."SharingVersion" = header."SourceSharingVersion"
+                          AND attachment."OwnerType" = 'Workspace' AND attachment."OwnerId" = header."WorkspaceId"
+                          AND attachment."ScanStatus" = 'Clean' AND attachment."OwnerUserId" = header."AuthorizedByUserId"
+                          AND header."RevokedAtUtc" IS NULL
+                          AND ((workspace_publication."Id" = @publication AND header."PublicationRevision" = workspace_publication."VersionNo")
+                            OR (target."Id" = @target AND header."PublicationRevision" = target."VersionNo"))
+                        ORDER BY 1
+                        """, reader => reader.GetString(0), ("tenant", fixture.Tenant),
+                        ("workspace", ((Workspace)fixture.Entities["workspaces"]).Id),
+                        ("publication", workspacePublication.Id), ("target", ((SurveyTarget)fixture.Entities["survey_targets"]).Id));
+                    Assert.Equal(new[] { "event", "workspace" }, headerBindings);
+
                     var feedbackCount = await PostgreSqlMigrationTestDatabase.ScalarAsync<long>(database, """
                         SELECT count(*)
                         FROM feedback_viewer_grants AS invitation

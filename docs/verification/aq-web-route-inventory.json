@@ -65,10 +65,25 @@
       "access": "signed-in"
     },
     {
+      "path": "/aq/forms",
+      "kind": "screen",
+      "component": "AqFormsHome",
+      "ownerPath": "frontend/src/app/features/aq/aq-forms-home.ts",
+      "stateOwners": [
+        "AqFormsHome",
+        "AqApi",
+        "AuthSessionFacade",
+        "RealtimeFacade",
+        "WorkspaceSelectionFacade",
+        "WorkspacesFacade"
+      ],
+      "access": "signed-in"
+    },
+    {
       "path": "/aq/manage",
       "kind": "screen",
       "component": "AqManagementIndex",
-      "ownerPath": "frontend/src/app/features/aq/aq-management.ts",
+      "ownerPath": "frontend/src/app/features/aq/aq-management-index.ts",
       "stateOwners": [
         "AqManagementIndex",
         "AqApi",
@@ -87,8 +102,141 @@
         "AqManagement",
         "AqApi",
         "AuthSessionFacade",
-        "RealtimeFacade",
-        "WorkspaceSelectionFacade"
+        "RealtimeFacade"
+      ],
+      "access": "signed-in"
+    },
+    {
+      "path": "/aq/manage/:eventId/evaluation-forms",
+      "kind": "screen",
+      "component": "AqManagement",
+      "ownerPath": "frontend/src/app/features/aq/aq-management.ts",
+      "stateOwners": [
+        "AqManagement",
+        "AqApi",
+        "AuthSessionFacade",
+        "RealtimeFacade"
+      ],
+      "access": "signed-in"
+    },
+    {
+      "path": "/aq/manage/:eventId/publication",
+      "kind": "screen",
+      "component": "AqManagement",
+      "ownerPath": "frontend/src/app/features/aq/aq-management.ts",
+      "stateOwners": [
+        "AqManagement",
+        "AqApi",
+        "AuthSessionFacade",
+        "RealtimeFacade"
+      ],
+      "access": "signed-in"
+    },
+    {
+      "path": "/aq/manage/:eventId/analytics",
+      "kind": "screen",
+      "component": "AqEventAnalytics",
+      "ownerPath": "frontend/src/app/features/aq/aq-event-analytics.ts",
+      "stateOwners": [
+        "AqEventAnalytics",
+        "AqApi",
+        "RealtimeFacade"
+      ],
+      "access": "signed-in"
+    },
+    {
+      "path": "/aq/manage/:eventId/exports",
+      "kind": "screen",
+      "component": "AqEventExports",
+      "ownerPath": "frontend/src/app/features/aq/aq-event-exports.ts",
+      "stateOwners": [
+        "AqEventExports",
+        "AqApi",
+        "RealtimeFacade"
+      ],
+      "access": "signed-in"
+    },
+    {
+      "path": "/aq/manage/:eventId/feedback",
+      "kind": "screen",
+      "component": "AqEventFeedback",
+      "ownerPath": "frontend/src/app/features/aq/aq-event-feedback.ts",
+      "stateOwners": [
+        "AqEventFeedback",
+        "AqApi",
+        "RealtimeFacade"
+      ],
+      "access": "signed-in"
+    },
+    {
+      "path": "/aq/manage/:eventId/general",
+      "kind": "screen",
+      "component": "AqEventGeneral",
+      "ownerPath": "frontend/src/app/features/aq/aq-event-general.ts",
+      "stateOwners": [
+        "AqEventGeneral",
+        "AqApi",
+        "RealtimeFacade"
+      ],
+      "access": "signed-in"
+    },
+    {
+      "path": "/aq/manage/:eventId/participants",
+      "kind": "screen",
+      "component": "AqEventParticipants",
+      "ownerPath": "frontend/src/app/features/aq/aq-event-participants.ts",
+      "stateOwners": [
+        "AqEventParticipants",
+        "AqApi",
+        "RealtimeFacade"
+      ],
+      "access": "signed-in"
+    },
+    {
+      "path": "/aq/manage/:eventId/presentations",
+      "kind": "screen",
+      "component": "AqEventPresentations",
+      "ownerPath": "frontend/src/app/features/aq/aq-event-presentations.ts",
+      "stateOwners": [
+        "AqEventPresentations",
+        "AqApi",
+        "RealtimeFacade"
+      ],
+      "access": "signed-in"
+    },
+    {
+      "path": "/aq/manage/:eventId/presentations/:presentationId",
+      "kind": "screen",
+      "component": "AqPresentationDetail",
+      "ownerPath": "frontend/src/app/features/aq/aq-presentation-detail.ts",
+      "stateOwners": [
+        "AqPresentationDetail",
+        "AqApi",
+        "RealtimeFacade"
+      ],
+      "access": "signed-in"
+    },
+    {
+      "path": "/aq/manage/:eventId/reception",
+      "kind": "screen",
+      "component": "AqEventReception",
+      "ownerPath": "frontend/src/app/features/aq/aq-event-reception.ts",
+      "stateOwners": [
+        "AqEventReception",
+        "AqApi",
+        "RealtimeFacade"
+      ],
+      "access": "signed-in"
+    },
+    {
+      "path": "/aq/manage/:eventId/schedule",
+      "kind": "screen",
+      "component": "AqEventSchedule",
+      "ownerPath": "frontend/src/app/features/aq/aq-event-schedule.ts",
+      "stateOwners": [
+        "AqEventSchedule",
+        "AqApi",
+        "RealtimeFacade"
       ],
       "access": "signed-in"
     },
@@ -104,12 +252,81 @@
       "access": "public"
     },
     {
+      "path": "/workspaces/:workspaceId/scoped-surveys",
+      "kind": "screen",
+      "component": "AqScopedSurveys",
+      "ownerPath": "frontend/src/app/features/aq/aq-scoped-surveys.ts",
+      "stateOwners": [
+        "AqScopedSurveys",
+        "AqApi",
+        "AuthSessionFacade",
+        "RealtimeFacade"
+      ],
+      "access": "workspace"
+    },
+    {
+      "path": "/workspaces/:workspaceId/scoped-surveys/:ownerType/:ownerId",
+      "kind": "screen",
+      "component": "AqScopedSurveys",
+      "ownerPath": "frontend/src/app/features/aq/aq-scoped-surveys.ts",
+      "stateOwners": [
+        "AqScopedSurveys",
+        "AqApi",
+        "AuthSessionFacade",
+        "RealtimeFacade"
+      ],
+      "access": "workspace"
+    },
+    {
       "path": "/workspaces/:workspaceId/survey-forms",
       "kind": "screen",
       "component": "AqWorkspaceSurveys",
       "ownerPath": "frontend/src/app/features/aq/aq-workspace-surveys.ts",
       "stateOwners": [
         "AqWorkspaceSurveys",
+        "AqApi",
+        "AuthSessionFacade",
+        "RealtimeFacade",
+        "WorkspaceSelectionFacade"
+      ],
+      "access": "workspace"
+    },
+    {
+      "path": "/workspaces/:workspaceId/survey-forms/new",
+      "kind": "screen",
+      "component": "AqSurveyCreation",
+      "ownerPath": "frontend/src/app/features/aq/aq-survey-creation.ts",
+      "stateOwners": [
+        "AqSurveyCreation",
+        "AqApi",
+        "AuthSessionFacade",
+        "RealtimeFacade",
+        "WorkspaceSelectionFacade",
+        "ActiveWorkspaceFacade"
+      ],
+      "access": "workspace"
+    },
+    {
+      "path": "/workspaces/:workspaceId/survey-forms/:formId/edit",
+      "kind": "screen",
+      "component": "AqWorkspaceSurveys",
+      "ownerPath": "frontend/src/app/features/aq/aq-workspace-surveys.ts",
+      "stateOwners": [
+        "AqWorkspaceSurveys",
+        "AqApi",
+        "AuthSessionFacade",
+        "RealtimeFacade",
+        "WorkspaceSelectionFacade"
+      ],
+      "access": "workspace"
+    },
+    {
+      "path": "/workspaces/:workspaceId/survey-templates",
+      "kind": "screen",
+      "component": "AqPersonalTemplates",
+      "ownerPath": "frontend/src/app/features/aq/aq-personal-templates.ts",
+      "stateOwners": [
+        "AqPersonalTemplates",
         "AqApi",
         "AuthSessionFacade",
         "RealtimeFacade",
@@ -145,13 +362,63 @@
       "kind": "component-local"
     },
     {
+      "name": "AqFormsHome",
+      "sourcePath": "frontend/src/app/features/aq/aq-forms-home.ts",
+      "kind": "component-local"
+    },
+    {
       "name": "AqManagementIndex",
-      "sourcePath": "frontend/src/app/features/aq/aq-management.ts",
+      "sourcePath": "frontend/src/app/features/aq/aq-management-index.ts",
       "kind": "component-local"
     },
     {
       "name": "AqManagement",
       "sourcePath": "frontend/src/app/features/aq/aq-management.ts",
+      "kind": "component-local"
+    },
+    {
+      "name": "AqEventAnalytics",
+      "sourcePath": "frontend/src/app/features/aq/aq-event-analytics.ts",
+      "kind": "component-local"
+    },
+    {
+      "name": "AqEventExports",
+      "sourcePath": "frontend/src/app/features/aq/aq-event-exports.ts",
+      "kind": "component-local"
+    },
+    {
+      "name": "AqEventFeedback",
+      "sourcePath": "frontend/src/app/features/aq/aq-event-feedback.ts",
+      "kind": "component-local"
+    },
+    {
+      "name": "AqEventGeneral",
+      "sourcePath": "frontend/src/app/features/aq/aq-event-general.ts",
+      "kind": "component-local"
+    },
+    {
+      "name": "AqEventParticipants",
+      "sourcePath": "frontend/src/app/features/aq/aq-event-participants.ts",
+      "kind": "component-local"
+    },
+    {
+      "name": "AqEventPresentations",
+      "sourcePath": "frontend/src/app/features/aq/aq-event-presentations.ts",
+      "kind": "component-local"
+    },
+    {
+      "name": "AqPresentationDetail",
+      "sourcePath": "frontend/src/app/features/aq/aq-presentation-detail.ts",
+      "kind": "component-local"
+    },
+    {
+      "name": "AqEventReception",
+      "sourcePath": "frontend/src/app/features/aq/aq-event-reception.ts",
+      "kind": "component-local"
+    },
+    {
+      "name": "AqEventSchedule",
+      "sourcePath": "frontend/src/app/features/aq/aq-event-schedule.ts",
       "kind": "component-local"
     },
     {
@@ -167,6 +434,21 @@
     {
       "name": "AqWorkspaceSurveys",
       "sourcePath": "frontend/src/app/features/aq/aq-workspace-surveys.ts",
+      "kind": "component-local"
+    },
+    {
+      "name": "AqSurveyCreation",
+      "sourcePath": "frontend/src/app/features/aq/aq-survey-creation.ts",
+      "kind": "component-local"
+    },
+    {
+      "name": "AqPersonalTemplates",
+      "sourcePath": "frontend/src/app/features/aq/aq-personal-templates.ts",
+      "kind": "component-local"
+    },
+    {
+      "name": "AqScopedSurveys",
+      "sourcePath": "frontend/src/app/features/aq/aq-scoped-surveys.ts",
       "kind": "component-local"
     }
   ]

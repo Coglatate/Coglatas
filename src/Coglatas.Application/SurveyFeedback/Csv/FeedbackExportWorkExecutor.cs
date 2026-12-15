@@ -222,7 +222,8 @@ public sealed class FeedbackExportWorkExecutor(
         left.Id == right.Id && left.TenantId == right.TenantId && left.RequesterId == right.RequesterId &&
         left.PresentationId == right.PresentationId && left.WorkspaceSurveyPublicationId == right.WorkspaceSurveyPublicationId &&
         left.FormDefinitionId == right.FormDefinitionId && left.FormVersionId == right.FormVersionId && left.Mode == right.Mode &&
-        left.ColumnsJson == right.ColumnsJson && left.SourceDigest == right.SourceDigest && left.ExpiresAtUtc == right.ExpiresAtUtc;
+        left.ColumnsJson == right.ColumnsJson && left.PublicationVersionRef == right.PublicationVersionRef &&
+        left.SourceDigest == right.SourceDigest && left.ExpiresAtUtc == right.ExpiresAtUtc;
 
     private static bool SameManifest(IReadOnlyList<SurveyFeedbackExportArtifactManifest> left,
         IReadOnlyList<SurveyFeedbackExportArtifactManifest> right) =>

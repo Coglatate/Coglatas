@@ -1,6 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { EMPTY, of, Subject, throwError, type Observable } from 'rxjs';
 import { I18nService } from '../../core/i18n/i18n.service';
@@ -11,7 +11,7 @@ import { AqFeedbackDetail, AqFeedbackInbox } from './aq-feedback';
 describe('AQ historical answer labels', () => {
   let feedbackClearer: (() => void) | undefined;
   let feedbackCatchUp: (() => void) | undefined;
-  let exportCapabilities: { exportAggregate: boolean; exportDetail: boolean };
+  let exportCapabilities: { exportAggregate: boolean; exportDetail: boolean; report?: boolean };
   let workspaceDenied: boolean;
   let summaryMode: 'empty' | 'available' | 'withdrawn' | 'revoked';
   let exportState: 'ready' | 'queued' | 'expired' | 'cancelled';
@@ -71,11 +71,13 @@ describe('AQ historical answer labels', () => {
   });
   const download = vi.fn(() => of(new Blob(['{}'], { type: 'application/json' })));
   const queriedFeedback = vi.fn();
+  const queriedActions = vi.fn();
 
   beforeEach(() => {
     command.mockClear();
     download.mockClear();
     queriedFeedback.mockClear();
+    queriedActions.mockClear();
     feedbackClearer = undefined;
     feedbackCatchUp = undefined;
     exportCapabilities = { exportAggregate: true, exportDetail: false };
@@ -142,6 +144,7 @@ describe('AQ historical answer labels', () => {
                   }
                   return of({ responses: 1, questions: [] });
                 case 'me/presentation-feedback':
+                  queriedActions(path, query);
                   if (workspaceDenied) return throwError(() => new HttpErrorResponse({ status: 403 }));
                   return of({ items: [{ presentation: { id: 'presentation' }, capabilities: { ...exportCapabilities } }] });
                 case 'presentation-feedback-exports/export':
@@ -165,6 +168,29 @@ describe('AQ historical answer labels', () => {
     // Every case starts in the same locale, independent of a preceding language switch.
     TestBed.inject(I18nService).setLocale('ja');
     TestBed.tick();
+  });
+
+  it('reauthorizes the selected export page before focusing the linked export section', async () => {
+    const harness = await RouterTestingHarness.create('/inbox');
+    const router = TestBed.inject(Router);
+    await router.navigateByUrl('/feedback/presentation#aq-feedback-export', {
+      state: { presentationFeedback: { presentationId: 'presentation', cursor: 'authorized-page' } },
+    });
+    harness.detectChanges();
+    await harness.fixture.whenStable();
+    expect(queriedActions).toHaveBeenCalledWith('me/presentation-feedback', { pageSize: '100', cursor: 'authorized-page' });
+    const heading = harness.routeNativeElement!.querySelector('#aq-feedback-export');
+    expect(heading).not.toBeNull();
+    await vi.waitFor(() => expect(document.activeElement).toBe(heading));
+  });
+
+
+  it('focuses the linked individual response section after the authorized presentation loads', async () => {
+    const harness = await RouterTestingHarness.create('/feedback/presentation#aq-feedback-individual');
+    await harness.fixture.whenStable();
+    const heading = harness.routeNativeElement!.querySelector('#aq-feedback-individual');
+    expect(heading).not.toBeNull();
+    await vi.waitFor(() => expect(document.activeElement).toBe(heading));
   });
 
   it.each(['/feedback/presentation', '/inbox'])('shows published choice labels and omits internal keys on %s', async path => {
@@ -212,6 +238,49 @@ describe('AQ historical answer labels', () => {
     } finally {
       i18n.setLocale(original);
     }
+  });
+
+  it('jumps to permitted workflow headings without issuing additional protected requests', async () => {
+    const harness = await RouterTestingHarness.create('/feedback/presentation');
+    const root = harness.routeNativeElement!;
+    const nav = root.querySelector('nav.aq-feedback-jump')!;
+    const reads = queriedFeedback.mock.calls.length;
+    for (const key of ['analysis', 'individual', 'export']) {
+      const link = nav.querySelector<HTMLAnchorElement>('a[href="#aq-feedback-' + key + '"]')!;
+      expect(link).not.toBeNull();
+      link.click();
+      expect(root.ownerDocument.activeElement).toBe(root.querySelector('#aq-feedback-' + key));
+    }
+    expect(queriedFeedback).toHaveBeenCalledTimes(reads);
+    expect(command).not.toHaveBeenCalled();
+
+    exportCapabilities = { exportAggregate: false, exportDetail: false };
+    feedbackClearer?.();
+    harness.detectChanges();
+    expect(root.querySelector('nav a[href="#aq-feedback-export"]')).toBeNull();
+    expect(root.querySelector('#aq-feedback-export')).toBeNull();
+    expect(root.querySelector('#aq-feedback-analysis')).not.toBeNull();
+    expect(root.querySelector('#aq-feedback-individual')).not.toBeNull();
+  });
+
+  it('keeps the report editor and its draft reason attached to the selected answer', async () => {
+    exportCapabilities.report = true;
+    const harness = await RouterTestingHarness.create('/feedback/presentation');
+    const root = harness.routeNativeElement!;
+    const answers = root.querySelectorAll<HTMLElement>('.aq-feedback-answer');
+    const report = (answer: HTMLElement) => [...answer.querySelectorAll('button')]
+      .find(button => button.textContent?.trim() === 'この回答を通報')!;
+
+    report(answers[0]).click();
+    harness.detectChanges();
+    const first = answers[0].querySelector('textarea')!;
+    first.value = 'Reason for the first answer';
+    first.dispatchEvent(new Event('input'));
+    report(answers[1]).click();
+    harness.detectChanges();
+    expect(answers[0].querySelector('textarea')).toBeNull();
+    expect(answers[1].querySelector('textarea')?.value).toBe('');
+    expect(command).not.toHaveBeenCalled();
   });
 
   it('switches the review inbox locale without changing the response or read-state command', async () => {
@@ -307,6 +376,16 @@ describe('AQ historical answer labels', () => {
     } finally {
       i18n.setLocale(original);
     }
+  });
+
+  it('pins export creation to the publication received from analytics', async () => {
+    const harness = await RouterTestingHarness.create('/feedback/presentation?versionRef=historic#aq-feedback-export');
+    const button = [...harness.routeNativeElement!.querySelectorAll('button')]
+      .find(item => item.textContent?.trim() === '集計を準備')!;
+    expect(harness.routeNativeElement!.textContent).toContain('集計と出力の対象となる公開版 · historic');
+    button.click();
+    expect(command).toHaveBeenCalledWith('POST', 'presentations/presentation/feedback-export',
+      { mode: 'aggregate', columns: ['questionLabel', 'choiceCount'], versionRef: 'historic' }, expect.any(String));
   });
 
   it.each(['csv', 'json', 'xlsx', 'pdf'])('prepares an authorized aggregate and obtains a keyed grant before saving %s', async format => {
@@ -1052,6 +1131,33 @@ describe('AQ historical answer labels', () => {
         'presentation-feedback-exports/export/download-grants/grant/content', { format: 'csv' });
       expect(click).toHaveBeenCalledTimes(1);
       expect(root.textContent).not.toContain('操作を完了できませんでした。');
+    } finally {
+      click.mockRestore();
+      objectUrl.mockRestore();
+    }
+  });
+
+  it('clears an earlier save confirmation when the next status receipt is invalid', async () => {
+    durableExport = true;
+    const harness = await RouterTestingHarness.create('/feedback/presentation');
+    const root = harness.routeNativeElement!;
+    const button = (label: string) => [...root.querySelectorAll('button')].find(item => item.textContent?.trim() === label);
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const objectUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:synthetic-aq-save');
+    try {
+      button('集計を準備')!.click();
+      harness.detectChanges();
+      button('CSVを確認・保存')!.click();
+      harness.detectChanges();
+      expect(root.textContent).toContain('出力を保存しました。');
+
+      exportStatusOverride = invalidStatusReceipts[0].response;
+      button('JSONを確認・保存')!.click();
+      harness.detectChanges();
+      expect(root.textContent).toContain('操作を完了できませんでした。');
+      expect(root.textContent).not.toContain('出力を保存しました。');
+      expect(button('JSONを確認・保存')?.disabled).toBe(false);
+      expect(download).toHaveBeenCalledTimes(1);
     } finally {
       click.mockRestore();
       objectUrl.mockRestore();

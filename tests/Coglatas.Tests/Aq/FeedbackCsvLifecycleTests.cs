@@ -51,6 +51,29 @@ public sealed class FeedbackCsvLifecycleTests
     }
 
     [Fact]
+    public async Task PublicationSelectionSurvivesLegacyRequestGrantAndDeliveryAndBindsReplay()
+    {
+        var fixture = new Fixture();
+        var service = fixture.CreateService();
+        var input = new FeedbackCsvRequest("detail", ["answerValue"], "historic-version");
+        var created = await service.RequestAsync(fixture.Scope.Id, input, "pinned-request", "request", CancellationToken.None);
+        Assert.True(created.IsSuccess);
+        Assert.Equal("historic-version", Assert.Single(fixture.Requests).PublicationVersionRef);
+
+        var changed = await service.RequestAsync(fixture.Scope.Id, input with { VersionRef = "another-version" },
+            "pinned-request", "replay", CancellationToken.None);
+        Assert.Equal("IdempotencyConflict", changed.ErrorDetail!.Code);
+
+        var id = created.Value!.Data.ExportRequestId;
+        var grant = await service.GrantAsync(id, "pinned-grant", "grant", CancellationToken.None);
+        Assert.True(grant.IsSuccess);
+        var file = await service.DownloadAsync(id, grant.Value!.Data.GrantId, CancellationToken.None);
+        Assert.True(file.IsSuccess);
+        Assert.NotEmpty(fixture.ReadVersions);
+        Assert.All(fixture.ReadVersions, version => Assert.Equal("historic-version", version));
+    }
+
+    [Fact]
     public async Task DeniesNamesGrantOnlyActorsAndSessionLossBeforePersisting()
     {
         var fixture = new Fixture();
@@ -348,6 +371,7 @@ public sealed class FeedbackCsvLifecycleTests
         public bool GrantOnly { get; set; }
         public bool IsLegacyRequest { get; set; } = true;
         public int SourceReads { get; private set; }
+        public List<string?> ReadVersions { get; } = [];
         public Action? OnRead { get; set; }
         public Action? OnLegacyLookup { get; set; }
         public List<AuditLogEntry> Audits { get; } = [];
@@ -398,15 +422,19 @@ public sealed class FeedbackCsvLifecycleTests
             Task.FromResult(sessionId == Session.Id ? Session : null);
 
         public Task<Result<FeedbackCsvSnapshot>> ReadVisibleAsync(PresentationFeedbackScope scope, int maximum,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken, string? versionRef = null)
         {
             SourceReads++;
+            ReadVersions.Add(versionRef);
             OnRead?.Invoke();
             return Task.FromResult(Result<FeedbackCsvSnapshot>.Success(Snapshot));
         }
 
         public Task<Result<FeedbackCsvSnapshot>> ReadWorkspaceVisibleAsync(WorkspaceSurveyExportScope scope, int maximum,
             CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<IReadOnlyList<FeedbackCsvHistoryRow>> ReadWorkspaceHistoryAsync(WorkspaceSurveyExportScope scope,
+            Guid requesterId, IReadOnlyList<string> modes, int take, CancellationToken cancellationToken) => throw new NotSupportedException();
 
         public Task<SurveyFeedbackExportRequest?> FindRequestAsync(Guid tenantId, Guid requesterId, Guid requestId,
             CancellationToken cancellationToken) =>
@@ -483,7 +511,7 @@ public sealed class FeedbackCsvLifecycleTests
             string visibility, FeedbackPagePosition? after, int take, string? versionRef,
             CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<FeedbackSummaryInput> ReadSummaryAsync(Guid tenantId, Guid presentationId, string? fieldKey,
-            string? versionRef, CancellationToken cancellationToken) => throw new NotSupportedException();
+            string? versionRef, CancellationToken cancellationToken, bool includeVersions = false, string? versionsAfter = null) => throw new NotSupportedException();
         public Task AddAsync(Session session, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<bool> RevokeAsync(Guid sessionId, DateTimeOffset revokedAt, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<int> RevokeUserSessionsAsync(Guid userId, DateTimeOffset revokedAt, Guid? exceptSessionId,

@@ -47,6 +47,26 @@ describe('AqPublicSurvey', () => {
     TestBed.resetTestingModule();
   });
 
+  it('renders the publication image through the public code and retains alt text when delivery is revoked', () => {
+    const fixture = TestBed.createComponent(AqPublicSurvey);
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne('/api/v1/public/surveys/survey-code').flush({ data: {
+      ...survey, headerImage: { id: 'published-image', isDecorative: false, alternativeText: 'School crest', placement: 'end' },
+    } });
+    fixture.detectChanges();
+    const dom = fixture.nativeElement as HTMLElement;
+    const image = dom.querySelector<HTMLImageElement>('.aq-respondent-header-image')!;
+    expect(image.getAttribute('src')).toBe('/api/v1/public/surveys/survey-code/header/published-image');
+    expect(image.getAttribute('alt')).toBe('School crest');
+    expect(image.dataset['placement']).toBe('end');
+
+    image.dispatchEvent(new Event('error'));
+    fixture.detectChanges();
+    expect(dom.querySelector('.aq-respondent-header-image')).toBeNull();
+    expect(dom.textContent).toContain('School crest');
+    expect(dom.querySelector('form')).not.toBeNull();
+  });
+
   it('submits an anonymous answer with antiforgery and records a marker after the receipt', () => {
     const fixture = TestBed.createComponent(AqPublicSurvey);
     const http = TestBed.inject(HttpTestingController);
@@ -67,11 +87,34 @@ describe('AqPublicSurvey', () => {
     expect(request.request.headers.get('X-CSRF-Token')).toBe('test-token');
     expect(request.request.headers.get('Idempotency-Key')).toMatch(/^[0-9a-f-]{36}$/);
     expect(localStorage.getItem('coglatas.aq.submitted.fixture-marker')).toBeNull();
-    request.flush({ data: { accepted: true } }, { status: 201, statusText: 'Created' });
+    const confirmation = 'Thanks for answering.\n<strong>Please keep your receipt.</strong>';
+    request.flush({ data: { accepted: true, confirmationMessage: confirmation } }, { status: 201, statusText: 'Created' });
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('視聴者向けフォームの回答を受け付けました');
+    const message = fixture.nativeElement.querySelector('.aq-confirmation-message') as HTMLElement;
+    expect(message.textContent).toBe(confirmation);
+    expect(message.children).toHaveLength(0);
     expect(localStorage.getItem('coglatas.aq.submitted.fixture-marker')).toBe('1');
     expect(sessionStorage.getItem(choiceOrderStorageKey)).toBeNull();
+  });
+
+  it('blocks a new response when another tab recorded acceptance after the form loaded', () => {
+    const fixture = TestBed.createComponent(AqPublicSurvey);
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne('/api/v1/public/surveys/survey-code').flush({ data: survey });
+    fixture.detectChanges();
+    const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
+    const answer = form.querySelector('textarea')!;
+    answer.value = 'Second tab answer';
+    answer.dispatchEvent(new Event('input'));
+
+    localStorage.setItem('coglatas.aq.submitted.fixture-marker', '1');
+    form.dispatchEvent(new Event('submit', { cancelable: true }));
+    fixture.detectChanges();
+
+    http.expectNone('/api/v1/public/surveys/survey-code/submissions');
+    expect(fixture.nativeElement.querySelector('form')).toBeNull();
+    expect(fixture.nativeElement.querySelector('[role="status"]').textContent).toContain(AQ_PUBLIC_COPY.ja.alreadyAccepted);
   });
 
   it('reuses a valid synthetic tab reference until expiry while preserving the accepted marker', async () => {
@@ -180,6 +223,123 @@ describe('AqPublicSurvey', () => {
     http.expectOne('/api/v1/public/surveys/legacy').flush({ data: survey });
     fixture.detectChanges();
     expect(root.querySelector('app-aq-description')).toBeNull();
+  });
+
+  it('focuses the validation error in the current section and restores section heading focus after correction', async () => {
+    const fixture = TestBed.createComponent(AqPublicSurvey);
+    const root = fixture.nativeElement as HTMLElement;
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne('/api/v1/public/surveys/survey-code').flush({ data: {
+      ...survey,
+      nameMode: 'requiredName',
+      fields: [
+        { fieldKey: 'choice', label: 'Preferences', type: 'multipleChoice', required: true,
+          options: [{ optionKey: 'email', label: 'Email' }],
+          constraints: { minChoices: 1, maxChoices: 1, section: { sectionKey: 'intro', label: 'Introduction' } } },
+        { ...survey.fields[0], constraints: { section: { sectionKey: 'finish', label: 'Finish' } } },
+      ],
+    } });
+    fixture.detectChanges();
+
+    const submit = async () => {
+      root.querySelector('form')!.requestSubmit();
+      fixture.detectChanges();
+      await fixture.whenStable();
+    };
+    const name = root.querySelector<HTMLInputElement>('#aq-respondent-name')!;
+    expect(name.getAttribute('aria-required')).toBe('true');
+    await submit();
+    expect(root.ownerDocument.activeElement).toBe(name);
+    expect(name.getAttribute('aria-invalid')).toBe('true');
+    expect(root.querySelector('#aq-respondent-name-error')?.textContent).toBe(AQ_PUBLIC_COPY.ja.enterName);
+
+    name.value = '   ';
+    name.dispatchEvent(new Event('input'));
+    await submit();
+    expect(root.ownerDocument.activeElement).toBe(name);
+    expect(name.getAttribute('aria-invalid')).toBe('true');
+    expect(root.querySelector('#aq-respondent-name-error')?.textContent).toBe(AQ_PUBLIC_COPY.ja.enterName);
+
+    name.value = 'Respondent';
+    name.dispatchEvent(new Event('input'));
+    await submit();
+    const invalid = root.querySelector('fieldset[aria-invalid="true"]')!;
+    expect(root.ownerDocument.activeElement).toBe(invalid);
+    const [hintId, errorId] = invalid.getAttribute('aria-describedby')!.split(' ');
+    expect(root.ownerDocument.getElementById(hintId)?.textContent).toContain(AQ_PUBLIC_COPY.ja.minimumChoices);
+    expect(root.ownerDocument.getElementById(hintId)?.textContent).toContain(AQ_PUBLIC_COPY.ja.maximumChoices);
+    expect(root.ownerDocument.getElementById(errorId)?.textContent).toBe(AQ_PUBLIC_COPY.ja.invalid);
+    expect(name.hasAttribute('aria-invalid')).toBe(false);
+
+    root.querySelector<HTMLInputElement>('form input[type="checkbox"]')!.click();
+    await submit();
+    expect(root.ownerDocument.activeElement).toBe(root.querySelector('#aq-response-section'));
+    expect(root.querySelector('#aq-response-section')?.textContent).toBe('Finish');
+    http.expectNone('/api/security/csrf-token');
+  });
+
+  it('recomputes the published route after Back and discards answers from skipped required questions', () => {
+    const fixture = TestBed.createComponent(AqPublicSurvey);
+    const root = fixture.nativeElement as HTMLElement;
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne('/api/v1/public/surveys/survey-code').flush({ data: {
+      ...survey,
+      fields: [
+        { fieldKey: 'details', label: 'Provide details?', type: 'boolean', required: true },
+        survey.fields[0],
+        { fieldKey: 'finish', label: 'Final comment', type: 'text', required: true },
+      ],
+      branchSnapshot: { version: 1, questions: [
+        { fieldKey: 'details', transitions: [{
+          condition: { kind: 'comparison', fieldKey: 'details', comparison: 'equal', operand: false },
+          destination: { kind: 'question', key: 'finish' },
+        }] },
+        { fieldKey: 'feedback', transitions: [] },
+        { fieldKey: 'finish', transitions: [] },
+      ] },
+    } });
+    fixture.detectChanges();
+    const submit = () => {
+      root.querySelector('form')!.requestSubmit();
+      fixture.detectChanges();
+    };
+    const back = () => {
+      root.querySelector<HTMLButtonElement>('.aq-response-actions button[type="button"]')!.click();
+      fixture.detectChanges();
+    };
+    const writeAnswer = (value: string) => {
+      const input = root.querySelector('textarea')!;
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+    };
+
+    root.querySelectorAll<HTMLInputElement>('input[type="radio"]')[0].click();
+    fixture.detectChanges();
+    submit();
+    writeAnswer('Discard this answer');
+    submit();
+    expect(root.querySelector('legend')?.textContent).toContain('Final comment');
+    back();
+    back();
+    root.querySelectorAll<HTMLInputElement>('input[type="radio"]')[1].click();
+    fixture.detectChanges();
+    submit();
+    expect(root.querySelector('legend')?.textContent).toContain('Final comment');
+    expect(root.querySelector('.aq-page-position')?.textContent).not.toContain('/');
+    submit();
+    expect(root.querySelector('fieldset[aria-invalid="true"] [role="alert"]')?.textContent)
+      .toBe(AQ_PUBLIC_COPY.ja.invalid);
+    http.expectNone('/api/security/csrf-token');
+    writeAnswer('Keep this answer');
+    submit();
+    http.expectOne('/api/security/csrf-token').flush({ token: 'csrf' });
+    const submission = http.expectOne('/api/v1/public/surveys/survey-code/submissions');
+    expect(submission.request.body.answers).toEqual([
+      { fieldKey: 'details', value: false },
+      { fieldKey: 'finish', value: 'Keep this answer' },
+    ]);
+    submission.flush({ data: { requestId: 'receipt' } }, { status: 201, statusText: 'Created' });
   });
 
   it('retains answers across published sections and submits in snapshot order', () => {
@@ -394,6 +554,12 @@ describe('AqPublicSurvey', () => {
     try {
       const root = fixture.nativeElement as HTMLElement;
       const select = root.querySelector<HTMLSelectElement>('app-aq-public-language select')!;
+      i18n.setLocale('en');
+      fixture.detectChanges();
+      expect(select.value).toBe('en');
+      i18n.setLocale('ja');
+      fixture.detectChanges();
+      expect(select.value).toBe('ja');
       const answer = root.querySelector('textarea')!;
       answer.value = 'Draft answer';
       answer.dispatchEvent(new Event('input'));
@@ -418,6 +584,45 @@ describe('AqPublicSurvey', () => {
     } finally {
       i18n.setLocale(originalLocale);
       fixture.detectChanges();
+    }
+  });
+
+  it('renders pinned localized instructions with effective content language independently of the UI locale', () => {
+    const i18n = TestBed.inject(I18nService);
+    const originalLocale = i18n.locale();
+    i18n.setLocale('ja');
+    const fixture = TestBed.createComponent(AqPublicSurvey);
+    const http = TestBed.inject(HttpTestingController);
+    const translated: PublicSurvey = {
+      ...survey,
+      descriptionMarkdown: 'Legacy live instructions',
+      contentLocalization: { defaultLanguage: 'en', defaultInstructions: 'Pinned base instructions', instructionsJa: '**日本語の説明**' },
+      fields: [{ fieldKey: 'item', label: 'Base label', type: 'text', required: false,
+        constraints: { labelTranslations: { en: 'Default language label' } } }],
+    };
+    http.expectOne('/api/v1/public/surveys/survey-code').flush({ data: translated });
+    fixture.detectChanges();
+
+    try {
+      const root = fixture.nativeElement as HTMLElement;
+      const description = root.querySelector('app-aq-description')!;
+      expect(description.querySelector('strong')?.textContent).toBe('日本語の説明');
+      expect(description.getAttribute('lang')).toBe('ja');
+      expect(root.querySelector('main')?.lang).toBe('ja');
+      expect(root.querySelector('legend span[lang="en"]')?.textContent).toBe('Default language label');
+      const answer = root.querySelector('textarea')!;
+      answer.value = 'same answer';
+      answer.dispatchEvent(new Event('input'));
+      i18n.setLocale('en');
+      fixture.detectChanges();
+
+      expect(description.textContent).toContain('Pinned base instructions');
+      expect(description.getAttribute('lang')).toBe('en');
+      expect(root.textContent).not.toContain('Legacy live instructions');
+      expect(answer.value).toBe('same answer');
+      http.expectNone('/api/v1/public/surveys/survey-code');
+    } finally {
+      i18n.setLocale(originalLocale);
     }
   });
 
@@ -483,9 +688,10 @@ describe('AqPublicSurvey', () => {
 
   it.each([
     ['anonymous', 'anonymousNotice'],
+    ['anonymous', 'workspaceAnonymousNotice'],
     ['optionalName', 'namedNotice'],
     ['requiredName', 'namedNotice'],
-  ] as const)('localizes the platform privacy notice in the %s flow', (nameMode, noticeKey) => {
+  ] as const)('localizes the %s platform privacy notice (%s)', (nameMode, noticeKey) => {
     const i18n = TestBed.inject(I18nService);
     const originalLocale = i18n.locale();
     const fixture = TestBed.createComponent(AqPublicSurvey);
@@ -693,6 +899,35 @@ describe('AqPublicSurvey', () => {
     sent.flush({ data: { accepted: true } }, { status: 201, statusText: 'Created' });
     fixture.detectChanges();
     expect(localStorage.getItem('coglatas.aq.submitted.fixture-marker')).toBe('1');
+  });
+
+  it('returns to the first question after the publication changes during review on a later page', () => {
+    const fixture = TestBed.createComponent(AqPublicSurvey);
+    const root: HTMLElement = fixture.nativeElement;
+    const http = TestBed.inject(HttpTestingController);
+    const endpoint = '/api/v1/public/surveys/survey-code';
+    const fields = ['First section', 'Second section'].map((label, index) => ({
+      ...survey.fields[0], fieldKey: String(index),
+      constraints: { section: { sectionKey: String(index), label } },
+    }));
+    http.expectOne(endpoint).flush({ data: { ...survey, requiresConfirmation: true, fields } });
+    fixture.detectChanges();
+
+    for (const field of fields) {
+      const input = root.querySelector('textarea')!;
+      input.value = field.constraints.section.label;
+      input.dispatchEvent(new Event('input'));
+      root.querySelector('form')!.requestSubmit();
+      fixture.detectChanges();
+    }
+    root.querySelectorAll<HTMLButtonElement>('[aria-labelledby="aq-review-title"] button')[1].click();
+    http.expectOne(endpoint).flush({ data: { ...survey, schemaDigest: 'new-digest', fields: [fields[0]] } });
+    fixture.detectChanges();
+
+    expect(root.querySelector('form h2')?.textContent).toBe('First section');
+    expect(root.querySelector<HTMLTextAreaElement>('form textarea')?.value).toBe('');
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain(AQ_PUBLIC_COPY.ja.formChanged);
+    http.expectNone('/api/security/csrf-token');
   });
 
   it('keeps the review in memory when the reception check fails and sends nothing after closure', () => {

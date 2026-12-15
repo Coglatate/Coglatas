@@ -259,6 +259,15 @@ async function seedCrossTenant() {
   assert.equal(saved.fields[0].fieldKey, 'positive');
   phase = 'FIXTURE_EVENTS';
   const event = await createEvent(alpha.client, alpha.projectId, 'Synthetic AQ cross-Tenant authoring');
+  const group = await api(alpha.client, 'POST', `/api/workspaces/${alpha.workspaceId}/groups`, 200, {
+    name: 'Synthetic AQ Survey Group', groupType: 3,
+  });
+  const groupId = guid(group.id);
+  const groupProject = await api(alpha.client, 'POST', `/api/workspaces/${alpha.workspaceId}/projects`, 201, {
+    title: 'Synthetic AQ Group Project', groupId, visibility: 1,
+  }, randomUUID());
+  assert.equal(groupProject.groupId, groupId);
+  const groupEvent = await createEvent(alpha.client, guid(groupProject.id), 'Synthetic AQ Group Survey Event');
   phase = 'FIXTURE_AUTHORIZATION_SETTLE';
   const deadline = Date.now() + 25_000;
   for (const actor of [alpha, beta]) {
@@ -281,6 +290,8 @@ async function seedCrossTenant() {
     COGLATAS_AQ_WORKSPACE_ID: alpha.workspaceId,
     COGLATAS_AQ_EVENT_ID: event.eventId,
     COGLATAS_AQ_EVENT_PROJECT_ID: alpha.projectId,
+    COGLATAS_AQ_SURVEY_GROUP_ID: groupId,
+    COGLATAS_AQ_GROUP_EVENT_ID: groupEvent.eventId,
   };
 }
 

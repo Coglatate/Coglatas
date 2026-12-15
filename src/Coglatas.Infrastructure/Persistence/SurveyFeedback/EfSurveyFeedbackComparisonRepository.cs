@@ -41,6 +41,8 @@ public sealed class EfSurveyFeedbackComparisonRepository(AppDbContext dbContext)
                 presentationIds.Contains(target.PresentationId) &&
                 answer.TenantId == tenantId && answer.PublishedSurveySchemaId != null &&
                 answer.PublishedSurveySchemaId == submission.PublishedSurveySchemaId &&
+                !dbContext.Set<AnswerVisibilityDecision>().Any(decision =>
+                    decision.TenantId == tenantId && decision.FormSubmissionValueId == answer.Id && decision.IsHidden) &&
                 field.TenantId == tenantId && field.FormVersionId.HasValue && commonFieldKeys.Contains(field.FieldKey)
             select new FeedbackComparisonSample(submission.Id, field.FieldKey, field.CompatibilityRootFieldId ?? field.Id,
                 field.FieldType,

@@ -19,12 +19,14 @@ describe('I18nService', () => {
     expect(service.locale()).toBe('ja');
     expect(service.translate('account.eyebrow')).toBe('アカウント');
     expect(document.documentElement.lang).toBe('ja');
+    expect(service.navigationLabel('drafts', 'fallback')).toBe('ローカルの下書き');
 
     service.setLocale('en');
     TestBed.tick();
 
     expect(service.translate('account.eyebrow')).toBe('Account');
     expect(document.documentElement.lang).toBe('en');
+    expect(service.navigationLabel('drafts', 'fallback')).toBe('Local drafts');
     expect(window.localStorage.getItem('coglatas.locale')).toBe('en');
   });
 

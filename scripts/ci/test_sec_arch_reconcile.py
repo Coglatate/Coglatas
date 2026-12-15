@@ -41,8 +41,9 @@ class ProducerBindingTests(unittest.TestCase):
                         "assemblyDigests": {name: digest(data) for name, data in self.assemblies.items()},
                         "observedExecution": {"outcome": "PASS"}}
 
-    def archives(self, receipt=None, source=SHA, stamp=SHA, members=None, extra_zip=None, raw_receipt=None):
-        rows = [("artifacts/ci/dotnet-build-sha", (stamp + "\n").encode())]
+    def archives(self, receipt=None, source=SHA, stamp=SHA, members=None, extra_zip=None, raw_receipt=None,
+                 compression=zipfile.ZIP_STORED):
+        rows = [(binding.BUILD_STAMP, (stamp + "\n").encode())]
         rows += [(assembly_member(name), data) for name, data in self.assemblies.items()]
         if self.receipt["schemaVersion"] == 2:
             rows += [(loaded_assembly_member(name), data) for name, data in self.assemblies.items()
@@ -50,7 +51,7 @@ class ProducerBindingTests(unittest.TestCase):
         if members is not None:
             rows = members(rows)
         tar = io.BytesIO()
-        with tarfile.open(fileobj=tar, mode="w") as archive:
+        with tarfile.open(fileobj=tar, mode="w", format=tarfile.GNU_FORMAT) as archive:
             for name, data in rows:
                 member = tarfile.TarInfo(name)
                 if isinstance(data, bytes):
@@ -62,7 +63,7 @@ class ProducerBindingTests(unittest.TestCase):
         producer, execution = self.root / "producer.zip", self.root / "execution.zip"
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", UserWarning)
-            with zipfile.ZipFile(producer, "w") as archive:
+            with zipfile.ZipFile(producer, "w", compression=compression) as archive:
                 if source is not None:
                     archive.writestr("source-sha", source + "\n")
                 archive.writestr("dotnet-release-build.tar", tar.getvalue())
@@ -73,9 +74,10 @@ class ProducerBindingTests(unittest.TestCase):
                              json.dumps(self.receipt if receipt is None else receipt))
         return producer, execution, digest(producer.read_bytes()), digest(execution.read_bytes())
 
-    def reconcile(self, values, candidate=SHA, run=RUN, attempt=ATTEMPT):
+    def reconcile(self, values, candidate=SHA, run=RUN, attempt=ATTEMPT, producer_profile=None):
         producer, execution, producer_digest, execution_digest = values
-        return binding.reconcile(producer, execution, candidate, run, attempt, producer_digest, execution_digest)
+        return binding.reconcile(producer, execution, candidate, run, attempt, producer_digest, execution_digest,
+                                 producer_profile=producer_profile)
 
     def test_original_artifact_bytes_bind_without_creating_acceptance(self):
         values = self.archives()
@@ -105,6 +107,82 @@ class ProducerBindingTests(unittest.TestCase):
         self.assertEqual(self.receipt["assemblyDigests"], result["assemblyDigests"])
         self.assertEqual(original, values[1].read_bytes())
         self.assertIsNone(result["ownerApproval"])
+
+    def test_opt_in_pr_profile_reconciles_above_generic_archive_ceiling(self):
+        self.use_six_assembly_receipt()
+        values = self.archives(members=lambda rows: rows + [("src/" + "a" * 150, b"build output" * 1000)])
+        with patch.object(binding, "MAX_ARCHIVE", 16 * 1024):
+            self.assertGreater(values[0].stat().st_size, binding.MAX_ARCHIVE)
+            with self.assertRaisesRegex(binding.ReconciliationError, "Artifact size is unsupported"):
+                self.reconcile(values)
+            result = self.reconcile(values, producer_profile=binding.PR_PRODUCER_PROFILE)
+        self.assertEqual(self.receipt["assemblyDigests"], result["assemblyDigests"])
+        self.assertEqual(binding.PR_PRODUCER_PROFILE, result["producerProfile"])
+        self.assertEqual("SIX_ASSEMBLY_BYTES_RECONCILED", result["fullDependencyQualification"])
+        self.assertEqual("UNVERIFIED", result["trustedAttestation"])
+        self.assertIsNone(result["ownerApproval"])
+
+    def test_opt_in_pr_profile_retains_independent_identity_and_content_checks(self):
+        self.use_six_assembly_receipt()
+        profile = binding.PR_PRODUCER_PROFILE
+        base = self.archives()
+        for context in (("2" * 40, RUN, ATTEMPT), (SHA, "124", ATTEMPT), (SHA, RUN, "2")):
+            with self.subTest(context=context), self.assertRaises(binding.ReconciliationError):
+                self.reconcile(base, *context, producer_profile=profile)
+        for index in (2, 3):
+            changed = list(base)
+            changed[index] = "0" * 64
+            with self.subTest(digest_index=index), self.assertRaises(binding.ReconciliationError):
+                self.reconcile(changed, producer_profile=profile)
+        for mutation in ({"source": None}, {"source": "2" * 40}, {"stamp": "2" * 40},
+                         {"members": lambda rows: rows[1:]},
+                         {"members": lambda rows: rows[:-1]},
+                         {"members": lambda rows: rows[:-1] + [(rows[-1][0], b"changed")]}):
+            with self.subTest(mutation=list(mutation)), self.assertRaises(binding.ReconciliationError):
+                self.reconcile(self.archives(**mutation), producer_profile=profile)
+        mismatched_receipt = copy.deepcopy(self.receipt)
+        mismatched_receipt["assemblyDigests"][ASSEMBLIES[-1]] = "0" * 64
+        with self.assertRaises(binding.ReconciliationError):
+            self.reconcile(self.archives(receipt=mismatched_receipt), producer_profile=profile)
+
+    def test_opt_in_pr_profile_rejects_archive_shape_and_resource_mutations(self):
+        self.use_six_assembly_receipt()
+        profile = binding.PR_PRODUCER_PROFILE
+        mutations = ({"extra_zip": ("source-sha", SHA)}, {"compression": zipfile.ZIP_DEFLATED},
+                     {"members": lambda rows: rows + [rows[-1]]},
+                     {"members": lambda rows: rows + [("src/link", "target")]},
+                     {"members": lambda rows: rows + [("src/../outside", b"contents")]})
+        for mutation in mutations:
+            with self.subTest(mutation=list(mutation)), self.assertRaises(binding.ReconciliationError):
+                self.reconcile(self.archives(**mutation), producer_profile=profile)
+        values = self.archives(members=lambda rows: rows + [("src/" + "a" * 150, b"build output")])
+        for name, limit in (("MAX_PR_PRODUCER", 1024), ("MAX_PR_EXPANDED", 1024),
+                            ("MAX_PR_TAR_MEMBERS", 1), ("MAX_PR_TAR_MEMBER", 20),
+                            ("MAX_PR_TAR_PATH", 10), ("MAX_PR_PROCESSING_SECONDS", -1)):
+            with self.subTest(name=name), patch.object(binding, name, limit):
+                with self.assertRaises(binding.ReconciliationError):
+                    self.reconcile(values, producer_profile=profile)
+        with zipfile.ZipFile(values[0], "r") as original:
+            tar = original.read(binding.BUILD_ARCHIVE)
+        for changed_tar in (tar[:-10], tar[:-1] + b"x", b"x" + tar[1:]):
+            with self.subTest(tar_mutation=changed_tar[-10:]):
+                with zipfile.ZipFile(values[0], "w") as archive:
+                    archive.writestr("source-sha", SHA + "\n")
+                    archive.writestr(binding.BUILD_ARCHIVE, changed_tar)
+                mutated = (*values[:2], digest(values[0].read_bytes()), values[3])
+                with self.assertRaises((binding.ReconciliationError, tarfile.TarError)):
+                    self.reconcile(mutated, producer_profile=profile)
+
+    def test_opt_in_pr_profile_closes_snapshots_when_processing_is_interrupted(self):
+        self.use_six_assembly_receipt()
+        values = self.archives()
+        snapshots = [tempfile.TemporaryFile(), tempfile.TemporaryFile()]
+        self.addCleanup(lambda: [snapshot.close() for snapshot in snapshots])
+        with patch.object(binding.tempfile, "TemporaryFile", side_effect=snapshots):
+            with patch.object(binding, "scan_pr_build", side_effect=KeyboardInterrupt):
+                with self.assertRaises(KeyboardInterrupt):
+                    self.reconcile(values, producer_profile=binding.PR_PRODUCER_PROFILE)
+        self.assertTrue(all(snapshot.closed for snapshot in snapshots))
 
     def test_changed_or_missing_verifier_dll_cannot_reuse_five_assembly_green(self):
         self.use_six_assembly_receipt()
@@ -349,9 +427,10 @@ class PrProducerPublicationTests(unittest.TestCase):
             archive.writestr('execution.json', json.dumps(receipt))
         return execution
 
-    def reconcile(self, producer, execution, *, run=RUN, attempt=ATTEMPT):
+    def reconcile(self, producer, execution, *, run=RUN, attempt=ATTEMPT, producer_profile=None):
         return binding.reconcile(producer, execution, self.sha, run, attempt,
-                                 digest(producer.read_bytes()), digest(execution.read_bytes()))
+                                 digest(producer.read_bytes()), digest(execution.read_bytes()),
+                                 producer_profile=producer_profile)
 
     def test_actual_same_step_upload_publishes_exact_checkout_sidecar_and_tar(self):
         self.assertEqual('dotnet-release-build', self.publish['with']['name'])
@@ -371,6 +450,8 @@ class PrProducerPublicationTests(unittest.TestCase):
         self.assertIsNone(result['ownerApproval'])
         self.assertEqual('PRE-AVALONIA SEC-ARCH: BLOCKED', result['preAvaloniaVerdict'])
         self.assertEqual(original, producer.read_bytes())
+        pr_result = self.reconcile(producer, execution, producer_profile=binding.PR_PRODUCER_PROFILE)
+        self.assertEqual(result["assemblyDigests"], pr_result["assemblyDigests"])
 
     def test_wrong_sidecar_from_real_package_fails_without_rewriting_archive(self):
         self.package_artifacts()

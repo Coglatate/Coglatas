@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Xml.Linq;
 using Coglatas.Application.SurveyFeedback;
+using Coglatas.Application.Realtime;
 using Coglatas.Web.Controllers;
 
 namespace Coglatas.Tests.SecurityArchitecture;
@@ -15,8 +16,9 @@ public sealed class SecurityArchitectureApiInventoryTests
     [
         (typeof(AqRosterImportController), 2),
         (typeof(AqSurveyEntryCodesController), 14),
-        (typeof(AqSurveyManagementController), 72),
-        (typeof(FeedbackCsvController), 10),
+        (typeof(AqSurveyManagementController), 91),
+        (typeof(AqWorkspaceEditorPresenceController), 2),
+        (typeof(FeedbackCsvController), 12),
         (typeof(FeedbackInvitationsController), 8),
         (typeof(FeedbackModerationController), 9),
         (typeof(FeedbackNotesController), 4),
@@ -191,7 +193,7 @@ public sealed class SecurityArchitectureApiInventoryTests
                 Assert.True(rollout.GetProperty("authenticatedUserRequired").GetBoolean());
                 Assert.Equal("ENDPOINT", rollout.GetProperty("policySource").GetString());
             }
-            foreach (var suffix in new[] { "history", "history/publications/{publicationId}" })
+            foreach (var suffix in new[] { "history", "history/publications/{publicationId}", "workspace-publication/history" })
             {
                 var history = Assert.Single(protectedHttp, row =>
                     row.GetProperty("normalizedPath").GetString() == $"/api/v1/core/forms/{{formId}}/{suffix}" &&
@@ -201,6 +203,84 @@ public sealed class SecurityArchitectureApiInventoryTests
                 Assert.True(history.GetProperty("authenticatedUserRequired").GetBoolean());
                 Assert.Equal("ENDPOINT", history.GetProperty("policySource").GetString());
             }
+            var branchPublication = Assert.Single(protectedHttp, row =>
+                row.GetProperty("normalizedPath").GetString() == "/api/v1/core/survey-targets/{targetId}/branch-publication" &&
+                row.GetProperty("method").GetString() == "POST");
+            Assert.Equal(typeof(AqSurveyManagementController).FullName, branchPublication.GetProperty("controller").GetString());
+            Assert.False(branchPublication.GetProperty("allowAnonymous").GetBoolean());
+            Assert.True(branchPublication.GetProperty("authenticatedUserRequired").GetBoolean());
+            Assert.Equal("ENDPOINT", branchPublication.GetProperty("policySource").GetString());
+
+            foreach (var (segment, method) in new[] { ("header-review", "GET"), ("header", "DELETE") })
+            {
+                var headerManagement = Assert.Single(protectedHttp, row =>
+                    row.GetProperty("normalizedPath").GetString() == $"/api/v1/core/forms/{{formId}}/workspace-publication/{segment}" &&
+                    row.GetProperty("method").GetString() == method);
+                Assert.Equal(typeof(AqSurveyManagementController).FullName, headerManagement.GetProperty("controller").GetString());
+                Assert.False(headerManagement.GetProperty("allowAnonymous").GetBoolean());
+                Assert.True(headerManagement.GetProperty("authenticatedUserRequired").GetBoolean());
+                Assert.Equal("ENDPOINT", headerManagement.GetProperty("policySource").GetString());
+            }
+            var workspaceHeaderCandidate = Assert.Single(protectedHttp, row =>
+                row.GetProperty("normalizedPath").GetString() ==
+                    "/api/v1/core/forms/{formId}/design-image-candidates/{fileObjectId}/versions/{versionId}" &&
+                row.GetProperty("method").GetString() == "GET");
+            Assert.Equal(typeof(AqSurveyManagementController).FullName,
+                workspaceHeaderCandidate.GetProperty("controller").GetString());
+            Assert.False(workspaceHeaderCandidate.GetProperty("allowAnonymous").GetBoolean());
+            Assert.True(workspaceHeaderCandidate.GetProperty("authenticatedUserRequired").GetBoolean());
+            Assert.Equal("ENDPOINT", workspaceHeaderCandidate.GetProperty("policySource").GetString());
+            var workspaceForm = Assert.Single(protectedHttp, row =>
+                row.GetProperty("normalizedPath").GetString() == "/api/v1/core/workspaces/{workspaceId}/survey-forms/{formId}" &&
+                row.GetProperty("method").GetString() == "GET");
+            Assert.Equal(typeof(AqSurveyManagementController).FullName, workspaceForm.GetProperty("controller").GetString());
+            Assert.False(workspaceForm.GetProperty("allowAnonymous").GetBoolean());
+            Assert.True(workspaceForm.GetProperty("authenticatedUserRequired").GetBoolean());
+            Assert.Equal("ENDPOINT", workspaceForm.GetProperty("policySource").GetString());
+
+            var scopedSurveyForms = Assert.Single(protectedHttp, row =>
+                row.GetProperty("normalizedPath").GetString() == "/api/v1/core/workspaces/{workspaceId}/scoped-survey-forms" &&
+                row.GetProperty("method").GetString() == "GET");
+            Assert.Equal(typeof(AqSurveyManagementController).FullName, scopedSurveyForms.GetProperty("controller").GetString());
+            Assert.False(scopedSurveyForms.GetProperty("allowAnonymous").GetBoolean());
+            Assert.True(scopedSurveyForms.GetProperty("authenticatedUserRequired").GetBoolean());
+            Assert.Equal("ENDPOINT", scopedSurveyForms.GetProperty("policySource").GetString());
+
+            var scopedSurveyLifecycle = Assert.Single(protectedHttp, row =>
+                row.GetProperty("normalizedPath").GetString() ==
+                    "/api/v1/core/workspaces/{workspaceId}/scoped-survey-forms/{formId}/lifecycle" &&
+                row.GetProperty("method").GetString() == "PATCH");
+            Assert.Equal(typeof(AqSurveyManagementController).FullName, scopedSurveyLifecycle.GetProperty("controller").GetString());
+            Assert.False(scopedSurveyLifecycle.GetProperty("allowAnonymous").GetBoolean());
+            Assert.True(scopedSurveyLifecycle.GetProperty("authenticatedUserRequired").GetBoolean());
+            Assert.Equal("ENDPOINT", scopedSurveyLifecycle.GetProperty("policySource").GetString());
+
+            var lifecycle = Assert.Single(protectedHttp, row =>
+                row.GetProperty("normalizedPath").GetString() ==
+                    "/api/v1/core/workspaces/{workspaceId}/survey-forms/{formId}/lifecycle" &&
+                row.GetProperty("method").GetString() == "PATCH");
+            Assert.Equal(typeof(AqSurveyManagementController).FullName, lifecycle.GetProperty("controller").GetString());
+            Assert.False(lifecycle.GetProperty("allowAnonymous").GetBoolean());
+            Assert.True(lifecycle.GetProperty("authenticatedUserRequired").GetBoolean());
+            Assert.Equal("ENDPOINT", lifecycle.GetProperty("policySource").GetString());
+
+            var editorPresence = Assert.Single(protectedHttp, row =>
+                row.GetProperty("normalizedPath").GetString() ==
+                    "/api/v1/core/workspaces/{workspaceId}/survey-forms/{formId}/editor-presence" &&
+                row.GetProperty("method").GetString() == "PUT");
+            Assert.Equal(typeof(AqWorkspaceEditorPresenceController).FullName, editorPresence.GetProperty("controller").GetString());
+            Assert.Equal("ENDPOINT", editorPresence.GetProperty("policySource").GetString());
+            Assert.Equal("UNVERIFIED", editorPresence.GetProperty("runtimeAuthorizationOutcome").GetString());
+
+            var targetEditorPresence = Assert.Single(protectedHttp, row =>
+                row.GetProperty("normalizedPath").GetString() ==
+                    "/api/v1/core/workspaces/{workspaceId}/survey-targets/{targetId}/editor-presence" &&
+                row.GetProperty("method").GetString() == "PUT");
+            Assert.Equal(typeof(AqWorkspaceEditorPresenceController).FullName, targetEditorPresence.GetProperty("controller").GetString());
+            Assert.False(targetEditorPresence.GetProperty("allowAnonymous").GetBoolean());
+            Assert.True(targetEditorPresence.GetProperty("authenticatedUserRequired").GetBoolean());
+            Assert.Equal("ENDPOINT", targetEditorPresence.GetProperty("policySource").GetString());
+
             var surveyMetadata = Assert.Single(protectedHttp, row =>
                 row.GetProperty("normalizedPath").GetString() == "/api/v1/core/forms/{formId}/metadata" &&
                 row.GetProperty("method").GetString() == "PATCH");
@@ -252,6 +332,7 @@ public sealed class SecurityArchitectureApiInventoryTests
             {
                 ("/api/v1/public/events/{code}/presentations", "GET", "PUBLIC_SURVEY_PUBLISHED_PROJECTION", "SURVEY_STORE_TYPED_CODE_CURRENT_PUBLICATION"),
                 ("/api/v1/public/surveys/{code}", "GET", "PUBLIC_SURVEY_PUBLISHED_PROJECTION", "SURVEY_STORE_TYPED_CODE_CURRENT_PUBLICATION"),
+                ("/api/v1/public/surveys/{code}/header/{headerId}", "GET", "PUBLIC_SURVEY_PUBLISHED_HEADER", "SURVEY_STORE_TYPED_CODE_CURRENT_HEADER_AUTHORITY"),
                 ("/api/v1/public/surveys/{code}/submissions", "POST", "PUBLIC_SURVEY_GUEST_SUBMISSION", "SURVEY_STORE_TYPED_CODE_CURRENT_ADMISSION_AND_ANTIFORGERY")
             };
             var aqPublic = noPolicyOperations.Where(row =>
@@ -289,11 +370,20 @@ public sealed class SecurityArchitectureApiInventoryTests
                 Assert.NotEqual("UNKNOWN_REQUIRES_REVIEW", row.GetProperty("observedBoundary").GetString());
                 Assert.Empty(row.GetProperty("specIds").EnumerateArray());
             });
-            Assert.Equal("AQ_ADDITIVE_V2", realtime.GetProperty("eventCatalogueGeneration").GetString());
+            Assert.Equal("AQ_ADDITIVE_V4", realtime.GetProperty("eventCatalogueGeneration").GetString());
             var realtimeEvents = realtime.GetProperty("events").EnumerateArray().ToArray();
             var aqInvalidation = Assert.Single(realtimeEvents,
                 row => row.GetProperty("eventType").GetString() == SurveyFeedbackInvalidation.EventName);
-            Assert.Equal(15, realtimeEvents.Length - 1);
+            var draftInvalidation = Assert.Single(realtimeEvents,
+                row => row.GetProperty("eventType").GetString() == RealtimeEventCatalog.WorkspaceDraftInvalidated);
+            var catalogueInvalidation = Assert.Single(realtimeEvents,
+                row => row.GetProperty("eventType").GetString() == RealtimeEventCatalog.SurveyCatalogueInvalidated);
+            Assert.Equal("CURRENT_SESSION_WORKSPACE_ROUTE_AND_CURRENT_SURVEY_MANAGEMENT_AUTHORITY_METADATA_ONLY",
+                catalogueInvalidation.GetProperty("observedDeliveryBoundary").GetString());
+            Assert.Equal(15, realtimeEvents.Length - 3);
+            Assert.Equal(1, draftInvalidation.GetProperty("payloadSchemaVersion").GetInt32());
+            Assert.Equal("CURRENT_SESSION_WORKSPACE_ROUTE_AND_CURRENT_SURVEY_DRAFT_EDIT_AUTHORITY_METADATA_ONLY",
+                draftInvalidation.GetProperty("observedDeliveryBoundary").GetString());
             Assert.Equal(1, aqInvalidation.GetProperty("payloadSchemaVersion").GetInt32());
             Assert.Equal("CURRENT_SESSION_USER_ROUTE_AND_CURRENT_PRESENTATION_FEEDBACK_AUTHORITY_METADATA_ONLY",
                 aqInvalidation.GetProperty("observedDeliveryBoundary").GetString());

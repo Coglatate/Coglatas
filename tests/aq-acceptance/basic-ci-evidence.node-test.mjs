@@ -21,7 +21,7 @@ test('every named basic browser case must execute in both engines', () => {
   assert.equal(verifyBrowserReceipt({
     schemaVersion: 1, scope: 'AQ_BASIC_BROWSER_SYNTHETIC',
     qualification: 'BOUNDED_PASS', release: 'RELEASE_NO_GO', cases,
-  }), 20);
+  }), 26);
 });
 test('rejects missing, duplicate, skipped, failed and retried cases', () => {
   for (const change of [
@@ -69,12 +69,12 @@ test('requires the distinct cross-Tenant case in both engines and rejects basic 
   assert.throws(() => suitesForProfile('unknown'));
 });
 
-test('requires Workspace Survey lifecycle evidence from both engines', () => {
+test('requires Workspace Survey lifecycle, branching, header and collaboration evidence from both engines', () => {
   const cases = verifyPlaywrightReport('workspace-survey', report('workspace-survey'));
   const receipt = { schemaVersion: 1, scope: 'AQ_WORKSPACE_SURVEY_BROWSER_SYNTHETIC',
     qualification: 'BOUNDED_PASS', release: 'RELEASE_NO_GO', cases };
-  assert.equal(verifyBrowserReceipt(receipt, 'workspace-survey'), 2);
-  assert.throws(() => verifyBrowserReceipt({ ...receipt, cases: cases.slice(0, 1) }, 'workspace-survey'));
+  assert.equal(verifyBrowserReceipt(receipt, 'workspace-survey'), 8);
+  assert.throws(() => verifyBrowserReceipt({ ...receipt, cases: cases.slice(0, 2) }, 'workspace-survey'));
   assert.throws(() => verifyBrowserReceipt(receipt, 'cross-tenant'));
 });
 
@@ -135,6 +135,31 @@ test('publishes a fixed cross-Tenant timeout checkpoint without exposing report 
   assert.equal(browserFailureSummary('cross-tenant', r).failures[0].checkpoint, undefined);
   summary.failures[0].checkpoint = 'PRIVATE_VALUE';
   assert.equal(validatedBrowserFailureSummary(summary, 'cross-tenant'), null);
+});
+
+test('accepts only fixed Workspace lifecycle and Event first-use diagnostics', () => {
+  for (const [suite, profile, checkpoint, file] of [
+    ['workspace-survey', 'workspace-survey', 'distribute', 'workspace-survey.spec.ts'],
+    ...['request-export', 'generate-export', 'issue-export-grant', 'receive-export-content', 'save-export-download']
+      .map(checkpoint => ['workspace-survey', 'workspace-survey', checkpoint, 'workspace-survey.spec.ts']),
+    ['authoring', 'basic', 'first-use-presentation', 'survey-authoring.spec.ts'],
+  ]) {
+    const r = report(suite);
+    const item = r.suites[0].specs.at(-1);
+    const failed = item.tests[0];
+    failed.status = 'unexpected';
+    failed.results[0] = {
+      status: 'timedOut', retry: 0, errors: [{ stack: 'PRIVATE\n    at /tmp/' + file + ':91:5' }],
+      annotations: [{ type: 'aq-journey-checkpoint', description: checkpoint }],
+    };
+    const summary = browserFailureSummary(suite, r);
+    assert.deepEqual(summary.failures, [{
+      title: item.title, project: projects[0], status: 'timedOut', line: 91, checkpoint,
+    }]);
+    assert.deepEqual(validatedBrowserFailureSummary(summary, profile), summary);
+    failed.results[0].annotations[0].description = 'PRIVATE_CHECKPOINT';
+    assert.equal(browserFailureSummary(suite, r).failures[0].checkpoint, undefined);
+  }
 });
 
 test('reports only a bounded HTTP code for a failed cross-Tenant workspace draft command', () => {
@@ -213,5 +238,39 @@ test('reports an Event CSV checkpoint only for the first-use case', () => {
   other.tests[0].results[0] = failure;
   assert.equal(browserFailureSummary('authoring', r).failures[0].checkpoint, undefined);
   summary.failures[0].title = other.title;
+  assert.equal(validatedBrowserFailureSummary(summary, 'basic'), null);
+});
+
+test('reports the Event agenda checkpoint only for the agenda case', () => {
+  const r = report('authoring');
+  const item = r.suites[0].specs.find(spec => spec.title.startsWith('reschedules an Event'));
+  item.tests[0].status = 'unexpected';
+  item.tests[0].results[0] = {
+    status: 'failed', retry: 0,
+    annotations: [{ type: 'aq-journey-checkpoint', description: 'agenda-presentation-dates', extra: 'PRIVATE_PATH' }],
+  };
+  const summary = browserFailureSummary('authoring', r);
+  assert.deepEqual(summary.failures, [{
+    title: item.title, project: projects[0], status: 'failed', checkpoint: 'agenda-presentation-dates',
+  }]);
+  assert.deepEqual(validatedBrowserFailureSummary(summary, 'basic'), summary);
+  summary.failures[0].title = r.suites[0].specs[0].title;
+  assert.equal(validatedBrowserFailureSummary(summary, 'basic'), null);
+});
+
+test('reports bounded grant diagnostics only for the Workspace grant case', () => {
+  const r = report('authoring');
+  const item = r.suites[0].specs.find(spec => spec.title.startsWith('issues and revokes Workspace survey access'));
+  item.tests[0].status = 'unexpected';
+  item.tests[0].results[0] = {
+    status: 'timedOut', retry: 0,
+    annotations: [{ type: 'aq-journey-checkpoint', description: 'workspace-grant-revoke-reconnect', extra: 'PRIVATE_PATH' }],
+  };
+  const summary = browserFailureSummary('authoring', r);
+  assert.deepEqual(summary.failures, [{
+    title: item.title, project: projects[0], status: 'timedOut', checkpoint: 'workspace-grant-revoke-reconnect',
+  }]);
+  assert.deepEqual(validatedBrowserFailureSummary(summary, 'basic'), summary);
+  summary.failures[0].title = r.suites[0].specs.find(spec => spec.title !== item.title).title;
   assert.equal(validatedBrowserFailureSummary(summary, 'basic'), null);
 });

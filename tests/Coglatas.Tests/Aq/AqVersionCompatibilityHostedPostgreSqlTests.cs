@@ -920,6 +920,8 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
             var downgrade = await Assert.ThrowsAsync<PostgresException>(() => PostgreSqlMigrationTestDatabase.MigrateAsync(
                 database, "20261129092355_AddPublishedSurveyCompanions"));
             Assert.Contains("Cannot downgrade AQ drafts", downgrade.MessageText);
+            // Newer migrations may already have rolled back before this guard rejects the downgrade.
+            await PostgreSqlMigrationTestDatabase.MigrateAsync(database);
             using var restored = await SendAsync(host.Client, HttpMethod.Put, draftRoute, restore);
             var newRevision = (await ReadAsync(restored, HttpStatusCode.OK)).GetProperty("data").GetProperty("revision").GetInt64();
             Assert.Equal(archive.StatusCode == HttpStatusCode.OK ? 2 : 3, newRevision);
