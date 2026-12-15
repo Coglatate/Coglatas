@@ -24,7 +24,7 @@ public sealed class FormDefinition : SoftDeletableEntity, ITenantEntity
     public Guid? WorkspaceId { get; private set; }
     public Guid? GroupId { get; private init; }
     public Guid? ProjectId { get; private init; }
-    public Guid CreatedByUserId { get; private set; }
+    public Guid CreatedByUserId { get; private init; }
     public string Title { get; private set; } = string.Empty;
     public string? Description { get; private set; }
     public string? WorkspaceConfirmationMessage { get; private set; }
