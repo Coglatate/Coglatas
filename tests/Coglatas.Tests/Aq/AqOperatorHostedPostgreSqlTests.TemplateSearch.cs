@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using Coglatas.Application.Forms.SurveyManagement;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
@@ -31,13 +32,18 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 HttpStatusCode.Created);
             var versionId = version.GetProperty("id").GetGuid();
             var source = new AqFormCopySource(formId, versionId);
-            var expectedIds = new HashSet<Guid>();
+            var expectedIds = new Dictionary<Guid, Guid>();
             foreach (var owner in new[] { new AqFormOwnerRequest("personal", host.Actor.Id),
                          new AqFormOwnerRequest("workspace", project.WorkspaceId), new AqFormOwnerRequest("tenant", host.Tenant.Id) })
             {
                 var template = await WriteAsync(host.Client, HttpMethod.Post, templates,
                     new AqTemplatePublishRequest(0, source, $"Workshop {owner.ScopeType}", owner), HttpStatusCode.Created);
-                expectedIds.Add(template.GetProperty("id").GetGuid());
+                var publishedTemplate = ReadTemplateData<AqTemplateSummary>(template);
+                Assert.Equal(owner.ScopeType, publishedTemplate.Scope);
+                Assert.Equal($"Workshop {owner.ScopeType}", publishedTemplate.Title);
+                Assert.Equal(1, publishedTemplate.Revision);
+                Assert.NotEqual(Guid.Empty, publishedTemplate.VersionId);
+                expectedIds.Add(publishedTemplate.Id, publishedTemplate.VersionId);
             }
 
             var sourceVersion = await db.Set<FormVersion>().SingleAsync(row => row.Id == versionId);
@@ -68,10 +74,32 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                     break;
                 page = await GetAsync(host.Client, query + "&cursor=" + Uri.EscapeDataString(cursor));
             }
-            Assert.True(expectedIds.SetEquals(actualIds));
+            Assert.True(actualIds.SetEquals(expectedIds.Keys));
             Assert.Equal(["personal", "tenant", "workspace"], scopes.Order());
-            var personal = await GetAsync(host.Client, $"{templates}?scopeType=personal&scopeId={host.Actor.Id:D}&search=workshop");
-            Assert.Equal("personal", Assert.Single(personal.GetProperty("items").EnumerateArray()).GetProperty("scope").GetString());
+            var personal = ReadTemplateData<AqManagementPage<AqTemplateSummary>>(
+                await GetAsync(host.Client, $"{templates}?scopeType=personal&scopeId={host.Actor.Id:D}&search=workshop"));
+            var personalTemplate = Assert.Single(personal.Items);
+            Assert.Equal("personal", personalTemplate.Scope);
+            Assert.Equal(expectedIds[personalTemplate.Id], personalTemplate.VersionId);
+
+            var versionsRoute = $"{templates}/{personalTemplate.Id:D}/versions";
+            var versions = ReadTemplateData<AqManagementPage<AqTemplateVersionSummary>>(
+                await GetAsync(host.Client, versionsRoute));
+            var listedVersion = Assert.Single(versions.Items);
+            Assert.Equal(personalTemplate.VersionId, listedVersion.Id);
+            Assert.Equal("Workshop personal", listedVersion.Title);
+            Assert.Equal(1, listedVersion.VersionNo);
+
+            var preview = ReadTemplateData<AqTemplateVersionPreview>(
+                await GetAsync(host.Client, $"{versionsRoute}/{listedVersion.Id:D}"));
+            Assert.Equal(listedVersion.Id, preview.Id);
+            Assert.Equal(listedVersion.Title, preview.Title);
+            Assert.Equal(listedVersion.VersionNo, preview.VersionNo);
+            var field = Assert.Single(preview.Fields);
+            Assert.Equal("feedback", field.FieldKey);
+            Assert.Equal("Feedback", field.Label);
+            Assert.Equal("text", field.Type);
+            Assert.True(field.Required);
 
             var grant = await db.Set<CapabilityGrant>().SingleAsync(row => row.SubjectUserId == host.Actor.Id &&
                 row.ScopeId == project.WorkspaceId && row.CapabilityKey == "survey.questions.edit");
@@ -90,4 +118,7 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 db.AddRange(template, published);
             }
         });
+
+    private static T ReadTemplateData<T>(JsonElement data) where T : class =>
+        Assert.IsType<T>(data.Deserialize<T>(JsonSerializerOptions.Web));
 }
