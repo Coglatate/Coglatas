@@ -15,7 +15,7 @@ describe('Workspace Survey results workspaces', () => {
       providers: [
         { provide: AqApi, useValue: { read, command } },
         { provide: I18nService, useValue: {
-          locale, formatNumber: (n: number) => String(n), formatDateTime: (s: string) => s,
+          locale, localeTag: locale, formatNumber: (n: number) => String(n), formatDateTime: (s: string) => s,
         } },
       ],
     });
@@ -272,6 +272,23 @@ describe('Workspace Survey results workspaces', () => {
       expect.objectContaining({ mode: 'aggregate' }), expect.any(String));
   });
 
+  it('groups a populated timeline and question chart while keeping the numeric counts available', () => {
+    const read = vi.fn((path: string) => {
+      if (path.endsWith('/versions')) return of({ items: [{ id: 'old', versionNo: 1 }] });
+      if (path.endsWith('/versions/old')) return of({ fields: [] });
+      return of({
+        responses: 3,
+        trend: [{ dateUtc: '2026-12-12', responses: 3 }],
+        questions: [{ fieldKey: 'session', labels: ['Session'], denominator: 3 }],
+      });
+    });
+    const { root } = render('analytics', read);
+    const overview = root.querySelector('.analytics-overview')!;
+    expect(overview.querySelector('time')?.dateTime).toBe('2026-12-12');
+    expect(overview.querySelector('meter')?.getAttribute('aria-hidden')).toBe('true');
+    expect(overview.querySelector('.trend li span')?.textContent).toContain('3');
+    expect(overview.querySelector('app-aq-question-summary-card')?.textContent).toContain('Session');
+  });
   it('ignores an earlier summary when the question version changes', () => {
     const earlierSummary = new Subject<unknown>();
     const read = vi.fn((path: string, params?: { versionId?: string }) => {

@@ -37,7 +37,28 @@
   outline-offset: 2px;
 }
 .entries li > div { display: grid; gap: .25rem; }
-.trend ul { max-inline-size: 64rem; }
+.analytics-overview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: var(--coglatas-space-4);
+}
+
+.trend {
+  padding: var(--coglatas-space-4);
+  border: 1px solid var(--coglatas-color-border-default);
+  border-radius: var(--coglatas-radius-lg);
+  background: var(--coglatas-color-bg-surface-subtle);
+}
+
+.trend h4 { margin-block-start: 0; }
+.trend meter { accent-color: var(--coglatas-color-action-primary); }
+
+@container aq-results (min-width: 76rem) {
+  .analytics-overview:has(.trend):has(app-aq-question-summary-card) {
+    grid-template-columns: minmax(17rem, 1fr) minmax(0, 2fr);
+  }
+}
 
 .filters-panel {
   padding: var(--coglatas-space-3);

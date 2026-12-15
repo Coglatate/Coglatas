@@ -41,7 +41,8 @@ import { FormsModule } from '@angular/forms';
         inset: 0;
         display: grid;
         place-items: center;
-        background: rgb(15 23 42 / 0.45);
+        overflow: auto;
+        background: var(--coglatas-color-overlay);
         padding: 1rem;
         z-index: 50;
       }
@@ -51,10 +52,10 @@ import { FormsModule } from '@angular/forms';
         gap: 1rem;
         width: min(100%, 30rem);
         border-radius: 8px;
-        background: white;
+        background: var(--coglatas-color-bg-elevated);
         padding: 1.25rem;
-        color: #0f172a;
-        box-shadow: 0 24px 60px rgb(15 23 42 / 0.2);
+        color: var(--coglatas-color-text-primary);
+        box-shadow: var(--coglatas-shadow-floating);
       }
 
       h2,
@@ -71,7 +72,9 @@ import { FormsModule } from '@angular/forms';
       textarea {
         min-height: 7rem;
         resize: vertical;
-        border: 1px solid #94a3b8;
+        background: var(--coglatas-color-bg-control);
+        color: inherit;
+        border: 1px solid var(--coglatas-color-border-strong);
         border-radius: 6px;
         padding: 0.625rem;
         font: inherit;
@@ -90,16 +93,21 @@ import { FormsModule } from '@angular/forms';
         font-weight: 700;
       }
 
+      :is(button, textarea):focus-visible {
+        outline: var(--coglatas-focus-outline);
+        outline-offset: var(--coglatas-focus-offset);
+      }
+
       .dialog__secondary {
-        border: 1px solid #cbd5e1;
-        background: white;
-        color: #334155;
+        border: 1px solid var(--coglatas-color-border-strong);
+        background: var(--coglatas-color-bg-elevated);
+        color: var(--coglatas-color-text-primary);
       }
 
       .dialog__primary {
-        border: 1px solid #2563eb;
-        background: #2563eb;
-        color: white;
+        border: 1px solid var(--coglatas-color-action-primary-fill);
+        background: var(--coglatas-color-action-primary-fill);
+        color: var(--coglatas-color-action-primary-text);
       }
 
       .dialog__primary:disabled {
