@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using Coglatas.Application.Forms.SurveyManagement;
+using Coglatas.Application.Tenancy;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
 using Coglatas.Tests.PostgreSql;
@@ -64,6 +65,51 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
             form.ChangeWorkspaceSurveySharing(host.Recipient.Id, 2, false, true);
             await db.SaveChangesAsync();
             Assert.Equal(campaignId, (await GetAsync(host.Client, detail)).GetProperty("id").GetGuid());
+        });
+
+    [PostgreSqlFact]
+    public Task OwnerPrivacyProjectsSharingAuthorityInFullCatalogue() =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, _) =>
+        {
+            await GrantOperatorAsync(database, host, project);
+            await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+            var member = await db.WorkspaceMembers.SingleAsync(row =>
+                row.WorkspaceId == host.Workspace.Id && row.UserId == host.Actor.Id);
+            member.Role = WorkspaceRole.Admin;
+            var owned = FormDefinition.Create(host.Tenant.Id, host.Actor.Id, host.Workspace.Id,
+                null, null, FormPurpose.Survey, "Synthetic creator survey");
+            var other = FormDefinition.Create(host.Tenant.Id, host.Recipient.Id, host.Workspace.Id,
+                null, null, FormPurpose.Survey, "Synthetic other survey");
+            db.AddRange(owned, other);
+            await db.SaveChangesAsync();
+            await host.LoginAsync();
+            var catalogue = $"/api/v1/core/workspaces/{host.Workspace.Id:D}/survey-forms";
+
+            await AssertSharingAuthorityAsync(owned.Id, false);
+            db.Add(new CapabilityGrant
+            {
+                TenantId = host.Tenant.Id, SubjectUserId = host.Actor.Id, GrantedByUserId = host.Actor.Id,
+                CapabilityKey = CapabilityKeys.SurveyOwnAuthor, ScopeType = CapabilityScopeType.Workspace,
+                ScopeId = host.Workspace.Id, GrantedAt = DateTimeOffset.UtcNow
+            });
+            await db.SaveChangesAsync();
+
+            await AssertSharingAuthorityAsync(owned.Id, true);
+            await AssertSharingAuthorityAsync(other.Id, false);
+
+            async Task AssertSharingAuthorityAsync(Guid formId, bool permitted)
+            {
+                static bool HasSharingAuthority(JsonElement summary) =>
+                    summary.TryGetProperty("canChangeWorkspaceSharing", out var capability) && capability.GetBoolean();
+
+                var rows = (await GetAsync(host.Client, catalogue)).GetProperty("items").EnumerateArray();
+                var row = Assert.Single(rows, item => item.GetProperty("id").GetGuid() == formId);
+                Assert.Equal(permitted, HasSharingAuthority(row));
+                var detail = await GetAsync(host.Client, catalogue + $"/{formId:D}");
+                Assert.Equal(permitted, HasSharingAuthority(detail));
+                using var sharing = await host.Client.GetAsync($"/api/v1/core/forms/{formId:D}/workspace-sharing");
+                Assert.Equal(permitted ? HttpStatusCode.OK : HttpStatusCode.NotFound, sharing.StatusCode);
+            }
         });
 
     private static Task AssertWorkspaceRoleSharingAsync(WorkspaceRole workspaceRole, SystemRole systemRole, bool teacher) =>

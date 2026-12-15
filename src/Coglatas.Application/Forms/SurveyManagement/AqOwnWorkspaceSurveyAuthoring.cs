@@ -29,15 +29,18 @@ public sealed partial class AqSurveyManagementService
 
     private async Task<bool> HasOwnFormAuthoringAsync(Guid actor, FormDefinition form, CancellationToken token)
     {
-        if (form.WorkspaceId is not { } workspaceId || form.GroupId is not null || form.ProjectId is not null ||
-            form.TenantId != currentTenant.TenantId || form.CreatedByUserId != actor ||
-            form.Purpose != FormPurpose.Survey || form.DeletedAt is not null || form.Status == FormStatus.Archived)
+        if (form.WorkspaceId is not { } workspaceId || !IsCurrentOwnedWorkspaceSurvey(form, actor, currentTenant.TenantId))
             return false;
 
         // Re-read the persisted owner and scope, not the request or a stale
         // tracked graph, before granting this narrower authority.
         return await HasOwnFormAuthoringAsync(actor, workspaceId, form.Id, token);
     }
+
+    private static bool IsCurrentOwnedWorkspaceSurvey(FormDefinition form, Guid actor, Guid tenantId) =>
+        form.WorkspaceId.HasValue && form.GroupId is null && form.ProjectId is null &&
+        form.TenantId == tenantId && form.CreatedByUserId == actor && form.Purpose == FormPurpose.Survey &&
+        form.DeletedAt is null && form.Status != FormStatus.Archived;
 
     internal async Task<bool> HasOwnFormAuthoringAsync(Guid actor, Guid workspaceId, Guid formId, CancellationToken token)
     {

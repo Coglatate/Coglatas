@@ -84,9 +84,14 @@ public sealed partial class AqSurveyManagementService
             cursorContext = $"reception-{reception}:{cursorContext}";
         if (sort is not null)
             cursorContext = $"{sort}:{cursorContext}";
+        var canAuthorOwn = state != "archived" && await HasOwnWorkspaceAuthoringAsync(actor, workspaceId, token);
+        var tenantId = currentTenant.TenantId;
         var page = await PageAsync<FormDefinition, AqFormSummary>(
             (after, take, ct) => store.PageWorkspaceFormsAsync(filter, after, take, sort, reception, now, ct),
-            workspaceId, cursor, pageSize, form => ToWorkspaceFormSummary(form, actor, canManage), token, cursorContext);
+            workspaceId, cursor, pageSize, form => ToWorkspaceFormSummary(form, actor, canManage) with
+            {
+                CanChangeWorkspaceSharing = canAuthorOwn && IsCurrentOwnedWorkspaceSurvey(form, actor, tenantId)
+            }, token, cursorContext);
 
         if (reception is not null && (!await CanOpenWorkspaceCatalogueAsync(actor, workspaceId, token) ||
             !await HasAsync(actor, workspaceId, Manage, token)))
@@ -187,7 +192,11 @@ public sealed partial class AqSurveyManagementService
                 : NotFound<AqFormSummary>();
 
         var canManage = await HasAsync(actor, workspaceId, Manage, token);
-        return Success(ToWorkspaceFormSummary(form, actor, canManage));
+        var canChangeWorkspaceSharing = await HasOwnFormAuthoringAsync(actor, form, token);
+        return Success(ToWorkspaceFormSummary(form, actor, canManage) with
+        {
+            CanChangeWorkspaceSharing = canChangeWorkspaceSharing
+        });
     }
 
     public async Task<Result<AqEventFormCatalogue>> ListFormsAsync(
