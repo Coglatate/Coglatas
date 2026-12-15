@@ -1,4 +1,4 @@
-import { Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
+import { afterNextRender, Component, DestroyRef, Injector, computed, effect, inject, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 import { LucideCalendarDays, LucideEllipsis, LucideFileText, LucideLayoutGrid, LucideLibraryBig, LucideList, LucidePlus } from '@lucide/angular';
@@ -124,6 +124,7 @@ export class AqFormsHome {
   private readonly auth = inject(AuthSessionFacade);
   private readonly selection = inject(WorkspaceSelectionFacade);
   private readonly realtime = inject(RealtimeFacade);
+  private readonly injector = inject(Injector);
   private readonly destroyRef = inject(DestroyRef);
   private readonly storage = inject(COGLATAS_WORKSPACE_PREFERENCE_STORAGE);
 
@@ -201,8 +202,7 @@ export class AqFormsHome {
     });
     effect(onCleanup => {
       const scope = this.scope();
-      this.lifecycleDialog?.close();
-      this.lifecycleForm.set(null);
+      this.clearLifecycleReview();
       this.changingLifecycle.set(false);
       this.lifecycleStatus.set(null);
       this.search.set('');
@@ -245,20 +245,27 @@ export class AqFormsHome {
   private refreshCatalogue(): void {
     const scope = this.scope();
     if (!scope) return;
-    if (!this.changingLifecycle()) {
-      this.lifecycleDialog?.close();
-      this.lifecycleForm.set(null);
-    }
     this.loadRecent(scope);
-    this.load();
+    this.load(undefined, true);
+  }
+
+  private clearLifecycleReview(): void {
+    this.lifecycleDialog?.close();
+    this.lifecycleDialog = undefined;
+    this.lifecycleForm.set(null);
   }
 
   protected reviewLifecycle(form: FormSummary, dialog: HTMLDialogElement): void {
-    if (!form.lifecycleRevision || this.changingLifecycle()) return;
+    const scope = this.scope();
+    if (!scope || !form.lifecycleRevision || this.changingLifecycle()) return;
     this.lifecycleStatus.set(null);
     this.lifecycleForm.set(form);
     this.lifecycleDialog = dialog;
-    dialog.showModal();
+    afterNextRender({ write: () => {
+      if (this.scope() === scope && this.lifecycleForm() === form && this.lifecycleDialog === dialog && !dialog.open) {
+        dialog.showModal();
+      }
+    } }, { injector: this.injector });
   }
 
   protected confirmLifecycle(dialog: HTMLDialogElement, heading: HTMLElement): void {
@@ -393,7 +400,7 @@ export class AqFormsHome {
     });
   }
 
-  protected load(cursor?: string): void {
+  protected load(cursor?: string, preserveCurrentPage = false): void {
     const scope = this.scope();
     const workspace = this.workspace();
     if (!scope || !workspace) return;
@@ -409,12 +416,16 @@ export class AqFormsHome {
     if (reception) query['reception'] = reception;
     if (this.sort()) query['sort'] = this.sort();
     if (cursor) query['cursor'] = cursor;
-    this.state.set({ scope, status: 'loading', page: cursor ? previous : undefined });
+    this.state.set({ scope, status: 'loading', page: cursor || preserveCurrentPage ? previous : undefined });
     this.activeRequest = this.api.read<Page<FormSummary>>(
       'workspaces/' + aqSegment(workspace.id) + '/survey-forms', query,
     ).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: page => {
         if (this.scope() !== scope) return;
+        const reviewed = this.lifecycleForm();
+        if (this.lifecycleDialog?.open && reviewed && !this.changingLifecycle() &&
+            !page.items.some(form => form.id === reviewed.id && form.lifecycleRevision === reviewed.lifecycleRevision &&
+              form.state === reviewed.state && form.title === reviewed.title)) this.clearLifecycleReview();
         if (page.items.length) this.canFilterReception.set(page.items.some(form => form.canReadHistory === true));
         const combined = cursor && previous ? { ...page, items: [...previous.items, ...page.items.filter(item => !previous.items.some(row => row.id === item.id))] } : page;
         this.state.set({ scope, status: 'ready', page: combined });
@@ -423,11 +434,13 @@ export class AqFormsHome {
         if (this.scope() !== scope) return;
         const { httpStatus } = normalizeApiError(error);
         if (httpStatus === 401 || httpStatus === 403 || httpStatus === 404) {
+          this.clearLifecycleReview();
           this.recentRequest?.unsubscribe();
           this.recent.set(null);
           this.state.set({ scope, status: 'denied' });
           return;
         }
+        if (!this.changingLifecycle()) this.clearLifecycleReview();
         this.failedCursor = cursor;
         this.state.set({ scope, status: 'error', page: cursor ? previous : undefined });
       },

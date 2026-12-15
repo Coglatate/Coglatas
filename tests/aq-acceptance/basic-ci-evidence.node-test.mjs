@@ -142,6 +142,9 @@ test('accepts only fixed Workspace lifecycle and Event first-use diagnostics', (
     ['workspace-survey', 'workspace-survey', 'distribute', 'workspace-survey.spec.ts'],
     ...['request-export', 'generate-export', 'issue-export-grant', 'receive-export-content', 'save-export-download']
       .map(checkpoint => ['workspace-survey', 'workspace-survey', checkpoint, 'workspace-survey.spec.ts']),
+    ...['workspace-metadata-command', 'workspace-metadata-confirm', 'workspace-archive-summary',
+      'workspace-restore-command', 'workspace-restore-confirm']
+      .map(checkpoint => ['workspace-survey', 'workspace-survey', checkpoint, 'workspace-survey.spec.ts']),
     ['authoring', 'basic', 'first-use-presentation', 'survey-authoring.spec.ts'],
   ]) {
     const r = report(suite);
@@ -233,5 +236,22 @@ test('reports bounded grant diagnostics only for the Workspace grant case', () =
   }]);
   assert.deepEqual(validatedBrowserFailureSummary(summary, 'basic'), summary);
   summary.failures[0].title = r.suites[0].specs.find(spec => spec.title !== item.title).title;
+  assert.equal(validatedBrowserFailureSummary(summary, 'basic'), null);
+});
+
+test('reports fixed template checkpoints only for the Workspace template case', () => {
+  const r = report('authoring');
+  const item = r.suites[0].specs.find(spec => spec.title.startsWith('selects a published Workspace template'));
+  item.tests[0].status = 'unexpected';
+  item.tests[0].results[0] = {
+    status: 'timedOut', retry: 0,
+    annotations: [{ type: 'aq-journey-checkpoint', description: 'template-event-apply', extra: 'PRIVATE_PATH' }],
+  };
+  const summary = browserFailureSummary('authoring', r);
+  assert.deepEqual(summary.failures, [{
+    title: item.title, project: projects[0], status: 'timedOut', checkpoint: 'template-event-apply',
+  }]);
+  assert.deepEqual(validatedBrowserFailureSummary(summary, 'basic'), summary);
+  summary.failures[0].title = r.suites[0].specs[0].title;
   assert.equal(validatedBrowserFailureSummary(summary, 'basic'), null);
 });

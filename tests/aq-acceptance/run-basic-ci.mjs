@@ -139,6 +139,10 @@ async function seed() {
   phase = 'FIXTURE_PROJECT';
   const projects = rows(await api(actor.client, 'GET', '/api/projects?workspaceId=' + workspaceId, 200));
   const projectId = selectSyntheticProject(projects, workspaceId);
+  const surveyGroup = await api(actor.client, 'POST', `/api/workspaces/${workspaceId}/groups`, 200, {
+    name: 'Synthetic AQ Survey Group', groupType: 3,
+  });
+  const surveyGroupId = guid(surveyGroup.id);
 
   phase = 'FIXTURE_GRANTS';
   for (const capabilityKey of ['survey.manage', 'survey.questions.edit', 'presentation.assign',
@@ -186,6 +190,7 @@ async function seed() {
     COGLATAS_AQ_WORKSPACE_ID: workspaceId,
     COGLATAS_AQ_EVENT_ID: authoring.eventId,
     COGLATAS_AQ_EVENT_PROJECT_ID: projectId,
+    COGLATAS_AQ_SURVEY_GROUP_ID: surveyGroupId,
     COGLATAS_AQ_PROGRAM_CODE: programCode,
     COGLATAS_AQ_SURVEY_CODE: survey.code,
     COGLATAS_AQ_PRESENTATION_TITLE: title,
