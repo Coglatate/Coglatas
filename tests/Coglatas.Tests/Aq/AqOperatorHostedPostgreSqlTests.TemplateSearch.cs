@@ -83,7 +83,6 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
             }
             Assert.True(expectedIds.SetEquals(actualIds));
             Assert.Equal(["personal", "tenant", "workspace"], scopes.Order());
-
             var personal = await GetAsync(host.Client, $"{templates}?scopeType=personal&scopeId={host.Actor.Id:D}&search=workshop");
             Assert.Equal("personal", Assert.Single(personal.GetProperty("items").EnumerateArray()).GetProperty("scope").GetString());
 
