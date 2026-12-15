@@ -14,13 +14,14 @@ The candidate adds a revision-checked creator-only settings endpoint, persisted
 policy and rollback guard, and extra checks on the canonical Workspace catalogue,
 form authorization, results/export admission, editor presence and draft hints.
 The privacy setting is independent of the question publication version.
+A localized settings panel and native owner/Workspace-admin HTTP regression cases are present as unexecuted source candidates.
 The migration and model metadata require actual EF model parity and native
 upgrade/downgrade testing.
 
 ## Required follow-up before any merge or exposure
 
-- Add the localized student-facing setting with current server revision and
-  explicit explanation of the combined teacher/admin choice. Independent
+- Qualify the newly added localized student-facing setting, current server
+  revision, and combined teacher/admin choice in real browsers. Independent
   teacher/admin levels and any required classroom sharing policy need a
   separately reviewed policy design; do not imply either exists in this slice.
 - Enumerate all alternate Form/Survey routes, search/metadata projections,

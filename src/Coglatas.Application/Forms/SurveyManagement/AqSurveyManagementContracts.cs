@@ -138,7 +138,8 @@ public sealed record AqFormSummary(Guid Id, string Title, string Purpose, string
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ConfirmationMessage = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WorkspaceSurveyContentSettings? ContentSettings = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? LifecycleRevision = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CanManageOwnPublication = false);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CanManageOwnPublication = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CanChangeWorkspaceSharing = false);
 public sealed record AqFormField(
     string FieldKey, string Label, string Type, bool Required,
     IReadOnlyList<SurveyOption>? Options, SurveyFieldConstraints? Constraints);

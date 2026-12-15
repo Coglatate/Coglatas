@@ -56,7 +56,8 @@ public sealed partial class AqSurveyManagementService
         {
             CanPublishFirstVersion = form.VersionNo == 1,
             CanEditPublishedMetadata = form.VersionNo > 1,
-            CanManageOwnPublication = form.VersionNo > 1
+            CanManageOwnPublication = form.VersionNo > 1,
+            CanChangeWorkspaceSharing = true
         };
 
     private async Task<Result<AqManagementPage<AqFormSummary>>> ListOwnWorkspaceFormsAsync(

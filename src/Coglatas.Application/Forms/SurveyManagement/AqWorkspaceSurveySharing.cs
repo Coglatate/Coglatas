@@ -5,7 +5,7 @@ using Coglatas.Domain.Enums;
 
 namespace Coglatas.Application.Forms.SurveyManagement;
 
-public sealed record AqWorkspaceSurveySharing(bool OwnerOnly, long Revision);
+public sealed record AqWorkspaceSurveySharing(Guid FormId, bool OwnerOnly, long Revision);
 public sealed record AqChangeWorkspaceSurveySharingRequest(
     [property: JsonRequired] bool OwnerOnly,
     [property: JsonRequired] long ExpectedRevision);
@@ -16,7 +16,7 @@ public sealed partial class AqSurveyManagementService
     {
         var owned = await RequireWorkspaceSharingOwnerAsync(formId, token);
         return owned.IsSuccess
-            ? Success(new AqWorkspaceSurveySharing(owned.Value!.WorkspaceOwnerOnlySharing, owned.Value.WorkspaceSharingRevision))
+            ? Success(new AqWorkspaceSurveySharing(owned.Value!.Id, owned.Value.WorkspaceOwnerOnlySharing, owned.Value.WorkspaceSharingRevision))
             : Failure<AqWorkspaceSurveySharing>(owned.ErrorDetail!);
     }
 
@@ -37,7 +37,7 @@ public sealed partial class AqSurveyManagementService
                 await StageSurveyCatalogueInvalidationAsync(form.WorkspaceId!.Value, token);
                 await StageWorkspaceDraftInvalidationAsync(formId, form.WorkspaceId.Value, token);
             }
-            return Success(new AqWorkspaceSurveySharing(form.WorkspaceOwnerOnlySharing, form.WorkspaceSharingRevision));
+            return Success(new AqWorkspaceSurveySharing(form.Id, form.WorkspaceOwnerOnlySharing, form.WorkspaceSharingRevision));
         }, cancellationToken);
 
     private async Task<Result<FormDefinition>> RequireWorkspaceSharingOwnerAsync(Guid formId, CancellationToken token)
