@@ -702,6 +702,7 @@ test('preserves independent Workspace edits, resolves competing changes and rech
     const { id } = await read<{ id: string }>(await creation, 201);
     const editorUrl = new URL(routeRoot + id + '/edit', origin).href;
     const draftPath = forms + '/' + id + '/question-draft';
+    const patchPath = draftPath + '/questions';
     const versionsPath = forms + '/' + id + '/versions';
     const question = (actor: Page, index: number) => actor.getByRole('textbox', { name: '設問 ' + index, exact: true });
     const add = page.getByRole('button', { name: '自由記述の設問を追加', exact: true });
@@ -709,12 +710,19 @@ test('preserves independent Workspace edits, resolves competing changes and rech
     await add.click();
     await question(page, 1).fill('Initial question one');
     await add.click();
-    const seeded = page.waitForResponse(response => new URL(response.url()).pathname === draftPath &&
-      response.request().method() === 'PUT' &&
-      response.request().postDataJSON()?.fields?.some((field: { label: string }) => field.label === 'Initial question two'));
+    const seeded = page.waitForResponse(response => {
+      const request = response.request();
+      const path = new URL(response.url()).pathname;
+      if (request.method() === 'PUT' && path === draftPath) {
+        return request.postDataJSON()?.fields?.some((field: { label: string }) => field.label === 'Initial question two');
+      }
+      return request.method() === 'PATCH' && path === patchPath &&
+        request.postDataJSON()?.field?.label === 'Initial question two';
+    });
     await question(page, 2).fill('Initial question two');
     type Draft = { revision: number; questions: { field: { label: string }; versionNo: number }[] };
-    const initial = await read<Draft>(await seeded, 200);
+    expect((await seeded).status()).toBe(200);
+    const initial = await read<Draft>(await page.request.get(draftPath), 200);
     expect(initial.questions.map(({ field }) => field.label)).toEqual(['Initial question one', 'Initial question two']);
     await editor.getByTestId('workspace-switcher').selectOption(workspace.id);
     await editor.goto(editorUrl, { waitUntil: 'domcontentloaded' });
@@ -726,7 +734,6 @@ test('preserves independent Workspace edits, resolves competing changes and rech
     await expect(editorPresence.getByRole('listitem')).toHaveCount(1, { timeout: 25_000 });
 
     checkpoint('collaboration-independent');
-    const patchPath = draftPath + '/questions';
     const liveSave = responseFor(page, 'PATCH', patchPath);
     await question(page, 1).fill('Question delivered while connected');
     expect((await liveSave).status()).toBe(200);
