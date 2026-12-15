@@ -13,7 +13,7 @@ Point `COGLATAS_DESKTOP_LAYOUT_FIXTURE` at a local JSON document with the follow
 | `respondentCode`, `respondentTitle` | Open published public survey and its displayed title |
 | `states` | Object with `learner`, `teacher`, `workspaceAdmin`, and `tenantAdmin` state paths relative to this JSON file |
 | `resultsFormId` | Optional published survey with Workspace administrator Responses and Analytics access |
-| `eventId`, `eventPresentationId` | Optional event presentation with administrator access to its editor |
+| `eventId`, `eventPresentationId`, `eventFormId` | Optional managed event, linked presentation, and common evaluation draft |
 
 After installing the root dependencies and Chromium, run the same tests against the two exact builds. The baseline still requires successful authentication and route readiness, and records its layout measurements for comparison.
 

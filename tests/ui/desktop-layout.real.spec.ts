@@ -21,12 +21,13 @@ type Fixture = {
   resultsFormId?: string;
   eventId?: string;
   eventPresentationId?: string;
+  eventFormId?: string;
   states: Record<Role, string>;
 };
 
 const shell = '[data-testid="app-shell"]';
 const main = '#app-shell-main-content';
-const editor = '.aq-editor-page';
+const editor = 'app-aq-workspace-draft-editor > .aq-draft-editor';
 const canvas = '.aq-form-canvas';
 const save = '.aq-draft-toolbar button[type="submit"]';
 const baseline = process.env.COGLATAS_DESKTOP_LAYOUT_BASELINE === '1';
@@ -61,9 +62,9 @@ async function open(page: Page, path: string, ready: string) {
 
 async function sample(
   page: Page, info: TestInfo, name: string, contentSelector: string,
-  options: { fullWidth?: boolean; command?: string } = {},
+  options: { fullWidth?: boolean; command?: string; dialog?: boolean } = {},
 ) {
-  const result = await page.evaluate(({ shell, main, contentSelector, command }) => {
+  const result = await page.evaluate(({ shell, main, contentSelector, command, dialog }) => {
     function box(selector: string) {
       const element = document.querySelector(selector);
       if (!element?.checkVisibility()) return null;
@@ -91,19 +92,20 @@ async function sample(
       unusedRight: content ? left + available - content.x - content.width : null,
       utilization: content ? content.width / available : 0,
       overflow: document.documentElement.scrollWidth - viewportWidth,
+      mainOverflow: element ? element.scrollWidth - element.clientWidth : null,
       panels: {
         outline: box('app-aq-workspace-draft-outline'),
         canvas: box('.aq-form-canvas'),
         inspector: box('app-aq-draft-inspector'),
         eventEditor: box('[data-testid="aq-event-editor"]'),
-        dialog: box('dialog[open], [role="dialog"]'),
+        dialog: dialog ? box('dialog[open], [role="dialog"]:not([aria-hidden="true"])') : null,
       },
       command: commandBox,
       commandInViewport: !!commandBox && commandBox.x >= -1 &&
         commandBox.x + commandBox.width <= viewportWidth + 1 &&
         commandBox.y >= -1 && commandBox.y + commandBox.height <= innerHeight + 1,
     };
-  }, { shell, main, contentSelector, command: options.command });
+  }, { shell, main, contentSelector, command: options.command, dialog: options.dialog });
   const metricsPath = info.outputPath(name + '.json');
   await writeFile(metricsPath, JSON.stringify(result, null, 2) + '\n');
   await info.attach(name + '.json', { path: metricsPath, contentType: 'application/json' });
@@ -118,6 +120,7 @@ async function sample(
   expect.soft(result.overflow, name + ' document overflow').toBeLessThanOrEqual(1);
   if (contentSelector !== '.aq-audience') {
     expect.soft(result.shell?.width ?? 0, name + ' shell width').toBeGreaterThanOrEqual(result.viewport.width - 20);
+    expect.soft(result.mainOverflow ?? 0, name + ' Main Workspace overflow').toBeLessThanOrEqual(1);
   } else if (result.viewport.width >= 1280) {
     expect.soft(result.utilization, 'respondent reading measure').toBeLessThan(0.85);
   }
@@ -129,6 +132,7 @@ async function sample(
     if (result.viewport.width < 1024) await command.scrollIntoViewIfNeeded();
     await expect.soft(command, name + ' command reachable in the viewport').toBeInViewport({ ratio: 0.95 });
   }
+  if (options.dialog) expect(result.panels.dialog, name).not.toBeNull();
   if (result.panels.dialog) {
     const { x, y, width, height } = result.panels.dialog;
     expect.soft(x, 'dialog left').toBeGreaterThanOrEqual(-1);
@@ -174,7 +178,7 @@ for (const [width, height] of viewports) {
             await open(page, '/app/workspaces', '[data-testid="workspace-dashboard"]');
             await page.getByTestId('create-workspace-action').click();
             await expect(page.getByRole('dialog')).toBeVisible();
-            await sample(page, info, 'workspace-dialog', '[data-testid="workspace-dashboard"]');
+            await sample(page, info, 'workspace-dialog', '[data-testid="workspace-dashboard"]', { dialog: true });
             await page.getByRole('dialog').getByRole('button', { name: /cancel|キャンセル/i }).click();
             await expect(page.getByRole('dialog')).toBeHidden();
             return;
@@ -186,6 +190,12 @@ for (const [width, height] of viewports) {
             await sample(page, info, 'workspace-forms', '.aq-page', { fullWidth: true });
             await open(page, workspace + '/survey-templates', '.template-manager');
             await sample(page, info, 'templates', '.template-manager', { fullWidth: true });
+            const projects = '[data-testid="projects-overview-page"]';
+            await open(page, workspace + '/projects', projects);
+            await sample(page, info, 'workspace-projects', projects, { fullWidth: true });
+            const members = '[data-testid="workspace-members-page"]';
+            await open(page, workspace + '/members', members);
+            await sample(page, info, 'workspace-members', members, { fullWidth: true });
           }
 
           const formId = role === 'learner' ? fixture.learnerFormId : fixture.managerFormId;
@@ -203,15 +213,22 @@ for (const [width, height] of viewports) {
             if (fixture.resultsFormId) {
               const resultsPath = workspace + '/survey-forms/' + encodeURIComponent(fixture.resultsFormId) + '/edit';
               for (const view of ['responses', 'analytics']) {
-                await open(page, resultsPath + '?view=' + view, 'app-aq-workspace-results');
+                await open(page, resultsPath + '?view=' + view, 'app-aq-workspace-results .results-count');
                 await sample(page, info, view, editor, { fullWidth: true });
               }
             }
             if (fixture.eventId && fixture.eventPresentationId) {
               const event = '/app/aq/manage/' + encodeURIComponent(fixture.eventId) + '/presentations/' +
                 encodeURIComponent(fixture.eventPresentationId);
+              await open(page, event, main + ' h1');
+              await sample(page, info, 'event-presentation', main + ' .aq-page', { fullWidth: true });
+            }
+            if (fixture.eventId && fixture.eventFormId) {
+              const event = '/app/aq/manage/' + encodeURIComponent(fixture.eventId) + '/evaluation-forms';
               const eventEditor = '[data-testid="aq-event-editor"]';
-              await open(page, event, eventEditor);
+              await open(page, event, '[data-testid="aq-common-form"]');
+              await page.getByTestId('aq-common-form').selectOption(fixture.eventFormId);
+              await expect(page.locator(eventEditor)).toBeVisible();
               await sample(page, info, 'event-editor', eventEditor, { fullWidth: true });
             }
           }

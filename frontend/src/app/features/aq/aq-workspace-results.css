@@ -1,8 +1,8 @@
 .results, .detail, .entries { display: grid; gap: var(--coglatas-space-3); min-inline-size: 0; }
 .filters, .actions { display: flex; flex-wrap: wrap; gap: var(--coglatas-space-3); align-items: end; }
-.filters label { display: grid; gap: var(--coglatas-space-1); max-inline-size: 100%; }
+.filters label { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--coglatas-space-1); min-inline-size: 0; max-inline-size: 100%; }
 .filters label[hidden] { display: none; }
-.filters input, .filters select { max-inline-size: 100%; }
+.filters input, .filters select { box-sizing: border-box; min-inline-size: 0; max-inline-size: 100%; }
 .entries { padding: 0; margin: 0; list-style: none; }
 .entries li {
   display: flex;
@@ -103,6 +103,7 @@
 
 .results {
   container: aq-results / inline-size;
+  grid-template-columns: minmax(0, 1fr);
 }
 
 @container aq-results (min-width: 42rem) {

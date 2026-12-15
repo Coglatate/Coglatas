@@ -151,6 +151,9 @@ const copy = {
       gap: var(--coglatas-space-3);
     }
     .aq-metadata-actions { display: flex; flex-wrap: wrap; gap: var(--coglatas-space-2); }
+    .aq-catalogue-create { max-inline-size: 52rem; }
+    .aq-page .aq-catalogue-filters { display: flex; flex-wrap: wrap; align-items: end; }
+    .aq-catalogue-filters label { flex: 0 1 16rem; }
     .aq-page .aq-metadata-actions button:not(.aq-primary) {
       border: 1px solid var(--coglatas-color-border-strong);
       background: var(--coglatas-color-bg-control);
@@ -255,7 +258,7 @@ const copy = {
           <a [routerLink]="[...catalogueLink(), 'new']">{{ labels().newHeading }}</a>
         }
         @if ((page() || createAllowed()) && !useDedicatedCreation()) {
-        <form (submit)="create($event)">
+        <form class="aq-catalogue-create" (submit)="create($event)">
           <fieldset class="aq-form-fields aq-grid" [disabled]="busy() || uncertainCreation()">
           <label>{{ labels().title }}
             <input type="text" required maxlength="200" [value]="title()" (input)="title.set($any($event.target).value)">
@@ -364,7 +367,7 @@ const copy = {
         </form>
         }
         @if (page(); as available) {
-        <form class="aq-actions" (submit)="applyCatalogueFilters($event)">
+        <form class="aq-actions aq-catalogue-filters" (submit)="applyCatalogueFilters($event)">
           <label>{{ labels().search }}
             <input type="search" maxlength="100" [value]="searchText()" (input)="searchText.set($any($event.target).value)">
           </label>
