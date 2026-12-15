@@ -249,24 +249,21 @@ public sealed partial class AqSurveyManagementService
             var title = request.Title.Trim();
             var description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim();
             var previousMessage = form.WorkspaceConfirmationMessage;
-            if (request.Confirmation is { } confirmation)
+            if (request.Confirmation is not null || request.ContentSettings is not null)
             {
+                var patch = new WorkspaceSurveyContentPatch(
+                    expectedVersion,
+                    request.Confirmation is { } confirmation ? new(confirmation.Message) : null,
+                    request.ContentSettings is { } settings ? new(settings.Settings) : null);
                 try
                 {
-                    form.SetWorkspaceConfirmationMessage(expectedVersion, confirmation.Message);
+                    form.UpdateWorkspaceSurveyContent(patch);
                 }
-                catch (ArgumentException)
+                catch (ArgumentException exception) when (exception.ParamName == nameof(WorkspaceSurveyContentPatch.Confirmation))
                 {
                     return Invalid<AqFormSummary>("The confirmation message must be plain text of at most 1000 characters.");
                 }
-            }
-            if (request.ContentSettings is { } contentChange)
-            {
-                try
-                {
-                    form.SetWorkspaceContentSettings(expectedVersion, contentChange.Settings);
-                }
-                catch (ArgumentException)
+                catch (ArgumentException exception) when (exception.ParamName == nameof(WorkspaceSurveyContentPatch.Localization))
                 {
                     return Invalid<AqFormSummary>("Choose Japanese or English, with translations of at most 4000 characters.");
                 }

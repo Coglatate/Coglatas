@@ -69,29 +69,43 @@ public sealed class FormDefinition : SoftDeletableEntity, ITenantEntity
         Description = description;
     }
 
-    public void SetWorkspaceConfirmationMessage(long expectedVersionNo, string? message)
-    {
-        if (WorkspaceId is null || Purpose != FormPurpose.Survey || VersionNo != expectedVersionNo ||
-            IsDeleted || Status == FormStatus.Archived)
-            throw new InvalidOperationException("Only the current Workspace survey can set its confirmation message.");
-        if (message is { Length: > MaximumConfirmationMessageLength } ||
-            message?.Any(character => char.IsControl(character) && character is not ('\r' or '\n' or '\t')) == true)
-            throw new ArgumentException("The confirmation message must be plain text of at most 1000 characters.", nameof(message));
-
-        WorkspaceConfirmationMessage = string.IsNullOrWhiteSpace(message) ? null : message.Trim().ReplaceLineEndings("\n");
-    }
-
     public WorkspaceSurveyContentSettings? ReadWorkspaceContentSettings() => WorkspaceContentSettingsJson is { } json
         ? SurveySchemaSnapshot.ReadPart<WorkspaceSurveyContentSettings>(json)
         : null;
 
-    public void SetWorkspaceContentSettings(long expectedVersionNo, WorkspaceSurveyContentSettings? settings)
+    public void UpdateWorkspaceSurveyContent(WorkspaceSurveyContentPatch patch)
     {
-        if (WorkspaceId is null || Purpose != FormPurpose.Survey || VersionNo != expectedVersionNo ||
-            IsDeleted || Status != FormStatus.Draft)
-            throw new InvalidOperationException("Only the current Workspace survey can set its content language.");
+        var currentWorkspaceSurvey = WorkspaceId is not null && Purpose == FormPurpose.Survey &&
+            VersionNo == patch.ExpectedVersionNo && !IsDeleted;
+        var confirmationMessage = WorkspaceConfirmationMessage;
+        var contentSettingsJson = WorkspaceContentSettingsJson;
+        if (patch.Confirmation is { } confirmation)
+        {
+            if (!currentWorkspaceSurvey || Status == FormStatus.Archived)
+                throw new InvalidOperationException("Only the current Workspace survey can set its confirmation message.");
+            var message = confirmation.Message;
+            if (message is { Length: > MaximumConfirmationMessageLength } ||
+                message?.Any(character => char.IsControl(character) && character is not ('\r' or '\n' or '\t')) == true)
+                throw new ArgumentException("The confirmation message must be plain text of at most 1000 characters.", nameof(patch.Confirmation));
+            confirmationMessage = string.IsNullOrWhiteSpace(message) ? null : message.Trim().ReplaceLineEndings("\n");
+        }
 
-        WorkspaceContentSettingsJson = settings is null ? null : SurveySchemaSnapshot.WritePart(settings.Normalize());
+        if (patch.Localization is { } localization)
+        {
+            if (!currentWorkspaceSurvey || Status != FormStatus.Draft)
+                throw new InvalidOperationException("Only the current Workspace survey can set its content language.");
+            try
+            {
+                contentSettingsJson = localization.Settings is { } settings ? SurveySchemaSnapshot.WritePart(settings.Normalize()) : null;
+            }
+            catch (ArgumentException exception)
+            {
+                throw new ArgumentException(exception.Message, nameof(patch.Localization), exception);
+            }
+        }
+
+        WorkspaceConfirmationMessage = confirmationMessage;
+        WorkspaceContentSettingsJson = contentSettingsJson;
     }
 
     public void SetWorkspaceSurveyArchived(bool archive)
