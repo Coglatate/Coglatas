@@ -322,21 +322,33 @@ test('authors and publishes a generic survey and Event common survey through the
 
   checkpoint('campaign-target');
   const campaignsPath = `${core}/events/${eventId}/survey-campaigns`;
+  await expect(page.getByTestId('aq-common-form')).toHaveValue(eventForm.id);
+  const version = page.getByTestId('aq-form-version');
+  await version.selectOption(commonVersionId);
+  await expect(version).toHaveValue(commonVersionId);
+  const createCampaign = page.getByTestId('aq-event-editor')
+    .getByRole('button', { name: 'このフォームでアンケートを作る', exact: true });
+  await expect(createCampaign).toBeEnabled();
+  await createCampaign.focus();
+  await expect(createCampaign).toBeFocused();
+  checkpoint('campaign-create-command');
+  const campaignDispatch = page.waitForRequest(request => request.method() === 'POST' &&
+    new URL(request.url()).pathname === campaignsPath, { timeout: 25_000 })
+    .then(() => checkpoint('campaign-create-receipt'));
+  const [campaign] = await Promise.all([
+    observe(page, 'POST', campaignsPath),
+    createCampaign.press('Enter'),
+    campaignDispatch,
+  ]);
+  expect(campaign.request().postDataJSON()).toMatchObject({ formDefinitionId: eventForm.id, policyRef: eventId });
+  const linked = await readData<{ id: string; eventId: string; formDefinitionId: string }>(campaign, 201);
+  expect(linked).toMatchObject({ eventId, formDefinitionId: eventForm.id });
+
+  checkpoint('campaign-wrong-parent');
   const wrongParent = await csrfAwareRequest(page.request, 'POST', campaignsPath, {
     data: { formDefinitionId: eventForm.id, policyRef: randomUUID() },
   });
   expect(wrongParent.status()).toBe(400);
-  await expect(page.getByTestId('aq-form-version').locator(`option[value="${commonVersionId}"]`)).toHaveCount(1);
-  await expect(page.getByTestId('aq-common-form')).toHaveValue(eventForm.id);
-  const createCampaign = page.getByRole('button', { name: 'このフォームでアンケートを作る', exact: true });
-  await expect(createCampaign).toBeEnabled();
-  checkpoint('campaign-create-command');
-  const [campaign] = await Promise.all([
-    observe(page, 'POST', campaignsPath),
-    createCampaign.click(),
-  ]);
-  const linked = await readData<{ id: string; eventId: string; formDefinitionId: string }>(campaign, 201);
-  expect(linked).toMatchObject({ eventId, formDefinitionId: eventForm.id });
 
   const presentation = await csrfAwareRequest(page.request, 'POST', `${core}/events/${eventId}/presentations`, {
     data: { schedule: { title: `Synthetic presentation ${suffix}`,
