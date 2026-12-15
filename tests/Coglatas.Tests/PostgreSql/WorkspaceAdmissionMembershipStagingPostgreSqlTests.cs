@@ -482,10 +482,10 @@ public sealed partial class WorkspaceAdmissionMembershipStagingPostgreSqlTests
             Assert.True(await right);
             await using var observer = fixture.Factory.CreateDbContext();
             Assert.Equal(2, await observer.Set<WorkspaceAdmissionRequest>().CountAsync(
-                row => row.Status == WorkspaceAdmissionRequestStatus.Approved));
-            Assert.Equal(3, await observer.WorkspaceMembers.CountAsync());
-            Assert.Equal(2, await observer.ConversationMembers.CountAsync());
-            Assert.Equal(4, await observer.OutboxEvents.CountAsync());
+                row => row.Status == WorkspaceAdmissionRequestStatus.Approved, CancellationToken.None));
+            Assert.Equal(3, await observer.WorkspaceMembers.CountAsync(CancellationToken.None));
+            Assert.Equal(2, await observer.ConversationMembers.CountAsync(CancellationToken.None));
+            Assert.Equal(4, await observer.OutboxEvents.CountAsync(CancellationToken.None));
         });
 
     [PostgreSqlFact]
@@ -533,12 +533,12 @@ public sealed partial class WorkspaceAdmissionMembershipStagingPostgreSqlTests
 
             Assert.False(await approval);
             await using var observer = fixture.Factory.CreateDbContext();
-            var request = await observer.Set<WorkspaceAdmissionRequest>().SingleAsync();
+            var request = await observer.Set<WorkspaceAdmissionRequest>().SingleAsync(CancellationToken.None);
             Assert.Equal(WorkspaceAdmissionRequestStatus.Pending, request.Status);
             Assert.Equal(1L, request.VersionNo);
-            Assert.Equal(1, await observer.WorkspaceMembers.CountAsync(row => row.UserId == applicant));
-            Assert.Empty(await observer.AuditLogs.ToListAsync());
-            Assert.Empty(await observer.OutboxEvents.ToListAsync());
+            Assert.Equal(1, await observer.WorkspaceMembers.CountAsync(row => row.UserId == applicant, CancellationToken.None));
+            Assert.Empty(await observer.AuditLogs.ToListAsync(CancellationToken.None));
+            Assert.Empty(await observer.OutboxEvents.ToListAsync(CancellationToken.None));
         });
 
     private static async Task WaitForBlockedApprovalsAsync(string connectionString, int expected,

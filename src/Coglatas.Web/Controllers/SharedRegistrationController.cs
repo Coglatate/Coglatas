@@ -144,8 +144,8 @@ public sealed class SharedRegistrationLinksController(SharedRegistrationLinkMana
         [FromQuery] int pageSize = 25, CancellationToken cancellationToken = default)
     {
         var result = await manager.ListAsync(workspaceId, page, pageSize, cancellationToken);
-        return result.IsSuccess && result.Value is not null
-            ? Ok(ApiEnvelope.Success(HttpContext, result.Value)) : Unavailable();
+        return result is { IsSuccess: true, Value: { } value }
+            ? Ok(ApiEnvelope.Success(HttpContext, value)) : Unavailable();
     }
 
     [HttpPost]
@@ -189,8 +189,8 @@ public sealed class SharedRegistrationLinksController(SharedRegistrationLinkMana
 
         var result = await manager.ChangeSettingsAsync(workspaceId, linkId, input.ExpectedVersionNo,
             input.RegistrationLimit, input.ValidForDays, input.EnableOwnSurveyAuthoring, cancellationToken);
-        return result.IsSuccess && result.Value is not null
-            ? Ok(ApiEnvelope.Success(HttpContext, result.Value)) : Unavailable();
+        return result is { IsSuccess: true, Value: { } value }
+            ? Ok(ApiEnvelope.Success(HttpContext, value)) : Unavailable();
     }
 
     [HttpPost("{linkId:guid}/revoke")]
@@ -204,8 +204,8 @@ public sealed class SharedRegistrationLinksController(SharedRegistrationLinkMana
             return Unavailable();
 
         var result = await manager.RevokeAsync(workspaceId, linkId, input.ExpectedVersionNo, cancellationToken);
-        return result.IsSuccess && result.Value is not null
-            ? Ok(ApiEnvelope.Success(HttpContext, result.Value)) : Unavailable();
+        return result is { IsSuccess: true, Value: { } value }
+            ? Ok(ApiEnvelope.Success(HttpContext, value)) : Unavailable();
     }
 
     private IActionResult Unavailable() => NotFound(ApiEnvelope.Error(HttpContext, StatusCodes.Status404NotFound,

@@ -89,11 +89,10 @@ public static class WorkspaceAdmissionAuthorityPolicy
 
         return operation switch
         {
-            WorkspaceAdmissionOperation.Submit => facts.VerifiedIdentity &&
-                facts.WorkspaceMembershipStatus is null && facts.WorkspaceRole is null,
+            WorkspaceAdmissionOperation.Submit =>
+                facts is { VerifiedIdentity: true, WorkspaceMembershipStatus: null, WorkspaceRole: null },
             WorkspaceAdmissionOperation.Issue or WorkspaceAdmissionOperation.Review or WorkspaceAdmissionOperation.Revoke =>
-                facts.WorkspaceMembershipStatus == MembershipStatus.Active &&
-                facts.WorkspaceRole is WorkspaceRole.Owner or WorkspaceRole.Admin,
+                facts is { WorkspaceMembershipStatus: MembershipStatus.Active, WorkspaceRole: WorkspaceRole.Owner or WorkspaceRole.Admin },
             _ => false
         };
     }

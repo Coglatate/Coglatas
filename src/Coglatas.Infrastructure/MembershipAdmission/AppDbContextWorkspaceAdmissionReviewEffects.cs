@@ -65,5 +65,5 @@ public sealed class AppDbContextWorkspaceAdmissionReviewEffects(ICurrentUser cur
 
     private bool ContextMatches(WorkspaceAdmissionActor actor) =>
         currentUser.IsAuthenticated && currentUser.UserId == actor.UserId && currentUser.SessionId == actor.SessionId &&
-        currentTenant.IsAvailable && !currentTenant.IsPlatformScope && currentTenant.TenantId == actor.TenantId;
+        currentTenant is { IsAvailable: true, IsPlatformScope: false } && currentTenant.TenantId == actor.TenantId;
 }
