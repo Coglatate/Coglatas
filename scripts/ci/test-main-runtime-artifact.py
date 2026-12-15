@@ -387,6 +387,18 @@ class RuntimeArtifactTests(unittest.TestCase):
         for producer in (workflow, (ROOT / "scripts/ci/package-pr-functional-runtime.sh").read_text()):
             self.assertIn("runtime-image-id", producer)
 
+    def test_shared_registration_restores_separate_migration_outputs(self):
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text()
+        job = workflow.split("  shared-registration-browser:\n", 1)[1].split("\n  functional-fast:", 1)[0]
+        download = job.index("      - name: Download source-project migration outputs\n")
+        restore = job.index("      - name: Restore exact producer runtime without rebuilding\n")
+        execute = job.index("      - name: Execute shared registration real-browser journeys\n")
+        self.assertLess(download, restore)
+        self.assertLess(restore, execute)
+        self.assertIn("name: pr-dotnet-migration", job[download:restore])
+        self.assertIn("path: ${{ runner.temp }}/shared-registration-migration", job[download:restore])
+        self.assertIn('"$RUNNER_TEMP/shared-registration-migration"', job[restore:execute])
+
 
 class AcceptanceImageReuseTests(unittest.TestCase):
     wrappers = {

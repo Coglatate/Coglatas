@@ -485,8 +485,13 @@ jobs:
         with:
           name: frontend-build-artifacts
           path: ${{ runner.temp }}/shared-registration-inputs
+      - name: Download source-project migration outputs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pr-dotnet-migration
+          path: ${{ runner.temp }}/shared-registration-migration
       - name: Restore exact producer runtime without rebuilding
-        run: bash scripts/ci/restore-main-build-artifacts.sh "$RUNNER_TEMP/shared-registration-inputs" "$GITHUB_SHA" "$GITHUB_WORKSPACE"
+        run: bash scripts/ci/restore-main-build-artifacts.sh "$RUNNER_TEMP/shared-registration-inputs" "$GITHUB_SHA" "$GITHUB_WORKSPACE" "$RUNNER_TEMP/shared-registration-migration"
       - name: Prepare immutable browser image
         run: docker pull mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
       - name: Execute shared registration real-browser journeys
