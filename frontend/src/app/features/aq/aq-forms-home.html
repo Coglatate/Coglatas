@@ -44,7 +44,7 @@
         <p role="status">{{ text[status] }}</p>
       }
       <dialog #lifecycleDialog aria-labelledby="forms-lifecycle-title"
-              (cancel)="changingLifecycle() && $event.preventDefault()">
+              (cancel)="changingLifecycle() ? $event.preventDefault() : undefined">
         @if (lifecycleForm(); as selectedForm) {
           @let restoring = selectedForm.state === 'archived';
           <h3 id="forms-lifecycle-title">{{ restoring ? text.restore : text.archive }} · {{ selectedForm.title }}</h3>
