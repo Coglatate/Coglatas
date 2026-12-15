@@ -653,6 +653,11 @@ test('authors standalone Project and Group surveys and manages Group history and
   await archiveTrigger.press('Enter');
   const standaloneArchiveReview = page.getByRole('dialog', { name: standaloneArchive + ' · ' + groupTitle, exact: true });
   await expect(standaloneArchiveReview.getByRole('button', { name: 'キャンセル', exact: true })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(standaloneArchiveReview).not.toBeVisible();
+  await expect(archiveTrigger).toBeFocused();
+  await archiveTrigger.press('Enter');
+  await expect(standaloneArchiveReview).toBeVisible();
   const [archivedStandalone] = await Promise.all([
     observe(page, 'PATCH', scopedLifecyclePath),
     standaloneArchiveReview.getByRole('button', { name: standaloneArchive, exact: true }).click(),
