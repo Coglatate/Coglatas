@@ -30,7 +30,7 @@ export function verifySharedRegistrationReceipt(report, source) {
     assert.ok(profiles.some(profile => row.name === 'shared-' + profile + '-journey'));
     assert.ok(!names.has(row.name));
     names.add(row.name);
-    assert.equal(row.distinctRegisteredUsers, 2);
+    assert.equal(row.distinctRegisteredUsers, 3);
     for (const flag of flags) assert.equal(row[flag], true);
   }
   return report.cases.length;

@@ -16,6 +16,7 @@ public sealed class SharedRegistrationRequest(string token, string displayName, 
 
 public interface ISharedRegistrationService
 {
+    Task<Result<Guid>> JoinBySharedLinkAsync(string token, CancellationToken cancellationToken = default);
     Task<Result<LoginResponse>> RegisterBySharedLinkAsync(SharedRegistrationRequest request,
         CancellationToken cancellationToken = default);
 }
@@ -35,6 +36,7 @@ public interface ISharedRegistrationLinkRepository
     Task<SharedRegistrationLink?> FindRegistrationLinkForUpdateAsync(string tokenHash, CancellationToken cancellationToken);
     Task<SharedRegistrationLink?> FindManagedLinkForUpdateAsync(Guid tenantId, Guid workspaceId, Guid linkId,
         CancellationToken cancellationToken);
+    Task<bool> LockCurrentParticipantAsync(Guid userId, Guid sessionId, CancellationToken cancellationToken);
     Task<bool> LockCurrentManagerAsync(WorkspaceAdmissionActor actor, Guid workspaceId, CancellationToken cancellationToken);
     Task AddAsync(SharedRegistrationLink link, CancellationToken cancellationToken);
 }

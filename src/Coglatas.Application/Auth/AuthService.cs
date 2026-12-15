@@ -220,27 +220,7 @@ public sealed class AuthService(
                 Role = WorkspaceRole.Member, Status = MembershipStatus.Active, JoinedAt = now
             }, ct);
 
-            if (link.EnableOwnSurveyAuthoring && capabilityGrants is not null)
-            {
-                // Dedicated capability; never equivalent to Workspace management or broad Survey grants.
-                var grant = new CapabilityGrant
-                {
-                    TenantId = link.TenantId, SubjectUserId = user.Id,
-                    CapabilityKey = CapabilityKeys.SurveyOwnAuthor,
-                    ScopeType = CapabilityScopeType.Workspace, ScopeId = link.WorkspaceId,
-                    GrantedByUserId = link.IssuedByUserId, GrantedAt = now, VersionNo = 1
-                };
-                await capabilityGrants.AddAsync(grant, ct);
-                await auditLogger.LogAsync(new AuditLogEntry(link.IssuedByUserId,
-                    "CapabilityGranted", "CapabilityGrant", grant.Id,
-                    "Own-survey capability granted by shared registration.", WorkspaceId: link.WorkspaceId,
-                    TenantId: link.TenantId, Metadata: new Dictionary<string, object?>
-                    {
-                        ["subjectUserId"] = user.Id, ["capabilityKey"] = grant.CapabilityKey,
-                        ["scopeType"] = grant.ScopeType.ToString(), ["scopeId"] = grant.ScopeId,
-                        ["linkId"] = link.Id
-                    }), ct);
-            }
+            await GrantSharedSurveyAuthoringAsync(link, user.Id, now, ct);
 
             var session = CreateSession(user);
             await sessions.AddAsync(session, ct);
@@ -257,6 +237,86 @@ public sealed class AuthService(
             await unitOfWork.SaveChangesAsync(ct);
             return Result<LoginResponse>.Success(await ToLoginResponseAsync(user, session, ct));
         }, cancellationToken);
+    }
+
+    public async Task<Result<Guid>> JoinBySharedLinkAsync(string token, CancellationToken cancellationToken = default)
+    {
+        const string denied = "Registration link or account is unavailable.";
+        var tokenHash = new SharedRegistrationCredentials(tokenHasher).HashForLookup(token);
+        if (sharedRegistrationLinks is null || tokenHash is null || !currentUser.IsAuthenticated ||
+            currentUser.UserId is not { } userId || currentUser.SessionId is not { } sessionId)
+            return Result<Guid>.Failure(denied);
+
+        return await sharedRegistrationLinks.ExecuteAsync(async ct =>
+        {
+            if (!await sharedRegistrationLinks.LockCurrentParticipantAsync(userId, sessionId, ct))
+                return Result<Guid>.Failure(denied);
+
+            var link = await sharedRegistrationLinks.FindRegistrationLinkForUpdateAsync(tokenHash, ct);
+            var now = clock.UtcNow;
+            if (link is null || !link.IsOpen(now) || (link.EnableOwnSurveyAuthoring && capabilityGrants is null))
+                return Result<Guid>.Failure(denied);
+
+            var tenantUser = await tenants.GetTenantUserAsync(link.TenantId, userId, ct);
+            if (tenantUser is not null && tenantUser.Status != TenantUserStatus.Active)
+                return Result<Guid>.Failure(denied);
+
+            var member = await workspaces.GetCurrentMemberAsync(link.WorkspaceId, userId, ct);
+            if (member is not null)
+                return member.Status == MembershipStatus.Active && tenantUser is not null
+                    ? Result<Guid>.Success(link.WorkspaceId) : Result<Guid>.Failure(denied);
+
+            if (!link.TryConsume(now))
+                return Result<Guid>.Failure(denied);
+
+            if (tenantUser is null)
+            {
+                await tenants.AddTenantUserAsync(new TenantUser
+                {
+                    TenantId = link.TenantId, UserId = userId, Role = TenantUserRole.Member,
+                    Status = TenantUserStatus.Active, JoinedAt = now, InvitedByUserId = link.IssuedByUserId
+                }, ct);
+            }
+
+            await workspaces.AddMemberAsync(new WorkspaceMember
+            {
+                TenantId = link.TenantId, WorkspaceId = link.WorkspaceId, UserId = userId,
+                Role = WorkspaceRole.Member, Status = MembershipStatus.Active, JoinedAt = now
+            }, ct);
+            await GrantSharedSurveyAuthoringAsync(link, userId, now, ct);
+            await auditLogger.LogAsync(new AuditLogEntry(userId, "SharedRegistrationWorkspaceJoined",
+                "SharedRegistrationLink", link.Id, "Workspace joined using a shared link.",
+                WorkspaceId: link.WorkspaceId, TenantId: link.TenantId), ct);
+            await unitOfWork.SaveChangesAsync(ct);
+            return Result<Guid>.Success(link.WorkspaceId);
+        }, cancellationToken);
+    }
+
+    private async Task GrantSharedSurveyAuthoringAsync(SharedRegistrationLink link, Guid userId,
+        DateTimeOffset now, CancellationToken ct)
+    {
+        if (link.EnableOwnSurveyAuthoring && capabilityGrants is not null)
+        {
+            // Dedicated capability; never equivalent to Workspace management or broad Survey grants.
+            var grant = new CapabilityGrant
+            {
+                TenantId = link.TenantId, SubjectUserId = userId,
+                CapabilityKey = CapabilityKeys.SurveyOwnAuthor,
+                ScopeType = CapabilityScopeType.Workspace, ScopeId = link.WorkspaceId,
+                GrantedByUserId = link.IssuedByUserId, GrantedAt = now, VersionNo = 1
+            };
+            await capabilityGrants.AddAsync(grant, ct);
+            await auditLogger.LogAsync(new AuditLogEntry(link.IssuedByUserId,
+                "CapabilityGranted", "CapabilityGrant", grant.Id,
+                "Own-survey capability granted by shared registration.", WorkspaceId: link.WorkspaceId,
+                TenantId: link.TenantId, Metadata: new Dictionary<string, object?>
+                {
+                    ["subjectUserId"] = userId, ["capabilityKey"] = grant.CapabilityKey,
+                    ["scopeType"] = grant.ScopeType.ToString(), ["scopeId"] = grant.ScopeId,
+                    ["linkId"] = link.Id
+                }), ct);
+        }
+
     }
 
     public async Task<Result<InviteValidationResponse>> ValidateInviteAsync(string token, CancellationToken cancellationToken = default)

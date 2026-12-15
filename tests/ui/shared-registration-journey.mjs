@@ -209,7 +209,9 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
       const panel = page.getByTestId('shared-registration-links');
       const save = panel.getByTestId('shared-registration-save');
       await expect(save).toBeEnabled();
-      await panel.locator('input[name="limit"]').fill('2');
+      await expect(panel.locator('input[name="limit"]')).toHaveValue('150');
+      await expect(panel.locator('input[name="days"]')).toHaveValue('7');
+      await panel.locator('input[name="limit"]').fill('3');
       await panel.locator('input[name="days"]').fill('7');
       const authoring = panel.getByRole('checkbox', { name: 'Allow new members to create and publish their own surveys' });
       await expect(authoring).not.toBeChecked();
@@ -299,11 +301,39 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
         }
       }
 
-      await register('mbj02-shared-' + randomUUID() + '@example.test', 200);
-      await register('mbj02-shared-' + randomUUID() + '@example.test', 200);
-      if (userIds.length !== 2 || userIds[0] === userIds[1]) throw new Error('Separate user identities were not established.');
-      if (surveys.length !== 2 || surveys[0].id === surveys[1].id) throw new Error('Separate authored surveys were not established.');
+      const emails = Array.from({ length: 3 }, () => 'mbj02-shared-' + randomUUID() + '@example.test');
+      for (const email of emails) {
+        await register(email, 200);
+      }
+      if (userIds.length !== 3 || new Set(userIds).size !== 3) throw new Error('Separate user identities were not established.');
+      if (surveys.length !== 3 || new Set(surveys.map(survey => survey.id)).size !== 3)
+        throw new Error('Separate authored surveys were not established.');
       await register('mbj02-shared-' + randomUUID() + '@example.test', 404);
+
+      checkpoint('existing-account-reentry');
+      const returning = await browser.newContext(options);
+      try {
+        await returning.addInitScript(() => localStorage.setItem('coglatas.locale', 'en'));
+        const landing = await returning.newPage();
+        await landing.goto(sharedUrl, { waitUntil: 'domcontentloaded' });
+        const toggleSignIn = landing.getByTestId('shared-registration-toggle-sign-in');
+        await expect(toggleSignIn).toBeEnabled();
+        await toggleSignIn.click();
+        await landing.locator('input[name="email"]').fill(emails[0]);
+        await landing.locator('input[name="password"]').fill(inviteePassword);
+        const [signedIn] = await Promise.all([observe(landing, 'POST', '/api/auth/login'),
+          landing.getByRole('button', { name: 'Sign in', exact: true }).click()]);
+        requireStatus(signedIn, 200, 'existing account signed in at shared invitation');
+        const join = landing.getByTestId('shared-registration-join');
+        await expect(join).toBeEnabled();
+        const [joined] = await Promise.all([observe(landing, 'POST', '/api/auth/join-by-shared-link'), join.click()]);
+        requireStatus(joined, 200, 'existing account reentered without capacity');
+        await landing.waitForURL(url => url.pathname === '/app/workspaces/' + workspaceId + '/survey-forms');
+        const current = await readJson(await returning.request.get('/api/auth/me'), 'returning account session');
+        if (current.userId !== userIds[0]) throw new Error('Reentry did not preserve the account.');
+      } finally {
+        await returning.close();
+      }
 
       phase = 'manager-settings';
       onPhase(profile.name, phase);
@@ -313,19 +343,19 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
       await expect(urlInput).toHaveCount(0);
       await expect(panel.getByTestId('shared-registration-qr')).toHaveCount(0);
       const row = panel.getByTestId('shared-registration-row-' + linkId);
-      await expect(row).toContainText('Registered: 2 / 2');
+      await expect(row).toContainText('Registered: 3 / 3');
       await row.getByTestId('shared-registration-edit').click();
       await expect(row.getByTestId('shared-registration-edit')).toBeDisabled();
       await expect(row.getByTestId('shared-registration-revoke')).toBeDisabled();
       await expect(authoring).toBeChecked();
       await authoring.uncheck();
-      await panel.locator('input[name="limit"]').fill('3');
+      await panel.locator('input[name="limit"]').fill('4');
       await panel.locator('input[name="days"]').fill('10');
       const update = page.waitForResponse(response => response.request().method() === 'PATCH' &&
         new URL(response.url()).pathname === path + '/' + linkId);
       await save.click();
       requireStatus(await update, 200, 'shared browser settings');
-      await expect(row).toContainText('Registered: 2 / 3');
+      await expect(row).toContainText('Registered: 3 / 4');
       await row.getByTestId('shared-registration-revoke').click();
       const revocation = page.waitForResponse(response => response.request().method() === 'POST' &&
         new URL(response.url()).pathname === path + '/' + linkId + '/revoke');
@@ -340,12 +370,12 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
       requireStatus(listing, 200, 'shared registration metadata');
       const metadata = await readJson(listing, 'shared registration metadata');
       const stored = metadata.data.items.find(item => item.linkId === linkId);
-      if (!stored || stored.registrationCount !== 2 || stored.registrationLimit !== 3 || !stored.revokedAtUtc ||
+      if (!stored || stored.registrationCount !== 3 || stored.registrationLimit !== 4 || !stored.revokedAtUtc ||
           stored.enableOwnSurveyAuthoring !== false ||
           JSON.stringify(metadata).includes(token) || stored.share || stored.tokenHash)
         throw new Error('Persisted registration count or metadata privacy mismatch.');
       await configureSharedLearnerDefault(page, workspaceId, 'Inherit', null, checkpoint);
-      cases.push({ name: 'shared-' + profile.name + '-journey', distinctRegisteredUsers: 2,
+      cases.push({ name: 'shared-' + profile.name + '-journey', distinctRegisteredUsers: 3,
         fullLinkDenied: true, settingsChanged: true, revokedLinkDenied: true,
         metadataPrivacyVerified: true, qrVerified: !!data.share, actionDisablementVerified: true,
         ownSurveysPublishedAndAnswered: true, otherAuthorDenied: true, defaultTemplateProvisioned: true });

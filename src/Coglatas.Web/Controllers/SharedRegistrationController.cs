@@ -35,6 +35,15 @@ public sealed class SharedRegistrationInput
 }
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed class SharedRegistrationJoinInput
+{
+    [Required, RegularExpression("^[a-f0-9]{64}$")]
+    public string Token { get; init; } = string.Empty;
+
+    public Guid? TenantId { get; init; }
+}
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record SharedRegistrationIssueInput(
     [Range(1, 500)] int RegistrationLimit,
     [Range(1, 30)] int ValidForDays,
@@ -122,6 +131,21 @@ public sealed class SharedRegistrationController(ISharedRegistrationService regi
             else
                 currentTenant.Clear();
         }
+    }
+
+    [HttpPost("join-by-shared-link")]
+    [Authorize]
+    [EnableRateLimiting(HttpSecurityPolicy.SharedRegistrationRateLimitPolicy)]
+    [Consumes("application/json")]
+    [RequestSizeLimit(1024)]
+    public async Task<IActionResult> Join(SharedRegistrationJoinInput input, CancellationToken cancellationToken)
+    {
+        if (Request.QueryString.HasValue || !currentTenant.IsAvailable || currentTenant.IsPlatformScope ||
+            currentTenant.TenantId == Guid.Empty || (input.TenantId is { } hint && hint != currentTenant.TenantId))
+            return Unavailable();
+
+        var result = await registration.JoinBySharedLinkAsync(input.Token, cancellationToken);
+        return result.IsSuccess ? Ok(ApiEnvelope.Success(HttpContext, new { workspaceId = result.Value })) : Unavailable();
     }
 
     private IActionResult Unavailable() => NotFound(ApiEnvelope.Error(HttpContext, StatusCodes.Status404NotFound,
