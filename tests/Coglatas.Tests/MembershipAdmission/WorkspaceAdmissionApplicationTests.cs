@@ -17,8 +17,14 @@ public sealed class WorkspaceAdmissionAuthorizationTests
     {
         var fixture = new Fixture();
         fixture.Reader.Snapshot = fixture.Facts with { WorkspaceMembershipStatus = MembershipStatus.Active, WorkspaceRole = role };
+        using var cancellation = new CancellationTokenSource();
+        var expectedLookup = (fixture.Tenant.TenantId, fixture.WorkspaceId, fixture.Actor.UserId!.Value,
+            fixture.Actor.SessionId!.Value, cancellation.Token);
         foreach (var operation in new[] { WorkspaceAdmissionOperation.Issue, WorkspaceAdmissionOperation.Review, WorkspaceAdmissionOperation.Revoke })
-            Assert.True(await fixture.Policy.CanPrepareAsync(fixture.WorkspaceId, operation));
+        {
+            Assert.True(await fixture.Policy.CanPrepareAsync(fixture.WorkspaceId, operation, cancellation.Token));
+            Assert.Equal(expectedLookup, fixture.Reader.LastRead);
+        }
         Assert.Equal(3, fixture.Reader.Calls);
         Assert.False(await fixture.Policy.CanPrepareAsync(fixture.WorkspaceId, WorkspaceAdmissionOperation.Submit));
     }
@@ -191,11 +197,14 @@ public sealed class WorkspaceAdmissionAuthorizationTests
         public WorkspaceAdmissionAuthoritySnapshot? Snapshot { get; set; }
         public Action? BeforeReturn { get; set; }
         public int Calls { get; private set; }
+        public (Guid TenantId, Guid WorkspaceId, Guid UserId, Guid SessionId, CancellationToken CancellationToken)
+            LastRead { get; private set; }
 
         public Task<WorkspaceAdmissionAuthoritySnapshot?> ReadCurrentAsync(Guid tenantId, Guid workspaceId,
             Guid userId, Guid sessionId, CancellationToken cancellationToken)
         {
             Calls++;
+            LastRead = (tenantId, workspaceId, userId, sessionId, cancellationToken);
             BeforeReturn?.Invoke();
             return Task.FromResult(Snapshot);
         }
