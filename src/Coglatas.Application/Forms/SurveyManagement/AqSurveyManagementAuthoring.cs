@@ -879,7 +879,8 @@ public sealed partial class AqSurveyManagementService
             x => x.Id == formId && x.Purpose == FormPurpose.Survey && x.DeletedAt == null &&
                 (includeArchived || x.Status != FormStatus.Archived), token);
         if (form is null || form.TenantId != currentTenant.TenantId ||
-            (form.WorkspaceId is { } directWorkspace && !await AllowsWorkspaceSurveyManagedAccessAsync(actor, directWorkspace, formId, token)))
+            (form is { WorkspaceId: { } directWorkspace, GroupId: null, ProjectId: null } &&
+                !await AllowsWorkspaceSurveyManagedAccessAsync(actor, directWorkspace, formId, token)))
             return NotFound<FormDefinition>();
         var parent = await ResolveFormWorkspaceAsync(form.WorkspaceId, form.GroupId, form.ProjectId, token);
         if (parent is not null && await forms.CanCreateForm(actor, form.WorkspaceId, form.GroupId, form.ProjectId, token)
