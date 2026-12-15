@@ -1,6 +1,5 @@
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
-using Xunit;
 
 namespace Coglatas.Tests.Aq;
 
