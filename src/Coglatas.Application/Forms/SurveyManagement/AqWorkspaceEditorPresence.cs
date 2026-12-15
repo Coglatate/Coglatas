@@ -14,7 +14,7 @@ public sealed partial class AqSurveyManagementService
 
         var form = await store.FindAsync<FormDefinition>(form => form.Id == formId && form.TenantId == tenantId &&
             form.Purpose == FormPurpose.Survey && form.Status != FormStatus.Archived && form.DeletedAt == null, token);
-        if (form is null || (form.WorkspaceId is { } directWorkspace &&
+        if (form is null || (form is { WorkspaceId: { } directWorkspace, GroupId: null, ProjectId: null } &&
             !await AllowsWorkspaceSurveyManagedAccessAsync(actor, directWorkspace, formId, token)))
             return false;
 
