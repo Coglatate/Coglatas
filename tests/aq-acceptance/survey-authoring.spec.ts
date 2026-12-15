@@ -778,10 +778,16 @@ test('reschedules an Event and reorders its presentation agenda', async ({ page 
   await expect.poll(() => adding.locator('form').evaluate(form => (form as HTMLFormElement).checkValidity())).toBe(true);
   checkpoint('agenda-catalogue-create-command');
   const [creating] = await Promise.all([observe(page, 'POST', presentations), create.click()]);
-  const cataloguePresentation = await readData<{ presentation: { id: string } }>(creating, 201);
-  await expect(page.getByRole('status').filter({ hasText: '発表を追加しました。' })).toBeVisible();
-  await page.getByRole('link', { name: '発表の詳細 · Catalogue session', exact: true }).click();
-  await expect(page).toHaveURL(new RegExp('/presentations/' + cataloguePresentation.presentation.id + '$'));
+  const { presentation: cataloguePresentation } = await readData<{
+    presentation: { id: string; title: string; venue: string; startAt: string; endAt: string };
+  }>(creating, 201);
+  expect(cataloguePresentation).toMatchObject({ title: 'Catalogue session', venue: 'Catalogue Hall' });
+  expect(Date.parse(cataloguePresentation.startAt)).toBe(Math.floor((now + 150 * 60_000) / 60_000) * 60_000);
+  expect(Date.parse(cataloguePresentation.endAt)).toBe(Math.floor((now + 170 * 60_000) / 60_000) * 60_000);
+  const catalogueLink = page.getByRole('link', { name: '発表の詳細 · Catalogue session', exact: true });
+  await expect(catalogueLink).toBeVisible();
+  await catalogueLink.click();
+  await expect(page).toHaveURL(new RegExp('/presentations/' + cataloguePresentation.id + '$'));
   await expect(page.getByRole('heading', { level: 1, name: 'Catalogue session', exact: true })).toBeVisible();
 });
 

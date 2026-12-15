@@ -330,6 +330,40 @@ describe('AQ Forms home', () => {
     expect(root.textContent).toContain('No entries in this history.');
   });
 
+  it('keeps history open during a same-scope refresh and clears it on authorization change', () => {
+    const archived = { ...form, state: 'archived', canReadHistory: true };
+    const refresh = new Subject<{ items: typeof archived[] }>();
+    const api = vi.fn()
+      .mockReturnValueOnce(of({ items: [form] }))
+      .mockReturnValueOnce(of({ items: [archived] }))
+      .mockReturnValueOnce(of({ items: [] }))
+      .mockReturnValueOnce(refresh)
+      .mockReturnValueOnce(of({ items: [] }));
+    const { fixture, root, durableEvents$, authorizationRevision } = render(api);
+    const filter = root.querySelector<HTMLSelectElement>('select:has(option[value=archived])')!;
+    filter.value = 'archived';
+    filter.dispatchEvent(new Event('change'));
+    root.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    fixture.detectChanges();
+    root.querySelector<HTMLButtonElement>('button[aria-label="Form history · One study"]')!.click();
+    fixture.detectChanges();
+    const history = root.querySelector('app-aq-form-history');
+    expect(history?.textContent).toContain('No entries in this history.');
+
+    durableEvents$.next({ eventType: 'Forms.SurveyCatalogueInvalidated.v1', aggregateType: 'Workspace', aggregateId: 'workspace-a' });
+    fixture.detectChanges();
+    expect(root.querySelector('app-aq-form-history')).toBe(history);
+    expect(history?.textContent).toContain('No entries in this history.');
+    refresh.next({ items: [archived] });
+    fixture.detectChanges();
+    expect(root.querySelector('app-aq-form-history')).toBe(history);
+
+    authorizationRevision.set(1);
+    fixture.detectChanges();
+    expect(root.querySelector('app-aq-form-history')).toBeNull();
+    expect(root.textContent).not.toContain(form.title);
+  });
+
   it('requests the recently edited order and renders recorded edit and creation times separately', () => {
     const createdAtUtc = '2026-12-10T10:00:00Z';
     const lastEditedAtUtc = '2026-12-11T10:00:00Z';

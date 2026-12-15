@@ -230,7 +230,7 @@ export class AqFormsHome {
       this.lifecycleForm.set(null);
     }
     this.loadRecent(scope);
-    this.load();
+    this.load(undefined, true);
   }
 
   protected reviewLifecycle(form: FormSummary, dialog: HTMLDialogElement): void {
@@ -373,7 +373,7 @@ export class AqFormsHome {
     });
   }
 
-  protected load(cursor?: string): void {
+  protected load(cursor?: string, preserveCurrentPage = false): void {
     const scope = this.scope();
     const workspace = this.workspace();
     if (!scope || !workspace) return;
@@ -389,7 +389,7 @@ export class AqFormsHome {
     if (reception) query['reception'] = reception;
     if (this.sort()) query['sort'] = this.sort();
     if (cursor) query['cursor'] = cursor;
-    this.state.set({ scope, status: 'loading', page: cursor ? previous : undefined });
+    this.state.set({ scope, status: 'loading', page: cursor || preserveCurrentPage ? previous : undefined });
     this.activeRequest = this.api.read<Page<FormSummary>>(
       'workspaces/' + aqSegment(workspace.id) + '/survey-forms', query,
     ).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
