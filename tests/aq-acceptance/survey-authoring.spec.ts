@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { inflateSync } from 'node:zlib';
-import { devices, expect, test, type APIRequestContext, type Browser, type ElementHandle, type Locator, type Page, type Response } from '@playwright/test';
+import { devices, expect, test, type APIRequestContext, type Browser, type ElementHandle, type Locator, type Page, type Response, type WebSocket } from '@playwright/test';
 import { loginViaApi } from '../functional/helpers/auth';
 import { csrfAwareRequest } from '../functional/helpers/csrf';
 
@@ -40,6 +40,33 @@ function observe(page: Page, method: string, path: string): Promise<Response> {
   return page.waitForResponse(response =>
     response.request().method() === method && new URL(response.url()).pathname === path, { timeout: 25_000 })
     .catch((cause: unknown) => { throw new Error(`The browser did not complete ${method} ${path}.`, { cause }); });
+}
+
+function workspaceRealtimeReady(page: Page, workspaceId: string): () => boolean {
+  const authorized = new Set<WebSocket>();
+  page.on('websocket', socket => {
+    if (new URL(socket.url()).pathname !== '/hubs/app') return;
+    const requested = new Set<string>();
+    socket.on('framesent', ({ payload }) => {
+      for (const frame of payload.toString().split('\x1e').filter(Boolean)) {
+        const message = JSON.parse(frame) as { target?: string; arguments?: unknown[]; invocationId?: string };
+        if (message.arguments?.[0] !== workspaceId) continue;
+        if (message.target === 'SubscribeWorkspace' && message.invocationId) requested.add(message.invocationId);
+        if (message.target === 'UnsubscribeWorkspace') {
+          requested.clear();
+          authorized.delete(socket);
+        }
+      }
+    });
+    socket.on('framereceived', ({ payload }) => {
+      for (const frame of payload.toString().split('\x1e').filter(Boolean)) {
+        const message = JSON.parse(frame) as { invocationId?: string; result?: { allowed?: boolean } };
+        if (message.invocationId && requested.delete(message.invocationId) && message.result?.allowed) authorized.add(socket);
+      }
+    });
+    socket.on('close', () => authorized.delete(socket));
+  });
+  return () => authorized.size > 0;
 }
 
 async function readData<T>(response: Response, status: number): Promise<T> {
@@ -592,6 +619,12 @@ test('authors standalone Project and Group surveys and manages Group history and
   const projectTitle = 'Synthetic standalone Project survey ' + suffix;
   const groupTitle = 'Synthetic standalone Group survey ' + suffix;
   await loginViaApi(page.request, credentials('SYNTHETIC'));
+  await expect.poll(async () => {
+    const response = await page.request.get('/internal/browser-smoke/authorization-outbox');
+    expect(response.status()).toBe(200);
+    return (await response.json() as { isSettled: boolean }).isSettled;
+  }, { timeout: 15_000 }).toBe(true);
+  const workspaceSubscribed = workspaceRealtimeReady(page, workspaceId);
 
   checkpoint('standalone-project-survey-create');
   await page.goto(`/app/workspaces/${workspaceId}/survey-forms`, { waitUntil: 'domcontentloaded' });
@@ -660,6 +693,8 @@ test('authors standalone Project and Group surveys and manages Group history and
   if (!projectForm?.lifecycleRevision) throw new Error('Expected a lifecycle revision for the newly created Project survey');
   const isGroupCatalogue = (url: URL) => url.pathname === cataloguePath &&
     url.searchParams.get('ownerId') === groupId && url.searchParams.get('state') === 'active';
+  checkpoint('standalone-group-workspace-realtime-ready');
+  await expect.poll(workspaceSubscribed, { timeout: 15_000 }).toBe(true);
   let releaseCatalogue!: () => void;
   const heldCatalogue = new Promise<void>(resolve => { releaseCatalogue = resolve; });
   await page.route(isGroupCatalogue, async route => {
@@ -669,13 +704,16 @@ test('authors standalone Project and Group surveys and manages Group history and
   try {
     await archiveTrigger.focus();
     await expect(archiveTrigger).toBeFocused();
+    const groupRefresh = page.waitForRequest(request => isGroupCatalogue(new URL(request.url())), { timeout: 15_000 });
+    checkpoint('standalone-group-catalogue-refresh');
     const [projectArchived] = await Promise.all([
       csrfAwareRequest(page.request, 'PATCH', `${cataloguePath}/${projectForm.id}/lifecycle`, {
         data: { state: 'archived', expectedRevision: projectForm.lifecycleRevision },
       }),
-      page.waitForRequest(request => isGroupCatalogue(new URL(request.url())), { timeout: 15_000 }),
+      groupRefresh,
     ]);
     expect(await readData<boolean>(projectArchived, 200)).toBe(true);
+    checkpoint('standalone-group-focus-during-refresh');
     await expect(archiveTrigger).toBeFocused();
     await expect(groupRow.getByRole('button', { name: 'エディターを開く · ' + groupTitle, exact: true })).toBeDisabled();
     await expect(groupRow.getByRole('button', { name: 'フォームの履歴 · ' + groupTitle, exact: true })).toHaveCount(0);
@@ -685,6 +723,7 @@ test('authors standalone Project and Group surveys and manages Group history and
   } finally {
     releaseCatalogue();
   }
+  checkpoint('standalone-group-survey-lifecycle');
   await expect(standaloneArchiveReview.getByRole('button', { name: standaloneArchive, exact: true })).toBeEnabled();
   await page.keyboard.press('Escape');
   await expect(standaloneArchiveReview).not.toBeVisible();
