@@ -32,6 +32,31 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 $"{DefaultFormsRoute}/{originalBlankId:D}/question-draft")).GetProperty("questions").EnumerateArray());
 
             var tenantPolicy = await SetDefaultPolicyAsync(host.Client, tenant, 0, "default", tenantTemplate);
+            var tenantWire = await GetAsync(host.Client, DefaultTemplatePolicyRoute(tenant));
+            var configured = Assert.IsType<AqDefaultTemplateSettings>(
+                tenantWire.Deserialize<AqDefaultTemplateSettings>(JsonSerializerOptions.Web));
+            Assert.Equal("default", configured.Mode);
+            Assert.Equal(tenantPolicy.GetProperty("revision").GetInt64(), configured.Revision);
+            Assert.Equal(tenantTemplate.Id, configured.TemplateId);
+            Assert.Equal(tenantTemplate.VersionId, configured.TemplateVersionId);
+            Assert.Equal("Tenant original", configured.TemplateTitle);
+            Assert.Equal("Tenant original", configured.TemplateVersionTitle);
+            Assert.Equal(1L, configured.TemplateVersionNumber);
+            Assert.True(configured.Available);
+            var workspaceWire = await GetAsync(host.Client, DefaultTemplatePolicyRoute(workspace));
+            var inheritedPolicyWire = Assert.IsType<AqDefaultTemplateSettings>(
+                workspaceWire.Deserialize<AqDefaultTemplateSettings>(JsonSerializerOptions.Web));
+            Assert.Equal("inherit", inheritedPolicyWire.Mode);
+            Assert.Null(inheritedPolicyWire.TemplateId);
+            var effective = inheritedPolicyWire.Effective;
+            Assert.Equal("tenant", effective.Scope);
+            Assert.Equal("default", effective.Mode);
+            Assert.Equal(configured.TemplateId, effective.TemplateId);
+            Assert.Equal(configured.TemplateVersionId, effective.TemplateVersionId);
+            Assert.Equal(configured.TemplateTitle, effective.TemplateTitle);
+            Assert.Equal(configured.TemplateVersionTitle, effective.TemplateVersionTitle);
+            Assert.Equal(configured.TemplateVersionNumber, effective.TemplateVersionNumber);
+            Assert.True(effective.Available);
             await AssertTemplateErrorAsync(await SendAsync(host.Client, HttpMethod.Put, DefaultTemplatePolicyRoute(tenant),
                 new AqDefaultTemplateUpdateRequest(0, "disabled")), "RowVersionConflict");
             var inherited = await CreateDefaultDraftAsync(host.Client, workspace, "Inherited tenant policy");
@@ -102,9 +127,16 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
 
             var workspaceAccess = await GetAsync(learner,
                 $"{DefaultFormsRoute}/workspace-access?workspaceId={host.Workspace.Id:D}");
-            Assert.True(workspaceAccess.GetProperty("onlyOwnAuthoring").GetBoolean());
-            Assert.True(workspaceAccess.GetProperty("defaultTemplateAvailable").GetBoolean());
-            Assert.False(workspaceAccess.TryGetProperty("canSkipDefaultTemplate", out var skip) && skip.GetBoolean());
+            var authorAccess = Assert.IsType<AqWorkspaceSurveyAccess>(
+                workspaceAccess.Deserialize<AqWorkspaceSurveyAccess>(JsonSerializerOptions.Web));
+            Assert.True(authorAccess.OnlyOwnAuthoring);
+            Assert.True(authorAccess.DefaultTemplateAvailable);
+            Assert.Equal("default", authorAccess.DefaultTemplateMode);
+            Assert.False(authorAccess.CanSkipDefaultTemplate);
+            Assert.False(authorAccess.CanManageWorkspaceTemplates);
+            Assert.False(authorAccess.CanManageTenantTemplates);
+            Assert.False(workspaceAccess.TryGetProperty("templateId", out _));
+            Assert.False(workspaceAccess.TryGetProperty("templateVersionId", out _));
             using (var readPolicy = await learner.GetAsync(DefaultTemplatePolicyRoute(workspace)))
                 Assert.Equal(HttpStatusCode.NotFound, readPolicy.StatusCode);
             using (var changePolicy = await SendAsync(learner, HttpMethod.Put, DefaultTemplatePolicyRoute(workspace),
@@ -162,7 +194,9 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
             Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
 
             var stored = await GetAsync(learner, $"{DefaultFormsRoute}/{id:D}/question-draft");
-            var editedField = new AqFormField("edited", "Edited by learner", "text", true, null, null);
+            var seeded = Assert.Single(stored.GetProperty("questions").EnumerateArray()).GetProperty("field");
+            var originalField = Assert.IsType<AqFormField>(seeded.Deserialize<AqFormField>(JsonSerializerOptions.Web));
+            var editedField = originalField with { Label = "Edited by learner" };
             var draft = await WriteAsync(learner, HttpMethod.Put, $"{DefaultFormsRoute}/{id:D}/question-draft",
                 new AqReplaceQuestionDraftRequest(stored.GetProperty("revision").GetInt64(), [editedField]));
             var published = await WriteAsync(learner, HttpMethod.Post, $"{DefaultFormsRoute}/{id:D}/versions",
