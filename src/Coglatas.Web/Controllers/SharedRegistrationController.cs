@@ -135,7 +135,7 @@ public sealed class SharedRegistrationController(ISharedRegistrationService regi
 
     [HttpPost("preview-shared-link")]
     [AllowAnonymous]
-    [EnableRateLimiting(HttpSecurityPolicy.SharedRegistrationRateLimitPolicy)]
+    [EnableRateLimiting(HttpSecurityPolicy.SharedRegistrationPreviewRateLimitPolicy)]
     [Consumes("application/json")]
     [RequestSizeLimit(1024)]
     public async Task<IActionResult> Preview(SharedRegistrationJoinInput input, CancellationToken cancellationToken)

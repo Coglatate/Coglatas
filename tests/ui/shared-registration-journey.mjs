@@ -75,6 +75,7 @@ async function configureSharedLearnerDefault(page, workspaceId, mode, template, 
   const policy = '/api/v1/core/forms/survey-template-defaults/workspace/' + workspaceId;
   checkpoint('workspace-default-template-open');
   await page.goto('/app/workspaces/' + workspaceId + '/survey-templates', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByRole('link', { name: 'Browse templates', exact: true })).toBeVisible({ timeout: 30_000 });
   const workspaceLibrary = page.getByRole('button', { name: 'Workspace', exact: true });
   await workspaceLibrary.click();
   await expect(workspaceLibrary).toHaveAttribute('aria-pressed', 'true');
@@ -87,6 +88,8 @@ async function configureSharedLearnerDefault(page, workspaceId, mode, template, 
   await settings.getByLabel('Application mode').selectOption({ label: mode });
   if (template) {
     checkpoint('workspace-default-template-select');
+    const replace = settings.getByRole('button', { name: 'Change template version', exact: true });
+    if (await replace.isVisible()) await replace.click();
     await settings.getByLabel('Library template').selectOption(template.id);
     checkpoint('workspace-default-template-version');
     await settings.getByLabel('Published template version').selectOption(template.versionId);
@@ -379,7 +382,8 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
       cases.push({ name: 'shared-' + profile.name + '-journey', distinctRegisteredUsers: 3,
         fullLinkDenied: true, settingsChanged: true, revokedLinkDenied: true,
         metadataPrivacyVerified: true, qrVerified: !!data.share, actionDisablementVerified: true,
-        ownSurveysPublishedAndAnswered: true, otherAuthorDenied: true, defaultTemplateProvisioned: true });
+        ownSurveysPublishedAndAnswered: true, otherAuthorDenied: true, defaultTemplateProvisioned: true,
+        existingAccountReentered: true });
       await manager.close();
     } catch {
       throw new Error('Shared registration browser journey failed in ' + profile.name + ' at ' + phase + '.');

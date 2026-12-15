@@ -8,7 +8,7 @@ function fixture() {
     qualification: 'BOUNDED_PASS', release: 'RELEASE_NO_GO', cases: profiles.map(profile => ({
       name: 'shared-' + profile + '-journey', distinctRegisteredUsers: 3, fullLinkDenied: true,
       settingsChanged: true, revokedLinkDenied: true, metadataPrivacyVerified: true, qrVerified: true,
-      actionDisablementVerified: true, ownSurveysPublishedAndAnswered: true, otherAuthorDenied: true, defaultTemplateProvisioned: true,
+      actionDisablementVerified: true, ownSurveysPublishedAndAnswered: true, otherAuthorDenied: true, defaultTemplateProvisioned: true, existingAccountReentered: true,
     })) };
 }
 test('requires two exact independent browser profile receipts on the same revision', () => {
