@@ -191,9 +191,13 @@ describe('AqManagement workspace navigation', () => {
   });
 
   it('discovers a Project Survey archive and confirms restoration with its catalogue revision', async () => {
+    const restored = { id: 'archived', title: 'Research form', versionNo: 1, lifecycleRevision: 'restored-rev' };
     read.mockImplementation((path, params) => {
       if (path === 'forms' && params?.['state'] === 'archived') {
         return of({ items: [{ id: 'archived', title: 'Research form', lifecycleRevision: 'archived-rev' }] });
+      }
+      if (path === 'forms' && params?.['selectedFormId'] === restored.id) {
+        return of({ items: [{ id: 'form', title: 'First page survey' }], nextCursor: 'next', selectedForm: restored });
       }
       return readDefault(path);
     });
@@ -236,6 +240,9 @@ describe('AqManagement workspace navigation', () => {
     expect(command).toHaveBeenCalledWith('PATCH', 'events/event/forms/archived/lifecycle', {
       state: 'active', expectedRevision: 'archived-rev',
     });
+    expect(read).toHaveBeenCalledWith('forms', { eventId: 'event', selectedFormId: restored.id });
+    expect(harness.routeNativeElement!.querySelector<HTMLSelectElement>('[data-testid="aq-common-form"]')?.value)
+      .toBe(restored.id);
   });
 
   it('keeps a restore review open across unrelated catalogue updates and returns focus when its revision changes', async () => {
