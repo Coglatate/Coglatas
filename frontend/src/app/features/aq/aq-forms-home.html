@@ -10,10 +10,12 @@
     </div>
     @if (currentWorkspace && canOpenCatalogue()) {
       <div class="forms-actions">
-        <a class="coglatas-button coglatas-button--secondary"
-           [routerLink]="['/workspaces', currentWorkspace.id, 'survey-forms', 'new']" fragment="templates">
-          <svg lucideLibraryBig aria-hidden="true"></svg>{{ text.templates }}
-        </a>
+        @if (canUseFullAuthoring()) {
+          <a class="coglatas-button coglatas-button--secondary"
+             [routerLink]="['/workspaces', currentWorkspace.id, 'survey-forms', 'new']" fragment="templates">
+            <svg lucideLibraryBig aria-hidden="true"></svg>{{ text.templates }}
+          </a>
+        }
         <a class="coglatas-button coglatas-button--primary" data-testid="aq-create-form"
            [routerLink]="['/workspaces', currentWorkspace.id, 'survey-forms', 'new']">
           <svg lucidePlus aria-hidden="true"></svg>{{ text.create }}
@@ -27,7 +29,7 @@
       <svg lucideCalendarDays aria-hidden="true"></svg>{{ text.events }}
     </a>
     <a routerLink="/aq/feedback">{{ text.feedback }}</a>
-    @if (currentWorkspace && canOpenCatalogue()) {
+    @if (currentWorkspace && canUseFullAuthoring()) {
       <a [routerLink]="['/workspaces', currentWorkspace.id, 'survey-templates']">{{ text.personalTemplates }}</a>
     }
     @if (currentWorkspace) {
@@ -270,11 +272,13 @@
                                  [queryParams]="{ view: 'analytics' }">{{ text.analytics }}</a>
                             </li>
                           }
-                          <li>
-                            <a tabindex="0" [attr.aria-label]="text.duplicate + ' · ' + form.title"
-                               [routerLink]="['/workspaces', currentWorkspace.id, 'survey-forms', 'new']"
-                               [queryParams]="{ from: form.id }">{{ text.duplicate }}</a>
-                          </li>
+                          @if (canUseFullAuthoring()) {
+                            <li>
+                              <a tabindex="0" [attr.aria-label]="text.duplicate + ' · ' + form.title"
+                                 [routerLink]="['/workspaces', currentWorkspace.id, 'survey-forms', 'new']"
+                                 [queryParams]="{ from: form.id }">{{ text.duplicate }}</a>
+                            </li>
+                          }
                         }
                       </ul>
                     </details>

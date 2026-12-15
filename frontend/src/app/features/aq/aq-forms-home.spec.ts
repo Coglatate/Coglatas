@@ -16,7 +16,9 @@ import { AqFormsHome } from './aq-forms-home';
 const form = { id: 'survey-a', title: 'One study', state: 'draft', description: 'Planning interview questions.' };
 
 describe('AQ Forms home', () => {
-  function render(read = vi.fn().mockReturnValue(of({ items: [form] })), storedLayout = 'cards', recentRead = vi.fn().mockReturnValue(of({ items: [] })), command = vi.fn()) {
+  function render(read = vi.fn().mockReturnValue(of({ items: [form] })), storedLayout = 'cards',
+    recentRead = vi.fn().mockReturnValue(of({ items: [] })), command = vi.fn(),
+    accessRead = vi.fn().mockReturnValue(of({ canOpenCatalogue: true }))) {
     const storage = { getItem: () => storedLayout, setItem: vi.fn(), removeItem: vi.fn() };
     const selection = signal({ status: 'selected', workspaceId: 'workspace-a' });
     const authorizationRevision = signal(0);
@@ -38,8 +40,10 @@ describe('AQ Forms home', () => {
           { id: 'workspace-a', displayName: 'Workspace A', capabilities: ['openWorkspace'] },
           { id: 'workspace-b', displayName: 'Workspace B', capabilities: ['openWorkspace'] },
         ] }) } },
-        { provide: AqApi, useValue: { command, read: (path: string, query: Record<string, string>) =>
-          query['pageSize'] === '3' ? recentRead(path, query) : read(path, query) } },
+        { provide: AqApi, useValue: { command, read: (path: string, query: Record<string, string>) => {
+          if (path === 'forms/workspace-access') return accessRead(path, query);
+          return query['pageSize'] === '3' ? recentRead(path, query) : read(path, query);
+        } } },
       ],
     });
     const fixture = TestBed.createComponent(AqFormsHome);
@@ -76,6 +80,44 @@ describe('AQ Forms home', () => {
     expect(root.querySelector('a[href="/workspaces/workspace-a/survey-templates"]')?.textContent?.trim())
       .toBe('Manage templates');
     expect(root.querySelector('[data-testid^="aq-grant-"]')).toBeNull();
+  });
+
+  it('keeps blank creation available while removing unsupported authoring links for own-only actors', () => {
+    const read = vi.fn().mockReturnValue(of({ items: [{ ...form, state: 'published' }] }));
+    const access = vi.fn().mockReturnValue(of({ canOpenCatalogue: true, onlyOwnAuthoring: true }));
+    const { root } = render(read, undefined, undefined, undefined, access);
+
+    expect(access).toHaveBeenCalledExactlyOnceWith('forms/workspace-access', { workspaceId: 'workspace-a' });
+    expect(root.querySelector('[data-testid="aq-create-form"]')).not.toBeNull();
+    expect(root.querySelector('[data-testid="aq-open-catalogue"]')).not.toBeNull();
+    expect(root.querySelector('a[href$="#templates"]')).toBeNull();
+    expect(root.querySelector('a[href$="/survey-templates"]')).toBeNull();
+    expect(root.querySelector('a[aria-label="Duplicate · One study"]')).toBeNull();
+  });
+
+  it('clears authoring links on a Workspace change and ignores a stale full-access reply', () => {
+    const stale = new Subject<{ canOpenCatalogue: boolean }>();
+    const access = vi.fn()
+      .mockReturnValueOnce(of({ canOpenCatalogue: true }))
+      .mockReturnValueOnce(stale)
+      .mockReturnValueOnce(of({ canOpenCatalogue: true, onlyOwnAuthoring: true }));
+    const { root, fixture, selection, authorizationRevision } =
+      render(undefined, undefined, undefined, undefined, access);
+
+    expect(root.querySelector('a[href$="#templates"]')).not.toBeNull();
+    expect(root.querySelector('a[href$="/survey-templates"]')).not.toBeNull();
+    authorizationRevision.set(1);
+    fixture.detectChanges();
+    expect(root.querySelector('a[href$="#templates"]')).toBeNull();
+
+    selection.set({ status: 'selected', workspaceId: 'workspace-b' });
+    fixture.detectChanges();
+    stale.next({ canOpenCatalogue: true });
+    fixture.detectChanges();
+    expect(root.querySelector('a[href$="#templates"]')).toBeNull();
+    expect(root.querySelector('a[href$="/survey-templates"]')).toBeNull();
+    expect(root.querySelector('[data-testid="aq-create-form"]')?.getAttribute('href'))
+      .toBe('/workspaces/workspace-b/survey-forms/new');
   });
 
   it('requires confirmation and refreshes the catalogue using the reviewed lifecycle revision', () => {

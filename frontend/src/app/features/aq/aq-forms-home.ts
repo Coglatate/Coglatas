@@ -168,6 +168,9 @@ export class AqFormsHome {
   });
   private readonly dateFormatter = computed(() => new Intl.DateTimeFormat(this.i18n.localeTag(), { dateStyle: 'medium' }));
   protected readonly canOpenCatalogue = computed(() => !!this.view()?.page);
+  private readonly fullAuthoringScope = signal<string | null>(null);
+  protected readonly canUseFullAuthoring = computed(() =>
+    this.canOpenCatalogue() && this.fullAuthoringScope() === this.scope());
   private activeRequest?: Subscription;
   private recentRequest?: Subscription;
   private readonly recent = signal<{ scope: string; items: readonly FormSummary[] } | null>(null);
@@ -210,11 +213,28 @@ export class AqFormsHome {
       this.filters.set(emptyFilters);
       this.state.set(null);
       this.recent.set(null);
-      if (scope) untracked(() => {
+      this.fullAuthoringScope.set(null);
+      const workspace = this.workspace();
+      let accessRequest: Subscription | undefined;
+      if (scope && workspace) untracked(() => {
+        accessRequest = this.api.read<{ canOpenCatalogue: boolean; onlyOwnAuthoring?: boolean }>(
+          'forms/workspace-access', { workspaceId: workspace.id },
+        ).subscribe({
+          next: access => {
+            if (scope === this.scope() && access?.canOpenCatalogue === true &&
+                (access.onlyOwnAuthoring === undefined || access.onlyOwnAuthoring === false)) {
+              this.fullAuthoringScope.set(scope);
+            }
+          },
+          error: () => {
+            if (scope === this.scope()) this.fullAuthoringScope.set(null);
+          },
+        });
         this.loadRecent(scope);
         this.load();
       });
       onCleanup(() => {
+        accessRequest?.unsubscribe();
         this.activeRequest?.unsubscribe();
         this.recentRequest?.unsubscribe();
         this.lifecycleRequest?.unsubscribe();
