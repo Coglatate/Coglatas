@@ -14,6 +14,7 @@ import { AqPersonalTemplateHistory } from './aq-personal-template-history';
 import { AqSurveyCopyPicker, type SurveyCopySource } from './aq-survey-copy-picker';
 
 type TemplateScope = 'personal' | 'workspace' | 'tenant';
+type TemplateOrder = '' | 'title-asc' | 'title-desc';
 interface TemplateAccess {
   canOpenCatalogue: boolean;
   canManageWorkspaceTemplates?: boolean;
@@ -37,6 +38,7 @@ const copy = {
     source: 'Published survey', sourceSearch: 'Find a source survey', choose: 'Choose a survey', search: 'Search',
     templateSearch: 'Search template titles', templateSearchAction: 'Filter templates',
     noMatchingTemplates: 'No templates match this search.',
+    templateOrder: 'Order', defaultOrder: 'Default order', ascendingOrder: 'Title A–Z', descendingOrder: 'Title Z–A',
     update: 'Publish new version', revision: 'Revision', retire: 'Retire', confirmRetire: 'Confirm retirement',
     retireHint: 'This removes the template from your library. Forms already created from it retain their questions.',
     newHeading: 'Publish a template', updateHeading: 'Publish a template version', title: 'Template title', publish: 'Publish template',
@@ -62,6 +64,7 @@ const copy = {
     source: '公開済みアンケート', sourceSearch: '元のアンケートを探す', choose: 'アンケートを選択', search: '検索',
     templateSearch: 'テンプレート名で検索', templateSearchAction: 'テンプレートを絞り込む',
     noMatchingTemplates: '一致するテンプレートがありません。',
+    templateOrder: '並び順', defaultOrder: '既定の順序', ascendingOrder: '名前の昇順', descendingOrder: '名前の降順',
     update: '新しい版を公開', revision: 'リビジョン', retire: '利用を終了', confirmRetire: '利用終了を確認',
     retireHint: 'ライブラリから削除されます。このテンプレートから作成済みのフォームには設問が残ります。',
     newHeading: 'テンプレートを公開', updateHeading: 'テンプレートの新しい版を公開', title: 'テンプレート名', publish: 'テンプレートを公開',
@@ -128,6 +131,7 @@ export class AqPersonalTemplates {
   });
   protected readonly page = signal<Page<PersonalTemplate> | null>(null);
   protected readonly templateSearch = signal('');
+  protected readonly templateOrder = signal<TemplateOrder>('');
   protected readonly showTemplateSearch = computed(() => this.access()?.canOpenCatalogue === true &&
     this.visiblePhase() !== 'denied');
   protected readonly historyId = signal<string | null>(null);
@@ -159,6 +163,7 @@ export class AqPersonalTemplates {
       this.returnFocus = undefined;
       this.page.set(null);
       this.templateSearch.set('');
+      this.templateOrder.set('');
       this.historyId.set(null);
       this.morePending.set(false);
       this.moreFailed.set(false);
@@ -195,12 +200,21 @@ export class AqPersonalTemplates {
     this.load();
   }
 
+  protected applyTemplateOrder(value: string): void {
+    if (this.visiblePhase() !== 'ready' || this.saving() || this.morePending()) return;
+    if ((value !== '' && value !== 'title-asc' && value !== 'title-desc') || value === this.templateOrder()) return;
+    this.templateOrder.set(value);
+    this.historyId.set(null);
+    this.load();
+  }
+
   protected load(cursor?: string): void {
     const scope = this.scope();
     if (!scope || this.saving() || this.morePending()) return;
     const read = ++this.readGeneration;
     const kind = this.libraryScope();
     const search = this.templateSearch();
+    const sort = this.templateOrder();
     this.moreFailed.set(false);
     this.confirmedScope.set(scope);
     if (cursor) this.morePending.set(true);
@@ -216,7 +230,7 @@ export class AqPersonalTemplates {
         this.access.set(access);
         return this.api.read<Page<PersonalTemplate>>('survey-templates', {
           scopeType: kind, scopeId: this.scopeId(scope, kind),
-          ...(search ? { search } : {}), ...(cursor ? { cursor } : {}),
+          ...(search ? { search } : {}), ...(sort ? { sort } : {}), ...(cursor ? { cursor } : {}),
         });
       }),
       takeUntilDestroyed(this.destroyRef),

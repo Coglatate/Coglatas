@@ -26,6 +26,12 @@ public sealed class AqSurveyManagementRepository(AppDbContext db, ICurrentTenant
         where T : Entity, ITenantEntity =>
         PageRowsAsync(Rows<T>().Where(predicate), after, take, cancellationToken);
 
+    public Task<IReadOnlyList<SurveyTemplate>> PageTemplatesByTitleAsync(
+        Expression<Func<SurveyTemplate, bool>> predicate, Guid? after, int take, bool descending,
+        CancellationToken cancellationToken) =>
+        PageRowsByTitleAsync(Rows<SurveyTemplate>().Where(predicate), nameof(SurveyTemplate.Title), after, take, descending,
+            cancellationToken);
+
     public async Task<IReadOnlyList<Presentation>> PagePresentationsByStartAsync(
         Expression<Func<Presentation, bool>> predicate, Guid? after, int take, CancellationToken cancellationToken)
     {
@@ -66,31 +72,33 @@ public sealed class AqSurveyManagementRepository(AppDbContext db, ICurrentTenant
 
         return sort switch
         {
-            "title-asc" or "title-desc" => await PageWorkspaceFormsByTitleAsync(forms, after, take, sort == "title-desc", cancellationToken),
+            "title-asc" or "title-desc" => await PageRowsByTitleAsync(forms, nameof(FormDefinition.Title), after, take,
+                sort == "title-desc", cancellationToken),
             "recently-edited" => await PageWorkspaceFormsByLastEditAsync(forms, after, take, cancellationToken),
             _ => await PageRowsAsync(forms, after, take, cancellationToken)
         };
     }
 
-    private static async Task<IReadOnlyList<FormDefinition>> PageWorkspaceFormsByTitleAsync(
-        IQueryable<FormDefinition> forms, Guid? after, int take, bool descending, CancellationToken cancellationToken)
+    private static async Task<IReadOnlyList<T>> PageRowsByTitleAsync<T>(
+        IQueryable<T> source, string titleProperty, Guid? after, int take, bool descending,
+        CancellationToken cancellationToken) where T : Entity
     {
-        var rows = forms.Select(form => new { Form = form, SortTitle = form.Title.ToUpper() });
+        var rows = source.Select(entity => new { Entity = entity, SortTitle = EF.Property<string>(entity, titleProperty).ToUpper() });
         if (after is { } id)
         {
-            var anchor = rows.Where(row => row.Form.Id == id);
+            var anchor = rows.Where(row => row.Entity.Id == id);
             rows = rows.SelectMany(_ => anchor, (row, position) => new { Row = row, Position = position })
                 .Where(pair => (descending
                         ? string.Compare(pair.Row.SortTitle, pair.Position.SortTitle) < 0
                         : string.Compare(pair.Row.SortTitle, pair.Position.SortTitle) > 0)
-                    || (pair.Row.SortTitle == pair.Position.SortTitle && pair.Row.Form.Id.CompareTo(pair.Position.Form.Id) > 0))
+                    || (pair.Row.SortTitle == pair.Position.SortTitle && pair.Row.Entity.Id.CompareTo(pair.Position.Entity.Id) > 0))
                 .Select(pair => pair.Row);
         }
 
         var ordered = descending
             ? rows.OrderByDescending(row => row.SortTitle)
             : rows.OrderBy(row => row.SortTitle);
-        return await ordered.ThenBy(row => row.Form.Id).Take(take).Select(row => row.Form).ToListAsync(cancellationToken);
+        return await ordered.ThenBy(row => row.Entity.Id).Take(take).Select(row => row.Entity).ToListAsync(cancellationToken);
     }
 
     private async Task<IReadOnlyList<FormDefinition>> PageWorkspaceFormsByLastEditAsync(

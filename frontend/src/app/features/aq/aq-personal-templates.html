@@ -38,6 +38,16 @@
       </label>
       <button class="coglatas-button coglatas-button--secondary" type="submit"
               [disabled]="phase !== 'ready' || saving() || morePending()">{{ copy.templateSearchAction }}</button>
+      <label>
+        {{ copy.templateOrder }}
+        <select #templateOrderInput [value]="templateOrder()"
+                [disabled]="phase !== 'ready' || saving() || morePending()"
+                (change)="applyTemplateOrder(templateOrderInput.value)">
+          <option value="">{{ copy.defaultOrder }}</option>
+          <option value="title-asc">{{ copy.ascendingOrder }}</option>
+          <option value="title-desc">{{ copy.descendingOrder }}</option>
+        </select>
+      </label>
     </form>
   }
 

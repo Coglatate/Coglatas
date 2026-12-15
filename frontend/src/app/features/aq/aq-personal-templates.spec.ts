@@ -62,7 +62,7 @@ function render(command = vi.fn(), read = vi.fn(backend)) {
     fixture.detectChanges();
   };
   const review = () => {
-    const select = root.querySelector<HTMLSelectElement>('select')!;
+    const select = root.querySelector<HTMLSelectElement>('.review select')!;
     select.value = source.id;
     select.dispatchEvent(new Event('change'));
     fixture.detectChanges();
@@ -97,9 +97,16 @@ describe('AQ personal template management', () => {
 
     expect(read).toHaveBeenLastCalledWith('survey-templates', { scopeType: 'personal', scopeId: actorId, search: 'work' });
     expect(root.textContent).toContain('Workshop');
+    const order = form.querySelector('select')!;
+    order.value = 'title-desc';
+    order.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    expect(read).toHaveBeenLastCalledWith('survey-templates', {
+      scopeType: 'personal', scopeId: actorId, search: 'work', sort: 'title-desc',
+    });
     click('Load more');
     expect(read).toHaveBeenLastCalledWith('survey-templates', {
-      scopeType: 'personal', scopeId: actorId, search: 'work', cursor: 'filtered-later',
+      scopeType: 'personal', scopeId: actorId, search: 'work', sort: 'title-desc', cursor: 'filtered-later',
     });
     expect(root.textContent).toContain('Workshop follow-up');
 
@@ -107,6 +114,7 @@ describe('AQ personal template management', () => {
     fixture.detectChanges();
     expect(read).toHaveBeenLastCalledWith('survey-templates', { scopeType: 'personal', scopeId: actorId });
     expect(root.querySelector<HTMLInputElement>('.template-search input')?.value).toBe('');
+    expect(root.querySelector<HTMLSelectElement>('.template-search select')?.value).toBe('');
     expect(root.textContent).not.toContain('Workshop follow-up');
   });
 
