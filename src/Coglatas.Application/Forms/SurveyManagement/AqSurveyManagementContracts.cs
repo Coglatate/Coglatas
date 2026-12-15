@@ -97,7 +97,8 @@ public sealed record AqPresentationResultsSettings(bool ResultsStopped, bool Eff
 
 public sealed record AqFormOwnerRequest(string ScopeType, Guid ScopeId);
 public sealed record AqEventFormCatalogue(IReadOnlyList<AqFormSummary> Items, string? NextCursor,
-    IReadOnlyList<AqFormOwnerRequest> CreateOwners);
+    IReadOnlyList<AqFormOwnerRequest> CreateOwners,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AqFormSummary? SelectedForm = null);
 public sealed record AqFormCopySource(Guid FormId, Guid VersionId);
 public sealed record AqCreateFormRequest(AqFormOwnerRequest? Owner, string Purpose, string Title, string? Description,
     AqFormCopySource? CopyFrom = null, string? StandardTemplateVersion = null, AqTemplateUseRequest? Template = null);

@@ -25,6 +25,67 @@ namespace Coglatas.Tests.Aq;
 public sealed partial class AqOperatorHostedPostgreSqlTests
 {
     [PostgreSqlFact]
+    public Task EventCatalogueReturnsTheSelectedSurveyOutsideTheCurrentPage() =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
+        {
+            await GrantOperatorAsync(database, host, project);
+            await host.LoginAsync();
+            const string forms = "/api/v1/core/forms";
+            async Task<Guid> CreateSurvey(Guid projectId, string title)
+            {
+                var form = await WriteAsync(host.Client, HttpMethod.Post, forms,
+                    new AqCreateFormRequest(new("project", projectId), "survey", title, null), HttpStatusCode.Created);
+                return form.GetProperty("id").GetGuid();
+            }
+
+            var first = await CreateSurvey(project.Id, "First Event Survey");
+            var second = await CreateSurvey(project.Id, "Second Event Survey");
+            var route = $"{forms}?eventId={activity.Id:D}&pageSize=1";
+            var page = await GetAsync(host.Client, route);
+            var inPage = Assert.Single(page.GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid();
+            var offPage = inPage == first ? second : first;
+            var cursor = page.GetProperty("nextCursor").GetString();
+            Assert.NotNull(cursor);
+            Assert.False(page.TryGetProperty("selectedForm", out _));
+            var alreadyListed = await GetAsync(host.Client, $"{route}&selectedFormId={inPage:D}");
+            Assert.False(alreadyListed.TryGetProperty("selectedForm", out _));
+
+            var withSelection = await GetAsync(host.Client, $"{route}&selectedFormId={offPage:D}");
+            Assert.Equal(inPage, Assert.Single(withSelection.GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid());
+            Assert.Equal(cursor, withSelection.GetProperty("nextCursor").GetString());
+            var selected = withSelection.GetProperty("selectedForm");
+            Assert.Equal(offPage, selected.GetProperty("id").GetGuid());
+            var revision = Assert.IsType<string>(selected.GetProperty("lifecycleRevision").GetString());
+
+            var nextPage = await GetAsync(host.Client, $"{route}&cursor={Uri.EscapeDataString(cursor)}&selectedFormId={offPage:D}");
+            Assert.Equal(offPage, Assert.Single(nextPage.GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid());
+            Assert.False(nextPage.TryGetProperty("selectedForm", out _));
+
+            var lifecycle = $"/api/v1/core/events/{activity.Id:D}/forms/{offPage:D}/lifecycle";
+            await WriteAsync(host.Client, HttpMethod.Patch, lifecycle,
+                new AqChangeProjectFormLifecycleRequest("archived", revision), HttpStatusCode.OK);
+            var absent = await GetAsync(host.Client, $"{route}&selectedFormId={offPage:D}");
+            Assert.False(absent.TryGetProperty("selectedForm", out _));
+
+            await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+            var unrelatedProject = db.Projects.Add(new Project
+            {
+                TenantId = host.Tenant.Id, WorkspaceId = project.WorkspaceId,
+                OwnerUserId = host.Actor.Id, CreatedByUserId = host.Actor.Id,
+                Name = "Separate Project", Slug = "separate-project", Status = ProjectStatus.Active,
+            }).Entity;
+            db.ProjectMembers.Add(new ProjectMember
+            {
+                TenantId = host.Tenant.Id, ProjectId = unrelatedProject.Id, UserId = host.Actor.Id,
+                Role = ProjectRole.Owner, JoinedAt = DateTimeOffset.UtcNow,
+            });
+            await db.SaveChangesAsync();
+            var separate = await CreateSurvey(unrelatedProject.Id, "Unrelated Survey");
+            var unrelated = await GetAsync(host.Client, $"{route}&selectedFormId={separate:D}");
+            Assert.False(unrelated.TryGetProperty("selectedForm", out _));
+        });
+
+    [PostgreSqlFact]
     public Task WorkspaceAuthoringEditsRevisionCheckedSurveyDraftsWithoutAnEvent() =>
         PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(
             PostgreSqlTestEnvironment.RequireConnectionString(), async database =>
