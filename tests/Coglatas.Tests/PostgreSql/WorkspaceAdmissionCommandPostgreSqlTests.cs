@@ -382,13 +382,13 @@ public sealed class WorkspaceAdmissionCommandPostgreSqlTests
             IReadOnlyList<WorkspaceAdmissionRequest> reviewedRequests, bool approve, CancellationToken cancellationToken)
         {
             Assert.NotNull(db.Database.CurrentTransaction);
-            Assert.All(reviewedRequests, request =>
+            foreach (var request in reviewedRequests)
             {
                 Assert.Equal(scope, request.Scope);
                 Assert.Equal(actor.UserId, request.ReviewedByUserId);
                 Assert.Equal(approve ? WorkspaceAdmissionRequestStatus.Approved :
                     WorkspaceAdmissionRequestStatus.Rejected, request.Status);
-            });
+            }
             return Task.FromResult(true);
         }
     }
