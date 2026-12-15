@@ -63,7 +63,7 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
 
             var lifecycle = $"/api/v1/core/events/{activity.Id:D}/forms/{offPage:D}/lifecycle";
             await WriteAsync(host.Client, HttpMethod.Patch, lifecycle,
-                new AqChangeProjectFormLifecycleRequest("archived", revision), HttpStatusCode.OK);
+                new AqChangeProjectFormLifecycleRequest("archived", revision));
             var absent = await GetAsync(host.Client, $"{route}&selectedFormId={offPage:D}");
             Assert.False(absent.TryGetProperty("selectedForm", out _));
 

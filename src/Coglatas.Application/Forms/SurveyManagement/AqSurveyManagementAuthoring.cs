@@ -194,8 +194,8 @@ public sealed partial class AqSurveyManagementService
             await forms.CanCreateForm(actor, null, groupId, null, cancellationToken);
         if (archived && !canManageProjectForms && !canManageGroupForms)
             return NotFound<AqEventFormCatalogue>();
-        Expression<Func<FormDefinition, bool>> VisibleForms(Guid? id = null) =>
-            form => (id == null || form.Id == id) && form.Purpose == FormPurpose.Survey && form.DeletedAt == null &&
+        Expression<Func<FormDefinition, bool>> VisibleForms(Guid? selectedId = null) =>
+            form => (selectedId == null || form.Id == selectedId) && form.Purpose == FormPurpose.Survey && form.DeletedAt == null &&
                 (archived ? form.Status == FormStatus.Archived &&
                     ((canManageProjectForms && form.ProjectId == project.Id) ||
                      (canManageGroupForms && form.GroupId == project.GroupId)) :
@@ -206,7 +206,7 @@ public sealed partial class AqSurveyManagementService
             LifecycleRevision = (canManageProjectForms && form.ProjectId == project.Id) ||
                 (canManageGroupForms && form.GroupId == project.GroupId) ? FormLifecycleRevision(form) : null,
         };
-        var page = await PageAsync<FormDefinition, AqFormSummary>(VisibleForms(), eventId, cursor,
+        var page = await PageAsync(VisibleForms(), eventId, cursor,
             pageSize, Summarize, cancellationToken, archived ? "event-archived-forms" : "");
         if (!page.IsSuccess)
             return Failure<AqEventFormCatalogue>(page.ErrorDetail!);
