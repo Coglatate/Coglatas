@@ -176,7 +176,7 @@ const copy = {
                     <div class="aq-actions">
                       @if (!archive()) {
                         <button type="button" [attr.aria-label]="text.edit + ' · ' + form.title"
-                          [disabled]="pending()" (click)="openEditor(form)">{{ text.edit }}</button>
+                          [disabled]="pending() || forms.state !== 'ready'" (click)="openEditor(form)">{{ text.edit }}</button>
                       }
                       @if (form.lifecycleRevision) {
                         @let action = archive() ? text.restore : text.archive;
@@ -184,7 +184,7 @@ const copy = {
                           [disabled]="pending()" (click)="reviewLifecycle(form)">{{ action }}</button>
                       }
                     </div>
-                    @if (form.canReadHistory) {
+                    @if (form.canReadHistory && forms.state === 'ready') {
                       <app-aq-form-history [formId]="form.id" [title]="form.title" />
                     }
                   </li>
@@ -192,8 +192,9 @@ const copy = {
               </ul>
             } @else { <p>{{ text.empty }}</p> }
             <div class="aq-actions">
-              <button type="button" [disabled]="!cursor() || pending()" (click)="goBack()">{{ text.previous }}</button>
-              <button type="button" [disabled]="!forms.data.nextCursor || pending()"
+              <button type="button" [disabled]="!cursor() || pending() || forms.state !== 'ready'"
+                (click)="goBack()">{{ text.previous }}</button>
+              <button type="button" [disabled]="!forms.data.nextCursor || pending() || forms.state !== 'ready'"
                 (click)="goForward(forms.data.nextCursor)">{{ text.next }}</button>
             </div>
           } @else if (forms?.state === 'error' || forms?.state === 'unavailable') {
@@ -322,7 +323,10 @@ export class AqScopedSurveys {
       }, () => this.catalogueRevision.update(this.increment))));
     });
     effect(() => {
-      if (this.reviewedForm() && (this.pending() || this.catalogue()?.state === 'refreshing' || this.canConfirmLifecycle())) return;
+      const state = this.catalogue()?.state;
+      if (state === 'unavailable') this.opened.set(null);
+      if (state !== 'unavailable' && this.reviewedForm() &&
+        (this.pending() || state === 'refreshing' || this.canConfirmLifecycle())) return;
       this.lifecycleDialog()?.nativeElement.close();
       this.reviewedForm.set(null);
     });

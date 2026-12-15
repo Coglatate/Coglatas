@@ -677,6 +677,8 @@ test('authors standalone Project and Group surveys and manages Group history and
     ]);
     expect(await readData<boolean>(projectArchived, 200)).toBe(true);
     await expect(archiveTrigger).toBeFocused();
+    await expect(groupRow.getByRole('button', { name: 'エディターを開く · ' + groupTitle, exact: true })).toBeDisabled();
+    await expect(groupRow.getByRole('button', { name: 'フォームの履歴 · ' + groupTitle, exact: true })).toHaveCount(0);
     await page.keyboard.press('Enter');
     await expect(standaloneArchiveReview.getByRole('button', { name: 'キャンセル', exact: true })).toBeFocused();
     await expect(standaloneArchiveReview.getByRole('button', { name: standaloneArchive, exact: true })).toBeDisabled();
