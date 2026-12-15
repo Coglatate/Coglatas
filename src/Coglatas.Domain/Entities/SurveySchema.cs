@@ -210,7 +210,7 @@ public sealed class PublishedSurveySchema : AuditableEntity, ITenantEntity
     public string? BranchSnapshotJson { get; private set; }
     public Guid? PublicBranchGraphVersionId { get; private set; }
     public string? AppearanceSnapshotJson { get; private set; }
-    public DateTimeOffset PublishedAtUtc { get; private set; }
+    public DateTimeOffset PublishedAtUtc { get; private init; }
     public IReadOnlyList<PublishedSurveySchemaField> Fields => _fields.AsReadOnly();
 
     public static PublishedSurveySchema Compose(

@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using Coglatas.Application.Forms.SurveyManagement;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
@@ -11,6 +12,30 @@ namespace Coglatas.Tests.Aq;
 
 public sealed partial class AqOperatorHostedPostgreSqlTests
 {
+    [Fact]
+    public void WorkspaceSurveyContentPatchValidatesBothValuesBeforeChangingTheForm()
+    {
+        var form = FormDefinition.Create(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), null, null,
+            FormPurpose.Survey, "Workspace survey");
+        var original = new WorkspaceSurveyContentSettings("en", InstructionsEn: "Original instructions");
+        form.UpdateWorkspaceSurveyContent(new(1, new("Original confirmation"), new(original)));
+
+        var invalid = Assert.Throws<ArgumentException>(() =>
+            form.UpdateWorkspaceSurveyContent(new(1, new("Replacement confirmation"), new(new("fr")))));
+        Assert.Equal(nameof(WorkspaceSurveyContentPatch.Localization), invalid.ParamName);
+        Assert.Equal("Original confirmation", form.WorkspaceConfirmationMessage);
+        Assert.Equal(original, form.ReadWorkspaceContentSettings());
+
+        form.AdvancePublicationVersion(1);
+        Assert.Throws<InvalidOperationException>(() => form.UpdateWorkspaceSurveyContent(new(1, new(null), new(null))));
+        Assert.Equal("Original confirmation", form.WorkspaceConfirmationMessage);
+        Assert.Equal(original, form.ReadWorkspaceContentSettings());
+
+        form.UpdateWorkspaceSurveyContent(new(2, new(null), null));
+        Assert.Null(form.WorkspaceConfirmationMessage);
+        Assert.Equal(original, form.ReadWorkspaceContentSettings());
+    }
+
     [PostgreSqlFact]
     public Task WorkspaceLocalizedInstructionsStayPinnedWhileTheLegacyBaseDescriptionRemainsLive() =>
         PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(
@@ -48,12 +73,30 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 using (var denied = await SendAsync(guest, HttpMethod.Patch, metadata, initialSettings))
                     Assert.Equal(HttpStatusCode.Unauthorized, denied.StatusCode);
                 using (var invalid = await SendAsync(host.Client, HttpMethod.Patch, metadata,
-                    initialSettings with { ContentSettings = new(null, new("fr")) }))
+                    initialSettings with { Confirmation = new(null, "Valid confirmation"), ContentSettings = new(null, new("fr")) }))
+                {
                     Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+                    using var response = JsonDocument.Parse(await invalid.Content.ReadAsStringAsync());
+                    Assert.Equal("Choose Japanese or English, with translations of at most 4000 characters.",
+                        response.RootElement.GetProperty("error").GetProperty("message").GetString());
+                }
+
+                using (var invalidConfirmation = await SendAsync(host.Client, HttpMethod.Patch, metadata,
+                    initialSettings with { Confirmation = new(null, new string('a', 1001)) }))
+                {
+                    Assert.Equal(HttpStatusCode.BadRequest, invalidConfirmation.StatusCode);
+                    using var response = JsonDocument.Parse(await invalidConfirmation.Content.ReadAsStringAsync());
+                    Assert.Equal("The confirmation message must be plain text of at most 1000 characters.",
+                        response.RootElement.GetProperty("error").GetProperty("message").GetString());
+                }
                 using (var tooLong = await SendAsync(host.Client, HttpMethod.Patch, metadata,
                     initialSettings with { ContentSettings = new(null, new("en", InstructionsEn: new string('a', 4001))) }))
                     Assert.Equal(HttpStatusCode.BadRequest, tooLong.StatusCode);
+                var metadataAudits = db.AuditLogs.Where(record =>
+                    record.EntityId == formId && record.Action == "aq.form.metadata.update");
+                Assert.False(await metadataAudits.AnyAsync());
                 await WriteAsync(host.Client, HttpMethod.Patch, metadata, initialSettings);
+                Assert.Equal(1, await metadataAudits.CountAsync());
                 var detailsPath = $"/api/v1/core/workspaces/{host.Workspace.Id:D}/survey-forms/{formId:D}";
                 var details = await GetAsync(host.Client, detailsPath);
                 Assert.Equal("en", details.GetProperty("contentSettings").GetProperty("defaultLanguage").GetString());

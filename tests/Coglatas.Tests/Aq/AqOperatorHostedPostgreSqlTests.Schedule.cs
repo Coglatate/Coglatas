@@ -24,7 +24,8 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 .Select(item => item.GetProperty("presentation").GetProperty("title").GetString()).ToArray();
             Assert.Equal(3, titles.Length);
             Assert.Equal("Later session", titles[^1]);
-            Assert.Equal(new[] { "First concurrent session", "Second concurrent session" }, titles[..2].Order());
+            string[] expectedConcurrentSessionTitles = ["First concurrent session", "Second concurrent session"];
+            Assert.Equal(expectedConcurrentSessionTitles, titles[..2].Order());
 
             using (var defaultOrder = await host.Client.GetAsync(route + "?cursor=" + cursor))
                 Assert.Equal(HttpStatusCode.BadRequest, defaultOrder.StatusCode);

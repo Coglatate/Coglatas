@@ -85,7 +85,8 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             Assert.Equal(candidateSchemaDigest, data.GetProperty("schemaDigest").GetString());
             Assert.False(data.TryGetProperty("attempt", out _));
             var questions = data.GetProperty("branchSnapshot").GetProperty("questions");
-            Assert.Equal(new[] { FieldKey, "score", followUp },
+            string[] expectedPublishedQuestionKeys = [FieldKey, "score", followUp];
+            Assert.Equal(expectedPublishedQuestionKeys,
                 questions.EnumerateArray().Select(field => field.GetProperty("fieldKey").GetString()));
             Assert.Equal("0.1000000000000000000000000001", questions[1].GetProperty("transitions")[0]
                 .GetProperty("condition").GetProperty("children")[0].GetProperty("operand").GetProperty("decimal").GetString());
@@ -200,7 +201,8 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
                 await AssertErrorAsync(staleBranch, HttpStatusCode.Conflict, "InvalidStateTransition");
             using var repinnedForm = await GetDataAsync(guest, SurveyRoute + fixture.TargetCode);
             var repinned = repinnedForm.RootElement.GetProperty("data");
-            Assert.Equal(new[] { "Revised comment", "Score", "Revised follow-up" }, repinned.GetProperty("fields").EnumerateArray()
+            string[] expectedRepinnedQuestionLabels = ["Revised comment", "Score", "Revised follow-up"];
+            Assert.Equal(expectedRepinnedQuestionLabels, repinned.GetProperty("fields").EnumerateArray()
                 .Select(field => field.GetProperty("label").GetString()));
             Assert.True(repinned.TryGetProperty("branchSnapshot", out _));
             Assert.NotEqual(branchSchemaId, newSchemaId);

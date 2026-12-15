@@ -59,7 +59,8 @@ public sealed partial class FeedbackCsvHostedPostgreSqlTests
                 using var replay = await PostAsync(host.Client, attemptRoute, "observed-replay");
                 Assert.Equal(HttpStatusCode.NoContent, attempt.StatusCode);
                 Assert.Equal(HttpStatusCode.Conflict, replay.StatusCode);
-                Assert.Equal(new[] { FeedbackExportAttemptOutcome.Ready, FeedbackExportAttemptOutcome.NoEligibleWork },
+                FeedbackExportAttemptOutcome[] expectedReplayOutcomes = [FeedbackExportAttemptOutcome.Ready, FeedbackExportAttemptOutcome.NoEligibleWork];
+                Assert.Equal(expectedReplayOutcomes,
                     observed.Attempts.ToArray());
                 Assert.Empty(observed.Pages);
                 await AssertExportStatusAsync(host.Client, $"/api/v1/core/presentation-feedback-exports/{secondId:D}", "queued", 0);

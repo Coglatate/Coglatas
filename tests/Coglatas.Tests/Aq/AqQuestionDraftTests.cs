@@ -54,6 +54,47 @@ public sealed class AqQuestionDraftTests
     }
 
     [Fact]
+    public void HeaderProposalRoundTripsWithItsExistingStorageShape()
+    {
+        var draft = SurveyQuestionDraft.Create(CreateForm());
+        var asset = new FormDesignAsset(Guid.NewGuid(), new string('a', 64), false, "Campus crest",
+            new FormDesignCrop(.25m, .25m, .5m, .5m), FormDesignImagePlacement.End);
+        var header = new SurveyQuestionDraft.SurveyDraftHeader(Guid.NewGuid(), asset);
+
+        draft.ReplaceQuestionsAndHeader([First], null, header);
+
+        Assert.Equal(header, draft.ReadHeader());
+        Assert.Equal(First.FieldKey, Assert.Single(draft.ReadQuestions()).Field.FieldKey);
+        using var stored = JsonDocument.Parse(draft.QuestionsJson);
+        Assert.Equal(1, stored.RootElement.GetProperty("HeaderDraftVersion").GetInt32());
+        var storedHeader = stored.RootElement.GetProperty("Questions").GetProperty("Header");
+        Assert.Equal(header.VersionId, storedHeader.GetProperty("VersionId").GetGuid());
+        Assert.Equal(asset.FileObjectId, storedHeader.GetProperty("Asset").GetProperty("FileObjectId").GetGuid());
+    }
+
+    [Fact]
+    public void LegacyHeaderEnvelopeWithNullAssetFailsClosed()
+    {
+        var draft = SurveyQuestionDraft.Create(CreateForm());
+        const string stored = """
+            {
+              "HeaderDraftVersion": 1,
+              "Questions": {
+                "Items": [],
+                "Header": { "VersionId": "e7e3530a-b557-4d8a-a0c7-d714513ef4e7", "Asset": null },
+                "RulesJson": null,
+                "PublicThemePreset": null,
+                "CustomTheme": null
+              },
+              "Sections": []
+            }
+            """;
+        typeof(SurveyQuestionDraft).GetProperty(nameof(SurveyQuestionDraft.QuestionsJson))!.SetValue(draft, stored);
+
+        Assert.Throws<InvalidOperationException>(() => draft.ReadHeader());
+    }
+
+    [Fact]
     public void EarlierCommonPublicationCreatesAnIndependentDraftWithStableKeysAndConstraints()
     {
         var form = CreateForm();

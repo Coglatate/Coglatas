@@ -184,7 +184,8 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
                 var entries = history.RootElement.GetProperty("data").GetProperty("items").EnumerateArray()
                     .Where(row => row.GetProperty("kind").GetString()!.StartsWith("feedback-access-", StringComparison.Ordinal))
                     .ToArray();
-                Assert.Equal(new[] { "feedback-access-accepted", "feedback-access-approved", "feedback-access-invited", "feedback-access-revoked" },
+                string[] expectedAccessHistoryKinds = ["feedback-access-accepted", "feedback-access-approved", "feedback-access-invited", "feedback-access-revoked"];
+                Assert.Equal(expectedAccessHistoryKinds,
                     entries.Select(row => row.GetProperty("kind").GetString()).Order(StringComparer.Ordinal));
                 Assert.All(entries, row =>
                 {

@@ -50,15 +50,15 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 var actorId = host.Actor.Id;
                 var workspaceId = host.Workspace.Id;
 
-                Assert.True(await surveys.CanShareWorkspaceEditorPresenceAsync(tenantId, actorId, workspaceId, formId, default));
-                Assert.False(await surveys.CanShareWorkspaceEditorPresenceAsync(tenantId, host.Recipient.Id, workspaceId, formId, default));
-                Assert.False(await surveys.CanShareWorkspaceEditorPresenceAsync(Guid.NewGuid(), actorId, workspaceId, formId, default));
-                Assert.False(await surveys.CanShareWorkspaceEditorPresenceAsync(tenantId, actorId, Guid.NewGuid(), formId, default));
-                Assert.False(await surveys.CanShareWorkspaceEditorPresenceAsync(tenantId, actorId, workspaceId, Guid.NewGuid(), default));
+                Assert.True(await surveys.CanShareWorkspaceEditorPresenceAsync(tenantId, actorId, workspaceId, formId, CancellationToken.None));
+                Assert.False(await surveys.CanShareWorkspaceEditorPresenceAsync(tenantId, host.Recipient.Id, workspaceId, formId, CancellationToken.None));
+                Assert.False(await surveys.CanShareWorkspaceEditorPresenceAsync(Guid.NewGuid(), actorId, workspaceId, formId, CancellationToken.None));
+                Assert.False(await surveys.CanShareWorkspaceEditorPresenceAsync(tenantId, actorId, Guid.NewGuid(), formId, CancellationToken.None));
+                Assert.False(await surveys.CanShareWorkspaceEditorPresenceAsync(tenantId, actorId, workspaceId, Guid.NewGuid(), CancellationToken.None));
 
                 editGrant.RevokedAt = DateTimeOffset.UtcNow;
                 await db.SaveChangesAsync();
-                Assert.False(await surveys.CanShareWorkspaceEditorPresenceAsync(tenantId, actorId, workspaceId, formId, default));
+                Assert.False(await surveys.CanShareWorkspaceEditorPresenceAsync(tenantId, actorId, workspaceId, formId, CancellationToken.None));
             });
 
     [PostgreSqlFact]
@@ -125,13 +125,13 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                     scope.ServiceProvider.GetRequiredService<CurrentTenantService>().SetTenant(host.Tenant.Id, host.Tenant.Slug);
                     var delivery = scope.ServiceProvider.GetRequiredService<AqSurveyManagementService>();
                     Assert.True(await delivery.CanReceiveDraftInvalidationAsync(host.Tenant.Id, host.Actor.Id,
-                        host.Workspace.Id, formId, default));
+                        host.Workspace.Id, formId, CancellationToken.None));
                     Assert.False(await delivery.CanReceiveDraftInvalidationAsync(host.Tenant.Id, host.Recipient.Id,
-                        host.Workspace.Id, formId, default));
+                        host.Workspace.Id, formId, CancellationToken.None));
                     Assert.False(await delivery.CanReceiveDraftInvalidationAsync(Guid.NewGuid(), host.Actor.Id,
-                        host.Workspace.Id, formId, default));
+                        host.Workspace.Id, formId, CancellationToken.None));
                     Assert.False(await delivery.CanReceiveDraftInvalidationAsync(host.Tenant.Id, host.Actor.Id,
-                        Guid.NewGuid(), formId, default));
+                        Guid.NewGuid(), formId, CancellationToken.None));
 
                     var rollbackId = Guid.NewGuid();
                     var transactionStore = scope.ServiceProvider.GetRequiredService<IAqSurveyManagementStore>();
@@ -148,7 +148,7 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                             [new(RealtimeSubscriptionType.Workspace, host.Workspace.Id)], token)).IsSuccess);
                         await transactionStore.FlushAsync(token);
                         return Result<bool>.Failure("Synthetic failure after both changes were flushed.");
-                    }, default);
+                    }, CancellationToken.None);
                     Assert.False(failed.IsSuccess);
                     Assert.False(await db.OutboxEvents.AnyAsync(row => row.Id == rollbackId));
                     Assert.Equal(updatedRevision + 1, await db.Set<SurveyQuestionDraft>().Where(row =>
