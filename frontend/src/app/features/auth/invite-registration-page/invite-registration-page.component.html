@@ -1,3 +1,6 @@
+@if (sharedRegistration) {
+  <app-shared-registration-page />
+} @else {
 @let vm = viewState();
 
 <main class="invite-registration-page" data-testid="invite-registration-page">
@@ -18,3 +21,4 @@
     }
   </section>
 </main>
+}

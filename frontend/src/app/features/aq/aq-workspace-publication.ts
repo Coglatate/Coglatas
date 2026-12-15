@@ -187,7 +187,7 @@ const copy = {
                     {{ current.receptionOpen ? labels().close : labels().reopen }}
                   </button>
                 }
-                @if (current.headerImageRef) {
+                @if (current.headerImageRef && managerControls()) {
                   <button type="button" [disabled]="busy() || failed()" (click)="beginReview('revokeHeader')">
                     {{ labels().removeHeader }}
                   </button>
@@ -212,9 +212,11 @@ const copy = {
                   <ng-container *ngTemplateOutlet="reviewQuestions; context: { $implicit: version.fields }" />
                 </section>
               </div>
-              <button type="button" [disabled]="busy() || failed()" (click)="requestHeaderReview(version.id)">
-                {{ labels().reviewHeader }}
-              </button>
+              @if (managerControls()) {
+                <button type="button" [disabled]="busy() || failed()" (click)="requestHeaderReview(version.id)">
+                  {{ labels().reviewHeader }}
+                </button>
+              }
               @if (headerUnavailable()) { <p role="status">{{ labels().headerUnavailable }}</p> }
               @if (reviewedHeader(); as image) {
                 <h5>{{ labels().headerReview }}</h5>
@@ -282,7 +284,7 @@ const copy = {
             <p>{{ labels().submissionReviewHint }}</p>
           </div>
         }
-        @if (!failed()) {
+        @if (!failed() && managerControls()) {
           <app-aq-workspace-publication-history [formId]="formId()" [revision]="current.versionNo" [versions]="versions()" />
         }
       }
@@ -291,6 +293,7 @@ const copy = {
 })
 export class AqWorkspacePublication {
   readonly formId = input.required<string>();
+  readonly managerControls = input(true);
   readonly reviewRecovery = input<AqPublicationReviewRecovery>();
   readonly reviewRecoveryConsumed = output<void>();
   private readonly api = inject(AqApi);

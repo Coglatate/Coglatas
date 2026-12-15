@@ -14,6 +14,21 @@ public sealed class SecurityArchitectureRlsSurveyFixtureTests
                 var beta = await SecurityArchitectureRlsRowFixtures.SeedAsync(database, Guid.NewGuid());
                 foreach (var fixture in new[] { alpha, beta })
                 {
+                    var sharedLink = (SharedRegistrationLink)fixture.Entities["shared_registration_links"];
+                    Assert.Equal(fixture.Tenant, sharedLink.TenantId);
+                    Assert.Equal(((Workspace)fixture.Entities["workspaces"]).Id, sharedLink.WorkspaceId);
+                    Assert.Equal(((User)fixture.Entities["users"]).Id, sharedLink.IssuedByUserId);
+                    Assert.Equal(10, sharedLink.RegistrationLimit);
+                    Assert.Equal(0, sharedLink.RegistrationCount);
+                    Assert.Equal(1L, sharedLink.VersionNo);
+                    Assert.Equal(64, sharedLink.TokenHash.Length);
+                    Assert.Equal(1L, await PostgreSqlMigrationTestDatabase.ScalarAsync<long>(database, """
+                        SELECT count(*) FROM shared_registration_links link
+                        JOIN workspaces workspace ON workspace."Id" = link."WorkspaceId"
+                            AND workspace."TenantId" = link."TenantId"
+                        WHERE link."Id" = @link AND link."TenantId" = @tenant
+                        """, ("link", sharedLink.Id), ("tenant", fixture.Tenant)));
+
                     var surveyValue = (FormSubmissionValue)fixture.Entities["form_submission_values"];
                     var surveyCount = await PostgreSqlMigrationTestDatabase.ScalarAsync<long>(database, """
                         SELECT count(*)

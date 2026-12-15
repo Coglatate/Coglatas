@@ -61,6 +61,15 @@ function render(read = vi.fn().mockReturnValue(access), command = vi.fn(), fragm
 }
 
 describe('AQ survey creation', () => {
+  it('only offers a blank draft when access is limited to own survey authoring', () => {
+    const read = vi.fn().mockReturnValue(of({ canOpenCatalogue: true, onlyOwnAuthoring: true }));
+    const { root } = render(read, vi.fn(), 'templates', 'unowned-form');
+    expect(root.textContent).toContain('Blank form');
+    expect(root.textContent).not.toContain('Browse template library');
+    expect(root.textContent).not.toContain('Duplicate published survey');
+    expect(read.mock.calls.map(([path]) => path)).toEqual(['forms/workspace-access']);
+  });
+
   it('focuses the route heading once without recapturing focus on authorization refresh', async () => {
     const { authorizationRevision, fixture, root } = render();
     await fixture.whenStable();

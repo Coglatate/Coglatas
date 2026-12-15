@@ -130,7 +130,12 @@ public sealed class AqPopulatedMainMigrationPostgreSqlTests
                     """, ("tenant", workspaceTenant)));
 
                 var eventTenant = Guid.NewGuid();
-                await SecurityArchitectureRlsRowFixtures.SeedAsync(database, eventTenant);
+                // This test targets the older Event-header retention guard, not the
+                // independently tested shared-registration rollback guard.
+                await SecurityArchitectureRlsRowFixtures.SeedAsync(database, eventTenant,
+                    seedSharedRegistration: false);
+                Assert.Equal(0L, await PostgreSqlMigrationTestDatabase.ScalarAsync<long>(database,
+                    "SELECT count(*) FROM shared_registration_links"));
                 var eventId = await PostgreSqlMigrationTestDatabase.ScalarAsync<Guid>(database, """
                     UPDATE survey_published_headers SET "RevokedAtUtc" = "AuthorizedAtUtc" + interval '1 minute'
                     WHERE "TenantId" = @tenant AND "SurveyTargetId" IS NOT NULL RETURNING "Id"

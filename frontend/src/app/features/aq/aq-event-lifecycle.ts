@@ -103,9 +103,9 @@ const copy = {
       @if (reviewed) {
         <p id="aq-event-lifecycle-confirmation">{{ restoring ? labels().restoreNotice : labels().archiveNotice }}</p>
       }
-      <button #action type="button" [disabled]="busy()" [attr.aria-disabled]="revalidating() ? 'true' : null"
+      <button #action type="button" [disabled]="busy()" [attr.aria-disabled]="reviewed && revalidating() ? 'true' : null"
         [attr.aria-describedby]="reviewed ? 'aq-event-lifecycle-confirmation' : null"
-        (click)="!revalidating() && (reviewed ? apply(reviewed) : review.set(item))">
+        (click)="reviewed ? apply(reviewed) : review.set(item)">
         {{ restoring ? labels().restore : labels().archive }}
       </button>
       @if (reviewed) {

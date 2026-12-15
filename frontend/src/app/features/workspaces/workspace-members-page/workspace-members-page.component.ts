@@ -20,6 +20,7 @@ import { WorkspaceMemberGridRow, WorkspaceMemberRowAction } from '../members.typ
 import { WorkspaceMemberManagementFacade } from '../member-management.facade';
 import { isMemberSearchQuery, WORKSPACE_MEMBER_ROLE_NAMES, WorkspaceMemberEditor, WorkspaceMemberRoleValue } from '../member-management.types';
 import { CoglatasDialogComponent } from '../../../shared/ui/coglatas-dialog/coglatas-dialog.component';
+import { SharedRegistrationLinksComponent } from '../shared-registration-links/shared-registration-links.component';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
@@ -32,6 +33,7 @@ import { CoglatasDialogComponent } from '../../../shared/ui/coglatas-dialog/cogl
     AppInlineLoadingComponent,
     AppPermissionDeniedComponent,
     CoglatasDialogComponent,
+    SharedRegistrationLinksComponent,
   ],
   templateUrl: './workspace-members-page.component.html',
   styleUrl: './workspace-members-page.component.scss',
