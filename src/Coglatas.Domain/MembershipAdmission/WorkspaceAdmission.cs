@@ -91,7 +91,8 @@ public sealed class WorkspaceAdmissionLink
     public WorkspaceAdmissionRequest Submit(WorkspaceAdmissionScope currentScope, Guid requestId,
         Guid applicantUserId, long expectedVersionNo, DateTimeOffset utcNow)
     {
-        RequireCurrent(currentScope, expectedVersionNo, utcNow);
+        if (!IsCurrent(currentScope, expectedVersionNo, utcNow))
+            throw new InvalidOperationException("Admission link is not current.");
         if (requestId == Guid.Empty || applicantUserId == Guid.Empty || SubmittedRequestCount >= RequestLimit)
             throw new InvalidOperationException("Admission request cannot be submitted.");
 
@@ -118,15 +119,10 @@ public sealed class WorkspaceAdmissionLink
 
     // Capacity is checked at submission, not at review: the last reserved
     // request may still be reviewed while the link is valid.
-    internal void RequireCurrent(WorkspaceAdmissionScope currentScope,
-        long expectedVersionNo, DateTimeOffset utcNow)
-    {
-        if (Scope != currentScope || VersionNo != expectedVersionNo || RevokedAtUtc.HasValue ||
-            utcNow < ChangedAtUtc || utcNow >= ExpiresAtUtc)
-        {
-            throw new InvalidOperationException("Admission link is not current.");
-        }
-    }
+    internal bool IsCurrent(WorkspaceAdmissionScope currentScope,
+        long expectedVersionNo, DateTimeOffset utcNow) =>
+        Scope == currentScope && VersionNo == expectedVersionNo && !RevokedAtUtc.HasValue &&
+        utcNow >= ChangedAtUtc && utcNow < ExpiresAtUtc;
 
     private void Advance(DateTimeOffset utcNow)
     {
@@ -179,7 +175,8 @@ public sealed class WorkspaceAdmissionRequest
             throw new InvalidOperationException("Admission request cannot be reviewed.");
         }
 
-        currentLink.RequireCurrent(currentScope, expectedLinkVersionNo, utcNow);
+        if (!currentLink.IsCurrent(currentScope, expectedLinkVersionNo, utcNow))
+            throw new InvalidOperationException("Admission link is not current.");
         Status = approve ? WorkspaceAdmissionRequestStatus.Approved : WorkspaceAdmissionRequestStatus.Rejected;
         ReviewedByUserId = reviewerUserId;
         ReviewedAtUtc = utcNow.ToUniversalTime();

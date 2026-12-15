@@ -10,6 +10,7 @@ using Coglatas.Infrastructure.Persistence;
 using Coglatas.Infrastructure.Security;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
 namespace Coglatas.Tests.PostgreSql;
@@ -590,7 +591,14 @@ public sealed partial class WorkspaceAdmissionMembershipStagingPostgreSqlTests
 
                 await WorkspaceAdmissionSchemaQualification.AddParentConstraintsAsync(connectionString);
                 var tenant = TenantContext(graph.TenantId);
-                var factory = new IntegratedFactory(connectionString, tenant);
+                await using var services = new ServiceCollection()
+                    .AddEntityFrameworkNpgsql()
+                    .AddSingleton<IModelCustomizer>(provider =>
+                        new AdmissionModelCustomizer(provider.GetRequiredService<ModelCustomizerDependencies>()))
+                    .BuildServiceProvider();
+                var options = new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(connectionString)
+                    .UseInternalServiceProvider(services).Options;
+                var factory = new IntegratedFactory(options, tenant);
                 await scenario(new IntegratedFixture(connectionString, graph, factory, tenant, applicantActors));
             });
 
@@ -612,11 +620,9 @@ public sealed partial class WorkspaceAdmissionMembershipStagingPostgreSqlTests
             WorkspaceAdmissionPersistenceModel.Configure(modelBuilder);
     }
 
-    private sealed class IntegratedFactory(string connectionString, ICurrentTenant tenant) : IDbContextFactory<AppDbContext>
+    private sealed class IntegratedFactory(DbContextOptions<AppDbContext> options, ICurrentTenant tenant) : IDbContextFactory<AppDbContext>
     {
-        public AppDbContext CreateDbContext() => new(
-            new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(connectionString)
-                .ReplaceService<IModelCustomizer, AdmissionModelCustomizer>().Options, tenant);
+        public AppDbContext CreateDbContext() => new(options, tenant);
     }
 
     private sealed class IntegratedFixture(string connectionString, Fixture graph, IntegratedFactory factory,
@@ -681,11 +687,14 @@ public sealed partial class WorkspaceAdmissionMembershipStagingPostgreSqlTests
 
         public void Remove(Guid userId) => _verified.Remove(userId);
 
-        public Task<bool> IsVerifiedLockedAsync(AppDbContext db, Guid requestedTenantId, Guid userId,
+        public async Task<bool> IsVerifiedLockedAsync(AppDbContext db, Guid requestedTenantId, Guid userId,
             CancellationToken cancellationToken)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             Assert.NotNull(db.Database.CurrentTransaction);
-            return Task.FromResult(tenantId == requestedTenantId && _verified.Contains(userId));
+            return tenantId == requestedTenantId && _verified.Contains(userId) &&
+                await db.TenantUsers.AsNoTracking().AnyAsync(
+                    member => member.TenantId == requestedTenantId && member.UserId == userId, cancellationToken);
         }
     }
 
