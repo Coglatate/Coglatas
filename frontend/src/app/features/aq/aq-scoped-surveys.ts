@@ -28,6 +28,7 @@ interface FormRow {
 interface CataloguePage { items: FormRow[]; nextCursor?: string }
 type ReadResult<T> = { key: string; state: 'loading' | 'error' | 'unavailable' }
   | { key: string; state: 'ready'; data: T };
+type CatalogueResult = ReadResult<CataloguePage> | { key: string; state: 'refreshing'; data: CataloguePage };
 
 const pageSize = 25;
 const scopeIdPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
@@ -88,7 +89,8 @@ const copy = {
           <p id="aq-scoped-lifecycle-prompt">{{ restoring ? text.restorePrompt : text.archivePrompt }}</p>
           <div class="aq-actions">
             <button type="button" autofocus [disabled]="pending()" (click)="lifecycleDialog.close()">{{ text.cancel }}</button>
-            <button type="button" class="aq-primary" [disabled]="pending()" (click)="changeLifecycle()">{{ action }}</button>
+            <button type="button" class="aq-primary" [disabled]="pending() || !canConfirmLifecycle()"
+              (click)="changeLifecycle()">{{ action }}</button>
           </div>
         }
       </dialog>
@@ -151,14 +153,16 @@ const copy = {
             </select>
           </label>
           @let forms = catalogue();
-          @if (forms?.state === 'ready') {
+          @if (forms?.state === 'ready' || forms?.state === 'refreshing') {
             @if (!archive()) {
               <form class="aq-management-section" (submit)="create($event)" data-testid="aq-scoped-survey-create">
                 <label>{{ text.title }} <input required maxlength="200" [value]="title()" [disabled]="pending()"
                   (input)="title.set(inputValue($event))" /></label>
                 <label>{{ text.description }} <textarea maxlength="4000" [value]="description()" [disabled]="pending()"
                   (input)="description.set(inputValue($event))"></textarea></label>
-                <button type="submit" class="aq-primary" [disabled]="pending() || !title().trim()">{{ text.newForm }}</button>
+                <button type="submit" class="aq-primary" [disabled]="pending() || forms.state !== 'ready' || !title().trim()">
+                  {{ text.newForm }}
+                </button>
               </form>
               @if (createFailed()) { <p role="alert">{{ text.createError }}</p> }
             }
@@ -268,7 +272,7 @@ export class AqScopedSurveys {
     if (!scope || !ownerId) return null;
     return {
       path: 'workspaces/' + aqSegment(scope.workspaceId) + '/scoped-survey-forms',
-      key: JSON.stringify([this.ownerKey(), this.cursor(), this.catalogueRevision()]),
+      key: JSON.stringify([this.ownerKey(), this.cursor()]),
       params: {
         ownerType: this.ownerType(), ownerId, state: this.archive() ? 'archived' : 'active',
         ...(this.cursor() ? { cursor: this.cursor()! } : {}),
@@ -287,9 +291,27 @@ export class AqScopedSurveys {
     return readResult(query.key, request);
   })));
   protected readonly ownerList = computed(() => matchingResult(this.ownersQuery()?.key, this.ownersResult()));
-  private readonly catalogueResult = toSignal(toObservable(this.catalogueQuery).pipe(switchMap(query =>
-    query ? readResult(query.key, this.api.read<CataloguePage>(query.path, query.params)) : of(null))));
-  protected readonly catalogue = computed(() => matchingResult(this.catalogueQuery()?.key, this.catalogueResult()));
+  private readonly catalogueRefreshes = toObservable(this.catalogueRevision);
+  private readonly catalogueResult = toSignal(toObservable(this.catalogueQuery).pipe(switchMap(query => {
+    if (!query) return of(null);
+    let previous: CatalogueResult | null = null;
+    return this.catalogueRefreshes.pipe(
+      switchMap(() => readResult(query.key, this.api.read<CataloguePage>(query.path, query.params))),
+      map(result => previous = result.state === 'loading' && (previous?.state === 'ready' || previous?.state === 'refreshing')
+          ? { key: result.key, state: 'refreshing', data: previous.data }
+          : result),
+    );
+  })));
+  protected readonly catalogue = computed(() => {
+    const result = this.catalogueResult();
+    return result && result.key === this.catalogueQuery()?.key ? result : null;
+  });
+  protected readonly canConfirmLifecycle = computed(() => {
+    const form = this.reviewedForm();
+    const catalogue = this.catalogue();
+    return Boolean(form && catalogue?.state === 'ready' && catalogue.data.items.some(row =>
+      row.id === form.id && row.lifecycleRevision === form.lifecycleRevision));
+  });
 
   constructor() {
     effect(onCleanup => {
@@ -300,8 +322,9 @@ export class AqScopedSurveys {
       }, () => this.catalogueRevision.update(this.increment))));
     });
     effect(() => {
-      this.ownerKey();
-      untracked(() => this.lifecycleDialog()?.nativeElement.close());
+      if (this.reviewedForm() && (this.pending() || this.catalogue()?.state === 'refreshing' || this.canConfirmLifecycle())) return;
+      this.lifecycleDialog()?.nativeElement.close();
+      this.reviewedForm.set(null);
     });
     this.realtime.durableEvents$.pipe(takeUntilDestroyed(this.destroy)).subscribe(event => {
       if (event.eventType === 'Forms.SurveyCatalogueInvalidated.v1' && event.aggregateType === 'Workspace' &&
@@ -356,14 +379,14 @@ export class AqScopedSurveys {
     this.lifecycleStatus.set(null);
     this.reviewedForm.set(form);
     afterNextRender(() => {
-      if (this.ownerKey() === key) this.lifecycleDialog()?.nativeElement.showModal();
+      if (this.ownerKey() === key && this.reviewedForm() === form) this.lifecycleDialog()?.nativeElement.showModal();
     }, { injector: this.injector });
   }
 
   protected changeLifecycle(): void {
     const scope = this.scope();
     const form = this.reviewedForm();
-    if (!scope || !form?.lifecycleRevision || this.pending()) return;
+    if (!scope || !form?.lifecycleRevision || this.pending() || !this.canConfirmLifecycle()) return;
     const key = this.ownerKey();
     const restoring = form.state === 'archived';
     const path = 'workspaces/' + aqSegment(scope.workspaceId) + '/scoped-survey-forms/' + aqSegment(form.id) + '/lifecycle';

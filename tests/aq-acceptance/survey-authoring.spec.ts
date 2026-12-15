@@ -608,7 +608,7 @@ test('authors standalone Project and Group surveys and manages Group history and
   expect(projectCreated.request().postDataJSON()).toMatchObject({
     owner: { scopeType: 'project', scopeId: projectId }, purpose: 'survey', title: projectTitle,
   });
-  await readData<{ id: string }>(projectCreated, 201);
+  const projectSurvey = await readData<{ id: string }>(projectCreated, 201);
   const projectEditor = page.locator('app-aq-workspace-draft-editor');
   await expect(projectEditor.getByRole('heading', { name: projectTitle, exact: true })).toBeVisible();
   await projectEditor.locator('.aq-editor-heading').getByRole('button').click();
@@ -650,9 +650,40 @@ test('authors standalone Project and Group surveys and manages Group history and
   const standaloneArchive = 'アンケートをアーカイブ';
   const standaloneRestore = 'アンケートを復元';
   const archiveTrigger = groupRow.getByRole('button', { name: standaloneArchive + ' · ' + groupTitle, exact: true });
-  await archiveTrigger.press('Enter');
   const standaloneArchiveReview = page.getByRole('dialog', { name: standaloneArchive + ' · ' + groupTitle, exact: true });
-  await expect(standaloneArchiveReview.getByRole('button', { name: 'キャンセル', exact: true })).toBeFocused();
+  const cataloguePath = `${core}/workspaces/${workspaceId}/scoped-survey-forms`;
+  const projectCatalogue = await page.request.get(cataloguePath, {
+    params: { ownerType: 'project', ownerId: projectId, state: 'active' },
+  });
+  const { items: projectForms } = await readData<{ items: { id: string; lifecycleRevision: string }[] }>(projectCatalogue, 200);
+  const projectForm = projectForms.find(form => form.id === projectSurvey.id);
+  if (!projectForm?.lifecycleRevision) throw new Error('Expected a lifecycle revision for the newly created Project survey');
+  const isGroupCatalogue = (url: URL) => url.pathname === cataloguePath &&
+    url.searchParams.get('ownerId') === groupId && url.searchParams.get('state') === 'active';
+  let releaseCatalogue!: () => void;
+  const heldCatalogue = new Promise<void>(resolve => { releaseCatalogue = resolve; });
+  await page.route(isGroupCatalogue, async route => {
+    await heldCatalogue;
+    await route.continue();
+  }, { times: 1 });
+  try {
+    await archiveTrigger.focus();
+    await expect(archiveTrigger).toBeFocused();
+    const [projectArchived] = await Promise.all([
+      csrfAwareRequest(page.request, 'PATCH', `${cataloguePath}/${projectForm.id}/lifecycle`, {
+        data: { state: 'archived', expectedRevision: projectForm.lifecycleRevision },
+      }),
+      page.waitForRequest(request => isGroupCatalogue(new URL(request.url())), { timeout: 15_000 }),
+    ]);
+    expect(await readData<boolean>(projectArchived, 200)).toBe(true);
+    await expect(archiveTrigger).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(standaloneArchiveReview.getByRole('button', { name: 'キャンセル', exact: true })).toBeFocused();
+    await expect(standaloneArchiveReview.getByRole('button', { name: standaloneArchive, exact: true })).toBeDisabled();
+  } finally {
+    releaseCatalogue();
+  }
+  await expect(standaloneArchiveReview.getByRole('button', { name: standaloneArchive, exact: true })).toBeEnabled();
   await page.keyboard.press('Escape');
   await expect(standaloneArchiveReview).not.toBeVisible();
   await expect(archiveTrigger).toBeFocused();
