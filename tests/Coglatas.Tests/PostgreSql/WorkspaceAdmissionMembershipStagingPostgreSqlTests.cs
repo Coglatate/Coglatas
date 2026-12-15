@@ -106,7 +106,7 @@ public sealed partial class WorkspaceAdmissionMembershipStagingPostgreSqlTests
 
                 var staleSession = new WorkspaceAdmissionMembershipStager(db, tenant, actor, new FixedClock(Now.AddDays(2)));
                 Assert.False(await staleSession.StageAsync(fixture.TenantId, fixture.WorkspaceId, fixture.Intents));
-                Assert.Empty(db.ChangeTracker.Entries().Where(entry => entry.State == EntityState.Added));
+                Assert.DoesNotContain(db.ChangeTracker.Entries(), entry => entry.State == EntityState.Added);
                 await transaction.RollbackAsync();
                 await AssertNoEffectsAsync(connectionString, fixture);
             });
@@ -151,7 +151,7 @@ public sealed partial class WorkspaceAdmissionMembershipStagingPostgreSqlTests
                         new FixedActor(fixture.ManagerId, fixture.SessionId), new FixedClock(Now));
                     Assert.False(await stager.StageAsync(fixture.TenantId, fixture.WorkspaceId, [fixture.Intents[0]]));
                     Assert.False(await stager.StageAsync(fixture.TenantId, fixture.WorkspaceId, [fixture.Intents[1]]));
-                    Assert.Empty(db.ChangeTracker.Entries().Where(entry => entry.State == EntityState.Added));
+                    Assert.DoesNotContain(db.ChangeTracker.Entries(), entry => entry.State == EntityState.Added);
                     await transaction.RollbackAsync();
                 }
 

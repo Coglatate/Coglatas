@@ -91,7 +91,7 @@ public sealed class AqQuestionDraftTests
             """;
         typeof(SurveyQuestionDraft).GetProperty(nameof(SurveyQuestionDraft.QuestionsJson))!.SetValue(draft, stored);
 
-        Assert.Throws<InvalidOperationException>(() => draft.ReadHeader());
+        Assert.Throws<InvalidOperationException>(draft.ReadHeader);
     }
 
     [Fact]

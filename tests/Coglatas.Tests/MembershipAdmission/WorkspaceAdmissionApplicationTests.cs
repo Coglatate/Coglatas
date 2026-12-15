@@ -29,8 +29,7 @@ public sealed class WorkspaceAdmissionAuthorizationTests
     [InlineData(WorkspaceRole.ReadOnly)]
     public async Task OrdinaryWorkspaceRolesAndSystemClaimsDoNotGrantAdmissionManagement(WorkspaceRole role)
     {
-        var fixture = new Fixture();
-        fixture.Actor.SystemRole = SystemRole.SystemAdmin;
+        var fixture = new Fixture { Actor = { SystemRole = SystemRole.SystemAdmin } };
         fixture.Reader.Snapshot = fixture.Facts with { WorkspaceMembershipStatus = MembershipStatus.Active, WorkspaceRole = role };
         Assert.False(await fixture.Policy.CanPrepareAsync(fixture.WorkspaceId, WorkspaceAdmissionOperation.Issue));
         Assert.False(await fixture.Policy.CanPrepareAsync(fixture.WorkspaceId, WorkspaceAdmissionOperation.Review));
@@ -78,8 +77,7 @@ public sealed class WorkspaceAdmissionAuthorizationTests
     [Fact]
     public async Task RejectsAnonymousMissingSessionPlatformAndUnknownOperationBeforeRead()
     {
-        var fixture = new Fixture();
-        fixture.Actor.IsAuthenticated = false;
+        var fixture = new Fixture { Actor = { IsAuthenticated = false } };
         Assert.False(await fixture.Policy.CanPrepareAsync(fixture.WorkspaceId, WorkspaceAdmissionOperation.Submit));
         fixture.Actor.IsAuthenticated = true;
         fixture.Actor.SessionId = null;
