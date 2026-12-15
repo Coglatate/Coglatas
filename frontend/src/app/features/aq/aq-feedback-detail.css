@@ -1,7 +1,7 @@
 .aq-feedback-detail {
   display: grid;
   gap: 1.25rem;
-  max-inline-size: 76rem;
+  min-inline-size: 0;
   overflow-wrap: anywhere;
 }
 
