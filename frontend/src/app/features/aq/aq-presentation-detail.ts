@@ -71,7 +71,9 @@ export class AqPresentationDetail {
       this.unavailable.set(true);
     }));
     this.destroy.onDestroy(realtime.registerCatchUp(createLocalOpaqueId('presentation-detail-catch-up'), () => {
-      if (!this.editorOpen() && !this.participantsOpen()) this.load();
+      // An authorization reset removes the detail before catch-up. A regular
+      // reconnect can refresh the same presentation without replacing its controls.
+      if (!this.editorOpen() && !this.participantsOpen()) this.load({ retainCurrent: !!this.detail() });
     }));
     inject(ActivatedRoute).paramMap.pipe(
       map(params => ({ eventId: (params.get('eventId') ?? '').toLowerCase(),
@@ -84,8 +86,9 @@ export class AqPresentationDetail {
     });
   }
 
-  protected load(restoreParticipantFocus = false): void {
-    this.reset();
+  protected load({ restoreParticipantFocus = false, retainCurrent = false } = {}): void {
+    if (retainCurrent) ++this.generation;
+    else this.reset();
     const ids = this.ids();
     if (!ids.eventId || !ids.presentationId) return;
     const generation = this.generation;
@@ -96,15 +99,17 @@ export class AqPresentationDetail {
           if (generation !== this.generation) return;
           this.loading.set(false);
           if (detail.event.id !== ids.eventId || !detail.event.projectId || !this.matches(detail.current)) {
+            this.reset();
             this.unavailable.set(true);
             return;
           }
-          this.detail.set(detail);
+          const current = this.detail()?.current;
+          if (!current || detail.current.versionNo >= current.versionNo) this.detail.set(detail);
           if (restoreParticipantFocus) this.focusParticipants();
         },
         error: () => {
           if (generation !== this.generation) return;
-          this.loading.set(false);
+          this.reset();
           this.unavailable.set(true);
         },
       });
@@ -182,7 +187,7 @@ export class AqPresentationDetail {
 
   protected closeParticipants(accessLost = false): void {
     if (!accessLost) {
-      this.load(true);
+      this.load({ restoreParticipantFocus: true });
       return;
     }
     this.participantsOpen.set(false);

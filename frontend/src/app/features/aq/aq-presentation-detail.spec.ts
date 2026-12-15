@@ -16,6 +16,7 @@ const detail = { versionNo: 7, presentation: { id: 'talk', eventId: 'event', tit
 async function setup({ read = vi.fn().mockReturnValue(of(detail)), command = vi.fn(),
   eventScope = vi.fn().mockReturnValue(of(event)) } = {}) {
   let clear: () => void = () => undefined;
+  let catchUp: () => void = () => undefined;
   const projectWorkspaceMembers = vi.fn().mockReturnValue(of([{ userId: 'staff', displayName: 'Researcher' }]));
   TestBed.configureTestingModule({ providers: [
     provideRouter([{ path: 'manage/:eventId/presentations/:presentationId', component: AqPresentationDetail }]),
@@ -23,7 +24,7 @@ async function setup({ read = vi.fn().mockReturnValue(of(detail)), command = vi.
     { provide: I18nService, useValue: { locale: () => 'en', localeTag: () => 'en-US' } },
     { provide: RealtimeFacade, useValue: {
       registerProtectedStateClearer: (_key: string, callback: () => void) => { clear = callback; return () => undefined; },
-      registerCatchUp: () => () => undefined,
+      registerCatchUp: (_key: string, callback: () => void) => { catchUp = callback; return () => undefined; },
     } },
   ] });
   const harness = await RouterTestingHarness.create('/manage/event/presentations/talk');
@@ -40,7 +41,8 @@ async function setup({ read = vi.fn().mockReturnValue(of(detail)), command = vi.
     form.dispatchEvent(new Event('submit', { cancelable: true }));
     harness.detectChanges();
   };
-  return { root, harness, click, changeTitle, projectWorkspaceMembers, clear: () => { clear(); harness.detectChanges(); } };
+  return { root, harness, click, changeTitle, projectWorkspaceMembers,
+    clear: () => { clear(); harness.detectChanges(); }, catchUp: () => { catchUp(); harness.detectChanges(); } };
 }
 
 it('edits the title through the presentation version and preserves the full schedule', async () => {
@@ -104,6 +106,26 @@ it('ignores old presentation data when authorization is cleared', async () => {
   expect(root.textContent).toContain('The presentation is unavailable.');
   expect(root.textContent).not.toContain('Original talk');
   expect(root.querySelector('app-aq-participant-editor')).toBeNull();
+});
+
+it('keeps the scoped participant action available during a presentation catch-up', async () => {
+  const pending = new Subject<typeof detail>();
+  const participants = { versionNo: 7, assignments: [], pendingPresenters: [] };
+  const read = vi.fn().mockReturnValueOnce(of(detail)).mockReturnValueOnce(pending).mockReturnValueOnce(of(participants));
+  const { root, harness, click, catchUp, clear } = await setup({ read });
+
+  catchUp();
+  click('Assign participants');
+  expect(read).toHaveBeenLastCalledWith('presentations/talk/participants');
+  expect(root.querySelector('app-aq-participant-editor')).not.toBeNull();
+
+  clear();
+  pending.next(detail);
+  pending.complete();
+  harness.detectChanges();
+  expect(root.textContent).toContain('The presentation is unavailable.');
+  expect(root.querySelector('app-aq-participant-editor')).toBeNull();
+  expect(root.textContent).not.toContain(detail.presentation.title);
 });
 
 it('rejects a presentation response bound to a different Event', async () => {

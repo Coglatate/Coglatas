@@ -117,7 +117,9 @@ const crossTenantCheckpoints = Object.freeze([
   'authenticate', 'workspace-draft', 'workspace-first-save', 'workspace-second-save', 'workspace-reorder-save',
   'workspace-editor-reset', 'workspace-reopen', 'workspace-sections', 'workspace-publish',
   'event-draft', 'foreign-denials', 'event-publish', 'campaign-target', 'campaign-create-command',
-  'campaign-create-receipt', 'campaign-wrong-parent', 'presentation-draft',
+  'campaign-create-receipt', 'campaign-wrong-parent', 'presentation-participants-open',
+  'presentation-participants-save', 'presentation-participants-reopen', 'presentation-participants-remove',
+  'presentation-participants-verify-removal', 'presentation-draft',
   'managed-survey-archive', 'managed-survey-restore', 'group-survey-create-from-event', 'group-survey-archive', 'group-survey-restore',
 ]);
 

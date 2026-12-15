@@ -365,31 +365,61 @@ test('authors and publishes a generic survey and Event common survey through the
   const { data: target } = await targetResponse.json();
 
   const eventManagementUrl = page.url();
-  await page.goto('/app/aq/manage/' + eventId + '/presentations/' + createdPresentation.presentation.id, { waitUntil: 'domcontentloaded' });
+  const detailUrl = '/app/aq/manage/' + eventId + '/presentations/' + createdPresentation.presentation.id;
   const participantPath = `${core}/presentations/${createdPresentation.presentation.id}/participants`;
-  const participantRead = observe(page, 'GET', participantPath);
-  await page.getByRole('button', { name: '参加者を割り当てる', exact: true }).click();
-  const initialParticipants = await readData<{ versionNo: number; assignments: unknown[] }>(await participantRead, 200);
-  expect(initialParticipants.assignments).toHaveLength(0);
   const participantEditor = page.getByRole('region', { name: `参加者を割り当てる · ${createdPresentation.presentation.title}`, exact: true });
+  async function openParticipantRoster() {
+    const realtime = page.getByTestId('realtime-connection-state');
+    await expect(realtime).toHaveText('Realtime updates connected.');
+    await expect(page.getByRole('heading', { level: 1, name: createdPresentation.presentation.title, exact: true })).toBeVisible();
+    const openRoster = page.getByRole('button', { name: '参加者を割り当てる', exact: true });
+    await expect(openRoster).toBeEnabled();
+    const [roster] = await Promise.all([observe(page, 'GET', participantPath), openRoster.press('Enter')]);
+    await expect(participantEditor).toBeVisible();
+    return readData<{ versionNo: number; assignments: { personRef: string; role: string }[] }>(roster, 200);
+  }
+  async function reopenParticipantRosterAfterAuthorization() {
+    await expect.poll(async () => {
+      const response = await page.request.get('/internal/browser-smoke/authorization-outbox');
+      expect(response.status()).toBe(200);
+      return (await response.json() as { isSettled: boolean }).isSettled;
+    }, { timeout: 25_000 }).toBe(true);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    return openParticipantRoster();
+  }
+
+  checkpoint('presentation-participants-open');
+  await page.goto(detailUrl, { waitUntil: 'domcontentloaded' });
+  const initialParticipants = await openParticipantRoster();
+  expect(initialParticipants.assignments).toHaveLength(0);
   const participant = participantEditor.getByRole('combobox', { name: '参加者', exact: true });
   await expect(participant.locator(`option[value="${operator.userId}"]`)).toHaveCount(1);
   await participant.selectOption(String(operator.userId));
   await participantEditor.getByRole('button', { name: '割り当てを追加', exact: true }).click();
-  const participantSave = observe(page, 'PUT', participantPath);
-  await participantEditor.getByRole('button', { name: '割り当てを保存', exact: true }).click();
-  expect(await readData(await participantSave, 200)).toMatchObject({
+  const saveParticipants = participantEditor.getByRole('button', { name: '割り当てを保存', exact: true });
+  await expect(saveParticipants).toBeEnabled();
+  checkpoint('presentation-participants-save');
+  const [participantSave] = await Promise.all([observe(page, 'PUT', participantPath), saveParticipants.press('Enter')]);
+  const assignedRoster = {
     versionNo: initialParticipants.versionNo + 1,
     assignments: [{ personRef: operator.userId, role: 'presenter' }],
-  });
-  await expect(participantEditor.getByText('参加者の割り当てを保存しました。')).toBeVisible();
+  };
+  expect(await readData(participantSave, 200)).toMatchObject(assignedRoster);
+  // Self-assignment changes feedback access, which can clear this document's
+  // roster. Reopen it under current authorization and confirm durable state.
+  checkpoint('presentation-participants-reopen');
+  expect(await reopenParticipantRosterAfterAuthorization()).toMatchObject(assignedRoster);
   await participantEditor.getByRole('button', { name: '割り当てを外す', exact: true }).click();
-  const participantRemoval = observe(page, 'PUT', participantPath);
-  await participantEditor.getByRole('button', { name: '割り当てを保存', exact: true }).click();
-  expect(await readData(await participantRemoval, 200)).toMatchObject({
+  await expect(saveParticipants).toBeEnabled();
+  checkpoint('presentation-participants-remove');
+  const [participantRemoval] = await Promise.all([observe(page, 'PUT', participantPath), saveParticipants.press('Enter')]);
+  const emptyRoster = {
     versionNo: initialParticipants.versionNo + 2,
     assignments: [],
-  });
+  };
+  expect(await readData(participantRemoval, 200)).toMatchObject(emptyRoster);
+  checkpoint('presentation-participants-verify-removal');
+  expect(await reopenParticipantRosterAfterAuthorization()).toMatchObject(emptyRoster);
   await participantEditor.getByRole('button', { name: '編集を閉じる', exact: true }).click();
   await page.goto(eventManagementUrl, { waitUntil: 'domcontentloaded' });
 
