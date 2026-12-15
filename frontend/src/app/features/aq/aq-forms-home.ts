@@ -1,4 +1,4 @@
-import { Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
+import { afterNextRender, Component, DestroyRef, Injector, computed, effect, inject, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 import { LucideCalendarDays, LucideEllipsis, LucideFileText, LucideLayoutGrid, LucideLibraryBig, LucideList, LucidePlus } from '@lucide/angular';
@@ -124,6 +124,7 @@ export class AqFormsHome {
   private readonly auth = inject(AuthSessionFacade);
   private readonly selection = inject(WorkspaceSelectionFacade);
   private readonly realtime = inject(RealtimeFacade);
+  private readonly injector = inject(Injector);
   private readonly destroyRef = inject(DestroyRef);
   private readonly storage = inject(COGLATAS_WORKSPACE_PREFERENCE_STORAGE);
 
@@ -235,11 +236,16 @@ export class AqFormsHome {
   }
 
   protected reviewLifecycle(form: FormSummary, dialog: HTMLDialogElement): void {
-    if (!form.lifecycleRevision || this.changingLifecycle()) return;
+    const scope = this.scope();
+    if (!scope || !form.lifecycleRevision || this.changingLifecycle()) return;
     this.lifecycleStatus.set(null);
     this.lifecycleForm.set(form);
     this.lifecycleDialog = dialog;
-    dialog.showModal();
+    afterNextRender({ write: () => {
+      if (this.scope() === scope && this.lifecycleForm() === form && this.lifecycleDialog === dialog && !dialog.open) {
+        dialog.showModal();
+      }
+    } }, { injector: this.injector });
   }
 
   protected confirmLifecycle(dialog: HTMLDialogElement, heading: HTMLElement): void {

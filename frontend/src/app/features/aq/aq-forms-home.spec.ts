@@ -86,11 +86,15 @@ describe('AQ Forms home', () => {
 
     const dialog = root.querySelector<HTMLDialogElement>('dialog')!;
     // jsdom does not implement the native modal methods.
-    dialog.showModal = () => { dialog.open = true; };
+    dialog.showModal = () => {
+      dialog.open = true;
+      dialog.querySelector<HTMLElement>('[autofocus]')?.focus();
+    };
     dialog.close = () => { dialog.open = false; };
     root.querySelector<HTMLButtonElement>('button[aria-label="Archive form · One study"]')!.click();
     fixture.detectChanges();
     expect(dialog.open).toBe(true);
+    expect(document.activeElement).toBe(dialog.querySelector('[autofocus]'));
     expect(dialog.textContent).toContain('closes response reception');
     expect(command).not.toHaveBeenCalled();
 
