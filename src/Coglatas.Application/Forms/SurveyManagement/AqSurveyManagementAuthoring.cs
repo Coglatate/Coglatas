@@ -72,6 +72,7 @@ public sealed partial class AqSurveyManagementService
         Expression<Func<FormDefinition, bool>> filter =
             form => form.Purpose == FormPurpose.Survey && form.WorkspaceId == workspaceId && form.DeletedAt == null
                 && (state == "archived" ? form.Status == FormStatus.Archived : form.Status != FormStatus.Archived)
+                && (!form.WorkspaceOwnerOnlySharing || form.CreatedByUserId == actor)
                 && (!createdByMe || form.CreatedByUserId == actor)
                 && (state != "published" || form.VersionNo > 1)
                 && (state != "draft" || form.VersionNo == 1)
@@ -173,7 +174,8 @@ public sealed partial class AqSurveyManagementService
         var form = await store.FindAsync<FormDefinition>(item => item.Id == formId &&
             item.WorkspaceId == workspaceId && item.Purpose == FormPurpose.Survey && item.DeletedAt == null &&
             item.Status != FormStatus.Archived, token);
-        if (form is null || form.TenantId != currentTenant.TenantId)
+        if (form is null || form.TenantId != currentTenant.TenantId ||
+            !await AllowsWorkspaceSurveyManagedAccessAsync(actor, workspaceId, formId, token))
             return NotFound<AqFormSummary>();
 
         if (!fullCatalogue)
@@ -206,6 +208,7 @@ public sealed partial class AqSurveyManagementService
             return NotFound<AqEventFormCatalogue>();
         Expression<Func<FormDefinition, bool>> VisibleForms(Guid? selectedId = null) =>
             form => (selectedId == null || form.Id == selectedId) && form.Purpose == FormPurpose.Survey && form.DeletedAt == null &&
+                (!form.WorkspaceOwnerOnlySharing || form.CreatedByUserId == actor) &&
                 (archived ? form.Status == FormStatus.Archived &&
                     ((canManageProjectForms && form.ProjectId == project.Id) ||
                      (canManageGroupForms && form.GroupId == project.GroupId)) :
@@ -875,7 +878,8 @@ public sealed partial class AqSurveyManagementService
         var form = await store.FindAsync<FormDefinition>(
             x => x.Id == formId && x.Purpose == FormPurpose.Survey && x.DeletedAt == null &&
                 (includeArchived || x.Status != FormStatus.Archived), token);
-        if (form is null || form.TenantId != currentTenant.TenantId)
+        if (form is null || form.TenantId != currentTenant.TenantId ||
+            (form.WorkspaceId is { } directWorkspace && !await AllowsWorkspaceSurveyManagedAccessAsync(actor, directWorkspace, formId, token)))
             return NotFound<FormDefinition>();
         var parent = await ResolveFormWorkspaceAsync(form.WorkspaceId, form.GroupId, form.ProjectId, token);
         if (parent is not null && await forms.CanCreateForm(actor, form.WorkspaceId, form.GroupId, form.ProjectId, token)

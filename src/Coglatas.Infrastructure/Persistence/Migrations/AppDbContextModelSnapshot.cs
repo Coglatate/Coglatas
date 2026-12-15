@@ -3314,6 +3314,17 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("WorkspaceId")
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("WorkspaceOwnerOnlySharing")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
+                    b.Property<long>("WorkspaceSharingRevision")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(1L);
+
                     b.HasKey("Id");
 
                     b.HasIndex("CreatedAt");
