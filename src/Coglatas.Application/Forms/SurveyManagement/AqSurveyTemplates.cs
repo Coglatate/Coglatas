@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Coglatas.Application.Common;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
@@ -15,7 +16,8 @@ public sealed record AqTemplateVersionPreview(Guid Id, string Title, long Versio
 public sealed partial class AqSurveyManagementService
 {
     public async Task<Result<AqManagementPage<AqTemplateSummary>>> ListTemplatesAsync(
-        AqFormOwnerRequest owner, string? cursor, int pageSize, CancellationToken token, string? search = null)
+        AqFormOwnerRequest owner, string? cursor, int pageSize, CancellationToken token, string? search = null,
+        string? sort = null)
     {
         var allLibraries = owner.ScopeType == "all";
         var authorizationOwner = allLibraries ? owner with { ScopeType = "workspace" } : owner;
@@ -26,20 +28,28 @@ public sealed partial class AqSurveyManagementService
         var query = search?.Trim().ToLowerInvariant() ?? string.Empty;
         if (query.Length > 100)
             return Invalid<AqManagementPage<AqTemplateSummary>>("Use at most 100 characters to search template titles.");
+        if (sort is not (null or "title-asc" or "title-desc"))
+            return Invalid<AqManagementPage<AqTemplateSummary>>("Choose a supported template title order.");
 
         var actorId = currentUser.UserId!.Value;
         var tenantId = currentTenant.TenantId;
         var cursorContext = allLibraries ? $"survey-templates-all:{actorId:D}" : $"survey-templates-{owner.ScopeType}";
+        if (sort is not null)
+            cursorContext = $"template-title-order:{sort}:{cursorContext}";
         if (query.Length != 0)
             cursorContext += $":{query}";
 
+        Expression<Func<SurveyTemplate, bool>> filter = row =>
+            row.RetiredAtUtc == null && (query.Length == 0 || row.Title.ToLower().Contains(query))
+            && (allLibraries
+                ? (row.Scope == SurveyTemplateScope.Workspace && row.ScopeId == owner.ScopeId) ||
+                  (row.Scope == SurveyTemplateScope.Personal && row.ScopeId == actorId) ||
+                  (row.Scope == SurveyTemplateScope.Tenant && row.ScopeId == tenantId)
+                : row.Scope == authorization.Value && row.ScopeId == owner.ScopeId);
         var page = await PageAsync<SurveyTemplate, AqTemplateSummary>(
-            row => row.RetiredAtUtc == null && (query.Length == 0 || row.Title.ToLower().Contains(query))
-                && (allLibraries
-                    ? (row.Scope == SurveyTemplateScope.Workspace && row.ScopeId == owner.ScopeId) ||
-                      (row.Scope == SurveyTemplateScope.Personal && row.ScopeId == actorId) ||
-                      (row.Scope == SurveyTemplateScope.Tenant && row.ScopeId == tenantId)
-                    : row.Scope == authorization.Value && row.ScopeId == owner.ScopeId),
+            (after, take, cancellation) => sort is null
+                ? store.PageAsync(filter, after, take, cancellation)
+                : store.PageTemplatesByTitleAsync(filter, after, take, sort == "title-desc", cancellation),
             owner.ScopeId, cursor, pageSize, ToTemplateSummary, token, cursorContext);
         if (!page.IsSuccess)
             return page;
