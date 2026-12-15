@@ -72,15 +72,29 @@ if [[ "$restored_dotnet" == true ]]; then
     echo "Main build artifact is missing: $dotnet_archive" >&2
     exit 1
   }
+  migration_required=(
+    src/Coglatas.Web/bin/Release/net11.0/Coglatas.Web.dll
+    src/Coglatas.Web/bin/Release/net11.0/Coglatas.Web.deps.json
+    src/Coglatas.Web/bin/Release/net11.0/Coglatas.Web.runtimeconfig.json
+    src/Coglatas.Infrastructure/bin/Release/net11.0/Coglatas.Infrastructure.dll
+    src/Coglatas.Web/obj/project.assets.json
+    src/Coglatas.Infrastructure/obj/project.assets.json
+  )
+  # Require the bundle itself to supply the migration files even in a warm checkout.
+  if [[ "$migration_scope" == true ]]; then
+    migration_members="$(tar -tf "$dotnet_archive")"
+    for required in "${migration_required[@]}"; do
+      if ! grep -Fxq -- "$required" <<< "$migration_members"; then
+        echo "Migration artifact is missing required archive members." >&2
+        exit 1
+      fi
+    done
+  fi
   # Remove a stale stamp so an incomplete archive cannot inherit a previous restore.
   rm -f "$dotnet_sha_file"
   tar -xf "$dotnet_archive" -C "$repo_root"
   if [[ "$migration_scope" == true ]]; then
-    for required in src/Coglatas.Web/bin/Release/net11.0/Coglatas.Web.dll \
-      src/Coglatas.Web/bin/Release/net11.0/Coglatas.Web.deps.json \
-      src/Coglatas.Web/bin/Release/net11.0/Coglatas.Web.runtimeconfig.json \
-      src/Coglatas.Infrastructure/bin/Release/net11.0/Coglatas.Infrastructure.dll \
-      src/Coglatas.Web/obj/project.assets.json src/Coglatas.Infrastructure/obj/project.assets.json; do
+    for required in "${migration_required[@]}"; do
       [[ -s "$repo_root/$required" ]] || { echo "Migration output is missing: $required" >&2; exit 1; }
     done
   fi

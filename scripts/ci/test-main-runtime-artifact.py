@@ -198,12 +198,17 @@ class RuntimeArtifactTests(unittest.TestCase):
     def restore(self, *, source=SHA, dotnet=SHA, image=None, identity=IMAGE_ID,
                 actual=IMAGE_ID, event="push", missing=None,
                 split=False, runtime_only=False, split_source=SHA, split_stamp=SHA,
-                migration=False, migration_scope="source-projects-v1", migration_missing=None):
+                migration=False, migration_scope="source-projects-v1", migration_missing=None,
+                stale_migration_file=None):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             artifact, workspace, commands = (root / name for name in ("artifact", "workspace", "bin"))
             for path in (artifact, workspace, commands):
                 path.mkdir()
+            if stale_migration_file:
+                stale = workspace / stale_migration_file
+                stale.parent.mkdir(parents=True)
+                stale.write_bytes(b"stale migration output")
             (artifact / "source-sha").write_text(source + "\n")
             family = "coglatas-pr-functional" if event in ("pull_request", "merge_group") else "coglatas-main-runtime"
             (artifact / "runtime-image-name").write_text((image or family + ":" + SHA) + "\n")
@@ -324,6 +329,14 @@ class RuntimeArtifactTests(unittest.TestCase):
                 result, exported = self.restore(split=True, migration=True, **change)
                 self.assertNotEqual(0, result.returncode)
                 self.assertEqual("", exported)
+
+    def test_migration_archive_cannot_inherit_missing_output_from_checkout(self):
+        required = MIGRATION_REQUIRED[0]
+        result, exported = self.restore(
+            split=True, migration=True, migration_missing=required, stale_migration_file=required)
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("Migration artifact is missing required archive members.", result.stderr)
+        self.assertEqual("", exported)
 
     def test_migration_packager_keeps_source_outputs_and_excludes_tests_and_tools(self):
         with tempfile.TemporaryDirectory() as directory:
