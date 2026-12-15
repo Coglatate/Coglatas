@@ -73,6 +73,27 @@ async function seedSharedLearnerTemplate(page, workspaceId, checkpoint) {
 
 async function configureSharedLearnerDefault(page, workspaceId, mode, template, checkpoint) {
   const policy = '/api/v1/core/forms/survey-template-defaults/workspace/' + workspaceId;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    let dispatched = false;
+    const observeMutation = request => {
+      if (request.method() === 'PUT' && new URL(request.url()).pathname === policy) dispatched = true;
+    };
+    page.on('request', observeMutation);
+    try {
+      await saveSharedLearnerDefault(page, policy, workspaceId, mode, template, checkpoint);
+      return;
+    } catch (error) {
+      const settings = page.getByRole('region', { name: 'Default survey template', exact: true });
+      // Capability grants can close the panel when the shell reauthorizes the manager.
+      // Reopen the UI only if no save was dispatched and the panel was actually closed.
+      if (dispatched || attempt === 2 || await settings.isVisible()) throw error;
+    } finally {
+      page.off('request', observeMutation);
+    }
+  }
+}
+
+async function saveSharedLearnerDefault(page, policy, workspaceId, mode, template, checkpoint) {
   checkpoint('workspace-default-template-open');
   await page.goto('/app/workspaces/' + workspaceId + '/survey-templates', { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('link', { name: 'Browse templates', exact: true })).toBeVisible({ timeout: 30_000 });
@@ -97,7 +118,8 @@ async function configureSharedLearnerDefault(page, workspaceId, mode, template, 
   checkpoint('workspace-default-template-save');
   const save = settings.getByRole('button', { name: 'Save default template', exact: true });
   await expect(save).toBeEnabled();
-  const [saved] = await Promise.all([observe(page, 'PUT', policy), save.click()]);
+  await save.click({ trial: true });
+  const [saved] = await Promise.all([observe(page, 'PUT', policy), save.click({ timeout: 10_000 })]);
   requireStatus(saved, 200, 'workspace default-template settings');
   const settingsReceipt = (await readJson(saved, 'workspace default-template settings')).data;
   if (settingsReceipt.mode !== mode.toLowerCase() ||
@@ -325,9 +347,13 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
         await toggleSignIn.click();
         await landing.locator('input[name="email"]').fill(emails[0]);
         await landing.locator('input[name="password"]').fill(inviteePassword);
+        checkpoint('existing-account-login');
+        const signIn = landing.getByRole('button', { name: 'Sign in', exact: true });
+        await signIn.click({ trial: true });
         const [signedIn] = await Promise.all([observe(landing, 'POST', '/api/auth/login'),
-          landing.getByRole('button', { name: 'Sign in', exact: true }).click()]);
+          signIn.click({ timeout: 10_000 })]);
         requireStatus(signedIn, 200, 'existing account signed in at shared invitation');
+        checkpoint('existing-account-reentry');
         const join = landing.getByTestId('shared-registration-join');
         await expect(join).toBeEnabled();
         const [joined] = await Promise.all([observe(landing, 'POST', '/api/auth/join-by-shared-link'), join.click()]);

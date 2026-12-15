@@ -93,13 +93,15 @@ export class SharedRegistrationPageComponent implements OnDestroy {
     this.signInMode.update(value => !value);
   }
 
-  signIn(): void {
-    if (this.state() !== 'ready' || !this.token || !this.email().trim() || !this.password()) return;
+  signIn(emailInput: HTMLInputElement, passwordInput: HTMLInputElement): void {
+    const email = emailInput.value.trim();
+    const password = passwordInput.value;
+    if (this.state() !== 'ready' || !this.token || !email || !password) return;
     this.state.set('signingIn');
     this.feedback.set(false);
-    const password = this.password();
-    this.password.set('');
-    this.auth.login(this.email().trim(), password)
+    this.email.set(email);
+    passwordInput.value = '';
+    this.auth.login(email, password)
       .pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
         next: session => {
           this.state.set(session.isAuthenticated ? 'signedIn' : 'ready');

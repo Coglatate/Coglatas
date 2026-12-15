@@ -32,21 +32,21 @@
       <a routerLink="/login">{{ i18n.translate('sharedRegistration.signIn') }}</a>
     } @else {
       @if (signInMode()) {
-        <form (ngSubmit)="signIn()">
+        <form ngNoForm (submit)="$event.preventDefault(); signIn(loginEmail, loginPassword)">
           <label>
             {{ i18n.translate('sharedRegistration.email') }}
-            <input name="email" type="email" autocomplete="username" required maxlength="320"
-              [ngModel]="email()" (ngModelChange)="email.set($event)" [disabled]="state() === 'signingIn'" />
+            <input #loginEmail name="email" type="email" autocomplete="username" required maxlength="320"
+              [value]="email()" [disabled]="state() === 'signingIn'" />
           </label>
           <label>
             {{ joinLabels().password }}
-            <input name="password" type="password" autocomplete="current-password" required maxlength="1024"
-              [ngModel]="password()" (ngModelChange)="password.set($event)" [disabled]="state() === 'signingIn'" />
+            <input #loginPassword name="password" type="password" autocomplete="current-password" required maxlength="1024"
+              [disabled]="state() === 'signingIn'" />
           </label>
           @if (feedback()) {
             <p role="alert">{{ joinLabels().loginRejected }}</p>
           }
-          <button type="submit" [disabled]="state() === 'signingIn' || !email().trim() || !password()">
+          <button type="submit" [disabled]="state() === 'signingIn'">
             {{ i18n.translate(state() === 'signingIn' ? 'sharedRegistration.working' : 'sharedRegistration.signIn') }}
           </button>
         </form>
