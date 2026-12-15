@@ -96,19 +96,25 @@ test('publishes and runs a Workspace Survey through the public response and CSV 
   const editorUrl = new URL(`/app/workspaces/${workspace.id}/survey-forms/${form.id}/edit`, page.url()).href;
   await expect(page).toHaveURL(editorUrl);
   await expect(page.getByRole('heading', { name: draftTitle, exact: true })).toBeVisible();
+  await expect(page.getByTestId('realtime-connection-state')).toHaveText('Realtime updates connected.');
   await page.getByRole('button', { name: '設定', exact: true }).click();
+  await expect(page).toHaveURL(editorUrl + '?view=settings');
   await page.getByRole('button', { name: `下書きの詳細を編集 · ${draftTitle}` }).click();
   const metadata = page.locator('form').filter({ has: page.getByRole('button', { name: '下書きの詳細を保存' }) });
   await metadata.getByRole('textbox', { name: 'アンケート名', exact: true }).fill(title);
   await metadata.getByRole('textbox', { name: '説明（任意）', exact: true }).fill(instructions);
   await metadata.getByRole('combobox', { name: 'コンテンツの既定言語', exact: true }).selectOption('en');
   await metadata.getByRole('textbox', { name: '回答者向けの日本語の説明（任意）', exact: true }).fill(japaneseInstructions);
-  const editingForm = responseFor(page, 'PATCH', formPath + '/metadata');
-  await metadata.getByRole('button', { name: '下書きの詳細を保存' }).click();
-  expect(await read(await editingForm, 200)).toMatchObject({
+  checkpoint('workspace-metadata-command');
+  const [editingForm] = await Promise.all([
+    responseFor(page, 'PATCH', formPath + '/metadata'),
+    metadata.getByRole('button', { name: '下書きの詳細を保存' }).click(),
+  ]);
+  expect(await read(editingForm, 200)).toMatchObject({
     id: form.id, title, description: instructions,
     contentSettings: { defaultLanguage: 'en', instructionsJa: japaneseInstructions },
   });
+  checkpoint('workspace-metadata-confirm');
   await expect(page.getByText('フォームの詳細を保存しました。', { exact: true })).toBeVisible();
 
   checkpoint('author-questions');
@@ -311,21 +317,43 @@ test('publishes and runs a Workspace Survey through the public response and CSV 
     await expect(guest.getByText('このアンケートの受付は停止中です。', { exact: true })).toBeVisible();
     await expect(guest.getByRole('button', { name: '送信', exact: true })).toHaveCount(0);
     checkpoint('archive-workspace-form');
+    await page.bringToFront();
     await page.goto('/app/aq/forms', { waitUntil: 'domcontentloaded' });
     await page.getByTestId('aq-forms-workspace').selectOption(workspace.id);
-    const lifecyclePath = `/api/v1/core/workspaces/${workspace.id}/survey-forms/${form.id}/lifecycle`;
+    const cataloguePath = `/api/v1/core/workspaces/${workspace.id}/survey-forms`;
+    const lifecyclePath = `${cataloguePath}/${form.id}/lifecycle`;
+    await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
+    checkpoint('workspace-archive-review');
     await page.getByRole('button', { name: `フォームをアーカイブ · ${title}`, exact: true }).click();
-    const confirmation = page.getByRole('dialog');
-    const archiving = responseFor(page, 'PATCH', lifecyclePath);
-    await confirmation.getByRole('button', { name: 'フォームをアーカイブ', exact: true }).click();
-    expect(await read(await archiving, 200)).toBe(true);
+    const confirmation = page.getByRole('dialog', { name: `フォームをアーカイブ · ${title}`, exact: true });
+    await expect(confirmation).toBeVisible();
+    checkpoint('workspace-archive-command');
+    const [archiving] = await Promise.all([
+      responseFor(page, 'PATCH', lifecyclePath),
+      confirmation.getByRole('button', { name: 'フォームをアーカイブ', exact: true }).click(),
+    ]);
+    expect(archiving.request().postDataJSON()).toMatchObject({ state: 'archived', expectedRevision: expect.any(String) });
+    expect(await read(archiving, 200)).toBe(true);
+    checkpoint('workspace-archive-confirm');
     await expect(page.getByRole('heading', { name: title, exact: true })).toHaveCount(0);
     const publicForm = submissionPath.slice(0, -'/submissions'.length);
     expect((await guest.request.get(publicForm)).status()).toBe(404);
 
     checkpoint('restore-workspace-form');
     await page.getByRole('combobox', { name: 'フォームの状態', exact: true }).selectOption('archived');
-    await page.getByRole('button', { name: '絞り込む', exact: true }).click();
+    const [archivedCatalogue] = await Promise.all([
+      page.waitForResponse(response => {
+        const url = new URL(response.url());
+        return response.request().method() === 'GET' &&
+          url.pathname === cataloguePath &&
+          url.searchParams.get('state') === 'archived';
+      }),
+      page.getByRole('button', { name: '絞り込む', exact: true }).click(),
+    ]);
+    const archivedForms = await read<{ items: { id: string }[] }>(archivedCatalogue, 200);
+    expect(archivedForms.items).toContainEqual(expect.objectContaining({ id: form.id }));
+    await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
+    checkpoint('workspace-archive-summary');
     await page.getByRole('button', { name: `フォームの履歴 · ${title}`, exact: true }).click();
     const history = page.locator('app-aq-form-history');
     await expect(history.getByText('フォームをアーカイブ', { exact: false })).toBeVisible();
@@ -335,10 +363,15 @@ test('publishes and runs a Workspace Survey through the public response and CSV 
     expect(new URL(archivedResponse.url()).searchParams.get('archivedHistory')).toBe('true');
     expect(await read(await archivedResponse, 200)).toMatchObject({ responses: 1, canExportAggregate: false });
     await expect(history.getByRole('status').filter({ hasText: '送信済みの回答 1 件' })).toBeVisible();
+    checkpoint('workspace-restore-command');
     await page.getByRole('button', { name: `フォームを復元 · ${title}`, exact: true }).click();
-    const restoring = responseFor(page, 'PATCH', lifecyclePath);
-    await confirmation.getByRole('button', { name: 'フォームを復元', exact: true }).click();
-    expect(await read(await restoring, 200)).toBe(true);
+    const restoration = page.getByRole('dialog', { name: `フォームを復元 · ${title}`, exact: true });
+    const [restoring] = await Promise.all([
+      responseFor(page, 'PATCH', lifecyclePath),
+      restoration.getByRole('button', { name: 'フォームを復元', exact: true }).click(),
+    ]);
+    expect(await read(restoring, 200)).toBe(true);
+    checkpoint('workspace-restore-confirm');
     await expect(page.getByRole('heading', { name: title, exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: '絞り込みを解除', exact: true }).click();
     await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
@@ -702,6 +735,7 @@ test('preserves independent Workspace edits, resolves competing changes and rech
     const { id } = await read<{ id: string }>(await creation, 201);
     const editorUrl = new URL(routeRoot + id + '/edit', origin).href;
     const draftPath = forms + '/' + id + '/question-draft';
+    const patchPath = draftPath + '/questions';
     const versionsPath = forms + '/' + id + '/versions';
     const question = (actor: Page, index: number) => actor.getByRole('textbox', { name: '設問 ' + index, exact: true });
     const add = page.getByRole('button', { name: '自由記述の設問を追加', exact: true });
@@ -709,12 +743,19 @@ test('preserves independent Workspace edits, resolves competing changes and rech
     await add.click();
     await question(page, 1).fill('Initial question one');
     await add.click();
-    const seeded = page.waitForResponse(response => new URL(response.url()).pathname === draftPath &&
-      response.request().method() === 'PUT' &&
-      response.request().postDataJSON()?.fields?.some((field: { label: string }) => field.label === 'Initial question two'));
+    const seeded = page.waitForResponse(response => {
+      const request = response.request();
+      const path = new URL(response.url()).pathname;
+      if (request.method() === 'PUT' && path === draftPath) {
+        return request.postDataJSON()?.fields?.some((field: { label: string }) => field.label === 'Initial question two');
+      }
+      return request.method() === 'PATCH' && path === patchPath &&
+        request.postDataJSON()?.field?.label === 'Initial question two';
+    });
     await question(page, 2).fill('Initial question two');
     type Draft = { revision: number; questions: { field: { label: string }; versionNo: number }[] };
-    const initial = await read<Draft>(await seeded, 200);
+    expect((await seeded).status()).toBe(200);
+    const initial = await read<Draft>(await page.request.get(draftPath), 200);
     expect(initial.questions.map(({ field }) => field.label)).toEqual(['Initial question one', 'Initial question two']);
     await editor.getByTestId('workspace-switcher').selectOption(workspace.id);
     await editor.goto(editorUrl, { waitUntil: 'domcontentloaded' });
@@ -726,7 +767,6 @@ test('preserves independent Workspace edits, resolves competing changes and rech
     await expect(editorPresence.getByRole('listitem')).toHaveCount(1, { timeout: 25_000 });
 
     checkpoint('collaboration-independent');
-    const patchPath = draftPath + '/questions';
     const liveSave = responseFor(page, 'PATCH', patchPath);
     await question(page, 1).fill('Question delivered while connected');
     expect((await liveSave).status()).toBe(200);
