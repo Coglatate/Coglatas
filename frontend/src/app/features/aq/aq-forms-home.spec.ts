@@ -81,7 +81,8 @@ describe('AQ Forms home', () => {
   it('requires confirmation and refreshes the catalogue using the reviewed lifecycle revision', () => {
     const row = { ...form, lifecycleRevision: 'reviewed' };
     const read = vi.fn().mockReturnValueOnce(of({ items: [row] })).mockReturnValue(of({ items: [] }));
-    const command = vi.fn().mockReturnValue(of(true));
+    const applyingLifecycle = new Subject<boolean>();
+    const command = vi.fn().mockReturnValue(applyingLifecycle);
     const { root, fixture } = render(read, 'cards', undefined, command);
 
     const dialog = root.querySelector<HTMLDialogElement>('dialog')!;
@@ -97,12 +98,20 @@ describe('AQ Forms home', () => {
     expect(document.activeElement).toBe(dialog.querySelector('[autofocus]'));
     expect(dialog.textContent).toContain('closes response reception');
     expect(command).not.toHaveBeenCalled();
+    const idleCancel = new Event('cancel', { cancelable: true });
+    dialog.dispatchEvent(idleCancel);
+    expect(idleCancel.defaultPrevented).toBe(false);
 
     dialog.querySelectorAll<HTMLButtonElement>('button')[1].click();
     fixture.detectChanges();
     expect(command).toHaveBeenCalledExactlyOnceWith('PATCH', 'workspaces/workspace-a/survey-forms/survey-a/lifecycle', {
       state: 'archived', expectedRevision: 'reviewed',
     });
+    const busyCancel = new Event('cancel', { cancelable: true });
+    dialog.dispatchEvent(busyCancel);
+    expect(busyCancel.defaultPrevented).toBe(true);
+    applyingLifecycle.next(true);
+    fixture.detectChanges();
     expect(dialog.open).toBe(false);
     expect(root.querySelector('[role="status"]')?.textContent).toContain('Form archived.');
     expect(root.querySelector('.forms-item')).toBeNull();
