@@ -750,6 +750,9 @@ public sealed class AuthServiceTests
         public Task<SharedRegistrationLink?> FindManagedLinkForUpdateAsync(Guid tenantId, Guid workspaceId, Guid linkId,
             CancellationToken cancellationToken) => Task.FromResult<SharedRegistrationLink?>(null);
 
+        public Task<SharedRegistrationPreview?> FindPreviewAsync(string tokenHash, CancellationToken cancellationToken) =>
+            Task.FromResult<SharedRegistrationPreview?>(null);
+
         public Task<bool> LockCurrentParticipantAsync(Guid userId, Guid sessionId, CancellationToken cancellationToken) =>
             Task.FromResult(false);
 

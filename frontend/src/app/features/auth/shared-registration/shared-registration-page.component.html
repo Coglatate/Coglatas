@@ -2,6 +2,16 @@
   <section class="registration-panel">
     <h1>{{ i18n.translate('sharedRegistration.title') }}</h1>
     <p>{{ i18n.translate('sharedRegistration.description') }}</p>
+    @if (preview(); as details) {
+      <section aria-labelledby="shared-workspace-name" data-testid="shared-registration-preview">
+        <h2 id="shared-workspace-name">{{ details.workspaceName }}</h2>
+        <p>{{ joinLabels().automatic }}</p>
+        @if (details.enableOwnSurveyAuthoring) {
+          <p>{{ joinLabels().ownSurvey }}</p>
+        }
+        <p>{{ i18n.translate('sharedRegistration.expiry', { date: i18n.formatDateTime(details.expiresAtUtc, { dateStyle: 'medium', timeStyle: 'short' }) }) }}</p>
+      </section>
+    }
     @if (state() === 'checking') {
       <p role="status">{{ i18n.translate('sharedRegistration.checking') }}</p>
     } @else if (state() === 'signedIn' || state() === 'joining') {

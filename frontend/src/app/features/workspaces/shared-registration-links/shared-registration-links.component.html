@@ -16,14 +16,14 @@
         <p role="status">{{ i18n.translate('sharedRegistration.keepLink') }}</p>
         <label>
           {{ i18n.translate('sharedRegistration.link') }}
-          <input type="text" readonly [value]="shareUrl() ?? ''" data-testid="shared-registration-url" />
+          <input #issuedUrl type="text" readonly [value]="shareUrl() ?? ''" data-testid="shared-registration-url" />
         </label>
         @if (shareQr(); as qr) {
           <img class="share-qr" [src]="qr" [alt]="i18n.translate('sharedRegistration.qr')" data-testid="shared-registration-qr" />
           <a [href]="qr" download="coglatas-registration-qr.png">{{ i18n.translate('sharedRegistration.downloadQr') }}</a>
         }
         <div class="actions">
-          <button type="button" (click)="copy()">{{ i18n.translate(copied() ? 'sharedRegistration.copied' : 'sharedRegistration.copy') }}</button>
+          <button type="button" (click)="copy(issuedUrl)">{{ i18n.translate(copied() ? 'sharedRegistration.copied' : 'sharedRegistration.copy') }}</button>
           <button type="button" (click)="dismissShare()" data-testid="shared-registration-dismiss">{{ i18n.translate('sharedRegistration.dismiss') }}</button>
         </div>
       } @else {
@@ -72,6 +72,9 @@
           @for (row of rows(); track row.linkId) {
             <li [attr.data-testid]="'shared-registration-row-' + row.linkId">
               <strong>{{ i18n.translate('sharedRegistration.count', { used: row.registrationCount, limit: row.registrationLimit }) }}</strong>
+              @if (isOpen(row)) {
+                <span>{{ i18n.locale() === 'ja' ? '残り人数' : 'Remaining' }} {{ row.registrationLimit - row.registrationCount }}</span>
+              }
               <span>{{ i18n.translate('sharedRegistration.expiry', { date: i18n.formatDateTime(row.expiresAtUtc, { dateStyle: 'medium', timeStyle: 'short' }) }) }}</span>
               @if (row.enableOwnSurveyAuthoring) {
                 <span>{{ i18n.translate('sharedRegistration.ownSurveyAuthoringEnabled') }}</span>

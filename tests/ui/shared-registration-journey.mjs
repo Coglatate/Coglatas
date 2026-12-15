@@ -255,6 +255,7 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
           await landing.goto(sharedUrl, { waitUntil: 'domcontentloaded' });
           await expect(landing.getByTestId('shared-registration-page')).toBeVisible();
           await expect.poll(() => new URL(landing.url()).hash === '' && new URL(landing.url()).search === '').toBe(true);
+          if (expected === 200) await expect(landing.getByTestId('shared-registration-preview')).toBeVisible();
           const form = landing.getByTestId('shared-registration-form');
           await expect(form).toBeVisible();
           await form.locator('input[name="displayName"]').fill('Synthetic shared participant');
@@ -267,7 +268,7 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
           const accepted = await response;
           requireStatus(accepted, expected, 'shared browser registration');
           if (expected === 200) {
-            await landing.waitForURL(url => url.pathname === '/app/workspaces', { timeout: 30_000 });
+            await landing.waitForURL(url => url.pathname === '/app/workspaces/' + workspaceId + '/survey-forms', { timeout: 30_000 });
             const me = await guest.request.get('/api/auth/me');
             requireStatus(me, 200, 'shared browser current session');
             const user = await readJson(me, 'shared current session');

@@ -133,6 +133,49 @@ public sealed class SharedRegistrationController(ISharedRegistrationService regi
         }
     }
 
+    [HttpPost("preview-shared-link")]
+    [AllowAnonymous]
+    [EnableRateLimiting(HttpSecurityPolicy.SharedRegistrationRateLimitPolicy)]
+    [Consumes("application/json")]
+    [RequestSizeLimit(1024)]
+    public async Task<IActionResult> Preview(SharedRegistrationJoinInput input, CancellationToken cancellationToken)
+    {
+        if (Request.QueryString.HasValue || currentTenant.IsPlatformScope || input.TenantId == Guid.Empty)
+            return Unavailable();
+
+        var previousId = currentTenant.TenantId;
+        var previousSlug = currentTenant.IsAvailable ? currentTenant.TenantSlug : null;
+        var sessionSelection = SharedRegistrationTenantRouting.UsesSessionSelection(tenancyOptions.Value);
+        if (!sessionSelection && input.TenantId is { } hint && previousId != hint)
+            return Unavailable();
+
+        try
+        {
+            if (sessionSelection && input.TenantId is { } tenantId)
+            {
+                var tenant = await tenants.GetTenantAsync(tenantId, cancellationToken);
+                if (tenant is null || tenant.DeletedAt.HasValue || tenant.Status != TenantStatus.Active ||
+                    string.IsNullOrWhiteSpace(tenant.Slug))
+                    return Unavailable();
+
+                currentTenant.SetTenant(tenant.Id, tenant.Slug);
+            }
+
+            if (!currentTenant.IsAvailable || currentTenant.TenantId == Guid.Empty)
+                return Unavailable();
+
+            var details = await registration.PreviewSharedLinkAsync(input.Token, cancellationToken);
+            return details is null ? Unavailable() : Ok(ApiEnvelope.Success(HttpContext, details));
+        }
+        finally
+        {
+            if (previousSlug is not null)
+                currentTenant.SetTenant(previousId, previousSlug);
+            else
+                currentTenant.Clear();
+        }
+    }
+
     [HttpPost("join-by-shared-link")]
     [Authorize]
     [EnableRateLimiting(HttpSecurityPolicy.SharedRegistrationRateLimitPolicy)]

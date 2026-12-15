@@ -14,6 +14,7 @@ internal static class SecurityArchitecturePublicSurfaceInventory
     private static string AccessPath(string path, string method) => (path, method) switch
     {
         ("/api/auth/login", "POST") => "PUBLIC_CREDENTIAL_EXCHANGE",
+        ("/api/auth/preview-shared-link", "POST") => "PUBLIC_SHARED_REGISTRATION_LINK_PREVIEW",
         ("/api/auth/register-by-shared-link", "POST") => "PUBLIC_SHARED_REGISTRATION_CREDENTIAL_EXCHANGE",
         ("/api/auth/register-by-invite", "POST") or ("/api/invites/accept", "POST") => "PUBLIC_INVITE_CREDENTIAL_EXCHANGE",
         ("/api/invites/validate", "GET" or "POST") => "PUBLIC_INVITE_TOKEN_VALIDATION",
@@ -39,6 +40,7 @@ internal static class SecurityArchitecturePublicSurfaceInventory
     private static string Authority(string path, string method) => (path, method) switch
     {
         ("/api/auth/login", "POST") => "AUTH_SERVICE_PASSWORD_AND_ACCOUNT_STATE",
+        ("/api/auth/preview-shared-link", "POST") => "AUTH_SERVICE_CURRENT_HASHED_SHARED_LINK_SCOPE_AND_EXPIRY",
         ("/api/auth/register-by-shared-link", "POST") => "AUTH_SERVICE_CURRENT_HASHED_SHARED_LINK_SCOPE_CAPACITY_AND_NEW_ACCOUNT",
         ("/api/auth/register-by-invite", "POST") or ("/api/invites/accept", "POST") or
         ("/api/invites/validate", "GET" or "POST") => "AUTH_SERVICE_CURRENT_HASHED_INVITE_SCOPE_AND_EXPIRY",
@@ -57,7 +59,7 @@ internal static class SecurityArchitecturePublicSurfaceInventory
     private static string Source(string path) => path switch
     {
         "/api/auth/login" or "/api/auth/register-by-invite" or "/api/auth/status" => "src/Coglatas.Web/Controllers/AuthController.cs",
-        "/api/auth/register-by-shared-link" => "src/Coglatas.Web/Controllers/SharedRegistrationController.cs",
+        "/api/auth/register-by-shared-link" or "/api/auth/preview-shared-link" => "src/Coglatas.Web/Controllers/SharedRegistrationController.cs",
         "/api/invites/accept" or "/api/invites/validate" => "src/Coglatas.Web/Controllers/InvitesController.cs",
         "/api/security/csrf-token" => "src/Coglatas.Web/Controllers/SecurityController.cs",
         "/api/v1/public/events/{code}/presentations" or "/api/v1/public/surveys/{code}" or

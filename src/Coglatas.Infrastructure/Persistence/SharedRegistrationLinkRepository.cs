@@ -49,6 +49,24 @@ public sealed class SharedRegistrationLinkRepository(AppDbContext db, IUnitOfWor
         }
     }
 
+    public Task<SharedRegistrationPreview?> FindPreviewAsync(string tokenHash, CancellationToken cancellationToken)
+    {
+        if (db.ActiveTenantId is not { } tenantId || tenantId == Guid.Empty)
+            return Task.FromResult<SharedRegistrationPreview?>(null);
+
+        var now = clock.UtcNow;
+        return (from link in db.SharedRegistrationLinks.AsNoTracking()
+                join workspace in db.Workspaces.AsNoTracking()
+                    on new { link.TenantId, Id = link.WorkspaceId } equals new { workspace.TenantId, workspace.Id }
+                join tenant in db.Tenants.AsNoTracking() on link.TenantId equals tenant.Id
+                where link.TenantId == tenantId && link.TokenHash == tokenHash &&
+                      link.RevokedAtUtc == null && link.IssuedAtUtc <= now && now < link.ExpiresAtUtc &&
+                      workspace.Status == WorkspaceStatus.Active && workspace.DeletedAt == null &&
+                      tenant.Status == TenantStatus.Active && tenant.DeletedAt == null
+                select new SharedRegistrationPreview(workspace.Id, workspace.Name, link.ExpiresAtUtc, link.EnableOwnSurveyAuthoring))
+            .SingleOrDefaultAsync(cancellationToken);
+    }
+
     public async Task<SharedRegistrationLink?> FindRegistrationLinkForUpdateAsync(string tokenHash,
         CancellationToken cancellationToken)
     {

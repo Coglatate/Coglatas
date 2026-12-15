@@ -14,8 +14,12 @@ public sealed class SharedRegistrationRequest(string token, string displayName, 
     public string Password { get; } = password;
 }
 
+public sealed record SharedRegistrationPreview(Guid WorkspaceId, string WorkspaceName, DateTimeOffset ExpiresAtUtc,
+    bool EnableOwnSurveyAuthoring);
+
 public interface ISharedRegistrationService
 {
+    Task<SharedRegistrationPreview?> PreviewSharedLinkAsync(string token, CancellationToken cancellationToken = default);
     Task<Result<Guid>> JoinBySharedLinkAsync(string token, CancellationToken cancellationToken = default);
     Task<Result<LoginResponse>> RegisterBySharedLinkAsync(SharedRegistrationRequest request,
         CancellationToken cancellationToken = default);
@@ -33,6 +37,7 @@ public interface ISharedRegistrationLinkRepository
     Task<Result<T>> ExecuteAsync<T>(Func<CancellationToken, Task<Result<T>>> operation, CancellationToken cancellationToken);
     Task<IReadOnlyList<SharedRegistrationLinkMetadata>> ListMetadataAsync(Guid tenantId, Guid workspaceId,
         int skip, int take, CancellationToken cancellationToken);
+    Task<SharedRegistrationPreview?> FindPreviewAsync(string tokenHash, CancellationToken cancellationToken);
     Task<SharedRegistrationLink?> FindRegistrationLinkForUpdateAsync(string tokenHash, CancellationToken cancellationToken);
     Task<SharedRegistrationLink?> FindManagedLinkForUpdateAsync(Guid tenantId, Guid workspaceId, Guid linkId,
         CancellationToken cancellationToken);

@@ -140,16 +140,26 @@ export class SharedRegistrationLinksComponent implements OnDestroy {
     this.load(1);
   }
 
-  copy(): void {
+  async copy(input: HTMLInputElement): Promise<void> {
     const url = this.shareUrl();
-    if (!url || this.status() !== 'issued' || !this.scopeReady() || !navigator.clipboard) return;
-    const current = this.auth.captureCurrentRequestGuard();
+    if (!url || this.status() !== 'issued' || !this.scopeReady()) return;
+    const guard = this.auth.captureCurrentRequestGuard();
     const generation = this.generation;
-    void navigator.clipboard.writeText(url).then(() => {
-      if (current() && generation === this.generation && this.shareUrl() === url) this.copied.set(true);
-    }, () => {
-      if (current() && generation === this.generation) this.copied.set(false);
-    });
+    const isCurrent = () => guard() && generation === this.generation && this.shareUrl() === url;
+    this.copied.set(false);
+    if (navigator.clipboard) {
+      try {
+        await navigator.clipboard.writeText(url);
+        if (isCurrent()) this.copied.set(true);
+        return;
+      } catch {
+        // Clipboard permissions vary. Leave the URL selected for manual copying.
+      }
+    }
+    if (isCurrent()) {
+      input.focus();
+      input.select();
+    }
   }
 
   isOpen(row: SharedRegistrationLinkRow): boolean {

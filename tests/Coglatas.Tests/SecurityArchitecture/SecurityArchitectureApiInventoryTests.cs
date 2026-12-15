@@ -113,7 +113,8 @@ public sealed class SecurityArchitectureApiInventoryTests
                 ("/api/invites/validate", "GET"),
                 ("/api/invites/validate", "POST"),
                 ("/api/invites/accept", "POST"),
-                ("/api/auth/register-by-shared-link", "POST")
+                ("/api/auth/register-by-shared-link", "POST"),
+                ("/api/auth/preview-shared-link", "POST")
             })
             {
                 var invite = Assert.Single(endpoints, row =>
@@ -124,6 +125,9 @@ public sealed class SecurityArchitectureApiInventoryTests
                 Assert.False(invite.GetProperty("authenticatedUserRequired").GetBoolean());
                 Assert.Equal(JsonValueKind.Null, invite.GetProperty("effectivePolicy").ValueKind);
             }
+            var join = Assert.Single(endpoints, row => row.GetProperty("normalizedPath").GetString() ==
+                "/api/auth/join-by-shared-link" && row.GetProperty("method").GetString() == "POST");
+            Assert.True(join.GetProperty("authenticatedUserRequired").GetBoolean());
             var logout = Assert.Single(endpoints, row => row.GetProperty("normalizedPath").GetString() == "/api/auth/logout" &&
                 row.GetProperty("method").GetString() == "POST");
             Assert.True(logout.GetProperty("authenticatedUserRequired").GetBoolean());

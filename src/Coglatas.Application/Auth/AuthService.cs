@@ -239,6 +239,15 @@ public sealed class AuthService(
         }, cancellationToken);
     }
 
+    public Task<SharedRegistrationPreview?> PreviewSharedLinkAsync(string token,
+        CancellationToken cancellationToken = default)
+    {
+        var tokenHash = new SharedRegistrationCredentials(tokenHasher).HashForLookup(token);
+        return sharedRegistrationLinks is null || tokenHash is null
+            ? Task.FromResult<SharedRegistrationPreview?>(null)
+            : sharedRegistrationLinks.FindPreviewAsync(tokenHash, cancellationToken);
+    }
+
     public async Task<Result<Guid>> JoinBySharedLinkAsync(string token, CancellationToken cancellationToken = default)
     {
         const string denied = "Registration link or account is unavailable.";

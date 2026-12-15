@@ -12,6 +12,13 @@ import { takeSharedRegistrationEntry } from './shared-registration-entry';
 
 type RegistrationState = 'checking' | 'ready' | 'submitting' | 'denied' | 'signedIn' | 'created' | 'uncertain' | 'signingIn' | 'joining';
 
+interface SharedRegistrationPreview {
+  readonly workspaceId: string;
+  readonly workspaceName: string;
+  readonly expiresAtUtc: string;
+  readonly enableOwnSurveyAuthoring: boolean;
+}
+
 @Component({
   selector: 'app-shared-registration-page',
   standalone: true,
@@ -31,6 +38,7 @@ export class SharedRegistrationPageComponent implements OnDestroy {
   private alive = true;
 
   readonly state = signal<RegistrationState>(this.token ? 'checking' : 'denied');
+  readonly preview = signal<SharedRegistrationPreview | null>(null);
   readonly displayName = signal('');
   readonly email = signal('');
   readonly password = signal('');
@@ -45,17 +53,33 @@ export class SharedRegistrationPageComponent implements OnDestroy {
     if (!this.token) return;
     this.auth.bootstrap().pipe(takeUntilDestroyed(this.destroyRef)).subscribe(snapshot => {
       this.state.set(snapshot.isAuthenticated ? 'signedIn' : 'ready');
+      this.loadPreview();
     });
+  }
+
+  private loadPreview(): void {
+    if (!this.token) return;
+    const context = new HttpContext().set(HTTP_CURRENT_REQUEST_GUARD, () => this.alive && !!this.token);
+    this.http.post<{ data: SharedRegistrationPreview }>('/api/auth/preview-shared-link',
+      { token: this.token, ...(this.entry?.tenantId ? { tenantId: this.entry.tenantId } : {}) }, { context })
+      .pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+        next: response => this.preview.set(response.data),
+        error: () => this.preview.set(null)
+      });
   }
 
   readonly joinLabels = computed(() => this.i18n.locale() === 'ja' ? {
     signedIn: 'ログイン中のアカウントでワークスペースに参加できます。',
     join: 'ワークスペースに参加',
+    automatic: '自動参加 · メンバー',
+    ownSurvey: '自分のアンケートを作成・公開できます。',
     password: 'パスワード',
     loginRejected: 'ログインできませんでした。メールアドレスとパスワードをご確認ください。'
   } : {
     signedIn: 'Join the workspace with your current account.',
     join: 'Join workspace',
+    automatic: 'Automatic entry · Member',
+    ownSurvey: 'Members can create and publish their own surveys.',
     password: 'Password',
     loginRejected: 'Sign-in failed. Check your email and password.'
   });
@@ -137,7 +161,12 @@ export class SharedRegistrationPageComponent implements OnDestroy {
           if (session) {
             // Only the fresh cookie-backed session may enter the authenticated shell.
             this.state.set('created');
-            void this.router.navigateByUrl('/workspaces', { replaceUrl: true });
+            const workspaceId = this.preview()?.workspaceId;
+            if (workspaceId && session.currentUser?.workspaces.some(workspace => workspace.id === workspaceId)) {
+              void this.router.navigate(['/workspaces', workspaceId, 'survey-forms'], { replaceUrl: true });
+            } else {
+              void this.router.navigateByUrl('/workspaces', { replaceUrl: true });
+            }
           } else {
             this.state.set('uncertain');
           }
