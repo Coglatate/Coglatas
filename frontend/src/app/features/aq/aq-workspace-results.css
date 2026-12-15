@@ -44,15 +44,26 @@
   gap: var(--coglatas-space-4);
 }
 
-.trend {
+.trend,
+.charts > app-aq-question-summary-card {
   padding: var(--coglatas-space-4);
   border: 1px solid var(--coglatas-color-border-default);
   border-radius: var(--coglatas-radius-lg);
   background: var(--coglatas-color-bg-surface-subtle);
 }
 
+.charts > app-aq-question-summary-card { padding: var(--coglatas-space-3); }
+
 .trend h4 { margin-block-start: 0; }
-.trend meter { accent-color: var(--coglatas-color-action-primary); }
+@media (forced-colors: none) {
+  .trend meter::-webkit-meter-bar {
+    background: var(--coglatas-color-border-default);
+    border: 0;
+  }
+
+  .trend meter::-webkit-meter-optimum-value { background: var(--coglatas-color-action-primary); }
+  .trend meter::-moz-meter-bar { background: var(--coglatas-color-action-primary); }
+}
 
 @container aq-results (min-width: 76rem) {
   .analytics-overview:has(.trend):has(app-aq-question-summary-card) {

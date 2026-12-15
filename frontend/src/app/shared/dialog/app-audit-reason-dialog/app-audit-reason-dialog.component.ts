@@ -74,7 +74,7 @@ import { FormsModule } from '@angular/forms';
         resize: vertical;
         background: var(--coglatas-color-bg-control);
         color: inherit;
-        border: 1px solid var(--coglatas-color-border-strong);
+        border: 1px solid var(--coglatas-color-text-muted);
         border-radius: 6px;
         padding: 0.625rem;
         font: inherit;
@@ -99,7 +99,7 @@ import { FormsModule } from '@angular/forms';
       }
 
       .dialog__secondary {
-        border: 1px solid var(--coglatas-color-border-strong);
+        border: 1px solid var(--coglatas-color-text-muted);
         background: var(--coglatas-color-bg-elevated);
         color: var(--coglatas-color-text-primary);
       }

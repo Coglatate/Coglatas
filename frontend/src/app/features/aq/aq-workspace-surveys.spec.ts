@@ -61,7 +61,7 @@ describe('AQ workspace survey forms', () => {
     pending.next(access);
     fixture.detectChanges();
     expect(root.querySelector('form fieldset')).toBeNull();
-    expect(root.querySelector('a[href$="/survey-forms/new"]')).not.toBeNull();
+    expect(root.querySelector('a.coglatas-button--primary[href$="/survey-forms/new"]')).not.toBeNull();
     expect(command).not.toHaveBeenCalled();
   });
 
@@ -553,6 +553,9 @@ describe('AQ workspace survey forms', () => {
     const filters = input.form!;
     const state = filters.querySelector('select')!;
     const button = (label: string) => [...root.querySelectorAll('button')].find(item => item.textContent?.trim() === label)!;
+    expect(filters.querySelector('button[type=submit]')?.classList.contains('coglatas-button--secondary')).toBe(true);
+    expect(root.querySelector('.aq-catalogue-row .coglatas-button--secondary')?.getAttribute('aria-label'))
+      .toContain('Unfiltered survey');
     input.value = '  replies  ';
     input.dispatchEvent(new Event('input'));
     state.value = 'published';

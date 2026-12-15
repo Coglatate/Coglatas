@@ -154,6 +154,28 @@ const copy = {
     .aq-catalogue-create { max-inline-size: 52rem; }
     .aq-page .aq-catalogue-filters { display: flex; flex-wrap: wrap; align-items: end; }
     .aq-catalogue-filters label { flex: 0 1 16rem; }
+    .aq-catalogue-filters {
+      padding: var(--coglatas-space-3);
+      border-block: 1px solid var(--coglatas-color-border-default);
+      background: var(--coglatas-color-bg-surface-subtle);
+      margin-block-start: var(--coglatas-space-4);
+    }
+    .aq-catalogue-filters :is(input, select, .coglatas-button--secondary),
+    .aq-catalogue-actions .coglatas-button--secondary {
+      border-color: var(--coglatas-color-text-muted);
+    }
+    .aq-catalogue-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: start;
+      gap: var(--coglatas-space-3);
+    }
+    .aq-catalogue-details { flex: 1 1 20rem; min-inline-size: 0; }
+    .aq-catalogue-details p { margin: 0; color: var(--coglatas-color-text-secondary); }
+    .aq-catalogue-actions { min-inline-size: 0; }
+    .aq-catalogue-actions:has(.aq-metadata-form, app-aq-form-history button[aria-expanded="true"]) {
+      flex: 1 0 100%;
+    }
     .aq-page .aq-metadata-actions button:not(.aq-primary) {
       border: 1px solid var(--coglatas-color-border-strong);
       background: var(--coglatas-color-bg-control);
@@ -255,7 +277,7 @@ const copy = {
           (closed)="closeEditor()" (published)="publicationCompleted($event)" />
       } @else {
         @if ((view === 'catalogue' && page()) || (createAllowed() && useDedicatedCreation())) {
-          <a [routerLink]="[...catalogueLink(), 'new']">{{ labels().newHeading }}</a>
+          <a class="coglatas-button coglatas-button--primary" [routerLink]="[...catalogueLink(), 'new']">{{ labels().newHeading }}</a>
         }
         @if ((page() || createAllowed()) && !useDedicatedCreation()) {
         <form class="aq-catalogue-create" (submit)="create($event)">
@@ -362,7 +384,7 @@ const copy = {
               </section>
             }
           }
-          <button type="submit">{{ labels().create }}</button>
+          <button class="coglatas-button coglatas-button--primary" type="submit">{{ labels().create }}</button>
           </fieldset>
         </form>
         }
@@ -378,27 +400,31 @@ const copy = {
               <option value="published">{{ labels().publishedState }}</option>
             </select>
           </label>
-          <button type="submit" [disabled]="busy()">{{ labels().apply }}</button>
+          <button class="coglatas-button coglatas-button--secondary" type="submit" [disabled]="busy()">{{ labels().apply }}</button>
           @if (catalogueFiltered()) {
-            <button type="button" [disabled]="busy()" (click)="clearCatalogueFilters()">{{ labels().clear }}</button>
+            <button class="coglatas-button coglatas-button--quiet" type="button" [disabled]="busy()" (click)="clearCatalogueFilters()">{{ labels().clear }}</button>
           }
         </form>
         <ul class="aq-list">
           @for (form of available.items; track form.id) {
-            <li class="aq-actions">
-              <span>{{ form.title }}</span>
-              <button type="button" [disabled]="busy()" [attr.aria-label]="labels().edit + ' · ' + form.title"
-                (click)="openEditor(form)">{{ labels().edit }}</button>
-              <ng-container [ngTemplateOutlet]="metadataEditor" [ngTemplateOutletContext]="{ $implicit: form }" />
-              @if (form.canReadHistory) {
-                <app-aq-form-history [formId]="form.id" [title]="form.title" />
-              }
-              @if (form.description) { <p>{{ form.description }}</p> }
+            <li class="aq-catalogue-row">
+              <div class="aq-catalogue-details">
+                <strong>{{ form.title }}</strong>
+                @if (form.description) { <p>{{ form.description }}</p> }
+              </div>
+              <div class="aq-actions aq-catalogue-actions">
+                <button class="coglatas-button coglatas-button--secondary" type="button" [disabled]="busy()"
+                  [attr.aria-label]="labels().edit + ' · ' + form.title" (click)="openEditor(form)">{{ labels().edit }}</button>
+                <ng-container [ngTemplateOutlet]="metadataEditor" [ngTemplateOutletContext]="{ $implicit: form }" />
+                @if (form.canReadHistory) {
+                  <app-aq-form-history [formId]="form.id" [title]="form.title" />
+                }
+              </div>
             </li>
           } @empty { <li>{{ catalogueFiltered() ? labels().noMatches : labels().empty }}</li> }
         </ul>
         @if (available.nextCursor) {
-          <button type="button" [disabled]="busy()" (click)="loadMore(available.nextCursor)">{{ labels().more }}</button>
+          <button class="coglatas-button coglatas-button--secondary" type="button" [disabled]="busy()" (click)="loadMore(available.nextCursor)">{{ labels().more }}</button>
         }
         }
       }
@@ -452,7 +478,7 @@ const copy = {
       </form>
     } @else if (form.versionNo === 1 || form.canEditPublishedMetadata === true) {
       @let label = form.versionNo === 1 ? labels().editDetails : labels().editPublishedDetails;
-      <button #metadataEditButton type="button" [disabled]="busy()" [attr.aria-label]="label + ' · ' + form.title"
+      <button #metadataEditButton class="coglatas-button coglatas-button--quiet" type="button" [disabled]="busy()" [attr.aria-label]="label + ' · ' + form.title"
         (click)="beginMetadata(form)">{{ label }}</button>
     }
     </ng-template>

@@ -93,7 +93,7 @@ import {
       }
 
       .dialog__secondary {
-        border: 1px solid var(--coglatas-color-border-strong);
+        border: 1px solid var(--coglatas-color-text-muted);
         background: var(--coglatas-color-bg-elevated);
         color: var(--coglatas-color-text-primary);
       }
