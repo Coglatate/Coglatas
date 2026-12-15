@@ -65,6 +65,15 @@
     }
     @case ('ready') {
       @if (!canManage()) { <p>{{ copy.readOnly }}</p> }
+      @if (scope !== 'personal' && workspace && canManage()) {
+        <button type="button" class="coglatas-button coglatas-button--secondary"
+                [attr.aria-expanded]="settingsOpen()" (click)="settingsOpen.set(!settingsOpen())">
+          {{ copy.defaultSettings }}
+        </button>
+        @if (settingsOpen()) {
+          <app-aq-default-template-settings [workspaceId]="workspace" [scope]="scope" />
+        }
+      }
       @if (retirement(); as template) {
         <section class="panel review retirement" aria-labelledby="retire-template-title">
           <h2 id="retire-template-title" #reviewHeading tabindex="-1">{{ copy.retire }} · {{ template.title }}</h2>

@@ -115,7 +115,8 @@ public sealed record AqEventFormCatalogue(IReadOnlyList<AqFormSummary> Items, st
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AqFormSummary? SelectedForm = null);
 public sealed record AqFormCopySource(Guid FormId, Guid VersionId);
 public sealed record AqCreateFormRequest(AqFormOwnerRequest? Owner, string Purpose, string Title, string? Description,
-    AqFormCopySource? CopyFrom = null, string? StandardTemplateVersion = null, AqTemplateUseRequest? Template = null);
+    AqFormCopySource? CopyFrom = null, string? StandardTemplateVersion = null, AqTemplateUseRequest? Template = null,
+    bool SkipDefaultTemplate = false, Guid? CreationIntentId = null);
 public sealed record AqUpdateWorkspaceSurveyMetadataRequest(
     string ExpectedTitle, string? ExpectedDescription, string Title, string? Description, long? ExpectedVersionNo = null,
     AqWorkspaceConfirmationMessageChange? Confirmation = null,
@@ -131,7 +132,10 @@ public sealed record AqFormCreated(Guid Id, string State, long VersionNo);
 public sealed record AqWorkspaceSurveyAccess(bool CanOpenCatalogue,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CanManageWorkspaceTemplates = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CanManageTenantTemplates = false,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool OnlyOwnAuthoring = false);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool OnlyOwnAuthoring = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DefaultTemplateMode = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? DefaultTemplateAvailable = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CanSkipDefaultTemplate = false);
 public sealed record AqWorkspaceCataloguePublication(Guid FormId, bool HasActivePublicCode, WorkspaceSurveyReceptionState Reception);
 public sealed record AqProjectEventCreationAccess(bool CanCreateEvent);
 public sealed record AqFormSummary(Guid Id, string Title, string Purpose, string State, long VersionNo,

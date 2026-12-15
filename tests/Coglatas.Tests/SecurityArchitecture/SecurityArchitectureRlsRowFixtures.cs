@@ -104,8 +104,10 @@ internal static partial class SecurityArchitectureRlsRowFixtures
                 WHERE table_schema = 'public' AND table_name = 'form_versions'
                   AND column_name = 'WorkspaceLocalizedContentSnapshotJson')
             """);
+        var hasDefaultTemplatePolicies = await PostgreSqlMigrationTestDatabase.ScalarAsync<bool>(database,
+            "SELECT to_regclass('public.survey_default_template_policies') IS NOT NULL");
         var survey = historicalForms ? null : CreateSurveySourceRows(byTable, tenant, hasQuestionDrafts,
-            hasArtifactReservations, hasStoredGrants);
+            hasArtifactReservations, hasStoredGrants, hasDefaultTemplatePolicies);
         if (survey is not null)
         {
             foreach (var row in survey.Rows)

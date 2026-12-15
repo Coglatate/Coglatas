@@ -18,7 +18,91 @@ function observe(page, method, path) {
     new URL(response.url()).pathname === path);
 }
 
-async function createOwnSurvey(page, workspaceId) {
+async function fixtureHeaders(api) {
+  const csrf = await api.get('/api/security/csrf-token');
+  requireStatus(csrf, 200, 'default-template fixture CSRF');
+  const credential = await readJson(csrf, 'default-template fixture CSRF');
+  return { [requiredString(credential, 'headerName', 'default-template fixture CSRF')]:
+    requiredString(credential, 'token', 'default-template fixture CSRF') };
+}
+
+async function grantTemplateManager(api, workspaceId) {
+  const headers = await fixtureHeaders(api);
+  const current = await api.get('/api/auth/me');
+  requireStatus(current, 200, 'default-template fixture manager');
+  const subjectUserId = requiredString(await readJson(current, 'default-template fixture manager'),
+    'userId', 'default-template fixture manager');
+  for (const capabilityKey of ['survey.manage', 'survey.questions.edit']) {
+    const grant = await api.post('/api/tenant/capability-grants', {
+      data: { subjectUserId, capabilityKey, scopeType: 1, scopeId: workspaceId }, headers
+    });
+    requireStatus(grant, 200, 'default-template fixture manager authority');
+  }
+}
+
+async function seedSharedLearnerTemplate(page, workspaceId, checkpoint) {
+  const api = page.request;
+  const forms = '/api/v1/core/forms';
+  const headers = await fixtureHeaders(api);
+  const owner = { scopeType: 'workspace', scopeId: workspaceId };
+  const suffix = randomUUID();
+  const title = 'Synthetic school template ' + suffix;
+  const question = 'School template question ' + suffix;
+  checkpoint('workspace-template-source-draft');
+  const source = await api.post(forms, { data: { owner, purpose: 'survey', title, skipDefaultTemplate: true }, headers });
+  requireStatus(source, 201, 'default-template source draft');
+  const sourceForm = (await readJson(source, 'default-template source draft')).data;
+  const formId = requiredString(sourceForm, 'id', 'default-template source draft');
+  checkpoint('workspace-template-source-publish');
+  const published = await api.post(forms + '/' + formId + '/versions', {
+    data: { expectedVersionNo: sourceForm.versionNo, action: 'publish',
+      fields: [{ fieldKey: 'school-source-question', label: question, type: 'text', required: true }] }, headers
+  });
+  requireStatus(published, 201, 'default-template source publication');
+  const formVersionId = requiredString((await readJson(published, 'default-template source publication')).data,
+    'id', 'default-template source publication');
+  checkpoint('workspace-template-library-publish');
+  const library = await api.post('/api/v1/core/survey-templates', {
+    data: { expectedRevision: 0, source: { formId, versionId: formVersionId }, title, owner }, headers
+  });
+  requireStatus(library, 201, 'default-template library publication');
+  const template = (await readJson(library, 'default-template library publication')).data;
+  return { question, id: requiredString(template, 'id', 'default-template publication'),
+    versionId: requiredString(template, 'versionId', 'default-template publication') };
+}
+
+async function configureSharedLearnerDefault(page, workspaceId, mode, template, checkpoint) {
+  const policy = '/api/v1/core/forms/survey-template-defaults/workspace/' + workspaceId;
+  checkpoint('workspace-default-template-open');
+  await page.goto('/app/workspaces/' + workspaceId + '/survey-templates', { waitUntil: 'domcontentloaded' });
+  const workspaceLibrary = page.getByRole('button', { name: 'Workspace', exact: true });
+  await workspaceLibrary.click();
+  await expect(workspaceLibrary).toHaveAttribute('aria-pressed', 'true');
+  checkpoint('workspace-default-template-read');
+  const [loaded] = await Promise.all([observe(page, 'GET', policy),
+    page.getByRole('button', { name: 'Default survey template settings', exact: true }).click()]);
+  requireStatus(loaded, 200, 'workspace default-template settings read');
+  const settings = page.getByRole('region', { name: 'Default survey template', exact: true });
+  checkpoint('workspace-default-template-mode');
+  await settings.getByLabel('Application mode').selectOption({ label: mode });
+  if (template) {
+    checkpoint('workspace-default-template-select');
+    await settings.getByLabel('Library template').selectOption(template.id);
+    checkpoint('workspace-default-template-version');
+    await settings.getByLabel('Published template version').selectOption(template.versionId);
+  }
+  checkpoint('workspace-default-template-save');
+  const save = settings.getByRole('button', { name: 'Save default template', exact: true });
+  await expect(save).toBeEnabled();
+  const [saved] = await Promise.all([observe(page, 'PUT', policy), save.click()]);
+  requireStatus(saved, 200, 'workspace default-template settings');
+  const settingsReceipt = (await readJson(saved, 'workspace default-template settings')).data;
+  if (settingsReceipt.mode !== mode.toLowerCase() ||
+      (template && (settingsReceipt.templateId !== template.id || settingsReceipt.templateVersionId !== template.versionId)))
+    throw new Error('Default-template settings did not persist the selected policy.');
+}
+
+async function createOwnSurvey(page, workspaceId, template) {
   const catalogue = '/app/workspaces/' + workspaceId + '/survey-forms';
   const forms = '/api/v1/core/forms';
   const title = 'Synthetic own survey ' + randomUUID();
@@ -34,8 +118,15 @@ async function createOwnSurvey(page, workspaceId) {
 
   const form = forms + '/' + id;
   const editor = page.locator('app-aq-workspace-draft-editor');
-  await editor.getByRole('button', { name: 'Add text question', exact: true }).click();
-  await editor.getByRole('textbox', { name: 'Question 1', exact: true }).fill(question);
+  const questionInput = editor.getByRole('textbox', { name: 'Question 1', exact: true });
+  await expect(questionInput).toHaveValue(template.question);
+  const seededDraft = await page.request.get(form + '/question-draft');
+  requireStatus(seededDraft, 200, 'own question draft template materialization');
+  const seeded = (await readJson(seededDraft, 'own question draft template materialization')).data.questions;
+  if (seeded.length !== 1 || seeded[0].field.label !== template.question ||
+      seeded[0].field.fieldKey === 'school-source-question' || seeded[0].field.required !== true)
+    throw new Error('Expected an independent initialized template draft.');
+  await questionInput.fill(question);
   await expect.poll(async () => {
     const draft = await page.request.get(form + '/question-draft');
     requireStatus(draft, 200, 'own question draft read');
@@ -86,6 +177,8 @@ async function answerOwnSurvey(browser, options, survey) {
 // Never persist storage state, traces, screenshots, token-bearing URLs or credentials.
 export async function verifySharedRegistrationBrowser({ api, workspaceId, baseURL, inviteePassword, onPhase = () => {} }) {
   const cases = [];
+  onPhase(null, 'workspace-template-manager-grants');
+  await grantTemplateManager(api, workspaceId);
   const storageState = await api.storageState();
   const path = '/api/workspaces/' + encodeURIComponent(workspaceId) + '/registration-links';
   const registerPath = '/api/auth/register-by-shared-link';
@@ -96,12 +189,19 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
     const browser = await profile.engine.launch();
     let phase = 'manager';
     onPhase(profile.name, phase);
+    const checkpoint = next => { phase = next; onPhase(profile.name, phase); };
     try {
       const options = { baseURL, viewport: profile.viewport, extraHTTPHeaders: { 'X-Tenant-Slug': 'default' } };
       const manager = await browser.newContext({ ...options, storageState });
       await manager.addInitScript(() => localStorage.setItem('coglatas.locale', 'en'));
       const page = await manager.newPage();
       page.setDefaultTimeout(30_000);
+      checkpoint('workspace-template-source-csrf');
+      const template = await seedSharedLearnerTemplate(page, workspaceId, checkpoint);
+      await configureSharedLearnerDefault(page, workspaceId,
+        profile.name === 'chromium-desktop' ? 'Default' : 'Required', template, checkpoint);
+      phase = 'manager';
+      onPhase(profile.name, phase);
       await page.goto('/app/workspaces/' + workspaceId + '/members', { waitUntil: 'domcontentloaded' });
       const open = page.getByTestId('shared-registration-open');
       await expect(open).toBeEnabled({ timeout: 30_000 });
@@ -114,10 +214,7 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
       const authoring = panel.getByRole('checkbox', { name: 'Allow new members to create and publish their own surveys' });
       await expect(authoring).not.toBeChecked();
       await authoring.check();
-      const issuance = page.waitForResponse(response => response.request().method() === 'POST' &&
-        new URL(response.url()).pathname === path);
-      await save.click();
-      const issued = await issuance;
+      const [issued] = await Promise.all([observe(page, 'POST', path), save.click()]);
       requireStatus(issued, 201, 'shared browser issuance');
       const data = (await readJson(issued, 'shared browser issuance')).data;
       if (data.link.enableOwnSurveyAuthoring !== true) throw new Error('Own survey policy was not persisted.');
@@ -139,6 +236,9 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
       } else if (['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname)) {
         throw new Error('Approved loopback issuance lacked QR material.');
       }
+      await panel.getByTestId('shared-registration-dismiss').click();
+      await expect(urlInput).toHaveCount(0);
+      await expect(panel.getByTestId('shared-registration-qr')).toHaveCount(0);
 
       phase = 'separate-browser-registrations';
       onPhase(profile.name, phase);
@@ -174,7 +274,7 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
             userIds.push(requiredString(user, 'userId', 'shared browser current session'));
             phase = 'workspace-survey-authoring';
             onPhase(profile.name, phase);
-            const survey = await createOwnSurvey(landing, workspaceId);
+            const survey = await createOwnSurvey(landing, workspaceId, template);
             for (const other of surveys) {
               requireStatus(await guest.request.get(other.form + '/workspace-publication'), 404, 'unowned publication');
               requireStatus(await guest.request.get(other.form + '/workspace-publication/response-catalogue'), 404, 'unowned responses');
@@ -207,7 +307,9 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
 
       phase = 'manager-settings';
       onPhase(profile.name, phase);
-      await panel.getByTestId('shared-registration-dismiss').click();
+      await page.goto('/app/workspaces/' + workspaceId + '/members', { waitUntil: 'domcontentloaded' });
+      await expect(open).toBeEnabled();
+      await open.click();
       await expect(urlInput).toHaveCount(0);
       await expect(panel.getByTestId('shared-registration-qr')).toHaveCount(0);
       const row = panel.getByTestId('shared-registration-row-' + linkId);
@@ -242,10 +344,11 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
           stored.enableOwnSurveyAuthoring !== false ||
           JSON.stringify(metadata).includes(token) || stored.share || stored.tokenHash)
         throw new Error('Persisted registration count or metadata privacy mismatch.');
+      await configureSharedLearnerDefault(page, workspaceId, 'Inherit', null, checkpoint);
       cases.push({ name: 'shared-' + profile.name + '-journey', distinctRegisteredUsers: 2,
         fullLinkDenied: true, settingsChanged: true, revokedLinkDenied: true,
         metadataPrivacyVerified: true, qrVerified: !!data.share, actionDisablementVerified: true,
-        ownSurveysPublishedAndAnswered: true, otherAuthorDenied: true });
+        ownSurveysPublishedAndAnswered: true, otherAuthorDenied: true, defaultTemplateProvisioned: true });
       await manager.close();
     } catch {
       throw new Error('Shared registration browser journey failed in ' + profile.name + ' at ' + phase + '.');
