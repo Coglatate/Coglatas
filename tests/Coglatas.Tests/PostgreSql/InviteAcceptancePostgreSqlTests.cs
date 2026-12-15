@@ -432,7 +432,11 @@ public sealed class InviteAcceptancePostgreSqlTests
         await PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(connectionString, async database =>
         {
             var graph = await SeedInviteAsync(database);
-            var other = await SeedInviteAsync(database);
+            var otherTenant = new Tenant
+            {
+                Name = "Unrelated Tenant", DisplayName = "Unrelated Tenant",
+                Slug = "unrelated-" + Guid.NewGuid().ToString("N"), Status = TenantStatus.Active
+            };
             var credential = new string('8', 64);
             var link = await SeedSharedLinkAsync(database, graph, credential, 1);
             Guid userId;
@@ -446,6 +450,7 @@ public sealed class InviteAcceptancePostgreSqlTests
                     UserId = account.Id, ExpiresAt = Now.AddHours(1), AccountGeneration = account.SessionGeneration
                 };
                 sessionId = session.Id;
+                seed.Tenants.Add(otherTenant);
                 seed.Sessions.Add(session);
                 await seed.SaveChangesAsync();
             }
@@ -457,7 +462,7 @@ public sealed class InviteAcceptancePostgreSqlTests
                 return await CreateService(scope.Context, scope.CurrentTenant, actor).JoinBySharedLinkAsync(credential);
             }
 
-            Assert.False((await JoinAsync(other.Tenant)).IsSuccess);
+            Assert.False((await JoinAsync(otherTenant)).IsSuccess);
             var results = await Task.WhenAll(JoinAsync(graph.Tenant), JoinAsync(graph.Tenant));
             Assert.All(results, result =>
             {
