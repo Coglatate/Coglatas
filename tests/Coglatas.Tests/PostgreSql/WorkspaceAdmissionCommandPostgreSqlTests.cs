@@ -109,8 +109,8 @@ public sealed class WorkspaceAdmissionCommandPostgreSqlTests
                 fixture.Commands(second).SubmitAsync(issued.Token, deadline.Token));
             var winner = Assert.Single(results.OfType<WorkspaceAdmissionSubmissionReceipt>());
             await using var db = fixture.Factory.CreateDbContext();
-            var link = await db.Set<WorkspaceAdmissionLink>().AsNoTracking().SingleAsync();
-            var request = await db.Set<WorkspaceAdmissionRequest>().AsNoTracking().SingleAsync();
+            var link = await db.Set<WorkspaceAdmissionLink>().AsNoTracking().SingleAsync(CancellationToken.None);
+            var request = await db.Set<WorkspaceAdmissionRequest>().AsNoTracking().SingleAsync(CancellationToken.None);
             Assert.Equal(1, link.SubmittedRequestCount);
             Assert.Equal(2L, link.VersionNo);
             Assert.Equal(winner.RequestId, request.Id);
