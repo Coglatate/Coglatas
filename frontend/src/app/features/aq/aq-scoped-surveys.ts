@@ -80,7 +80,7 @@ const copy = {
         {{ contextOwner()?.type === 'project' ? text.projectHeading : contextOwner()?.type === 'group' ? text.groupHeading : text.heading }}
       </h1>
       <dialog #lifecycleDialog class="aq-panel" aria-labelledby="aq-scoped-lifecycle-title" aria-describedby="aq-scoped-lifecycle-prompt"
-        (cancel)="pending() && $event.preventDefault()">
+        (cancel)="pending() ? $event.preventDefault() : undefined">
         @if (reviewedForm(); as selected) {
           @let restoring = selected.state === 'archived';
           @let action = restoring ? text.restore : text.archive;

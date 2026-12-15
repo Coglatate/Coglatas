@@ -172,7 +172,8 @@ public sealed class AqSurveyManagementController(AqSurveyManagementService servi
     [HttpGet("forms")]
     [ProducesResponseType<ApiSuccessEnvelope<AqEventFormCatalogue>>(StatusCodes.Status200OK, "application/json")]
     public async Task<IActionResult> Forms([FromQuery] Guid eventId, CancellationToken ct, string? cursor = null,
-        int pageSize = 25, string? state = null) => Respond(await service.ListFormsAsync(eventId, cursor, pageSize, ct, state));
+        int pageSize = 25, string? state = null, Guid? selectedFormId = null) =>
+        Respond(await service.ListFormsAsync(eventId, cursor, pageSize, ct, state, selectedFormId));
 
     [HttpPatch("events/{eventId:guid}/forms/{formId:guid}/lifecycle")]
     [ProducesResponseType<ApiSuccessEnvelope<bool>>(StatusCodes.Status200OK, "application/json")]

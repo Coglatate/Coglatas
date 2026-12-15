@@ -160,10 +160,44 @@ describe('AqManagement workspace navigation', () => {
     expect(command).not.toHaveBeenCalled();
   });
 
+  it('keeps a newly created Event Survey selected beyond the first catalogue page', async () => {
+    const created = { id: 'created-form', title: 'New Event survey', versionNo: 1 };
+    const firstPage = { items: [{ id: 'form', title: 'First page survey', versionNo: 1 }], nextCursor: 'next',
+      createOwners: [{ scopeType: 'project', scopeId: 'project' }] };
+    read.mockImplementation((path, params) => path === 'forms'
+      ? of(params?.['selectedFormId'] === created.id ? { ...firstPage, selectedForm: created } : firstPage)
+      : readDefault(path));
+    command.mockReturnValue(of({ id: created.id, versionNo: created.versionNo }));
+    eventScope.mockReturnValue(of({ id: 'event', projectId: 'project' }));
+    const harness = await RouterTestingHarness.create('/manage/event/evaluation-forms');
+    const root = harness.routeNativeElement!;
+    const create = root.querySelector<HTMLSelectElement>('[data-testid="aq-standard-template"]')!.closest('form')!;
+    const title = create.querySelector('input')!;
+    title.value = created.title;
+    title.dispatchEvent(new Event('input'));
+    create.requestSubmit();
+    harness.detectChanges();
+
+    expect(read).toHaveBeenCalledWith('forms', { eventId: 'event', selectedFormId: created.id });
+    const selection = root.querySelector<HTMLSelectElement>('[data-testid="aq-common-form"]')!;
+    expect(selection.value).toBe(created.id);
+    expect(Array.from(selection.options, option => option.value)).toEqual(['', 'form', created.id]);
+
+    read.mockImplementation(path => path === 'forms' ? of(firstPage) : readDefault(path));
+    root.querySelector<HTMLButtonElement>('[data-testid="aq-refresh-management"]')!.click();
+    harness.detectChanges();
+    expect(selection.value).toBe('');
+    expect(root.querySelector('[data-testid="aq-event-editor"]')).toBeNull();
+  });
+
   it('discovers a Project Survey archive and confirms restoration with its catalogue revision', async () => {
+    const restored = { id: 'archived', title: 'Research form', versionNo: 1, lifecycleRevision: 'restored-rev' };
     read.mockImplementation((path, params) => {
       if (path === 'forms' && params?.['state'] === 'archived') {
         return of({ items: [{ id: 'archived', title: 'Research form', lifecycleRevision: 'archived-rev' }] });
+      }
+      if (path === 'forms' && params?.['selectedFormId'] === restored.id) {
+        return of({ items: [{ id: 'form', title: 'First page survey' }], nextCursor: 'next', selectedForm: restored });
       }
       return readDefault(path);
     });
@@ -206,6 +240,9 @@ describe('AqManagement workspace navigation', () => {
     expect(command).toHaveBeenCalledWith('PATCH', 'events/event/forms/archived/lifecycle', {
       state: 'active', expectedRevision: 'archived-rev',
     });
+    expect(read).toHaveBeenCalledWith('forms', { eventId: 'event', selectedFormId: restored.id });
+    expect(harness.routeNativeElement!.querySelector<HTMLSelectElement>('[data-testid="aq-common-form"]')?.value)
+      .toBe(restored.id);
   });
 
   it('keeps a restore review open across unrelated catalogue updates and returns focus when its revision changes', async () => {

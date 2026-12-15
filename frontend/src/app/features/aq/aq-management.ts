@@ -263,7 +263,7 @@ interface CommonRolloutReview {
 }
 interface FormSummary { id: string; title: string; versionNo: number; description?: string; lifecycleRevision?: string }
 interface EventFormOwner { scopeType: 'project' | 'group'; scopeId: string }
-interface EventFormCatalogue extends Page<FormSummary> { createOwners?: EventFormOwner[] }
+interface EventFormCatalogue extends Page<FormSummary> { createOwners?: EventFormOwner[]; selectedForm?: FormSummary }
 interface QuestionVersion { id: string; versionNo: number; state: string }
 interface DraftQuestion { field: SurveyField; versionNo: number }
 
@@ -1105,9 +1105,18 @@ export class AqManagement {
   private readFormCatalogue(): Observable<Page<FormSummary>> {
     const generation = this.generation;
     const eventId = this.id;
-    const catalogue = this.api.read<EventFormCatalogue>('forms', { eventId });
-    return catalogue.pipe(tap<EventFormCatalogue>(page => {
+    const selectedFormId = this.formId();
+    const catalogue = this.api.read<EventFormCatalogue>('forms', { eventId, ...(selectedFormId ? { selectedFormId } : {}) });
+    return catalogue.pipe(map((page): EventFormCatalogue => {
+      const selected = page.selectedForm;
+      return selected && selected.id === selectedFormId && selectedFormId === this.formId() &&
+          !page.items.some(item => item.id === selected.id)
+        ? { ...page, items: [...page.items, selected] } : page;
+    }), tap<EventFormCatalogue>(page => {
       if (generation !== this.generation || eventId !== this.id) return;
+      if (selectedFormId && selectedFormId === this.formId() && !page.items.some(item => item.id === selectedFormId)) {
+        this.selectForm('');
+      }
       const owners = page.createOwners ?? [];
       this.formCreateOwners.set(owners);
       if (!owners.some(owner => owner.scopeType === this.formCreateScope())) {
