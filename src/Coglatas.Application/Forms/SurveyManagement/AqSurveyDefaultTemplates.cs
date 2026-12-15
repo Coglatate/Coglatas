@@ -172,8 +172,7 @@ public sealed partial class AqSurveyManagementService
         return access with
         {
             DefaultTemplateMode = Wire(resolved.Mode), DefaultTemplateAvailable = resolved.Available,
-            CanSkipDefaultTemplate = !access.OnlyOwnAuthoring && resolved.Available &&
-                resolved.Mode == SurveyDefaultTemplateMode.Default
+            CanSkipDefaultTemplate = !access.OnlyOwnAuthoring && resolved is { Available: true, Mode: SurveyDefaultTemplateMode.Default }
         };
     }
 

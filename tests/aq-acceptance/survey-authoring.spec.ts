@@ -133,19 +133,23 @@ async function readPublication(page: Page, formId: string, fields: unknown[], dr
   return id;
 }
 
-async function openEventReception(page: Page, eventId: string) {
+async function openEventReception(page: Page, eventId: string, checkpoint?: (name: string) => void) {
   await page.goto(`/app/aq/manage/${eventId}`);
+  checkpoint?.('event-draft-route-ready');
   await expect(page.getByTestId('aq-refresh-management')).toBeEnabled({ timeout: 25_000 });
   const eventFormTitle = page.getByRole('textbox', { name: '新しいフォーム名', exact: true });
   const setReception = page.getByRole('button', { name: '受付を設定', exact: true });
   await expect(eventFormTitle.or(setReception)).toBeVisible();
   if (await setReception.isVisible()) {
+    checkpoint?.('event-draft-reception-configure');
     await page.getByRole('textbox', { name: '受付開始', exact: true }).fill(new Date(Date.now() - 120_000).toISOString());
     await page.getByRole('textbox', { name: '受付終了', exact: true }).fill(new Date(Date.now() + 600_000).toISOString());
     await page.getByRole('textbox', { name: '公開プログラムの時間帯', exact: true }).fill('UTC');
     const configuring = observe(page, 'PATCH', `${core}/events/${eventId}/feedback-settings`);
     await setReception.click();
-    expect((await configuring).status()).toBe(200);
+    const configured = await configuring;
+    checkpoint?.('event-draft-reception-confirm');
+    expect(configured.status()).toBe(200);
   }
   return eventFormTitle;
 }
@@ -293,20 +297,24 @@ test('authors and publishes a generic survey and Event common survey through the
     page.getByRole('button', { name: '保存した設問を公開', exact: true }).click());
 
   checkpoint('event-draft');
-  const eventFormTitle = await openEventReception(page, eventId);
+  const eventFormTitle = await openEventReception(page, eventId, checkpoint);
+  checkpoint('event-draft-create-ready');
   await eventFormTitle.fill(eventTitle);
   const createEventForm = page.getByRole('button', { name: '共通フォームを追加', exact: true });
   await expect(createEventForm).toBeEnabled();
   await createEventForm.focus();
   await expect(createEventForm).toBeFocused();
+  checkpoint('event-draft-create-command');
   const eventCreate = observe(page, 'POST', formPath);
   await createEventForm.press('Enter');
   const eventCreated = await eventCreate;
+  checkpoint('event-draft-create-receipt');
   const eventForm = await readData<{ id: string }>(eventCreated, 201);
   expect(eventCreated.request().postDataJSON()).toEqual({
     owner: { scopeType: 'project', scopeId: projectId }, purpose: 'survey', title: eventTitle,
   });
   await expect(page.getByTestId('aq-common-form')).toHaveValue(eventForm.id);
+  checkpoint('event-draft-edit-questions');
   await page.getByRole('textbox', { name: '質問文', exact: true }).fill('Event draft question');
   await page.getByRole('button', { name: '設問を追加', exact: true }).click();
   const eventRow = page.locator('app-aq-common-question-row');
@@ -316,9 +324,12 @@ test('authors and publishes a generic survey and Event common survey through the
   await expect(saveEventDraft).toBeEnabled();
   await saveEventDraft.focus();
   await expect(saveEventDraft).toBeFocused();
+  checkpoint('event-draft-save-command');
   const eventSave = observe(page, 'PUT', eventDraftPath);
   await saveEventDraft.press('Enter');
-  const eventDraft = await readData<{ revision: number }>(await eventSave, 200);
+  const eventSaved = await eventSave;
+  checkpoint('event-draft-save-receipt');
+  const eventDraft = await readData<{ revision: number }>(eventSaved, 200);
   expect(eventDraft.revision).toBeGreaterThan(0);
 
   checkpoint('foreign-denials');

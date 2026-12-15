@@ -18,6 +18,9 @@ public sealed record WorkspaceAdmissionScope
     public Guid WorkspaceId { get; }
 }
 
+public readonly record struct WorkspaceAdmissionRevocation(WorkspaceAdmissionScope Scope, Guid ActorUserId,
+    long ExpectedVersionNo, DateTimeOffset OccurredAtUtc);
+
 public enum WorkspaceAdmissionRequestStatus
 {
     Pending,
@@ -103,18 +106,17 @@ public sealed class WorkspaceAdmissionLink
     }
 
     /// <summary>Revocation is terminal and does not modify existing memberships.</summary>
-    public void Revoke(WorkspaceAdmissionScope currentScope, Guid actorUserId,
-        long expectedVersionNo, DateTimeOffset utcNow)
+    public void Revoke(WorkspaceAdmissionRevocation revocation)
     {
-        if (Scope != currentScope || VersionNo != expectedVersionNo || RevokedAtUtc.HasValue ||
-            utcNow < ChangedAtUtc || actorUserId == Guid.Empty)
+        if (Scope != revocation.Scope || VersionNo != revocation.ExpectedVersionNo || RevokedAtUtc.HasValue ||
+            revocation.OccurredAtUtc < ChangedAtUtc || revocation.ActorUserId == Guid.Empty)
         {
             throw new InvalidOperationException("Admission link cannot be revoked.");
         }
 
-        RevokedByUserId = actorUserId;
-        RevokedAtUtc = utcNow.ToUniversalTime();
-        Advance(utcNow);
+        RevokedByUserId = revocation.ActorUserId;
+        RevokedAtUtc = revocation.OccurredAtUtc.ToUniversalTime();
+        Advance(revocation.OccurredAtUtc);
     }
 
     // Capacity is checked at submission, not at review: the last reserved

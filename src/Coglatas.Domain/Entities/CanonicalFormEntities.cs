@@ -24,7 +24,7 @@ public sealed class FormDefinition : SoftDeletableEntity, ITenantEntity
     public Guid? WorkspaceId { get; private set; }
     public Guid? GroupId { get; private init; }
     public Guid? ProjectId { get; private init; }
-    public Guid CreatedByUserId { get; private set; }
+    public Guid CreatedByUserId { get; private init; }
     public string Title { get; private set; } = string.Empty;
     public string? Description { get; private set; }
     public string? WorkspaceConfirmationMessage { get; private set; }
@@ -111,18 +111,18 @@ public sealed class FormDefinition : SoftDeletableEntity, ITenantEntity
         WorkspaceContentSettingsJson = contentSettingsJson;
     }
 
-    public void ChangeWorkspaceSurveySharing(Guid actor, long expectedRevision, bool shareWithTeachers, bool shareWithAdministrators)
+    public void ChangeWorkspaceSurveySharing(WorkspaceSurveySharingChange change)
     {
         if (WorkspaceId is null || GroupId is not null || ProjectId is not null ||
             Purpose != FormPurpose.Survey || IsDeleted || Status == FormStatus.Archived ||
-            actor == Guid.Empty || CreatedByUserId != actor || WorkspaceSharingRevision != expectedRevision)
+            change.ActorId == Guid.Empty || CreatedByUserId != change.ActorId || WorkspaceSharingRevision != change.ExpectedRevision)
             throw new InvalidOperationException("Only the current Workspace Survey owner may change sharing.");
-        if (WorkspaceTeachersExcluded == !shareWithTeachers && WorkspaceAdministratorsExcluded == !shareWithAdministrators)
+        if (WorkspaceTeachersExcluded == !change.ShareWithTeachers && WorkspaceAdministratorsExcluded == !change.ShareWithAdministrators)
             return;
 
         WorkspaceSharingRevision = checked(WorkspaceSharingRevision + 1);
-        WorkspaceTeachersExcluded = !shareWithTeachers;
-        WorkspaceAdministratorsExcluded = !shareWithAdministrators;
+        WorkspaceTeachersExcluded = !change.ShareWithTeachers;
+        WorkspaceAdministratorsExcluded = !change.ShareWithAdministrators;
     }
 
     public void SetWorkspaceSurveyArchived(bool archive)

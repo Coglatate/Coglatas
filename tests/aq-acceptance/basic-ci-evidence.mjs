@@ -116,7 +116,10 @@ const suiteCheckpoints = Object.freeze({
 const crossTenantCheckpoints = Object.freeze([
   'authenticate', 'workspace-draft', 'workspace-first-save', 'workspace-second-save', 'workspace-reorder-save',
   'workspace-editor-reset', 'workspace-reopen', 'workspace-sections', 'workspace-publish',
-  'event-draft', 'foreign-denials', 'event-publish', 'campaign-target', 'campaign-create-command',
+  'event-draft', 'event-draft-route-ready', 'event-draft-reception-configure', 'event-draft-reception-confirm',
+  'event-draft-create-ready', 'event-draft-create-command', 'event-draft-create-receipt', 'event-draft-edit-questions',
+  'event-draft-save-command', 'event-draft-save-receipt', 'foreign-denials', 'event-publish', 'campaign-target',
+  'campaign-create-command',
   'campaign-create-receipt', 'campaign-wrong-parent', 'presentation-participants-open',
   'presentation-participants-save', 'presentation-participants-reopen', 'presentation-participants-remove',
   'presentation-participants-verify-removal', 'presentation-draft',
