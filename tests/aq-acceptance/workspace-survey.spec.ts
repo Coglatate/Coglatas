@@ -96,19 +96,25 @@ test('publishes and runs a Workspace Survey through the public response and CSV 
   const editorUrl = new URL(`/app/workspaces/${workspace.id}/survey-forms/${form.id}/edit`, page.url()).href;
   await expect(page).toHaveURL(editorUrl);
   await expect(page.getByRole('heading', { name: draftTitle, exact: true })).toBeVisible();
+  await expect(page.getByTestId('realtime-connection-state')).toHaveText('Realtime updates connected.');
   await page.getByRole('button', { name: '設定', exact: true }).click();
+  await expect(page).toHaveURL(editorUrl + '?view=settings');
   await page.getByRole('button', { name: `下書きの詳細を編集 · ${draftTitle}` }).click();
   const metadata = page.locator('form').filter({ has: page.getByRole('button', { name: '下書きの詳細を保存' }) });
   await metadata.getByRole('textbox', { name: 'アンケート名', exact: true }).fill(title);
   await metadata.getByRole('textbox', { name: '説明（任意）', exact: true }).fill(instructions);
   await metadata.getByRole('combobox', { name: 'コンテンツの既定言語', exact: true }).selectOption('en');
   await metadata.getByRole('textbox', { name: '回答者向けの日本語の説明（任意）', exact: true }).fill(japaneseInstructions);
-  const editingForm = responseFor(page, 'PATCH', formPath + '/metadata');
-  await metadata.getByRole('button', { name: '下書きの詳細を保存' }).click();
-  expect(await read(await editingForm, 200)).toMatchObject({
+  checkpoint('workspace-metadata-command');
+  const [editingForm] = await Promise.all([
+    responseFor(page, 'PATCH', formPath + '/metadata'),
+    metadata.getByRole('button', { name: '下書きの詳細を保存' }).click(),
+  ]);
+  expect(await read(editingForm, 200)).toMatchObject({
     id: form.id, title, description: instructions,
     contentSettings: { defaultLanguage: 'en', instructionsJa: japaneseInstructions },
   });
+  checkpoint('workspace-metadata-confirm');
   await expect(page.getByText('フォームの詳細を保存しました。', { exact: true })).toBeVisible();
 
   checkpoint('author-questions');
@@ -311,9 +317,11 @@ test('publishes and runs a Workspace Survey through the public response and CSV 
     await expect(guest.getByText('このアンケートの受付は停止中です。', { exact: true })).toBeVisible();
     await expect(guest.getByRole('button', { name: '送信', exact: true })).toHaveCount(0);
     checkpoint('archive-workspace-form');
+    await page.bringToFront();
     await page.goto('/app/aq/forms', { waitUntil: 'domcontentloaded' });
     await page.getByTestId('aq-forms-workspace').selectOption(workspace.id);
-    const lifecyclePath = `/api/v1/core/workspaces/${workspace.id}/survey-forms/${form.id}/lifecycle`;
+    const cataloguePath = `/api/v1/core/workspaces/${workspace.id}/survey-forms`;
+    const lifecyclePath = `${cataloguePath}/${form.id}/lifecycle`;
     await page.getByRole('button', { name: `フォームをアーカイブ · ${title}`, exact: true }).click();
     const confirmation = page.getByRole('dialog');
     const archiving = responseFor(page, 'PATCH', lifecyclePath);
@@ -325,7 +333,19 @@ test('publishes and runs a Workspace Survey through the public response and CSV 
 
     checkpoint('restore-workspace-form');
     await page.getByRole('combobox', { name: 'フォームの状態', exact: true }).selectOption('archived');
-    await page.getByRole('button', { name: '絞り込む', exact: true }).click();
+    const [archivedCatalogue] = await Promise.all([
+      page.waitForResponse(response => {
+        const url = new URL(response.url());
+        return response.request().method() === 'GET' &&
+          url.pathname === cataloguePath &&
+          url.searchParams.get('state') === 'archived';
+      }),
+      page.getByRole('button', { name: '絞り込む', exact: true }).click(),
+    ]);
+    const archivedForms = await read<{ items: { id: string }[] }>(archivedCatalogue, 200);
+    expect(archivedForms.items).toContainEqual(expect.objectContaining({ id: form.id }));
+    await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
+    checkpoint('workspace-archive-summary');
     await page.getByRole('button', { name: `フォームの履歴 · ${title}`, exact: true }).click();
     const history = page.locator('app-aq-form-history');
     await expect(history.getByText('フォームをアーカイブ', { exact: false })).toBeVisible();
@@ -335,10 +355,14 @@ test('publishes and runs a Workspace Survey through the public response and CSV 
     expect(new URL(archivedResponse.url()).searchParams.get('archivedHistory')).toBe('true');
     expect(await read(await archivedResponse, 200)).toMatchObject({ responses: 1, canExportAggregate: false });
     await expect(history.getByRole('status').filter({ hasText: '送信済みの回答 1 件' })).toBeVisible();
+    checkpoint('workspace-restore-command');
     await page.getByRole('button', { name: `フォームを復元 · ${title}`, exact: true }).click();
-    const restoring = responseFor(page, 'PATCH', lifecyclePath);
-    await confirmation.getByRole('button', { name: 'フォームを復元', exact: true }).click();
-    expect(await read(await restoring, 200)).toBe(true);
+    const [restoring] = await Promise.all([
+      responseFor(page, 'PATCH', lifecyclePath),
+      confirmation.getByRole('button', { name: 'フォームを復元', exact: true }).click(),
+    ]);
+    expect(await read(restoring, 200)).toBe(true);
+    checkpoint('workspace-restore-confirm');
     await expect(page.getByRole('heading', { name: title, exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: '絞り込みを解除', exact: true }).click();
     await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
