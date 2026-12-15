@@ -26,7 +26,8 @@ public sealed class WorkspaceAdmissionAuthorizationTests
             Assert.Equal(expectedLookup, fixture.Reader.LastRead);
         }
         Assert.Equal(3, fixture.Reader.Calls);
-        Assert.False(await fixture.Policy.CanPrepareAsync(fixture.WorkspaceId, WorkspaceAdmissionOperation.Submit));
+        Assert.False(await fixture.Policy.CanPrepareAsync(fixture.WorkspaceId, WorkspaceAdmissionOperation.Submit,
+            cancellation.Token));
     }
 
     [Theory]
