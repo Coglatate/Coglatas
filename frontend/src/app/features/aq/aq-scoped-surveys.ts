@@ -1,9 +1,10 @@
 import { DOCUMENT } from '@angular/common';
-import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+import { HttpClient } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, Injector, afterNextRender, computed, effect, inject, linkedSignal, signal, untracked, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { catchError, map, of, startWith, switchMap, type Observable } from 'rxjs';
+import { normalizeApiError } from '../../core/api/api-error.adapter';
 import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
@@ -447,7 +448,7 @@ function readResult<T>(key: string, request: Observable<T>): Observable<ReadResu
   return request.pipe(
     map(data => ({ key, state: 'ready', data }) as const),
     catchError((error: unknown) => of<ReadResult<T>>({
-      key, state: error instanceof HttpErrorResponse && [403, 404].includes(error.status) ? 'unavailable' : 'error',
+      key, state: [401, 403, 404].includes(normalizeApiError(error).httpStatus) ? 'unavailable' : 'error',
     })),
     startWith<ReadResult<T>>({ key, state: 'loading' }),
   );
