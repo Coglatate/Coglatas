@@ -91,7 +91,7 @@ public sealed class WorkspaceAdmissionLink
     public WorkspaceAdmissionRequest Submit(WorkspaceAdmissionScope currentScope, Guid requestId,
         Guid applicantUserId, long expectedVersionNo, DateTimeOffset utcNow)
     {
-        if (!IsCurrent(currentScope, expectedVersionNo, utcNow))
+        if (Scope != currentScope || VersionNo != expectedVersionNo || !IsCurrentAt(utcNow))
             throw new InvalidOperationException("Admission link is not current.");
         if (requestId == Guid.Empty || applicantUserId == Guid.Empty || SubmittedRequestCount >= RequestLimit)
             throw new InvalidOperationException("Admission request cannot be submitted.");
@@ -119,10 +119,8 @@ public sealed class WorkspaceAdmissionLink
 
     // Capacity is checked at submission, not at review: the last reserved
     // request may still be reviewed while the link is valid.
-    internal bool IsCurrent(WorkspaceAdmissionScope currentScope,
-        long expectedVersionNo, DateTimeOffset utcNow) =>
-        Scope == currentScope && VersionNo == expectedVersionNo && !RevokedAtUtc.HasValue &&
-        utcNow >= ChangedAtUtc && utcNow < ExpiresAtUtc;
+    internal bool IsCurrentAt(DateTimeOffset utcNow) =>
+        !RevokedAtUtc.HasValue && utcNow >= ChangedAtUtc && utcNow < ExpiresAtUtc;
 
     private void Advance(DateTimeOffset utcNow)
     {
@@ -175,7 +173,7 @@ public sealed class WorkspaceAdmissionRequest
             throw new InvalidOperationException("Admission request cannot be reviewed.");
         }
 
-        if (!currentLink.IsCurrent(currentScope, expectedLinkVersionNo, utcNow))
+        if (currentLink.VersionNo != expectedLinkVersionNo || !currentLink.IsCurrentAt(utcNow))
             throw new InvalidOperationException("Admission link is not current.");
         Status = approve ? WorkspaceAdmissionRequestStatus.Approved : WorkspaceAdmissionRequestStatus.Rejected;
         ReviewedByUserId = reviewerUserId;
