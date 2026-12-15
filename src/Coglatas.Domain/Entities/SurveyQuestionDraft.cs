@@ -99,8 +99,9 @@ public sealed class SurveyQuestionDraft : Entity, ITenantEntity
     private sealed record HeaderDraftEnvelope([property: JsonRequired] int HeaderDraftVersion,
         [property: JsonRequired] HeaderDraftQuestions Questions, [property: JsonRequired] SurveySection[] Sections);
     private sealed record HeaderDraftQuestions([property: JsonRequired] SurveyDraftQuestion[] Items,
-        [property: JsonRequired] SurveyDraftHeader Header, string? RulesJson, FormDesignPreset? PublicThemePreset,
+        [property: JsonRequired] StoredDraftHeader Header, string? RulesJson, FormDesignPreset? PublicThemePreset,
         FormDesignTheme? CustomTheme);
+    private sealed record StoredDraftHeader(Guid VersionId, FormDesignAsset? Asset);
     private sealed record BranchDraftEnvelope([property: JsonRequired] int BranchDraftVersion,
         [property: JsonRequired] BranchDraftQuestions Questions, [property: JsonRequired] SurveySection[] Sections);
     private sealed record BranchDraftQuestions([property: JsonRequired] SurveyDraftQuestion[] Items,
@@ -121,11 +122,11 @@ public sealed class SurveyQuestionDraft : Entity, ITenantEntity
         {
             var design = payload.Deserialize<HeaderDraftEnvelope>(ThemeDraftStorage);
             if (design is not { HeaderDraftVersion: 1, Sections: { } sections, Questions: { Items: { } questions,
-                Header: { Asset: not null } header } } || header.VersionId == Guid.Empty)
+                Header: { Asset: { } asset } header } } || header.VersionId == Guid.Empty)
                 throw new InvalidOperationException("The saved survey draft has an unsupported header.");
             var assets = design.Questions;
             return new DraftContent(questions, sections, assets.PublicThemePreset, assets.RulesJson,
-                assets.CustomTheme is { } theme ? ValidateCustomTheme(theme) : null, header);
+                assets.CustomTheme is { } theme ? ValidateCustomTheme(theme) : null, new SurveyDraftHeader(header.VersionId, asset));
         }
         if (payload.ValueKind == JsonValueKind.Object && payload.TryGetProperty(nameof(BranchDraftEnvelope.BranchDraftVersion), out _))
         {
@@ -326,7 +327,7 @@ public sealed class SurveyQuestionDraft : Entity, ITenantEntity
         if (content.Header is { } header)
         {
             QuestionsJson = JsonSerializer.Serialize(new HeaderDraftEnvelope(1,
-                new HeaderDraftQuestions(content.Questions, header, content.BranchRulesV1Json,
+                new HeaderDraftQuestions(content.Questions, new StoredDraftHeader(header.VersionId, header.Asset), content.BranchRulesV1Json,
                     content.PublicThemePreset, content.CustomTheme), content.Sections));
             return;
         }
