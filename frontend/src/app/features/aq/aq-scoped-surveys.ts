@@ -1,9 +1,10 @@
 import { DOCUMENT } from '@angular/common';
-import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+import { HttpClient } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, Injector, afterNextRender, computed, effect, inject, linkedSignal, signal, untracked, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { catchError, map, of, startWith, switchMap, type Observable } from 'rxjs';
+import { normalizeApiError } from '../../core/api/api-error.adapter';
 import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
@@ -28,6 +29,7 @@ interface FormRow {
 interface CataloguePage { items: FormRow[]; nextCursor?: string }
 type ReadResult<T> = { key: string; state: 'loading' | 'error' | 'unavailable' }
   | { key: string; state: 'ready'; data: T };
+type CatalogueResult = ReadResult<CataloguePage> | { key: string; state: 'refreshing'; data: CataloguePage };
 
 const pageSize = 25;
 const scopeIdPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
@@ -88,7 +90,8 @@ const copy = {
           <p id="aq-scoped-lifecycle-prompt">{{ restoring ? text.restorePrompt : text.archivePrompt }}</p>
           <div class="aq-actions">
             <button type="button" autofocus [disabled]="pending()" (click)="lifecycleDialog.close()">{{ text.cancel }}</button>
-            <button type="button" class="aq-primary" [disabled]="pending()" (click)="changeLifecycle()">{{ action }}</button>
+            <button type="button" class="aq-primary" [disabled]="pending() || !canConfirmLifecycle()"
+              (click)="changeLifecycle()">{{ action }}</button>
           </div>
         }
       </dialog>
@@ -151,14 +154,16 @@ const copy = {
             </select>
           </label>
           @let forms = catalogue();
-          @if (forms?.state === 'ready') {
+          @if (forms?.state === 'ready' || forms?.state === 'refreshing') {
             @if (!archive()) {
               <form class="aq-management-section" (submit)="create($event)" data-testid="aq-scoped-survey-create">
                 <label>{{ text.title }} <input required maxlength="200" [value]="title()" [disabled]="pending()"
                   (input)="title.set(inputValue($event))" /></label>
                 <label>{{ text.description }} <textarea maxlength="4000" [value]="description()" [disabled]="pending()"
                   (input)="description.set(inputValue($event))"></textarea></label>
-                <button type="submit" class="aq-primary" [disabled]="pending() || !title().trim()">{{ text.newForm }}</button>
+                <button type="submit" class="aq-primary" [disabled]="pending() || forms.state !== 'ready' || !title().trim()">
+                  {{ text.newForm }}
+                </button>
               </form>
               @if (createFailed()) { <p role="alert">{{ text.createError }}</p> }
             }
@@ -172,7 +177,7 @@ const copy = {
                     <div class="aq-actions">
                       @if (!archive()) {
                         <button type="button" [attr.aria-label]="text.edit + ' · ' + form.title"
-                          [disabled]="pending()" (click)="openEditor(form)">{{ text.edit }}</button>
+                          [disabled]="pending() || forms.state !== 'ready'" (click)="openEditor(form)">{{ text.edit }}</button>
                       }
                       @if (form.lifecycleRevision) {
                         @let action = archive() ? text.restore : text.archive;
@@ -180,7 +185,7 @@ const copy = {
                           [disabled]="pending()" (click)="reviewLifecycle(form)">{{ action }}</button>
                       }
                     </div>
-                    @if (form.canReadHistory) {
+                    @if (form.canReadHistory && forms.state === 'ready') {
                       <app-aq-form-history [formId]="form.id" [title]="form.title" />
                     }
                   </li>
@@ -188,8 +193,9 @@ const copy = {
               </ul>
             } @else { <p>{{ text.empty }}</p> }
             <div class="aq-actions">
-              <button type="button" [disabled]="!cursor() || pending()" (click)="goBack()">{{ text.previous }}</button>
-              <button type="button" [disabled]="!forms.data.nextCursor || pending()"
+              <button type="button" [disabled]="!cursor() || pending() || forms.state !== 'ready'"
+                (click)="goBack()">{{ text.previous }}</button>
+              <button type="button" [disabled]="!forms.data.nextCursor || pending() || forms.state !== 'ready'"
                 (click)="goForward(forms.data.nextCursor)">{{ text.next }}</button>
             </div>
           } @else if (forms?.state === 'error' || forms?.state === 'unavailable') {
@@ -268,7 +274,7 @@ export class AqScopedSurveys {
     if (!scope || !ownerId) return null;
     return {
       path: 'workspaces/' + aqSegment(scope.workspaceId) + '/scoped-survey-forms',
-      key: JSON.stringify([this.ownerKey(), this.cursor(), this.catalogueRevision()]),
+      key: JSON.stringify([this.ownerKey(), this.cursor()]),
       params: {
         ownerType: this.ownerType(), ownerId, state: this.archive() ? 'archived' : 'active',
         ...(this.cursor() ? { cursor: this.cursor()! } : {}),
@@ -287,9 +293,27 @@ export class AqScopedSurveys {
     return readResult(query.key, request);
   })));
   protected readonly ownerList = computed(() => matchingResult(this.ownersQuery()?.key, this.ownersResult()));
-  private readonly catalogueResult = toSignal(toObservable(this.catalogueQuery).pipe(switchMap(query =>
-    query ? readResult(query.key, this.api.read<CataloguePage>(query.path, query.params)) : of(null))));
-  protected readonly catalogue = computed(() => matchingResult(this.catalogueQuery()?.key, this.catalogueResult()));
+  private readonly catalogueRefreshes = toObservable(this.catalogueRevision);
+  private readonly catalogueResult = toSignal(toObservable(this.catalogueQuery).pipe(switchMap(query => {
+    if (!query) return of(null);
+    let previous: CatalogueResult | null = null;
+    return this.catalogueRefreshes.pipe(
+      switchMap(() => readResult(query.key, this.api.read<CataloguePage>(query.path, query.params))),
+      map(result => previous = result.state === 'loading' && (previous?.state === 'ready' || previous?.state === 'refreshing')
+          ? { key: result.key, state: 'refreshing', data: previous.data }
+          : result),
+    );
+  })));
+  protected readonly catalogue = computed(() => {
+    const result = this.catalogueResult();
+    return result && result.key === this.catalogueQuery()?.key ? result : null;
+  });
+  protected readonly canConfirmLifecycle = computed(() => {
+    const form = this.reviewedForm();
+    const catalogue = this.catalogue();
+    return Boolean(form && catalogue?.state === 'ready' && catalogue.data.items.some(row =>
+      row.id === form.id && row.lifecycleRevision === form.lifecycleRevision));
+  });
 
   constructor() {
     effect(onCleanup => {
@@ -300,8 +324,12 @@ export class AqScopedSurveys {
       }, () => this.catalogueRevision.update(this.increment))));
     });
     effect(() => {
-      this.ownerKey();
-      untracked(() => this.lifecycleDialog()?.nativeElement.close());
+      const state = this.catalogue()?.state;
+      if (state === 'unavailable') this.opened.set(null);
+      if (state !== 'unavailable' && this.reviewedForm() &&
+        (this.pending() || state === 'refreshing' || this.canConfirmLifecycle())) return;
+      this.lifecycleDialog()?.nativeElement.close();
+      this.reviewedForm.set(null);
     });
     this.realtime.durableEvents$.pipe(takeUntilDestroyed(this.destroy)).subscribe(event => {
       if (event.eventType === 'Forms.SurveyCatalogueInvalidated.v1' && event.aggregateType === 'Workspace' &&
@@ -356,14 +384,14 @@ export class AqScopedSurveys {
     this.lifecycleStatus.set(null);
     this.reviewedForm.set(form);
     afterNextRender(() => {
-      if (this.ownerKey() === key) this.lifecycleDialog()?.nativeElement.showModal();
+      if (this.ownerKey() === key && this.reviewedForm() === form) this.lifecycleDialog()?.nativeElement.showModal();
     }, { injector: this.injector });
   }
 
   protected changeLifecycle(): void {
     const scope = this.scope();
     const form = this.reviewedForm();
-    if (!scope || !form?.lifecycleRevision || this.pending()) return;
+    if (!scope || !form?.lifecycleRevision || this.pending() || !this.canConfirmLifecycle()) return;
     const key = this.ownerKey();
     const restoring = form.state === 'archived';
     const path = 'workspaces/' + aqSegment(scope.workspaceId) + '/scoped-survey-forms/' + aqSegment(form.id) + '/lifecycle';
@@ -420,7 +448,7 @@ function readResult<T>(key: string, request: Observable<T>): Observable<ReadResu
   return request.pipe(
     map(data => ({ key, state: 'ready', data }) as const),
     catchError((error: unknown) => of<ReadResult<T>>({
-      key, state: error instanceof HttpErrorResponse && [403, 404].includes(error.status) ? 'unavailable' : 'error',
+      key, state: [401, 403, 404].includes(normalizeApiError(error).httpStatus) ? 'unavailable' : 'error',
     })),
     startWith<ReadResult<T>>({ key, state: 'loading' }),
   );
