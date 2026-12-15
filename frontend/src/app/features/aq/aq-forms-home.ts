@@ -214,7 +214,7 @@ export class AqFormsHome {
       this.state.set(null);
       this.recent.set(null);
       this.fullAuthoringScope.set(null);
-      const workspace = this.workspace();
+      const workspace = untracked(this.workspace);
       let accessRequest: Subscription | undefined;
       if (scope && workspace) untracked(() => {
         accessRequest = this.api.read<{ canOpenCatalogue: boolean; onlyOwnAuthoring?: boolean }>(

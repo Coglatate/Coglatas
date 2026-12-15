@@ -22,6 +22,10 @@ describe('AQ Forms home', () => {
     const storage = { getItem: () => storedLayout, setItem: vi.fn(), removeItem: vi.fn() };
     const selection = signal({ status: 'selected', workspaceId: 'workspace-a' });
     const authorizationRevision = signal(0);
+    const dashboard = signal({ status: 'ready', workspaces: [
+      { id: 'workspace-a', displayName: 'Workspace A', capabilities: ['openWorkspace'] },
+      { id: 'workspace-b', displayName: 'Workspace B', capabilities: ['openWorkspace'] },
+    ] });
     const durableEvents$ = new Subject<{ eventType: string; aggregateType: string; aggregateId: string }>();
     TestBed.configureTestingModule({
       providers: [
@@ -36,10 +40,7 @@ describe('AQ Forms home', () => {
           authorizationRevision, durableEvents$, registerSubscription: () => () => {}, registerCatchUp: () => () => {},
         } },
         { provide: WorkspaceSelectionFacade, useValue: { selection, transitionRevision: signal(0) } },
-        { provide: WorkspacesFacade, useValue: { dashboard: signal({ status: 'ready', workspaces: [
-          { id: 'workspace-a', displayName: 'Workspace A', capabilities: ['openWorkspace'] },
-          { id: 'workspace-b', displayName: 'Workspace B', capabilities: ['openWorkspace'] },
-        ] }) } },
+        { provide: WorkspacesFacade, useValue: { dashboard } },
         { provide: AqApi, useValue: { command, read: (path: string, query: Record<string, string>) => {
           if (path === 'forms/workspace-access') return accessRead(path, query);
           return query['pageSize'] === '3' ? recentRead(path, query) : read(path, query);
@@ -48,7 +49,7 @@ describe('AQ Forms home', () => {
     });
     const fixture = TestBed.createComponent(AqFormsHome);
     fixture.detectChanges();
-    return { fixture, root: fixture.nativeElement as HTMLElement, read, selection, authorizationRevision, storage, durableEvents$ };
+    return { fixture, root: fixture.nativeElement as HTMLElement, read, selection, authorizationRevision, dashboard, storage, durableEvents$ };
   }
 
   it('refetches only the current Workspace catalogue when the lifecycle hint arrives', () => {
@@ -93,6 +94,23 @@ describe('AQ Forms home', () => {
     expect(root.querySelector('a[href$="#templates"]')).toBeNull();
     expect(root.querySelector('a[href$="/survey-templates"]')).toBeNull();
     expect(root.querySelector('a[aria-label="Duplicate · One study"]')).toBeNull();
+  });
+
+  it('keeps the authoring access and catalogue when the selected Workspace metadata refreshes', () => {
+    const access = vi.fn().mockReturnValue(of({ canOpenCatalogue: true }));
+    const { root, fixture, read, dashboard } = render(undefined, undefined, undefined, undefined, access);
+    const search = root.querySelector<HTMLInputElement>('input[type="search"]')!;
+    search.value = 'Pending search';
+    search.dispatchEvent(new Event('input'));
+
+    dashboard.update(value => ({ ...value, workspaces: value.workspaces.map(workspace =>
+      ({ ...workspace, displayName: workspace.displayName + ' updated' })) }));
+    fixture.detectChanges();
+
+    expect(access).toHaveBeenCalledTimes(1);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(search.value).toBe('Pending search');
+    expect(root.querySelector('a[href$="/survey-templates"]')).not.toBeNull();
   });
 
   it('clears authoring links on a Workspace change and ignores a stale full-access reply', () => {
