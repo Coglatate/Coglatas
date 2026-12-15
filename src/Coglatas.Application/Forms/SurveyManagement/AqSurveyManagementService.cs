@@ -40,7 +40,8 @@ public sealed partial class AqSurveyManagementService(
     AqTestPublicationPolicy testPublications,
     IAqPublishedHeaderNormalizer headerNormalizer,
     IAqHeaderReviewCodec headerReviews,
-    ITransactionalOutbox outbox)
+    ITransactionalOutbox outbox,
+    AqWorkspaceSurveyPrivacy privacy)
 {
     private const string Manage = AqManagedEventAuthorization.ManageCapability;
     private const string Assign = "presentation.assign";
@@ -207,6 +208,9 @@ public sealed partial class AqSurveyManagementService(
         if (entries is null)
             return Conflict<AqManagedEventSettings>("The current program limit is exceeded.");
 
+        if (!await CanReadProgramTargetsAsync(scope.Value!, entries, cancellationToken))
+            return NotFound<AqManagedEventSettings>();
+
         var invitationPolicy = await invitationPolicies.ReadAsync(settings.TenantId, eventId, cancellationToken);
         return Success(ToEventSettings(settings, entries, invitationPolicy));
     }
@@ -245,6 +249,8 @@ public sealed partial class AqSurveyManagementService(
             var entries = await ReadProgramEntriesAsync(eventId, token);
             if (entries is null)
                 return Conflict<AqManagedEventSettings>("The current program limit is exceeded.");
+            if (!await CanReadProgramTargetsAsync(scope, entries, token))
+                return NotFound<AqManagedEventSettings>();
             var selected = request.ProgramTargets;
             if (selected is not null && (selected.Count > AssignmentLimit
                 || selected.Select(x => x.PresentationId).Distinct().Count() != selected.Count))
@@ -259,7 +265,8 @@ public sealed partial class AqSurveyManagementService(
                         x => x.Id == entry.PresentationId && x.EventId == eventId, token);
                     var target = await store.FindAsync<SurveyTarget>(x => x.Id == entry.TargetId
                         && x.EventId == eventId && x.PresentationId == entry.PresentationId && x.PublishedSchemaId != null, token);
-                    if (presentation is null || target is null)
+                    if (presentation is null || target is null ||
+                        !await privacy.AllowsFormAsync(scope.Actor, scope.Project.WorkspaceId, target.FormDefinitionId, token))
                         return Invalid<AqManagedEventSettings>("Each program entry needs an eligible published target.");
                     resolved.Add(SurveyProgramEntry.Select(presentation, target));
                 }
@@ -372,6 +379,17 @@ public sealed partial class AqSurveyManagementService(
             await AuditAsync(scope.Actor, "aq.event.publish", eventId, token);
             return Success(new AqEventPublication(eventId, scope.Project.Id, "published"));
         }, cancellationToken);
+
+    private async Task<bool> CanReadProgramTargetsAsync(
+        EventScope scope, IReadOnlyList<SurveyProgramEntry> entries, CancellationToken token)
+    {
+        if (entries.Count == 0)
+            return true;
+        var targetIds = entries.Select(row => row.SurveyTargetId).Distinct().ToArray();
+        var visibility = await privacy.VisibleFormsAsync(scope.Actor, scope.Project.WorkspaceId, token);
+        var visible = await store.ReadVisibleTargetIdsAsync(scope.Event.Id, targetIds, visibility, token);
+        return visible.Count == targetIds.Length;
+    }
 
     private async Task<IReadOnlyList<SurveyProgramEntry>?> ReadProgramEntriesAsync(Guid eventId, CancellationToken token)
     {

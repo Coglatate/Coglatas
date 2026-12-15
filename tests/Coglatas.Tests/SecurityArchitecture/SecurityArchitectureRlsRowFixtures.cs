@@ -389,6 +389,10 @@ internal static partial class SecurityArchitectureRlsRowFixtures
         var isSurveySource = SurveySourceTypes.Contains(type.ClrType);
         var properties = type.GetProperties().Where(property => property.GetComputedColumnSql() is null
             && !(isSurveySource && property.IsShadowProperty() && property.TryGetDefaultValue(out _))
+            // These synthetic forms use the database defaults; older schemas lack both columns.
+            && !(row is FormDefinition { WorkspaceTeachersExcluded: false, WorkspaceAdministratorsExcluded: false, WorkspaceSharingRevision: 1 } &&
+                property.Name is nameof(FormDefinition.WorkspaceTeachersExcluded) or
+                    nameof(FormDefinition.WorkspaceAdministratorsExcluded) or nameof(FormDefinition.WorkspaceSharingRevision))
             && !(workspaceOnlyHeader && property.Name is
                 nameof(SurveyPublishedHeader.SurveyTargetId) or nameof(SurveyPublishedHeader.PublishedSurveySchemaId))
             && !(!hasWorkspaceSubmissionReview && row is WorkspaceSurveyPublication &&

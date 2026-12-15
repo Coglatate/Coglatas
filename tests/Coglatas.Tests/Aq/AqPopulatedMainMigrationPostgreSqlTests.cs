@@ -58,6 +58,7 @@ public sealed class AqPopulatedMainMigrationPostgreSqlTests
                 Assert.Equal(0, await PostgreSqlMigrationTestDatabase.ScalarAsync<long>(database, """
                     SELECT count(*) FROM form_definitions WHERE "WorkspaceContentSettingsJson" IS NOT NULL
                     """));
+                await AssertHistoricalWorkspaceSharingDefaultsAsync(database);
                 Assert.Equal(0, await PostgreSqlMigrationTestDatabase.ScalarAsync<long>(database, """
                     SELECT count(*) FROM published_survey_schemas WHERE "PublicBranchGraphVersionId" IS NOT NULL
                     """));
@@ -72,7 +73,16 @@ public sealed class AqPopulatedMainMigrationPostgreSqlTests
                 Assert.Equal(before, await ReadHistoricalRowsAsync(database));
                 await PostgreSqlMigrationTestDatabase.MigrateAsync(database);
                 Assert.Equal(before, await ReadHistoricalRowsAsync(database));
+                await AssertHistoricalWorkspaceSharingDefaultsAsync(database);
             });
+
+    private static async Task AssertHistoricalWorkspaceSharingDefaultsAsync(string database) =>
+        Assert.Equal(0, await PostgreSqlMigrationTestDatabase.ScalarAsync<long>(database, """
+            SELECT count(*) FROM form_definitions
+            WHERE "WorkspaceAdministratorsExcluded" IS DISTINCT FROM FALSE
+               OR "WorkspaceTeachersExcluded" IS DISTINCT FROM FALSE
+               OR "WorkspaceSharingRevision" IS DISTINCT FROM 1
+            """));
 
     [PostgreSqlFact]
     public Task RevokedWorkspaceHeaderSurvivesEventHeaderUpgradeAndStoredEventHeaderFencesDowngrade() =>
@@ -162,7 +172,9 @@ public sealed class AqPopulatedMainMigrationPostgreSqlTests
         PostgreSqlMigrationTestDatabase.QueryAsync(database, """
             SELECT relation, row_data::text
             FROM (
-                SELECT 'form_definitions' AS relation, "Id", to_jsonb(item) - ARRAY['WorkspaceConfirmationMessage', 'WorkspaceContentSettingsJson'] AS row_data
+                SELECT 'form_definitions' AS relation, "Id", to_jsonb(item) -
+                    ARRAY['WorkspaceConfirmationMessage', 'WorkspaceContentSettingsJson', 'WorkspaceAdministratorsExcluded',
+                          'WorkspaceTeachersExcluded', 'WorkspaceSharingRevision'] AS row_data
                     FROM form_definitions item
                 UNION ALL
                 SELECT 'form_versions', "Id", to_jsonb(item) -

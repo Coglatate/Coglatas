@@ -39,13 +39,25 @@ public sealed class AqManagementOpenApiTests
         var root = document.RootElement;
         var paths = root.GetProperty("paths");
         var operations = paths.EnumerateObject().SelectMany(path => path.Value.EnumerateObject()).ToArray();
-        Assert.Equal(109, operations.Length);
+        Assert.Equal(111, operations.Length);
         foreach (var operation in operations)
         {
             var responses = operation.Value.GetProperty("responses");
             Assert.NotEqual(responses.TryGetProperty("200", out _), responses.TryGetProperty("201", out _));
             Assert.True(JsonSchema(root, responses.GetProperty("400")).TryGetProperty("error", out _));
         }
+        var sharing = paths.GetProperty("/api/v1/core/forms/{formId}/workspace-sharing");
+        var sharingGet = EnvelopeData(root, sharing.GetProperty("get").GetProperty("responses"), "200");
+        Assert.True(sharingGet.TryGetProperty("formId", out _));
+        Assert.True(sharingGet.TryGetProperty("shareWithTeachers", out _));
+        Assert.True(sharingGet.TryGetProperty("shareWithAdministrators", out _));
+        Assert.True(sharingGet.TryGetProperty("revision", out _));
+        var sharingPut = sharing.GetProperty("put");
+        Assert.True(sharingPut.GetProperty("responses").TryGetProperty("409", out _));
+        var sharingRequest = JsonSchema(root, sharingPut.GetProperty("requestBody"));
+        Assert.True(sharingRequest.TryGetProperty("shareWithTeachers", out _));
+        Assert.True(sharingRequest.TryGetProperty("shareWithAdministrators", out _));
+        Assert.True(sharingRequest.TryGetProperty("expectedRevision", out _));
         var publishEvent = paths.GetProperty("/api/v1/core/events/{eventId}/publish")
             .GetProperty("post").GetProperty("responses");
         var publication = EnvelopeData(root, publishEvent, "200");

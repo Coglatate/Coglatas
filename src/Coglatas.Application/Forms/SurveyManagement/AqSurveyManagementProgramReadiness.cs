@@ -15,6 +15,9 @@ public sealed partial class AqSurveyManagementService
 
         var settings = await store.FindAsync<EventFeedbackSettings>(x => x.EventId == eventId, cancellationToken);
         var entries = await ReadProgramEntriesAsync(eventId, cancellationToken);
+        if (entries is not null && !await CanReadProgramTargetsAsync(scope.Value!, entries, cancellationToken))
+            return NotFound<AqProgramReadiness>();
+
         return Success(await InspectProgramReadinessAsync(scope.Value!, settings?.VersionNo ?? 1,
             settings?.StartsAtUtc, settings?.EndsAtUtc, settings?.TimeZoneId, settings?.ReceptionStopped ?? false,
             settings?.ProgramFields ?? SurveyProgramFields.None, entries, cancellationToken));

@@ -190,6 +190,20 @@ public sealed class AqSurveyManagementController(AqSurveyManagementService servi
         [FromQuery] Guid projectId, [FromQuery] Guid workspaceId, CancellationToken ct) =>
         Respond(await service.GetProjectEventCreationAccessAsync(workspaceId, projectId, ct));
 
+    [HttpGet("forms/{formId:guid}/workspace-sharing")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqWorkspaceSurveySharing>>(StatusCodes.Status200OK, "application/json")]
+    public async Task<IActionResult> WorkspaceSurveySharing(Guid formId, CancellationToken ct) =>
+        Respond(await service.ReadWorkspaceSurveySharingAsync(formId, ct));
+
+    [HttpPut("forms/{formId:guid}/workspace-sharing")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqWorkspaceSurveySharing>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status413PayloadTooLarge, "application/json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType, "application/problem+json")]
+    public async Task<IActionResult> ChangeWorkspaceSurveySharing(Guid formId,
+        AqChangeWorkspaceSurveySharingRequest request, CancellationToken ct) =>
+        Respond(await service.ChangeWorkspaceSurveySharingAsync(formId, request, ct));
+
     [HttpGet("forms/workspace-access")]
     [ProducesResponseType<ApiSuccessEnvelope<AqWorkspaceSurveyAccess>>(StatusCodes.Status200OK, "application/json")]
     public async Task<IActionResult> WorkspaceSurveyAccess([FromQuery] Guid workspaceId, CancellationToken ct,
