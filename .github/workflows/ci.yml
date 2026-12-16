@@ -319,7 +319,7 @@ jobs:
       contents: read
       actions: read
     needs: [changes, functional-runtime]
-    if: needs.changes.outputs.functional == 'true'
+    if: github.event_name == 'pull_request' && needs.changes.outputs.functional == 'true'
     uses: ./.github/workflows/functional-validation.yml
     with:
       gate: functional-fast
@@ -393,7 +393,7 @@ jobs:
   aq-basic-browser:
     name: PR AQ real-browser journeys (${{ matrix.profile }})
     needs: [changes, functional-runtime]
-    if: needs.changes.outputs.aq_browser == 'true'
+    if: github.event_name == 'merge_group' && needs.changes.outputs.aq_browser == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -450,7 +450,7 @@ jobs:
   shared-registration-browser:
     name: PR shared registration real-browser journeys
     needs: [changes, functional-runtime]
-    if: needs.changes.outputs.shared_registration_browser == 'true'
+    if: github.event_name == 'merge_group' && needs.changes.outputs.shared_registration_browser == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -528,7 +528,11 @@ jobs:
           case "$REQUIRED" in
             true)
               test "$RUNTIME_RESULT" = success
-              test "$FUNCTIONAL_RESULT" = success
+              if [[ "$GITHUB_EVENT_NAME" == merge_group ]]; then
+                test "$FUNCTIONAL_RESULT" = skipped
+              else
+                test "$FUNCTIONAL_RESULT" = success
+              fi
               ;;
             false)
               test "$ROUTING_REASON" = validated-documentation-only
@@ -549,8 +553,12 @@ jobs:
           case "$AQ_REQUIRED" in
             true)
               test "$REQUIRED" = true
-              test "$AQ_RESULT" = success
-              echo "AQ browser regression: both profiles passed" >> "$GITHUB_STEP_SUMMARY"
+              if [[ "$GITHUB_EVENT_NAME" == merge_group ]]; then
+                test "$AQ_RESULT" = success
+              else
+                test "$AQ_RESULT" = skipped
+                echo "AQ browser: deferred to mandatory Merge Queue" >> "$GITHUB_STEP_SUMMARY"
+              fi
               ;;
             false)
               test "$AQ_RESULT" = skipped
@@ -561,8 +569,12 @@ jobs:
           case "$SHARED_REQUIRED" in
             true)
               test "$REQUIRED" = true
-              test "$SHARED_RESULT" = success
-              echo "Shared registration: Chromium and WebKit passed" >> "$GITHUB_STEP_SUMMARY"
+              if [[ "$GITHUB_EVENT_NAME" == merge_group ]]; then
+                test "$SHARED_RESULT" = success
+              else
+                test "$SHARED_RESULT" = skipped
+                echo "SHARED browser: deferred to mandatory Merge Queue" >> "$GITHUB_STEP_SUMMARY"
+              fi
               ;;
             false)
               test "$SHARED_RESULT" = skipped
