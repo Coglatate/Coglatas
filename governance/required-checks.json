@@ -151,12 +151,14 @@
       "allowed_conclusions": ["success"],
       "timeout_minutes": 5,
       "staleness_policy": "exact-head-and-timeout",
-      "prerequisites": ["changes", "functional-runtime", "functional-run", "aq-basic-browser", "shared-registration-browser"],
+      "prerequisites": ["changes", "functional-runtime", "functional-run", "aq-basic-browser", "shared-registration-browser", "queue-functional-full", "actor-replacement"],
       "conditional_prerequisites": {
         "functional-runtime": "needs.changes.outputs.functional == 'true'",
         "functional-run": "needs.changes.outputs.functional == 'true'",
         "aq-basic-browser": "needs.changes.outputs.aq_browser == 'true'",
-        "shared-registration-browser": "needs.changes.outputs.shared_registration_browser == 'true'"
+        "shared-registration-browser": "needs.changes.outputs.shared_registration_browser == 'true'",
+        "queue-functional-full": "github.event_name == 'merge_group' && needs.changes.outputs.functional == 'true'",
+        "actor-replacement": "needs.changes.outputs.functional == 'true'"
       },
       "rename": {"state": "stable", "previous_context": null, "previous_workflow": null, "previous_job": null, "migration_issue": null}
     },
