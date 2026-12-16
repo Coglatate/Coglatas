@@ -17,7 +17,7 @@ REPO = "Coglatate/Coglatas"
 REPO_ID = 1261244608
 SHA = re.compile(r"[0-9a-f]{40}")
 WORKFLOWS = {
-    ".github/workflows/ci.yml": {"build-test", "frontend-test", "security-scan", "functional-fast", "Queue Full Functional domains / functional-full", "PR same-document actor replacement"},
+    ".github/workflows/ci.yml": {"CI preflight + route", "build-test", "frontend-test", "security-scan", "functional-fast", "Queue Full Functional domains / functional-full", "PR same-document actor replacement"},
     ".github/workflows/publication-readiness.yml": {"publication-readiness"},
     ".github/workflows/performance-api.yml": {"performance-fast"},
 }

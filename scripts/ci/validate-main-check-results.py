@@ -10,8 +10,8 @@ from pathlib import Path
 
 
 PREREQUISITES = {
-    "build-test": {"main-dotnet-build", "main-backend-validation", "performance-db"},
-    "frontend-test": {"main-frontend-build", "main-frontend-validation"},
+    "build-test": {"main-dotnet-build", "main-backend-validation", "performance-db", "queue-qualification"},
+    "frontend-test": {"main-frontend-build", "main-frontend-validation", "queue-qualification"},
     "security-scan": {"main-dotnet-build", "main-validation", "main-source-security"},
 }
 

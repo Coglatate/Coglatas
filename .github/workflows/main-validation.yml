@@ -113,26 +113,9 @@ jobs:
             --minimum-total 1 \
             --label "architecture test suite"
 
-      - name: Test SEC-ARCH execution and producer artifact mutations
-        # Keep the checkout clean for subsequent candidate-bound runtime verifiers.
-        run: |
-          python3 -B scripts/ci/test_sec_arch_evidence.py
-          python3 -B scripts/ci/test_sec_arch_reconcile.py
-          python3 -B scripts/ci/test_sec_arch_github_provenance.py
-
-      - name: Test specification-contract Advisory summary controls
-        run: |
-          python3 -B scripts/ci/test_specification_contract.py
-          python3 -B scripts/ci/test_specification_contract_check.py
-
-      - name: Test isolated runtime private evidence boundary
-        run: node --test scripts/security/sec-arch-runtime-options.test.mjs
-      - name: Test SEC-ARCH RLS operation evidence mutations
-        run: python3 -B scripts/ci/test_sec_arch_rls_matrix.py
-
-      - name: Test isolated SEC-ARCH Kafka verifier mutations
-        run: node --test scripts/security/sec-arch-kafka-acls.test.mjs
-
+      # Source-only verifier mutation tests are required by CI preflight + route
+      # on the verified queue tree. Main still executes the actual broker,
+      # database, test suites, execution capture, advisory and security runtime.
       - name: Run isolated synthetic SEC-ARCH Kafka broker
         run: node scripts/security/run-sec-arch-kafka.mjs artifacts/sec-arch/kafka.json
 

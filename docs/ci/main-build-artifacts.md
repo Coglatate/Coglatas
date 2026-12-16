@@ -42,6 +42,8 @@ directories and both must succeed. Keeping the two raw results local preserves
 the existing candidate-bound SEC-ARCH observations, combined coverage and
 sanitized Advisory publication without adding raw TRX artifacts.
 
+Main starts queue qualification alongside the producers, requiring the queue preflight job and every mandatory gate. Only verified queue source tests are reused; Main backend and frontend statuses cannot pass without this same-run qualification. Main retains fresh runtime and source-security scans, and Azure rechecks provenance at admission.
+
 The Azure admission gate prefers exact queue SHA evidence. For an alternate
 single-parent squash commit it requires the identical tree and parent, the one
 authoritative merged PR, the exact protected queue branch for that PR and parent,

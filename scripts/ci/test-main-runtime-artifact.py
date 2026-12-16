@@ -261,7 +261,7 @@ class RuntimeArtifactTests(unittest.TestCase):
                          "producer_result: ${{ needs.main-build-artifacts.result }}"):
             self.assertIn(required, call)
         build = workflow.split("  build-test:\n", 1)[1].split("\n  frontend-test:", 1)[0]
-        self.assertIn("needs: [main-dotnet-build, main-backend-validation, performance-db]", build)
+        self.assertIn("needs: [main-dotnet-build, main-backend-validation, performance-db, queue-qualification]", build)
         self.assertIn("if: always()", build)
         self.assertNotIn("--duration", call)
         for producer in (workflow, (ROOT / "scripts/ci/package-pr-functional-runtime.sh").read_text()):

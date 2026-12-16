@@ -31,6 +31,35 @@ jobs:
           HEAD_SHA: ${{ github.sha }}
         run: bash scripts/ci/route-main-ci-changes.sh
 
+  queue-qualification:
+    name: Main queue qualification
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Checkout exact Main candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify queue qualification before reusing source-only checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          # The merge queue may finish publishing workflow metadata just after
+          # the Main push. Wait only for bounded authoritative evidence.
+          for attempt in {1..18}; do
+            if python3 deploy/azure/check-queue-evidence.py; then
+              exit 0
+            fi
+            if [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" != "$CANDIDATE_SHA" ]]; then
+              exit 1
+            fi
+            if [[ "$attempt" != 18 ]]; then sleep 15; fi
+          done
+          exit 1
+
   main-dotnet-build:
     name: Main .NET producer
     concurrency:
@@ -388,7 +417,7 @@ jobs:
 
   build-test:
     name: build-test
-    needs: [main-dotnet-build, main-backend-validation, performance-db]
+    needs: [main-dotnet-build, main-backend-validation, performance-db, queue-qualification]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -405,7 +434,7 @@ jobs:
 
   frontend-test:
     name: frontend-test
-    needs: [main-frontend-build, main-frontend-validation]
+    needs: [main-frontend-build, main-frontend-validation, queue-qualification]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -656,25 +685,19 @@ jobs:
 
   functional-fast:
     name: functional-fast
-    needs: functional-full
+    needs: [functional-full, queue-qualification]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Require full licensed-runtime validation and exact queue evidence
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - name: Verify full coverage and queue qualification without repeating fast domains
+      - name: Require full licensed-runtime validation and same-run queue qualification
         env:
           FULL_RESULT: ${{ needs.functional-full.result }}
-          GH_TOKEN: ${{ github.token }}
-          CANDIDATE_SHA: ${{ github.sha }}
+          QUEUE_RESULT: ${{ needs.queue-qualification.result }}
         run: |
           set -euo pipefail
           test "$FULL_RESULT" = success
-          python3 deploy/azure/check-queue-evidence.py
+          test "$QUEUE_RESULT" = success
 
   functional-domains:
     name: Main Full Functional domains
@@ -731,7 +754,7 @@ jobs:
   release-admission:
     name: Main release admission
     if: always()
-    needs: [main-browser-route, main-dotnet-build, main-frontend-build, main-build-artifacts, main-backend-validation, main-frontend-validation, main-validation, main-source-security, build-test, frontend-test, security-scan, actor-replacement, performance-environment, performance-db, licensed-real-backend, functional-fast, functional-domains, functional-full, sbom-image-security, functional-extended, browser-engine-compatibility, mobile-browser-compatibility]
+    needs: [main-browser-route, queue-qualification, main-dotnet-build, main-frontend-build, main-build-artifacts, main-backend-validation, main-frontend-validation, main-validation, main-source-security, build-test, frontend-test, security-scan, actor-replacement, performance-environment, performance-db, licensed-real-backend, functional-fast, functional-domains, functional-full, sbom-image-security, functional-extended, browser-engine-compatibility, mobile-browser-compatibility]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -743,7 +766,7 @@ jobs:
           python3 - <<'PY'
           import json, os
           needs = json.loads(os.environ["NEEDS_JSON"])
-          mandatory = ["main-browser-route","main-dotnet-build","main-frontend-build","main-build-artifacts","main-backend-validation","main-frontend-validation","main-validation","main-source-security","build-test","frontend-test","security-scan","actor-replacement","performance-environment","performance-db","licensed-real-backend","functional-fast","functional-domains","functional-full","sbom-image-security","functional-extended"]
+          mandatory = ["main-browser-route","queue-qualification","main-dotnet-build","main-frontend-build","main-build-artifacts","main-backend-validation","main-frontend-validation","main-validation","main-source-security","build-test","frontend-test","security-scan","actor-replacement","performance-environment","performance-db","licensed-real-backend","functional-fast","functional-domains","functional-full","sbom-image-security","functional-extended"]
           routed = ["browser-engine-compatibility", "mobile-browser-compatibility"]
           assert set(needs) == set(mandatory + routed)
           assert os.environ["BROWSER_REQUIRED"] in ("true", "false")
