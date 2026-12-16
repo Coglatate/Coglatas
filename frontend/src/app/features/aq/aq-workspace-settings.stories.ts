@@ -27,7 +27,7 @@ const draft = {
 };
 type Scenario = 'ready' | 'loading' | 'saving' | 'confirmed' | 'failed' | 'conflict' | 'readOnly' | 'revoked';
 
-function dependencies(scenario: Scenario) {
+function dependencies(scenario: Scenario, view: 'edit' | 'catalogue' = 'edit', locale: 'en' | 'ja' = 'en') {
   const projection = scenario === 'readOnly'
     ? { ...form, versionNo: 2, canPublishFirstVersion: false, canReadHistory: false, canEditPublishedMetadata: false }
     : form;
@@ -35,9 +35,9 @@ function dependencies(scenario: Scenario) {
     providers: [
       provideRouter([], withDisabledInitialNavigation()),
       { provide: ActivatedRoute, useValue: {
-        snapshot: { data: { surveyWorkspaceView: 'edit' } },
+        snapshot: { data: { surveyWorkspaceView: view } },
         queryParamMap: of(convertToParamMap({})),
-        paramMap: of(convertToParamMap({ workspaceId, formId })),
+        paramMap: of(convertToParamMap(view === 'catalogue' ? { workspaceId } : { workspaceId, formId })),
       } },
       { provide: AuthSessionFacade, useValue: {
         currentUser: () => ({ userId: 'operator' }),
@@ -46,13 +46,18 @@ function dependencies(scenario: Scenario) {
       { provide: RealtimeFacade, useValue: { authorizationRevision: signal(0), initialSynchronizationSettled: signal(true) } },
       { provide: WorkspaceSelectionFacade, useValue: { selection: signal({ workspaceId }) } },
       { provide: I18nService, useValue: {
-        locale: () => 'en', localeTag: () => 'en',
+        locale: () => locale, localeTag: () => locale,
         formatDateTime: (value: string, options: Intl.DateTimeFormatOptions) =>
-          new Intl.DateTimeFormat('en', { ...options, timeZone: 'UTC' }).format(new Date(value)),
+          new Intl.DateTimeFormat(locale, { ...options, timeZone: 'UTC' }).format(new Date(value)),
       } },
       { provide: AqApi, useValue: {
         read: (path: string) => {
           switch (path) {
+            case 'forms/workspace-access': return of({ canOpenCatalogue: true, defaultTemplateMode: 'required' });
+            case 'workspaces/' + workspaceId + '/survey-forms': return of({ items: [
+              form, { ...form, id: 'extended-feedback', title: 'Research workshop feedback and follow-up discussion — 研究発表会アンケート',
+                description: 'Review the sessions, share suggestions, and help plan the next workshop.' },
+            ] });
             case 'workspaces/' + workspaceId + '/survey-forms/' + formId:
               return scenario === 'loading' ? NEVER : of(projection);
             case 'forms/' + formId + '/question-draft': return of(draft);
@@ -142,3 +147,6 @@ export const SaveFailed = story('failed');
 export const Conflict = story('conflict');
 export const ReadOnly = story('readOnly');
 export const PermissionRevoked = story('revoked');
+
+export const Catalogue: Story = { decorators: [dependencies('ready', 'catalogue')] };
+export const CatalogueJapanese: Story = { decorators: [dependencies('ready', 'catalogue', 'ja')] };

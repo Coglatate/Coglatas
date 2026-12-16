@@ -123,25 +123,27 @@
   @if (summary(); as totals) {
     <p role="status" class="results-count">{{ text().count(i18n.formatNumber(totals.responses)) }}</p>
     @if (totals.responses > 0) {
-      @if (totals.trend?.length) {
-        <section class="trend" [attr.aria-label]="text().trend">
-          <h4>{{ text().trend }}</h4>
-          <p>{{ text().trendScope }}</p>
-          <ul>
-            @for (day of totals.trend; track day.dateUtc) {
-              <li>
-                <time [attr.datetime]="day.dateUtc">{{ day.dateUtc }}</time>
-                <meter [value]="day.responses" [max]="trendPeak()" aria-hidden="true"></meter>
-                <span>{{ i18n.formatNumber(day.responses) }}</span>
-              </li>
-            }
-          </ul>
-        </section>
-      }
-      <div class="charts">
-        @for (question of totals.questions; track question.fieldKey) {
-          <app-aq-question-summary-card [question]="question" />
+      <div class="analytics-overview">
+        @if (totals.trend?.length) {
+          <section class="trend" [attr.aria-label]="text().trend">
+            <h4>{{ text().trend }}</h4>
+            <p>{{ text().trendScope }}</p>
+            <ul>
+              @for (day of totals.trend; track day.dateUtc) {
+                <li>
+                  <time [attr.datetime]="day.dateUtc">{{ day.dateUtc }}</time>
+                  <meter [value]="day.responses" [max]="trendPeak()" aria-hidden="true"></meter>
+                  <span>{{ i18n.formatNumber(day.responses) }}</span>
+                </li>
+              }
+            </ul>
+          </section>
         }
+        <div class="charts">
+          @for (question of totals.questions; track question.fieldKey) {
+            <app-aq-question-summary-card [question]="question" />
+          }
+        </div>
       </div>
     } @else { <p>{{ text().noData }}</p> }
     @if (totals.canExportAggregate) {

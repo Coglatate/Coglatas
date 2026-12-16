@@ -7,10 +7,10 @@
   display: grid;
   gap: 8px;
   min-width: 0;
-  border: 1px dashed #b9c4d0;
+  border: 1px dashed var(--coglatas-color-border-strong);
   border-radius: 8px;
   padding: 24px;
-  background: #ffffff;
+  background: var(--coglatas-color-bg-surface);
 }
 
 h2,
@@ -19,12 +19,12 @@ p {
 }
 
 h2 {
-  color: #17202a;
+  color: var(--coglatas-color-text-heading);
   font-size: 1.1rem;
 }
 
 p {
-  color: #526173;
+  color: var(--coglatas-color-text-secondary);
 }
 
 button {

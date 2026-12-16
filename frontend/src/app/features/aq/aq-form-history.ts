@@ -76,7 +76,7 @@ const historyCopy = {
     .actor-ref { overflow-wrap: anywhere; }
   `],
   template: `
-    <button type="button" [attr.aria-expanded]="open()" [attr.aria-label]="copy.history + ' · ' + title()"
+    <button class="coglatas-button coglatas-button--quiet" type="button" [attr.aria-expanded]="open()" [attr.aria-label]="copy.history + ' · ' + title()"
       (click)="toggle()">{{ copy.history }}</button>
     @if (open()) {
       <div>
