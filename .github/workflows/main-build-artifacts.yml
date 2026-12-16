@@ -740,7 +740,8 @@ jobs:
 
   functional-extended:
     name: Main Extended Functional domains
-    needs: [main-build-artifacts, functional-full, licensed-real-backend]
+    # Independent isolated domains consume the same immutable runtime.
+    needs: main-build-artifacts
     permissions:
       contents: read
       actions: read
