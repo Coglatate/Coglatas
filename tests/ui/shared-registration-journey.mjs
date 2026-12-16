@@ -73,8 +73,30 @@ async function seedSharedLearnerTemplate(page, workspaceId, checkpoint) {
 
 async function configureSharedLearnerDefault(page, workspaceId, mode, template, checkpoint) {
   const policy = '/api/v1/core/forms/survey-template-defaults/workspace/' + workspaceId;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    let dispatched = false;
+    const observeMutation = request => {
+      if (request.method() === 'PUT' && new URL(request.url()).pathname === policy) dispatched = true;
+    };
+    page.on('request', observeMutation);
+    try {
+      await saveSharedLearnerDefault(page, policy, workspaceId, mode, template, checkpoint);
+      return;
+    } catch (error) {
+      const settings = page.getByRole('region', { name: 'Default survey template', exact: true });
+      // Capability grants can close the panel when the shell reauthorizes the manager.
+      // Reopen the UI only if no save was dispatched and the panel was actually closed.
+      if (dispatched || attempt === 2 || await settings.isVisible()) throw error;
+    } finally {
+      page.off('request', observeMutation);
+    }
+  }
+}
+
+async function saveSharedLearnerDefault(page, policy, workspaceId, mode, template, checkpoint) {
   checkpoint('workspace-default-template-open');
   await page.goto('/app/workspaces/' + workspaceId + '/survey-templates', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByRole('link', { name: 'Browse templates', exact: true })).toBeVisible({ timeout: 30_000 });
   const workspaceLibrary = page.getByRole('button', { name: 'Workspace', exact: true });
   await workspaceLibrary.click();
   await expect(workspaceLibrary).toHaveAttribute('aria-pressed', 'true');
@@ -87,6 +109,8 @@ async function configureSharedLearnerDefault(page, workspaceId, mode, template, 
   await settings.getByLabel('Application mode').selectOption({ label: mode });
   if (template) {
     checkpoint('workspace-default-template-select');
+    const replace = settings.getByRole('button', { name: 'Change template version', exact: true });
+    if (await replace.isVisible()) await replace.click();
     await settings.getByLabel('Library template').selectOption(template.id);
     checkpoint('workspace-default-template-version');
     await settings.getByLabel('Published template version').selectOption(template.versionId);
@@ -94,7 +118,8 @@ async function configureSharedLearnerDefault(page, workspaceId, mode, template, 
   checkpoint('workspace-default-template-save');
   const save = settings.getByRole('button', { name: 'Save default template', exact: true });
   await expect(save).toBeEnabled();
-  const [saved] = await Promise.all([observe(page, 'PUT', policy), save.click()]);
+  await save.click({ trial: true });
+  const [saved] = await Promise.all([observe(page, 'PUT', policy), save.click({ timeout: 10_000 })]);
   requireStatus(saved, 200, 'workspace default-template settings');
   const settingsReceipt = (await readJson(saved, 'workspace default-template settings')).data;
   if (settingsReceipt.mode !== mode.toLowerCase() ||
@@ -209,7 +234,9 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
       const panel = page.getByTestId('shared-registration-links');
       const save = panel.getByTestId('shared-registration-save');
       await expect(save).toBeEnabled();
-      await panel.locator('input[name="limit"]').fill('2');
+      await expect(panel.locator('input[name="limit"]')).toHaveValue('150');
+      await expect(panel.locator('input[name="days"]')).toHaveValue('7');
+      await panel.locator('input[name="limit"]').fill('3');
       await panel.locator('input[name="days"]').fill('7');
       const authoring = panel.getByRole('checkbox', { name: 'Allow new members to create and publish their own surveys' });
       await expect(authoring).not.toBeChecked();
@@ -253,6 +280,7 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
           await landing.goto(sharedUrl, { waitUntil: 'domcontentloaded' });
           await expect(landing.getByTestId('shared-registration-page')).toBeVisible();
           await expect.poll(() => new URL(landing.url()).hash === '' && new URL(landing.url()).search === '').toBe(true);
+          if (expected === 200) await expect(landing.getByTestId('shared-registration-preview')).toBeVisible();
           const form = landing.getByTestId('shared-registration-form');
           await expect(form).toBeVisible();
           await form.locator('input[name="displayName"]').fill('Synthetic shared participant');
@@ -265,7 +293,7 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
           const accepted = await response;
           requireStatus(accepted, expected, 'shared browser registration');
           if (expected === 200) {
-            await landing.waitForURL(url => url.pathname === '/app/workspaces', { timeout: 30_000 });
+            await landing.waitForURL(url => url.pathname === '/app/workspaces/' + workspaceId + '/survey-forms', { timeout: 30_000 });
             const me = await guest.request.get('/api/auth/me');
             requireStatus(me, 200, 'shared browser current session');
             const user = await readJson(me, 'shared current session');
@@ -299,11 +327,45 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
         }
       }
 
-      await register('mbj02-shared-' + randomUUID() + '@example.test', 200);
-      await register('mbj02-shared-' + randomUUID() + '@example.test', 200);
-      if (userIds.length !== 2 || userIds[0] === userIds[1]) throw new Error('Separate user identities were not established.');
-      if (surveys.length !== 2 || surveys[0].id === surveys[1].id) throw new Error('Separate authored surveys were not established.');
+      const emails = Array.from({ length: 3 }, () => 'mbj02-shared-' + randomUUID() + '@example.test');
+      for (const email of emails) {
+        await register(email, 200);
+      }
+      if (userIds.length !== 3 || new Set(userIds).size !== 3) throw new Error('Separate user identities were not established.');
+      if (surveys.length !== 3 || new Set(surveys.map(survey => survey.id)).size !== 3)
+        throw new Error('Separate authored surveys were not established.');
       await register('mbj02-shared-' + randomUUID() + '@example.test', 404);
+
+      checkpoint('existing-account-reentry');
+      const returning = await browser.newContext(options);
+      try {
+        await returning.addInitScript(() => localStorage.setItem('coglatas.locale', 'en'));
+        const landing = await returning.newPage();
+        await landing.goto(sharedUrl, { waitUntil: 'domcontentloaded' });
+        const toggleSignIn = landing.getByTestId('shared-registration-toggle-sign-in');
+        await expect(toggleSignIn).toBeEnabled();
+        await toggleSignIn.click();
+        const signInForm = landing.getByTestId('shared-registration-sign-in-form');
+        await expect(signInForm).toBeVisible();
+        await signInForm.locator('input[name="email"]').fill(emails[0]);
+        await signInForm.locator('input[name="password"]').fill(inviteePassword);
+        checkpoint('existing-account-login');
+        const signIn = signInForm.getByRole('button', { name: 'Sign in', exact: true });
+        await signIn.click({ trial: true });
+        const [signedIn] = await Promise.all([observe(landing, 'POST', '/api/auth/login'),
+          signIn.click({ timeout: 10_000 })]);
+        requireStatus(signedIn, 200, 'existing account signed in at shared invitation');
+        checkpoint('existing-account-reentry');
+        const join = landing.getByTestId('shared-registration-join');
+        await expect(join).toBeEnabled();
+        const [joined] = await Promise.all([observe(landing, 'POST', '/api/auth/join-by-shared-link'), join.click()]);
+        requireStatus(joined, 200, 'existing account reentered without capacity');
+        await landing.waitForURL(url => url.pathname === '/app/workspaces/' + workspaceId + '/survey-forms');
+        const current = await readJson(await returning.request.get('/api/auth/me'), 'returning account session');
+        if (current.userId !== userIds[0]) throw new Error('Reentry did not preserve the account.');
+      } finally {
+        await returning.close();
+      }
 
       phase = 'manager-settings';
       onPhase(profile.name, phase);
@@ -313,19 +375,19 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
       await expect(urlInput).toHaveCount(0);
       await expect(panel.getByTestId('shared-registration-qr')).toHaveCount(0);
       const row = panel.getByTestId('shared-registration-row-' + linkId);
-      await expect(row).toContainText('Registered: 2 / 2');
+      await expect(row).toContainText('Registered: 3 / 3');
       await row.getByTestId('shared-registration-edit').click();
       await expect(row.getByTestId('shared-registration-edit')).toBeDisabled();
       await expect(row.getByTestId('shared-registration-revoke')).toBeDisabled();
       await expect(authoring).toBeChecked();
       await authoring.uncheck();
-      await panel.locator('input[name="limit"]').fill('3');
+      await panel.locator('input[name="limit"]').fill('4');
       await panel.locator('input[name="days"]').fill('10');
       const update = page.waitForResponse(response => response.request().method() === 'PATCH' &&
         new URL(response.url()).pathname === path + '/' + linkId);
       await save.click();
       requireStatus(await update, 200, 'shared browser settings');
-      await expect(row).toContainText('Registered: 2 / 3');
+      await expect(row).toContainText('Registered: 3 / 4');
       await row.getByTestId('shared-registration-revoke').click();
       const revocation = page.waitForResponse(response => response.request().method() === 'POST' &&
         new URL(response.url()).pathname === path + '/' + linkId + '/revoke');
@@ -340,15 +402,16 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
       requireStatus(listing, 200, 'shared registration metadata');
       const metadata = await readJson(listing, 'shared registration metadata');
       const stored = metadata.data.items.find(item => item.linkId === linkId);
-      if (!stored || stored.registrationCount !== 2 || stored.registrationLimit !== 3 || !stored.revokedAtUtc ||
+      if (!stored || stored.registrationCount !== 3 || stored.registrationLimit !== 4 || !stored.revokedAtUtc ||
           stored.enableOwnSurveyAuthoring !== false ||
           JSON.stringify(metadata).includes(token) || stored.share || stored.tokenHash)
         throw new Error('Persisted registration count or metadata privacy mismatch.');
       await configureSharedLearnerDefault(page, workspaceId, 'Inherit', null, checkpoint);
-      cases.push({ name: 'shared-' + profile.name + '-journey', distinctRegisteredUsers: 2,
+      cases.push({ name: 'shared-' + profile.name + '-journey', distinctRegisteredUsers: 3,
         fullLinkDenied: true, settingsChanged: true, revokedLinkDenied: true,
         metadataPrivacyVerified: true, qrVerified: !!data.share, actionDisablementVerified: true,
-        ownSurveysPublishedAndAnswered: true, otherAuthorDenied: true, defaultTemplateProvisioned: true });
+        ownSurveysPublishedAndAnswered: true, otherAuthorDenied: true, defaultTemplateProvisioned: true,
+        existingAccountReentered: true });
       await manager.close();
     } catch {
       throw new Error('Shared registration browser journey failed in ' + profile.name + ' at ' + phase + '.');

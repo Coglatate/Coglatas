@@ -3,7 +3,7 @@ using Coglatas.Domain.Common;
 
 namespace Coglatas.Domain.Entities;
 
-/// <summary>Bounded, reusable enrollment for new ordinary accounts, not a recipient-bound Invite.</summary>
+/// <summary>Bounded, reusable enrollment for ordinary accounts, not a recipient-bound Invite.</summary>
 public sealed class SharedRegistrationLink : AuditableEntity, ITenantEntity
 {
     public const int MaximumRegistrations = 500;
@@ -56,7 +56,7 @@ public sealed class SharedRegistrationLink : AuditableEntity, ITenantEntity
         };
     }
 
-    private bool IsOpen(DateTimeOffset now) =>
+    public bool IsOpen(DateTimeOffset now) =>
         RevokedAtUtc is null && now >= IssuedAtUtc && now < ExpiresAtUtc;
 
     public bool CanRegister(DateTimeOffset now) => IsOpen(now) && RegistrationCount < RegistrationLimit;

@@ -12,6 +12,8 @@ import { SharedRegistrationLinkRow, parseIssuedRegistrationQr, parseIssuedRegist
 
 type Status = 'closed' | 'loading' | 'ready' | 'mutating' | 'issued' | 'unavailable';
 
+const DEFAULT_REGISTRATION_LIMIT = 150;
+
 @Component({
   selector: 'app-shared-registration-links',
   standalone: true,
@@ -33,7 +35,7 @@ export class SharedRegistrationLinksComponent implements OnDestroy {
   readonly rows = signal<readonly SharedRegistrationLinkRow[]>([]);
   readonly page = signal(1);
   readonly hasMore = signal(false);
-  readonly limit = signal<number | null>(30);
+  readonly limit = signal<number | null>(DEFAULT_REGISTRATION_LIMIT);
   readonly days = signal<number | null>(7);
   readonly enableOwnSurveyAuthoring = signal(false);
   readonly shareUrl = signal<string | null>(null);
@@ -124,7 +126,7 @@ export class SharedRegistrationLinksComponent implements OnDestroy {
   cancelEdit(): void {
     this.editTarget.set(null);
     this.revokeTarget.set(null);
-    this.limit.set(30);
+    this.limit.set(DEFAULT_REGISTRATION_LIMIT);
     this.days.set(7);
     this.enableOwnSurveyAuthoring.set(false);
   }
@@ -138,16 +140,26 @@ export class SharedRegistrationLinksComponent implements OnDestroy {
     this.load(1);
   }
 
-  copy(): void {
+  async copy(input: HTMLInputElement): Promise<void> {
     const url = this.shareUrl();
-    if (!url || this.status() !== 'issued' || !this.scopeReady() || !navigator.clipboard) return;
-    const current = this.auth.captureCurrentRequestGuard();
+    if (!url || this.status() !== 'issued' || !this.scopeReady()) return;
+    const guard = this.auth.captureCurrentRequestGuard();
     const generation = this.generation;
-    void navigator.clipboard.writeText(url).then(() => {
-      if (current() && generation === this.generation && this.shareUrl() === url) this.copied.set(true);
-    }, () => {
-      if (current() && generation === this.generation) this.copied.set(false);
-    });
+    const isCurrent = () => guard() && generation === this.generation && this.shareUrl() === url;
+    this.copied.set(false);
+    if (navigator.clipboard) {
+      try {
+        await navigator.clipboard.writeText(url);
+        if (isCurrent()) this.copied.set(true);
+        return;
+      } catch {
+        // Clipboard permissions vary. Leave the URL selected for manual copying.
+      }
+    }
+    if (isCurrent()) {
+      input.focus();
+      input.select();
+    }
   }
 
   isOpen(row: SharedRegistrationLinkRow): boolean {
