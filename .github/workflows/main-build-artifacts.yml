@@ -714,3 +714,29 @@ jobs:
       reuse_main_artifacts: true
       candidate_sha: ${{ github.sha }}
       artifact_run_id: ${{ github.run_id }}
+
+  release-admission:
+    name: Main release admission
+    if: always()
+    needs: [main-browser-route, main-dotnet-build, main-frontend-build, main-build-artifacts, main-validation, specification-contract, build-test, frontend-test, security-scan, actor-replacement, performance-environment, performance-db, licensed-real-backend, functional-fast-domains, functional-fast, functional-domains, functional-full, sbom-image-security, functional-extended, browser-engine-compatibility, mobile-browser-compatibility]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require all release-critical jobs independently of advisory Qodana
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          BROWSER_REQUIRED: ${{ needs.main-browser-route.outputs.frontend_playwright }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          needs = json.loads(os.environ["NEEDS_JSON"])
+          mandatory = ["main-browser-route","main-dotnet-build","main-frontend-build","main-build-artifacts","main-validation","specification-contract","build-test","frontend-test","security-scan","actor-replacement","performance-environment","performance-db","licensed-real-backend","functional-fast-domains","functional-fast","functional-domains","functional-full","sbom-image-security","functional-extended"]
+          routed = ["browser-engine-compatibility", "mobile-browser-compatibility"]
+          assert set(needs) == set(mandatory + routed)
+          assert os.environ["BROWSER_REQUIRED"] in ("true", "false")
+          for name in mandatory:
+              assert needs[name]["result"] == "success", name
+          for name in routed:
+              expected = "success" if os.environ["BROWSER_REQUIRED"] == "true" else "skipped"
+              assert needs[name]["result"] == expected, name
+          PY
