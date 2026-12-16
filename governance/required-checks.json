@@ -154,9 +154,9 @@
       "prerequisites": ["changes", "functional-runtime", "functional-run", "aq-basic-browser", "shared-registration-browser", "queue-functional-full", "actor-replacement"],
       "conditional_prerequisites": {
         "functional-runtime": "needs.changes.outputs.functional == 'true'",
-        "functional-run": "needs.changes.outputs.functional == 'true'",
-        "aq-basic-browser": "needs.changes.outputs.aq_browser == 'true'",
-        "shared-registration-browser": "needs.changes.outputs.shared_registration_browser == 'true'",
+        "functional-run": "github.event_name == 'pull_request' && needs.changes.outputs.functional == 'true'",
+        "aq-basic-browser": "github.event_name == 'merge_group' && needs.changes.outputs.aq_browser == 'true'",
+        "shared-registration-browser": "github.event_name == 'merge_group' && needs.changes.outputs.shared_registration_browser == 'true'",
         "queue-functional-full": "github.event_name == 'merge_group' && needs.changes.outputs.functional == 'true'",
         "actor-replacement": "github.event_name == 'merge_group' && needs.changes.outputs.functional == 'true'"
       },
