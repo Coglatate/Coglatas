@@ -29,5 +29,6 @@ gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN/att
       ([$jobs[] | select(.name == "Main release admission")] as $gate |
         ($gate | length) == 1 and $gate[0].status == "completed" and $gate[0].conclusion == "success"))
   ' >/dev/null
+python3 "$(dirname "${BASH_SOURCE[0]}")/check-queue-evidence.py"
 verify_identity
-echo "Exact Main release admission passed; Qodana is independent."
+echo "Exact Merge Queue and Main release admission passed; Qodana is independent."
