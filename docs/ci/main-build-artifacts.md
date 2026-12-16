@@ -185,9 +185,11 @@ Qodana Community and Cloud consume `main-dotnet-build` directly and do not wait 
 
 The raw .NET build, backend publish, frontend and compatibility tar payloads use
 ZIP compression level 3; the already gzip-compressed runtime-only delivery keeps
-level 0. PR and merge-queue shared .NET, OpenAPI, frontend and Functional
-runtime transports use the same moderate compression without changing their
-artifact names, tar members or admission rules. The published backend (used only by the runtime assembler) is delivered
+level 0. PR and merge-queue OpenAPI, frontend and Functional runtime transports use
+the same moderate compression. The independent SEC-ARCH PR producer evidence
+(`dotnet-release-build`) must remain ZIP_STORED (level 0), as its bounded verifier
+explicitly rejects compressed ZIP members. Artifact names, tar members and
+admission rules are unchanged. The published backend (used only by the runtime assembler) is delivered
 as `main-backend-publish`, independently of `main-dotnet-build`. The assembler
 checks the source SHA of all three producer artifacts before extraction.
 

@@ -250,7 +250,7 @@ jobs:
             ${{ runner.temp }}/source-sha
           if-no-files-found: error
           retention-days: 1
-          compression-level: 3
+          compression-level: 0
 
       - name: Generate PR security OpenAPI from shared build
         if: needs.changes.outputs.avmig_contract == 'true'

@@ -151,7 +151,8 @@ class DeliveryArtifactContractTests(unittest.TestCase):
             with self.subTest(artifact=artifact):
                 upload = next(step for step in ci.split('\n      - name:')
                               if 'actions/upload-artifact@' in step and '\n          name: ' + artifact + '\n' in step)
-                self.assertIn('compression-level: 3', upload)
+                level = 0 if artifact == 'dotnet-release-build' else 3
+                self.assertIn(f'compression-level: {level}', upload)
                 self.assertIn('if-no-files-found: error', upload)
 
     def test_delivery_artifact_contains_only_runtime_and_identity(self):
