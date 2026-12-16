@@ -121,6 +121,56 @@ else:
                 self.check(False)
                 self.run[key] = old
 
+class DeliveryArtifactContractTests(unittest.TestCase):
+    def test_producer_artifacts_are_separated_and_compressed(self):
+        root = Path(__file__).resolve().parents[2]
+        main = (root / '.github/workflows/main-build-artifacts.yml').read_text()
+        package = main.split('      - name: Package .NET producer artifact\n', 1)[1].split('\n      - name:', 1)[0]
+        self.assertNotIn('backend-publish.tar', package)
+        for step, artifact in [('Upload .NET producer artifact', 'main-dotnet-build'),
+                               ('Upload backend publish artifact', 'main-backend-publish'),
+                               ('Upload frontend producer artifact', 'main-frontend-build'),
+                               ('Upload combined main build artifact', 'main-build-artifacts')]:
+            with self.subTest(step=step):
+                upload = main.split('      - name: ' + step + '\n', 1)[1].split('\n      - name:', 1)[0]
+                self.assertIn('name: ' + artifact, upload)
+                self.assertIn('compression-level: 3', upload)
+        self.assertIn('[[ "$publish_sha" == "$expected" ]]', main)
+        self.assertIn('tar -xf "$RUNNER_TEMP/main-backend-publish/backend-publish.tar"', main)
+        self.assertIn('tar -xOf "$out/dotnet-release-build.tar" artifacts/ci/dotnet-build-sha', main)
+        sbom = (root / '.github/workflows/sbom-image-security.yml').read_text()
+        self.assertIn('name: main-runtime-delivery', sbom)
+        self.assertIn('"$GITHUB_WORKSPACE" --image-only', sbom)
+        self.assertIn('if: inputs.reuse_main_artifacts != true', sbom)
+
+    def test_pr_artifact_compression_keeps_existing_transport_names(self):
+        root = Path(__file__).resolve().parents[2]
+        ci = (root / '.github/workflows/ci.yml').read_text()
+        for artifact in ('dotnet-release-build', 'security-openapi-build',
+                         'pr-functional-runtime', 'frontend-build-artifacts'):
+            with self.subTest(artifact=artifact):
+                upload = next(step for step in ci.split('\n      - name:')
+                              if 'actions/upload-artifact@' in step and '\n          name: ' + artifact + '\n' in step)
+                level = 0 if artifact == 'dotnet-release-build' else 3
+                self.assertIn(f'compression-level: {level}', upload)
+                self.assertIn('if-no-files-found: error', upload)
+
+    def test_delivery_artifact_contains_only_runtime_and_identity(self):
+        root = Path(__file__).resolve().parents[2]
+        main = (root / ".github/workflows/main-build-artifacts.yml").read_text()
+        upload = main.split("      - name: Upload minimal deployment artifact\n", 1)[1].split("\n      - name:", 1)[0]
+        self.assertIn("name: main-runtime-delivery", upload)
+        paths = upload.split("          path: |\n", 1)[1].split("          if-no-files-found:", 1)[0]
+        self.assertEqual(sorted(line.strip().rsplit("/", 1)[-1] for line in paths.splitlines()),
+                         sorted(["source-sha", "dotnet-build-sha", "runtime-image-name", "runtime-image-id", "runtime-image.tar.gz"]))
+        self.assertIn("if-no-files-found: error", upload)
+        cd = (root / ".github/workflows/aq-azure-cd.yml").read_text()
+        download = cd.split("      - name: Download admitted runtime from exact Main CI run\n", 1)[1].split("\n      - name:", 1)[0]
+        self.assertIn("name: main-runtime-delivery", download)
+        self.assertIn("run-id: ${{ needs.gate.outputs.run_id }}", download)
+        self.assertIn("github-token: ${{ github.token }}", download)
+        self.assertIn('test -s "$artifact/runtime-image.tar.gz"', cd)
+
 if __name__ == "__main__":
     unittest.main()
 

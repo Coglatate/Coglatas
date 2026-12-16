@@ -96,6 +96,20 @@ class ProducerBindingTests(unittest.TestCase):
         self.receipt.update(schemaVersion=2, verifierVersion="2", assemblyBindingScope=SIX_ASSEMBLY_SCOPE,
                             assemblyDigests={name: digest(data) for name, data in self.assemblies.items()})
 
+    def test_main_deflated_producer_preserves_six_assembly_binding(self):
+        self.use_six_assembly_receipt()
+        values = self.archives(compression=zipfile.ZIP_DEFLATED)
+        original = values[0].read_bytes()
+        result = self.reconcile(values)
+        self.assertEqual('PRODUCER_BYTES_RECONCILED', result['qualification'])
+        self.assertEqual(6, result['boundAssemblyCount'])
+        self.assertEqual('SIX_ASSEMBLY_BYTES_RECONCILED', result['fullDependencyQualification'])
+        self.assertEqual('UNVERIFIED', result['trustedAttestation'])
+        self.assertEqual(original, values[0].read_bytes())
+        # The same compressed input must not qualify under the stricter PR profile.
+        with self.assertRaises(binding.ReconciliationError):
+            self.reconcile(values, producer_profile=binding.PR_PRODUCER_PROFILE)
+
     def test_current_six_assembly_receipt_binds_actual_copied_verifier_and_dependencies(self):
         self.use_six_assembly_receipt()
         values = self.archives()

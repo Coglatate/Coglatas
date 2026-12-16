@@ -180,3 +180,24 @@ They do not accept an arbitrary checkout SHA from workflow inputs.
 ## P1 consumer scheduling
 
 Qodana Community and Cloud consume `main-dotnet-build` directly and do not wait for the frontend or combined runtime. Functional Extended, Functional Full and licensed real-backend acceptance independently consume the same immutable runtime; release admission still requires all three results. Their gate-specific artifacts and isolated runners remain separate.
+
+### Artifact transfer policy (P1)
+
+The raw .NET build, backend publish, frontend and compatibility tar payloads use
+ZIP compression level 3; the already gzip-compressed runtime-only delivery keeps
+level 0. PR and merge-queue OpenAPI, frontend and Functional runtime transports use
+the same moderate compression. The independent SEC-ARCH PR producer evidence
+(`dotnet-release-build`) must remain ZIP_STORED (level 0), as its bounded verifier
+explicitly rejects compressed ZIP members. Artifact names, tar members and
+admission rules are unchanged. The published backend (used only by the runtime assembler) is delivered
+as `main-backend-publish`, independently of `main-dotnet-build`. The assembler
+checks the source SHA of all three producer artifacts before extraction.
+
+Azure and SBOM use `main-runtime-delivery`. The extra compiler stamp is extracted
+from the actual .NET producer tar before upload, and SBOM checks it alongside the
+runtime source, name and image identity. The image-only mode is restricted to
+Main push jobs; it does not advertise restored local .NET build outputs and still
+uses the existing OCI identity translation verifier when necessary. Manual and
+release SBOM builds are unchanged. The combined compatibility artifact remains
+for licensed, Functional, actor, and historical performance consumers; removing
+its duplicated runtime requires a coordinated migration of those consumers.
