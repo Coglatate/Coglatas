@@ -82,7 +82,7 @@ await test('the actual guard rejects mismatched Actions, unpinned Docker, and np
 
   const dockerTarget = join(directory, 'Dockerfile');
   const dockerContent = readFileSync(dockerTarget, 'utf8');
-  const unpinned = dockerContent.replace(/^FROM node:26@sha256:[a-f0-9]{64} AS frontend-deps/m, 'FROM node:26 AS frontend-deps');
+  const unpinned = dockerContent.replace(/^FROM node:(26(?:\\.[0-9]+\\.[0-9]+)?)@sha256:[a-f0-9]{64} AS frontend-deps/m, 'FROM node:$1 AS frontend-deps');
   assert.notEqual(unpinned, dockerContent, 'The fixture must replace the real pinned Node base.');
   writeFileSync(dockerTarget, unpinned);
   const wrongDocker = run();
