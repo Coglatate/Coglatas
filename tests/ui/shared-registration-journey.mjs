@@ -200,6 +200,39 @@ async function answerOwnSurvey(browser, options, survey) {
 
 // Use the same issued URL in separate real browser contexts, not a mocked registration endpoint.
 // Never persist storage state, traces, screenshots, token-bearing URLs or credentials.
+async function issueFromMembers(page, open, panel, path, checkpoint) {
+  const save = panel.getByTestId('shared-registration-save');
+  for (let attempt = 0; attempt < 3; attempt++) {
+    let dispatched = false;
+    const trackIssue = request => {
+      if (request.method() === 'POST' && new URL(request.url()).pathname === path) dispatched = true;
+    };
+    page.on('request', trackIssue);
+    try {
+      checkpoint('manager-open');
+      await expect(open).toBeEnabled({ timeout: 30_000 });
+      await open.click();
+      checkpoint('manager-configure');
+      await expect(save).toBeEnabled();
+      await expect(panel.locator('input[name="limit"]')).toHaveValue('150');
+      await expect(panel.locator('input[name="days"]')).toHaveValue('7');
+      await panel.locator('input[name="limit"]').fill('3');
+      const authoring = panel.getByRole('checkbox', { name: 'Allow new members to create and publish their own surveys' });
+      await expect(authoring).not.toBeChecked();
+      await authoring.check();
+      checkpoint('manager-issue');
+      await save.click({ trial: true, timeout: 5_000 });
+      const [issued] = await Promise.all([observe(page, 'POST', path), save.click({ timeout: 5_000 })]);
+      return issued;
+    } catch (error) {
+      // The manager panel can close during session reauthorization. Never repeat an issued POST.
+      if (dispatched || attempt === 2 || !(await open.isVisible())) throw error;
+    } finally {
+      page.off('request', trackIssue);
+    }
+  }
+}
+
 export async function verifySharedRegistrationBrowser({ api, workspaceId, baseURL, inviteePassword, onPhase = () => {} }) {
   const cases = [];
   onPhase(null, 'workspace-template-manager-grants');
@@ -229,19 +262,11 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
       onPhase(profile.name, phase);
       await page.goto('/app/workspaces/' + workspaceId + '/members', { waitUntil: 'domcontentloaded' });
       const open = page.getByTestId('shared-registration-open');
-      await expect(open).toBeEnabled({ timeout: 30_000 });
-      await open.click();
       const panel = page.getByTestId('shared-registration-links');
       const save = panel.getByTestId('shared-registration-save');
-      await expect(save).toBeEnabled();
-      await expect(panel.locator('input[name="limit"]')).toHaveValue('150');
-      await expect(panel.locator('input[name="days"]')).toHaveValue('7');
-      await panel.locator('input[name="limit"]').fill('3');
-      await panel.locator('input[name="days"]').fill('7');
       const authoring = panel.getByRole('checkbox', { name: 'Allow new members to create and publish their own surveys' });
-      await expect(authoring).not.toBeChecked();
-      await authoring.check();
-      const [issued] = await Promise.all([observe(page, 'POST', path), save.click()]);
+      const issued = await issueFromMembers(page, open, panel, path, checkpoint);
+      checkpoint('manager-share');
       requireStatus(issued, 201, 'shared browser issuance');
       const data = (await readJson(issued, 'shared browser issuance')).data;
       if (data.link.enableOwnSurveyAuthoring !== true) throw new Error('Own survey policy was not persisted.');

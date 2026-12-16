@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 
 export const profiles = Object.freeze(['chromium-desktop', 'webkit-narrow']);
-export const phases = Object.freeze(['manager', 'separate-browser-registrations',
+export const phases = Object.freeze(['manager', 'manager-open', 'manager-configure', 'manager-issue',
+  'manager-share', 'separate-browser-registrations',
   'workspace-survey-authoring', 'workspace-survey-response', 'manager-settings', 'existing-account-login', 'existing-account-reentry',
   'workspace-template-manager-grants', 'workspace-template-source-csrf', 'workspace-template-source-draft',
   'workspace-template-source-publish', 'workspace-template-library-publish', 'workspace-default-template-open',
