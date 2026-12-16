@@ -325,6 +325,19 @@ jobs:
       gate: functional-fast
       artifact_name: pr-functional-runtime
 
+  queue-functional-full:
+    name: Queue Full Functional domains
+    permissions:
+      contents: read
+      actions: read
+    needs: [changes, functional-runtime]
+    if: github.event_name == 'merge_group' && needs.changes.outputs.functional == 'true'
+    uses: ./.github/workflows/functional-validation.yml
+    with:
+      gate: functional-full
+      artifact_name: pr-functional-runtime
+      candidate_sha: ${{ github.sha }}
+
   actor-replacement:
     name: PR same-document actor replacement
     needs: [changes, functional-runtime]
@@ -488,7 +501,7 @@ jobs:
 
   functional-fast:
     name: functional-fast
-    needs: [changes, functional-runtime, functional-run, aq-basic-browser, shared-registration-browser]
+    needs: [changes, functional-runtime, functional-run, aq-basic-browser, shared-registration-browser, queue-functional-full, actor-replacement]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -500,6 +513,8 @@ jobs:
           ROUTING_REASON: ${{ needs.changes.outputs.functional_reason }}
           RUNTIME_RESULT: ${{ needs.functional-runtime.result }}
           FUNCTIONAL_RESULT: ${{ needs.functional-run.result }}
+          QUEUE_FULL_RESULT: ${{ needs.queue-functional-full.result }}
+          ACTOR_RESULT: ${{ needs.actor-replacement.result }}
           AQ_REQUIRED: ${{ needs.changes.outputs.aq_browser }}
           AQ_RESULT: ${{ needs.aq-basic-browser.result }}
           SHARED_REQUIRED: ${{ needs.changes.outputs.shared_registration_browser }}
@@ -523,6 +538,13 @@ jobs:
               ;;
             *) exit 1 ;;
           esac
+          if [[ "$GITHUB_EVENT_NAME" == merge_group ]]; then
+            test "$REQUIRED" = true
+            test "$QUEUE_FULL_RESULT" = success
+            test "$ACTOR_RESULT" = success
+          else
+            test "$QUEUE_FULL_RESULT" = skipped
+          fi
           case "$AQ_REQUIRED" in
             true)
               test "$REQUIRED" = true
