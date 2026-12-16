@@ -6,6 +6,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   main-browser-route:
@@ -631,37 +632,27 @@ jobs:
       suite: all
       reuse_main_artifacts: true
 
-  functional-fast-domains:
-    name: Main Fast Functional domains
-    needs: main-build-artifacts
-    permissions:
-      contents: read
-      actions: read
-    uses: ./.github/workflows/functional-validation.yml
-    with:
-      gate: functional-fast
-      domains: '["core","files","collaboration","authz-negative"]'
-      reuse_main_artifacts: true
-      candidate_sha: ${{ github.sha }}
-      artifact_name: main-build-artifacts
-      artifact_run_id: ${{ github.run_id }}
-
   functional-fast:
     name: functional-fast
-    needs: [main-build-artifacts, functional-fast-domains]
+    needs: functional-full
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Require full licensed-runtime validation and exact queue evidence
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Require actual exact-run Main Fast evidence
+      - name: Verify full coverage and queue qualification without repeating fast domains
         env:
-          CHECK_CONTEXT: functional-fast
-          NEEDS_JSON: ${{ toJSON(needs) }}
-        run: python3 scripts/ci/validate-main-check-results.py
+          FULL_RESULT: ${{ needs.functional-full.result }}
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          test "$FULL_RESULT" = success
+          python3 deploy/azure/check-queue-evidence.py
 
   functional-domains:
     name: Main Full Functional domains
@@ -718,7 +709,7 @@ jobs:
   release-admission:
     name: Main release admission
     if: always()
-    needs: [main-browser-route, main-dotnet-build, main-frontend-build, main-build-artifacts, main-validation, specification-contract, build-test, frontend-test, security-scan, actor-replacement, performance-environment, performance-db, licensed-real-backend, functional-fast-domains, functional-fast, functional-domains, functional-full, sbom-image-security, functional-extended, browser-engine-compatibility, mobile-browser-compatibility]
+    needs: [main-browser-route, main-dotnet-build, main-frontend-build, main-build-artifacts, main-validation, specification-contract, build-test, frontend-test, security-scan, actor-replacement, performance-environment, performance-db, licensed-real-backend, functional-fast, functional-domains, functional-full, sbom-image-security, functional-extended, browser-engine-compatibility, mobile-browser-compatibility]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -730,7 +721,7 @@ jobs:
           python3 - <<'PY'
           import json, os
           needs = json.loads(os.environ["NEEDS_JSON"])
-          mandatory = ["main-browser-route","main-dotnet-build","main-frontend-build","main-build-artifacts","main-validation","specification-contract","build-test","frontend-test","security-scan","actor-replacement","performance-environment","performance-db","licensed-real-backend","functional-fast-domains","functional-fast","functional-domains","functional-full","sbom-image-security","functional-extended"]
+          mandatory = ["main-browser-route","main-dotnet-build","main-frontend-build","main-build-artifacts","main-validation","specification-contract","build-test","frontend-test","security-scan","actor-replacement","performance-environment","performance-db","licensed-real-backend","functional-fast","functional-domains","functional-full","sbom-image-security","functional-extended"]
           routed = ["browser-engine-compatibility", "mobile-browser-compatibility"]
           assert set(needs) == set(mandatory + routed)
           assert os.environ["BROWSER_REQUIRED"] in ("true", "false")
