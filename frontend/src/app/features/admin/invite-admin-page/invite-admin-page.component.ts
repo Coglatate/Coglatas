@@ -1,7 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { finalize, timeout, TimeoutError } from 'rxjs';
+import { finalize, Observable } from 'rxjs';
 
 import { FrontendApiError } from '../../../core/api/api-error.model';
 import { AppEmptyStateComponent } from '../../../shared/empty-state/app-empty-state/app-empty-state.component';
@@ -68,6 +68,16 @@ interface CreatedInviteDetails {
 }
 
 const INVITE_REQUEST_TIMEOUT_MS = 30_000;
+
+class InviteRequestTimeoutError extends Error {}
+
+function withInviteRequestTimeout<T>(source: Observable<T>): Observable<T> {
+  return new Observable<T>((subscriber) => {
+    const deadline = setTimeout(() => subscriber.error(new InviteRequestTimeoutError()), INVITE_REQUEST_TIMEOUT_MS);
+    subscriber.add(() => clearTimeout(deadline));
+    source.subscribe(subscriber);
+  });
+}
 
 const WORKSPACE_ROLE: Record<WorkspaceRoleName, WorkspaceRoleValue> = {
   Owner: 0,
@@ -177,7 +187,7 @@ export class InviteAdminPageComponent {
     this.status.set('loading');
     this.message.set(null);
     this.http.get<readonly WorkspaceDto[]>('/api/workspaces', { withCredentials: true })
-      .pipe(timeout(INVITE_REQUEST_TIMEOUT_MS), finalize(() => this.loadingWorkspaces.set(false)))
+      .pipe(withInviteRequestTimeout, finalize(() => this.loadingWorkspaces.set(false)))
       .subscribe({
       next: (response) => {
         const workspaces = response.map(toWorkspaceOption).filter((workspace) => workspace.id.length > 0);
@@ -189,7 +199,7 @@ export class InviteAdminPageComponent {
       error: (error: unknown) => {
         const denied = isHttpStatus(error, 401) || isHttpStatus(error, 403);
         this.status.set(denied ? 'permissionDenied' : 'error');
-        this.message.set(denied ? 'Admin access is required.' : error instanceof TimeoutError ? 'Workspace loading timed out. Refresh to try again.' : 'Workspace API request failed.');
+        this.message.set(denied ? 'Admin access is required.' : error instanceof InviteRequestTimeoutError ? 'Workspace loading timed out. Refresh to try again.' : 'Workspace API request failed.');
       }
     });
   }
@@ -238,7 +248,7 @@ export class InviteAdminPageComponent {
 
     this.http
       .post<InviteDto>('/api/admin/invites', body, { withCredentials: true })
-      .pipe(timeout(INVITE_REQUEST_TIMEOUT_MS), finalize(() => this.submitting.set(false)))
+      .pipe(withInviteRequestTimeout, finalize(() => this.submitting.set(false)))
       .subscribe({
         next: (invite) => {
           if (this.status() !== 'ready') {
@@ -281,7 +291,7 @@ export class InviteAdminPageComponent {
     };
     this.http
       .post<readonly InviteDto[]>('/api/admin/invites/bulk', body, { withCredentials: true })
-      .pipe(timeout(INVITE_REQUEST_TIMEOUT_MS), finalize(() => this.submitting.set(false)))
+      .pipe(withInviteRequestTimeout, finalize(() => this.submitting.set(false)))
       .subscribe({
         next: (invites) => {
           if (this.status() !== 'ready') {
@@ -298,10 +308,10 @@ export class InviteAdminPageComponent {
   }
 
   private handleCreateError(error: unknown): void {
-    this.message.set(error instanceof TimeoutError
+    this.message.set(error instanceof InviteRequestTimeoutError
       ? 'The invite request timed out. Its outcome is unknown. Check the invite list before repeating the operation.'
       : this.formatInviteError(error));
-    if (error instanceof TimeoutError) {
+    if (error instanceof InviteRequestTimeoutError) {
       this.createDialogOpen.set(false);
       this.revokeDialogOpen.set(false);
       this.loadInvites();
@@ -325,7 +335,7 @@ export class InviteAdminPageComponent {
     const target = this.revokeTarget();
     if (!target?.id || this.status() !== 'ready' || this.operationBusy()) { return; }
     this.revoking.set(true);
-    this.http.post(`/api/admin/invites/${target.id}/revoke`, {}, { withCredentials: true }).pipe(timeout(INVITE_REQUEST_TIMEOUT_MS), finalize(() => this.revoking.set(false))).subscribe({
+    this.http.post(`/api/admin/invites/${target.id}/revoke`, {}, { withCredentials: true }).pipe(withInviteRequestTimeout, finalize(() => this.revoking.set(false))).subscribe({
       next: () => { this.revokeDialogOpen.set(false); this.revokeTarget.set(null); this.createdNotice.set('Invite revoked.'); this.loadInvites(); },
       error: (error: unknown) => {
         this.handleCreateError(error);
@@ -364,7 +374,7 @@ export class InviteAdminPageComponent {
   private loadInvites(): void {
     this.loadingInviteList.set(true);
     this.http.get<PagedResponseDto<InviteDto>>('/api/admin/invites', { withCredentials: true })
-      .pipe(timeout(INVITE_REQUEST_TIMEOUT_MS), finalize(() => this.loadingInviteList.set(false)))
+      .pipe(withInviteRequestTimeout, finalize(() => this.loadingInviteList.set(false)))
       .subscribe({
         next: (response) => this.invites.set((response.items ?? []).map(toInviteRow)),
         error: (error: unknown) => {
