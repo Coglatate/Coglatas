@@ -143,6 +143,17 @@ class DeliveryArtifactContractTests(unittest.TestCase):
         self.assertIn('"$GITHUB_WORKSPACE" --image-only', sbom)
         self.assertIn('if: inputs.reuse_main_artifacts != true', sbom)
 
+    def test_pr_artifact_compression_keeps_existing_transport_names(self):
+        root = Path(__file__).resolve().parents[2]
+        ci = (root / '.github/workflows/ci.yml').read_text()
+        for artifact in ('dotnet-release-build', 'security-openapi-build',
+                         'pr-functional-runtime', 'frontend-build-artifacts'):
+            with self.subTest(artifact=artifact):
+                upload = next(step for step in ci.split('\n      - name:')
+                              if 'actions/upload-artifact@' in step and '\n          name: ' + artifact + '\n' in step)
+                self.assertIn('compression-level: 3', upload)
+                self.assertIn('if-no-files-found: error', upload)
+
     def test_delivery_artifact_contains_only_runtime_and_identity(self):
         root = Path(__file__).resolve().parents[2]
         main = (root / ".github/workflows/main-build-artifacts.yml").read_text()
