@@ -43,7 +43,7 @@ scoped = [
 ]
 assert len(scoped) == 1
 rule = scoped[0]
-assert rule["include-by"] == "/responses/413 != null"
+assert rule["exclude-by"] == "/responses/413 == null"
 pattern = re.compile(rule["include-name-regex"])
 assert pattern.pattern == r"^POST /api/auth/(preview-shared-link|join-by-shared-link)$"
 statuses = rule["checks"]["negative_data_rejection"]["expected-statuses"]

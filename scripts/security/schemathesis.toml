@@ -66,7 +66,7 @@ checks.not_a_server_error.expected-statuses = ["2xx", "3xx", "4xx", 503]
 # response rejects oversized invalid input before JSON or token validation.
 [[operations]]
 include-name-regex = "^POST /api/auth/(preview-shared-link|join-by-shared-link)$"
-include-by = "/responses/413 != null"
+exclude-by = "/responses/413 == null"
 checks.negative_data_rejection.expected-statuses = [
   400,
   401,
