@@ -8,8 +8,7 @@ const failures = [];
 const observations = [];
 
 // CVE-2026-111497: enforce the actual runtime, not only its requested major.
-const [major, minor, patch] = process.versions.node.split('.').map(Number);
-if (major !== 26 || minor < 12 || (minor === 12 && patch < 1)) {
+if (!isApprovedNodeRuntime(process.versions.node)) {
   failures.push(`Node runtime ${process.versions.node} is below the approved security floor 26.12.1 or outside Node 26.`);
 }
 
@@ -127,4 +126,10 @@ async function verifyWorkflowNodeVersions(directory) {
       }
     }
   }
+}
+
+export function isApprovedNodeRuntime(version) {
+  if (!/^26\.[0-9]+\.[0-9]+$/u.test(version)) return false;
+  const [, minor, patch] = version.split('.').map(Number);
+  return minor > 12 || (minor === 12 && patch >= 1);
 }
