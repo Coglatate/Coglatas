@@ -211,7 +211,7 @@ class RequiredWorkflowConcurrencyTests(unittest.TestCase):
     def test_reusable_dependencies_have_no_competing_concurrency_group(self):
         caller = workflow(".github/workflows/ci.yml")
         calls = {job["uses"] for job in caller["jobs"].values() if job.get("uses", "").startswith("./.github/workflows/")}
-        self.assertEqual(calls, {"./.github/workflows/functional-validation.yml", "./.github/workflows/resharper_pr.yml"})
+        self.assertEqual(calls, {"./.github/workflows/functional-validation.yml", "./.github/workflows/resharper_pr.yml", "./.github/workflows/aq-browser-validation.yml"})
         calls.add("./.github/workflows/main-validation.yml")
         calls.add("./.github/workflows/main-source-security.yml")
         main = workflow(".github/workflows/main-build-artifacts.yml")

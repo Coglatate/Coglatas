@@ -30,6 +30,7 @@ keys=(
   security_image
   functional
   aq_browser
+  aq_browser_required
   shared_registration_browser
 )
 
@@ -54,6 +55,7 @@ route_all() {
   write_output "frontend_unit_features" ""
   write_output "functional_reason" "unknown-diff-run-all"
   write_output "functional_domains" '["core","files","collaboration","authz-negative"]'
+  write_output "aq_pr_profiles" '["basic","cross-tenant","workspace-survey"]'
   if [[ -n "$summary_file" ]]; then
     echo "Unable to establish a safe complete diff; all CI work is enabled." >> "$summary_file"
   fi
@@ -806,6 +808,47 @@ if [[ "${GITHUB_EVENT_NAME:-}" == pull_request && "$functional" == true ]]; then
   fi
 fi
 
+# Keep broad shared-runtime changes on the full Merge Queue gate. PR feedback
+# runs only when AQ directly owns a changed path; mixed changes fail wide.
+aq_pr_profiles='[]'
+if [[ "$aq_browser" == true && "${GITHUB_EVENT_NAME:-}" == pull_request ]]; then
+  direct=false
+  event_only=true
+  workspace_only=true
+  while IFS= read -r -d '' path; do
+    case "$path" in
+      frontend/src/app/features/aq/*|tests/aq-acceptance/*|tests/Coglatas.Tests/Aq/*|src/Coglatas.Application/Forms/*|src/Coglatas.Application/SurveyFeedback/*|src/Coglatas.Web/Controllers/Aq*.cs|src/Coglatas.Web/Controllers/FormsController.cs|src/Coglatas.Infrastructure/Persistence/Aq*.cs|src/Coglatas.Infrastructure/Persistence/EfAq*.cs|src/Coglatas.Domain/Entities/Survey*.cs|src/Coglatas.Domain/Entities/*FormEntities.cs|src/Coglatas.Domain/Entities/FormDesign*.cs) direct=true ;;
+    esac
+    # Narrow only UI component or spec changes; authorization/API/domain and
+    # mixed changes retain all profiles.
+    case "$path" in
+      frontend/src/app/features/aq/aq-event-*.css|frontend/src/app/features/aq/aq-event-*.html|frontend/src/app/features/aq/aq-event-*.spec.ts|frontend/src/app/features/aq/aq-feedback*.css|frontend/src/app/features/aq/aq-feedback*.html|frontend/src/app/features/aq/aq-feedback*.spec.ts) ;;
+      *) event_only=false ;;
+    esac
+    case "$path" in
+      frontend/src/app/features/aq/aq-workspace-*.css|frontend/src/app/features/aq/aq-workspace-*.html|frontend/src/app/features/aq/aq-workspace-*.spec.ts|frontend/src/app/features/aq/aq-design-*.css|frontend/src/app/features/aq/aq-design-*.html|frontend/src/app/features/aq/aq-design-*.spec.ts) ;;
+      *) workspace_only=false ;;
+    esac
+  done < "$changed_file_list"
+  if [[ "$direct" == true ]]; then
+    if [[ "$event_only" == true ]]; then
+      aq_pr_profiles='["basic"]'
+    elif [[ "$workspace_only" == true ]]; then
+      aq_pr_profiles='["basic","workspace-survey"]'
+    else
+      aq_pr_profiles='["basic","cross-tenant","workspace-survey"]'
+    fi
+  fi
+fi
+if [[ "${GITHUB_EVENT_NAME:-}" == merge_group && "$aq_browser" == true ]]; then
+  aq_pr_profiles='["basic","cross-tenant","workspace-survey"]'
+fi
+
+aq_browser_required=false
+if [[ "$aq_browser" == true && ("${GITHUB_EVENT_NAME:-}" == merge_group || "$aq_pr_profiles" != '[]') ]]; then
+  aq_browser_required=true
+fi
+
 for key in "${keys[@]}"; do
   write_output "$key" "${!key}"
 done
@@ -815,6 +858,7 @@ write_output "frontend_unit_scope" "$frontend_unit_scope"
 write_output "frontend_unit_features" "$frontend_unit_features"
 write_output "functional_reason" "$functional_reason"
 write_output "functional_domains" "$functional_domains"
+write_output "aq_pr_profiles" "$aq_pr_profiles"
 
 if [[ -n "$summary_file" ]]; then
   {
@@ -822,7 +866,7 @@ if [[ -n "$summary_file" ]]; then
     echo "- backend: $backend"
     echo "- Functional: $functional ($functional_reason)"
     echo "- Fast Functional domains: $functional_domains"
-    echo "- AQ browser regression: $aq_browser"
+    echo "- AQ browser regression: $aq_browser (PR profiles: $aq_pr_profiles)"
     echo "- Shared registration browser regression: $shared_registration_browser"
     echo "  - EF migration/model validation: $backend_ef"
     echo "  - main tests: $backend_tests ($backend_test_scope${backend_test_filter:+: $backend_test_filter})"

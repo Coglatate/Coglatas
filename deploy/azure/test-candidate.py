@@ -29,8 +29,8 @@ class CandidateTests(unittest.TestCase):
     def check(self, expected, *, opted_in=True, current=SHA, pages=None, queue_valid=True):
         if pages is None:
             pages = [{"total_count": len(self.jobs), "jobs": self.jobs}]
-        queue_runs = [dict(id=1000+i, run_attempt=1, head_sha=SHA, event="merge_group", path=path, status="completed", conclusion="success", head_repository={"full_name": REPO}, head_branch="gh-readonly-queue/main/pr-123-base") for i, path in enumerate(queue.WORKFLOWS)]
-        queue_jobs = {str(run["id"]): [dict(id=2000+i, name=name, status="completed", conclusion="success") for i, name in enumerate(sorted(queue.WORKFLOWS[run["path"]]))] for run in queue_runs}
+        queue_runs = [dict(id=1000+i, run_attempt=1, head_sha=SHA, event="merge_group", path=path, status="completed", conclusion="success", head_repository={"full_name": REPO, "id": queue.REPO_ID}, repository={"id": queue.REPO_ID}, head_branch="gh-readonly-queue/main/pr-123-base") for i, path in enumerate(queue.WORKFLOWS)]
+        queue_jobs = {str(run["id"]): [dict(id=2000+i, name=name, status="completed", conclusion="success", head_sha=SHA, run_id=run["id"], run_attempt=1) for i, name in enumerate(sorted(queue.WORKFLOWS[run["path"]]))] for run in queue_runs}
         if not queue_valid:
             queue_runs[0]["conclusion"] = "failure"
         with tempfile.TemporaryDirectory() as directory:
@@ -123,3 +123,4 @@ else:
 
 if __name__ == "__main__":
     unittest.main()
+

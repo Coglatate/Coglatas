@@ -99,13 +99,13 @@ route_boolean_keys=(
   backend backend_ef backend_tests backend_pr07b backend_pr07c backend_pr07d
   frontend frontend_build frontend_unit frontend_architecture frontend_license_guard
   frontend_storybook frontend_playwright avmig_contract avmig_selftests security
-  security_dotnet security_compose security_migration security_image functional aq_browser shared_registration_browser
+  security_dotnet security_compose security_migration security_image functional aq_browser aq_browser_required shared_registration_browser
 )
 
 assert_output_contract() {
   local output="$1"
   if ! awk -F= \
-    -v expected="${route_boolean_keys[*]} backend_test_scope backend_test_filter frontend_unit_scope frontend_unit_features functional_reason functional_domains" '
+    -v expected="${route_boolean_keys[*]} backend_test_scope backend_test_filter frontend_unit_scope frontend_unit_features functional_reason functional_domains aq_pr_profiles" '
     BEGIN {
       count = split(expected, keys, " ")
       for (i = 1; i <= count; i++) allowed[keys[i]] = 1
@@ -896,3 +896,25 @@ output="$(route_repo "$repo" "$base" "$unknown_head")"
 assert_eq '["core","files","collaboration","authz-negative"]' "$(value_of "$output" functional_domains)" "unknown path fallback"
 output="$(route_repo "$repo" 0000000000000000000000000000000000000000 "$files_head")"
 assert_eq '["core","files","collaboration","authz-negative"]' "$(value_of "$output" functional_domains)" "missing base fallback"
+
+# Direct AQ UI-only changes use the smallest safe profile set.
+repo="$tmp_root/aq-profile-selection"
+init_repo "$repo" Aq
+mkdir -p "$repo/frontend/src/app/features/aq"
+base="$(commit_all "$repo" base)"
+echo change > "$repo/frontend/src/app/features/aq/aq-event-overview.css"
+event_head="$(commit_all "$repo" event)"
+output="$(route_repo "$repo" "$base" "$event_head")"
+assert_eq '["basic"]' "$(value_of "$output" aq_pr_profiles)" "event CSS profile"
+echo change > "$repo/frontend/src/app/features/aq/aq-workspace-draft-editor.html"
+workspace_head="$(commit_all "$repo" workspace)"
+output="$(route_repo "$repo" "$event_head" "$workspace_head")"
+assert_eq '["basic","workspace-survey"]' "$(value_of "$output" aq_pr_profiles)" "workspace layout profiles"
+output="$(route_repo "$repo" "$base" "$workspace_head")"
+assert_eq '["basic","cross-tenant","workspace-survey"]' "$(value_of "$output" aq_pr_profiles)" "mixed AQ full profiles"
+output="$(route_repo "$repo" "$base" "$workspace_head" merge_group)"
+assert_eq '["basic","cross-tenant","workspace-survey"]' "$(value_of "$output" aq_pr_profiles)" "queue full profiles"
+echo change > "$repo/frontend/src/app/features/aq/aq-api.ts"
+api_head="$(commit_all "$repo" api)"
+output="$(route_repo "$repo" "$workspace_head" "$api_head")"
+assert_eq '["basic","cross-tenant","workspace-survey"]' "$(value_of "$output" aq_pr_profiles)" "AQ API all profiles"

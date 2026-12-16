@@ -31,4 +31,5 @@ gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN/att
   ' >/dev/null
 python3 "$(dirname "${BASH_SOURCE[0]}")/check-queue-evidence.py"
 verify_identity
-echo "Exact Merge Queue and Main release admission passed; Qodana is independent."
+echo "Verified Merge Queue binding and Main release admission passed; Qodana is independent."
+

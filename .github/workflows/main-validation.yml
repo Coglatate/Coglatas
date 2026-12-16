@@ -98,31 +98,8 @@ jobs:
         run: dotnet ef migrations has-pending-model-changes --project src/Coglatas.Infrastructure --startup-project src/Coglatas.Web --configuration Release --no-build
 
       - name: Run full backend tests with coverage
-        shell: bash
-        run: |
-          set -euo pipefail
-          rm -rf artifacts/test-results
-          mkdir -p artifacts/test-results/backend artifacts/test-results/architecture
-
-          common_args=(
-            --configuration Release
-            --no-build
-            --no-restore
-            --disable-build-servers
-            -m:1
-            --verbosity normal
-            --collect "XPlat Code Coverage"
-          )
-
-          dotnet test tests/Coglatas.Architecture.Tests/Coglatas.Architecture.Tests.csproj \
-            "${common_args[@]}" \
-            --logger "trx;LogFileName=architecture-tests.trx" \
-            --results-directory artifacts/test-results/architecture
-
-          dotnet test tests/Coglatas.Tests/Coglatas.Tests.csproj \
-            "${common_args[@]}" \
-            --logger "trx;LogFileName=backend-tests.trx" \
-            --results-directory artifacts/test-results/backend
+        # Architecture and backend assemblies run independently on prebuilt outputs.
+        run: bash scripts/ci/run-main-dotnet-tests.sh
 
       - name: Verify backend TRX evidence
         shell: bash
