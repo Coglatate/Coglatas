@@ -12,7 +12,7 @@ public sealed class SurveyDefaultTemplatePolicyConfiguration : IEntityTypeConfig
         {
             table.HasCheckConstraint("CK_survey_default_template_policies_mode",
                 """
-                ("Mode" IN ('Default', 'Required') AND "TemplateId" IS NOT NULL AND "TemplateVersionId" IS NOT NULL)
+                ("Mode"::text IN ('Default', 'Required') AND "TemplateId" IS NOT NULL AND "TemplateVersionId" IS NOT NULL)
                 OR ("Mode" = 'Disabled' AND "TemplateId" IS NULL AND "TemplateVersionId" IS NULL)
                 OR ("Mode" = 'Inherit' AND "WorkspaceId" IS NOT NULL AND "TemplateId" IS NULL AND "TemplateVersionId" IS NULL)
                 """);
