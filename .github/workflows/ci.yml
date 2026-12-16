@@ -341,7 +341,7 @@ jobs:
   actor-replacement:
     name: PR same-document actor replacement
     needs: [changes, functional-runtime]
-    if: needs.changes.outputs.functional == 'true'
+    if: github.event_name == 'merge_group' && needs.changes.outputs.functional == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -544,6 +544,7 @@ jobs:
             test "$ACTOR_RESULT" = success
           else
             test "$QUEUE_FULL_RESULT" = skipped
+            test "$ACTOR_RESULT" = skipped
           fi
           case "$AQ_REQUIRED" in
             true)
