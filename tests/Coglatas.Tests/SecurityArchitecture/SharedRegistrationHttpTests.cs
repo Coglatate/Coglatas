@@ -12,6 +12,8 @@ namespace Coglatas.Tests.SecurityArchitecture;
 [Trait("Category", "PostgreSQLIntegration")]
 public sealed class SharedRegistrationHttpTests
 {
+    private const string PreviewPath = "/api/auth/preview-shared-link";
+    private const string JoinPath = "/api/auth/join-by-shared-link";
     private const string RegisterPath = "/api/auth/register-by-shared-link";
     private const string Password = "Synthetic-Registration-Password123";
 
@@ -58,7 +60,12 @@ public sealed class SharedRegistrationHttpTests
                 Payload(token, "shared-csrf@example.invalid"));
             Assert.Equal(HttpStatusCode.Forbidden, csrfDenied.StatusCode);
 
+            using var previewCsrfDenied = await noCsrf.PostAsJsonAsync(PreviewPath, new { token });
+            Assert.Equal(HttpStatusCode.Forbidden, previewCsrfDenied.StatusCode);
+
             using var foreign = await CreateAnonymousAsync(app.Address, SecurityCiFixtureSeed.TenantBSlug);
+            using var foreignPreview = await foreign.PostAsJsonAsync(PreviewPath, new { token });
+            Assert.Equal(HttpStatusCode.NotFound, foreignPreview.StatusCode);
             using var foreignDenied = await foreign.PostAsJsonAsync(RegisterPath, Payload(token, "shared-foreign@example.invalid"));
             Assert.Equal(HttpStatusCode.NotFound, foreignDenied.StatusCode);
             var tenantId = await db.Workspaces.Where(row => row.Id == workspaceId).Select(row => row.TenantId).SingleAsync();
@@ -69,6 +76,18 @@ public sealed class SharedRegistrationHttpTests
             using var first = await CreateAnonymousAsync(app.Address, SecurityCiFixtureSeed.TenantASlug);
             using var second = await CreateAnonymousAsync(app.Address, SecurityCiFixtureSeed.TenantASlug);
             using var third = await CreateAnonymousAsync(app.Address, SecurityCiFixtureSeed.TenantASlug);
+            using var anonymousJoin = await first.PostAsJsonAsync(JoinPath, new { token });
+            Assert.Equal(HttpStatusCode.Unauthorized, anonymousJoin.StatusCode);
+            using var preview = await first.PostAsJsonAsync(PreviewPath, new { token });
+            Assert.Equal(HttpStatusCode.OK, preview.StatusCode);
+            Assert.True(preview.Headers.CacheControl?.NoStore == true);
+            var previewText = await preview.Content.ReadAsStringAsync();
+            Assert.DoesNotContain(token, previewText, StringComparison.Ordinal);
+            using var previewBody = JsonDocument.Parse(previewText);
+            var previewData = previewBody.RootElement.GetProperty("data");
+            Assert.Equal(workspaceId, previewData.GetProperty("workspaceId").GetGuid());
+            Assert.True(previewData.GetProperty("enableOwnSurveyAuthoring").GetBoolean());
+
             using var firstResponse = await first.PostAsJsonAsync(RegisterPath, Payload(token, "shared-first@example.invalid"));
             Assert.Equal(HttpStatusCode.OK, firstResponse.StatusCode);
             Assert.True(firstResponse.Headers.CacheControl?.NoStore == true);
@@ -113,6 +132,8 @@ public sealed class SharedRegistrationHttpTests
             using var revoked = await owner.PostAsJsonAsync($"{path}/{linkId}/revoke",
                 new { expectedVersionNo = editedVersion });
             Assert.Equal(HttpStatusCode.OK, revoked.StatusCode);
+            using var revokedPreview = await third.PostAsJsonAsync(PreviewPath, new { token });
+            Assert.Equal(HttpStatusCode.NotFound, revokedPreview.StatusCode);
             using var revokedDenied = await third.PostAsJsonAsync(RegisterPath, Payload(token, "shared-third@example.invalid"));
             Assert.Equal(HttpStatusCode.NotFound, revokedDenied.StatusCode);
 

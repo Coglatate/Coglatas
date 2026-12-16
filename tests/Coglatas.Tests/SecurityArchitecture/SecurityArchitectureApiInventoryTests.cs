@@ -11,7 +11,7 @@ namespace Coglatas.Tests.SecurityArchitecture;
 public sealed class SecurityArchitectureApiInventoryTests
 {
     private const int PreAqProtectedHttpEndpointCount = 387;
-    private const int SharedRegistrationProtectedEndpointCount = 4;
+    private const int SharedRegistrationProtectedEndpointCount = 5;
 
     private static readonly (Type Controller, int EndpointCount)[] AqProtectedControllers =
     [
@@ -113,7 +113,8 @@ public sealed class SecurityArchitectureApiInventoryTests
                 ("/api/invites/validate", "GET"),
                 ("/api/invites/validate", "POST"),
                 ("/api/invites/accept", "POST"),
-                ("/api/auth/register-by-shared-link", "POST")
+                ("/api/auth/register-by-shared-link", "POST"),
+                ("/api/auth/preview-shared-link", "POST")
             })
             {
                 var invite = Assert.Single(endpoints, row =>
@@ -124,6 +125,9 @@ public sealed class SecurityArchitectureApiInventoryTests
                 Assert.False(invite.GetProperty("authenticatedUserRequired").GetBoolean());
                 Assert.Equal(JsonValueKind.Null, invite.GetProperty("effectivePolicy").ValueKind);
             }
+            var join = Assert.Single(endpoints, row => row.GetProperty("normalizedPath").GetString() ==
+                "/api/auth/join-by-shared-link" && row.GetProperty("method").GetString() == "POST");
+            Assert.True(join.GetProperty("authenticatedUserRequired").GetBoolean());
             var logout = Assert.Single(endpoints, row => row.GetProperty("normalizedPath").GetString() == "/api/auth/logout" &&
                 row.GetProperty("method").GetString() == "POST");
             Assert.True(logout.GetProperty("authenticatedUserRequired").GetBoolean());
@@ -161,18 +165,24 @@ public sealed class SecurityArchitectureApiInventoryTests
             var protectedHttp = endpoints.Where(row => row.GetProperty("authorizationRequired").GetBoolean() &&
                 row.GetProperty("kind").GetString() != "HUB").ToArray();
             var aqControllers = AqProtectedControllers.Select(controller => controller.Controller.FullName!).ToHashSet(StringComparer.Ordinal);
-            var sharedRegistrationControllers = protectedHttp.Where(row =>
-                row.GetProperty("controller").GetString() == typeof(SharedRegistrationLinksController).FullName).ToArray();
-            Assert.Equal(SharedRegistrationProtectedEndpointCount, sharedRegistrationControllers.Length);
+            var sharedRegistrationControllers = new[]
+            {
+                typeof(SharedRegistrationController).FullName!,
+                typeof(SharedRegistrationLinksController).FullName!
+            }.ToHashSet(StringComparer.Ordinal);
+            var sharedRegistrationEndpoints = protectedHttp.Where(row =>
+                sharedRegistrationControllers.Contains(row.GetProperty("controller").GetString()!)).ToArray();
+            Assert.Equal(SharedRegistrationProtectedEndpointCount, sharedRegistrationEndpoints.Length);
             foreach (var (routePath, method) in new[]
             {
+                ("/api/auth/join-by-shared-link", "POST"),
                 ("/api/workspaces/{workspaceId}/registration-links", "GET"),
                 ("/api/workspaces/{workspaceId}/registration-links", "POST"),
                 ("/api/workspaces/{workspaceId}/registration-links/{linkId}", "PATCH"),
                 ("/api/workspaces/{workspaceId}/registration-links/{linkId}/revoke", "POST")
             })
             {
-                var operation = Assert.Single(sharedRegistrationControllers, row =>
+                var operation = Assert.Single(sharedRegistrationEndpoints, row =>
                     row.GetProperty("normalizedPath").GetString() == routePath &&
                     row.GetProperty("method").GetString() == method);
                 Assert.False(operation.GetProperty("allowAnonymous").GetBoolean());
@@ -181,7 +191,7 @@ public sealed class SecurityArchitectureApiInventoryTests
             }
             Assert.Equal(PreAqProtectedHttpEndpointCount,
                 protectedHttp.Count(row => !aqControllers.Contains(row.GetProperty("controller").GetString()!) &&
-                    row.GetProperty("controller").GetString() != typeof(SharedRegistrationLinksController).FullName));
+                    !sharedRegistrationControllers.Contains(row.GetProperty("controller").GetString()!)));
             foreach (var (controller, count) in AqProtectedControllers)
             {
                 var operations = endpoints.Where(row => row.GetProperty("controller").GetString() == controller.FullName).ToArray();
@@ -383,7 +393,7 @@ public sealed class SecurityArchitectureApiInventoryTests
                 row.GetProperty("controller").GetString() == typeof(AqPublicSurveyController).FullName).ToArray();
             Assert.Equal(aqPublicOperations.Length, aqPublic.Length);
             // Explicitly classified legacy and shared-registration public operations.
-            Assert.Equal(19, noPolicyOperations.Length - aqPublic.Length);
+            Assert.Equal(20, noPolicyOperations.Length - aqPublic.Length);
             foreach (var (route, method, accessPath, authority) in aqPublicOperations)
             {
                 var operation = Assert.Single(aqPublic, row => row.GetProperty("normalizedPath").GetString() == route &&
@@ -401,6 +411,11 @@ public sealed class SecurityArchitectureApiInventoryTests
                 row.GetProperty("method").GetString() == "POST");
             Assert.Equal("PUBLIC_SHARED_REGISTRATION_CREDENTIAL_EXCHANGE",
                 sharedRegistration.GetProperty("accessPathObservation").GetProperty("observedAccessPath").GetString());
+            var preview = Assert.Single(noPolicyOperations, row =>
+                row.GetProperty("normalizedPath").GetString() == "/api/auth/preview-shared-link" &&
+                row.GetProperty("method").GetString() == "POST");
+            Assert.Equal("PUBLIC_SHARED_REGISTRATION_LINK_PREVIEW",
+                preview.GetProperty("accessPathObservation").GetProperty("observedAccessPath").GetString());
             Assert.Equal(6, noPolicyOperations.Count(row => row.GetProperty("accessPathObservation")
                 .GetProperty("observedAccessPath").GetString() == "APPLICATION_OWNED_AUTHENTICATION_AND_RESOURCE_AUTHORIZATION"));
             Assert.All(noPolicyOperations, row =>

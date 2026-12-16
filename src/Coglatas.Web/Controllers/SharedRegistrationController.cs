@@ -35,6 +35,15 @@ public sealed class SharedRegistrationInput
 }
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed class SharedRegistrationJoinInput
+{
+    [Required, RegularExpression("^[a-f0-9]{64}$")]
+    public string Token { get; init; } = string.Empty;
+
+    public Guid? TenantId { get; init; }
+}
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record SharedRegistrationIssueInput(
     [Range(1, 500)] int RegistrationLimit,
     [Range(1, 30)] int ValidForDays,
@@ -122,6 +131,66 @@ public sealed class SharedRegistrationController(ISharedRegistrationService regi
             else
                 currentTenant.Clear();
         }
+    }
+
+    [HttpPost("preview-shared-link")]
+    [AllowAnonymous]
+    [EnableRateLimiting(HttpSecurityPolicy.SharedRegistrationPreviewRateLimitPolicy)]
+    [Consumes("application/json")]
+    [RequestSizeLimit(1024)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> Preview(SharedRegistrationJoinInput input, CancellationToken cancellationToken)
+    {
+        if (Request.QueryString.HasValue || currentTenant.IsPlatformScope || input.TenantId == Guid.Empty)
+            return Unavailable();
+
+        var previousId = currentTenant.TenantId;
+        var previousSlug = currentTenant.IsAvailable ? currentTenant.TenantSlug : null;
+        var sessionSelection = SharedRegistrationTenantRouting.UsesSessionSelection(tenancyOptions.Value);
+        if (!sessionSelection && input.TenantId is { } hint && previousId != hint)
+            return Unavailable();
+
+        try
+        {
+            if (sessionSelection && input.TenantId is { } tenantId)
+            {
+                var tenant = await tenants.GetTenantAsync(tenantId, cancellationToken);
+                if (tenant is null || tenant.DeletedAt.HasValue || tenant.Status != TenantStatus.Active ||
+                    string.IsNullOrWhiteSpace(tenant.Slug))
+                    return Unavailable();
+
+                currentTenant.SetTenant(tenant.Id, tenant.Slug);
+            }
+
+            if (!currentTenant.IsAvailable || currentTenant.TenantId == Guid.Empty)
+                return Unavailable();
+
+            var details = await registration.PreviewSharedLinkAsync(input.Token, cancellationToken);
+            return details is null ? Unavailable() : Ok(ApiEnvelope.Success(HttpContext, details));
+        }
+        finally
+        {
+            if (previousSlug is not null)
+                currentTenant.SetTenant(previousId, previousSlug);
+            else
+                currentTenant.Clear();
+        }
+    }
+
+    [HttpPost("join-by-shared-link")]
+    [Authorize]
+    [EnableRateLimiting(HttpSecurityPolicy.SharedRegistrationRateLimitPolicy)]
+    [Consumes("application/json")]
+    [RequestSizeLimit(1024)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> Join(SharedRegistrationJoinInput input, CancellationToken cancellationToken)
+    {
+        if (Request.QueryString.HasValue || !currentTenant.IsAvailable || currentTenant.IsPlatformScope ||
+            currentTenant.TenantId == Guid.Empty || (input.TenantId is { } hint && hint != currentTenant.TenantId))
+            return Unavailable();
+
+        var result = await registration.JoinBySharedLinkAsync(input.Token, cancellationToken);
+        return result.IsSuccess ? Ok(ApiEnvelope.Success(HttpContext, new { workspaceId = result.Value })) : Unavailable();
     }
 
     private IActionResult Unavailable() => NotFound(ApiEnvelope.Error(HttpContext, StatusCodes.Status404NotFound,

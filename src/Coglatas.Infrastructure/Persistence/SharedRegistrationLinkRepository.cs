@@ -40,12 +40,31 @@ public sealed class SharedRegistrationLinkRepository(AppDbContext db, IUnitOfWor
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException
         {
             SqlState: PostgresErrorCodes.UniqueViolation,
-            ConstraintName: "IX_users_Email" or "IX_users_NormalizedEmail"
+            ConstraintName: "IX_users_Email" or "IX_users_NormalizedEmail" or
+                "IX_tenant_users_TenantId_UserId" or "IX_workspace_members_TenantId_WorkspaceId_UserId"
         })
         {
             // The unit of work rolls back the entire registration, including its slot.
             return Result<T>.Failure(Unavailable);
         }
+    }
+
+    public Task<SharedRegistrationPreview?> FindPreviewAsync(string tokenHash, CancellationToken cancellationToken)
+    {
+        if (db.ActiveTenantId is not { } tenantId || tenantId == Guid.Empty)
+            return Task.FromResult<SharedRegistrationPreview?>(null);
+
+        var now = clock.UtcNow;
+        return (from link in db.SharedRegistrationLinks.AsNoTracking()
+                join workspace in db.Workspaces.AsNoTracking()
+                    on new { link.TenantId, Id = link.WorkspaceId } equals new { workspace.TenantId, workspace.Id }
+                join tenant in db.Tenants.AsNoTracking() on link.TenantId equals tenant.Id
+                where link.TenantId == tenantId && link.TokenHash == tokenHash &&
+                      link.RevokedAtUtc == null && link.IssuedAtUtc <= now && now < link.ExpiresAtUtc &&
+                      workspace.Status == WorkspaceStatus.Active && workspace.DeletedAt == null &&
+                      tenant.Status == TenantStatus.Active && tenant.DeletedAt == null
+                select new SharedRegistrationPreview(workspace.Id, workspace.Name, link.ExpiresAtUtc, link.EnableOwnSurveyAuthoring))
+            .SingleOrDefaultAsync(cancellationToken);
     }
 
     public async Task<SharedRegistrationLink?> FindRegistrationLinkForUpdateAsync(string tokenHash,
@@ -73,6 +92,29 @@ public sealed class SharedRegistrationLinkRepository(AppDbContext db, IUnitOfWor
                 WHERE "TenantId" = {tenantId} AND "WorkspaceId" = {workspaceId} AND "Id" = {linkId}
                 FOR UPDATE
                 """).SingleOrDefaultAsync(cancellationToken);
+
+    public async Task<bool> LockCurrentParticipantAsync(Guid userId, Guid sessionId,
+        CancellationToken cancellationToken)
+    {
+        if (db.ActiveTenantId is not { } tenantId || !HasTransaction(tenantId) ||
+            userId == Guid.Empty || sessionId == Guid.Empty) return false;
+
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            SELECT 1 FROM users WHERE "Id" = {userId} FOR SHARE
+            """, cancellationToken);
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            SELECT 1 FROM sessions WHERE "Id" = {sessionId} AND "UserId" = {userId} FOR SHARE
+            """, cancellationToken);
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            SELECT 1 FROM tenant_users
+            WHERE "TenantId" = {tenantId} AND "UserId" = {userId} FOR SHARE
+            """, cancellationToken);
+
+        return await db.Sessions.AsNoTracking().AnyAsync(row => row.Id == sessionId &&
+            row.UserId == userId && row.RevokedAt == null && row.ExpiresAt > clock.UtcNow &&
+            row.User != null && row.User.DeletedAt == null && row.User.Status == UserStatus.Active &&
+            row.AccountGeneration == row.User.SessionGeneration, cancellationToken);
+    }
 
     public async Task<bool> LockCurrentManagerAsync(WorkspaceAdmissionActor actor, Guid workspaceId,
         CancellationToken cancellationToken)

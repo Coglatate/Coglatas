@@ -6,9 +6,9 @@ const sha = 'a'.repeat(40);
 function fixture() {
   return { schemaVersion: 1, sourceSha: sha, scope: 'ISOLATED_SHARED_REGISTRATION_REAL_BROWSER',
     qualification: 'BOUNDED_PASS', release: 'RELEASE_NO_GO', cases: profiles.map(profile => ({
-      name: 'shared-' + profile + '-journey', distinctRegisteredUsers: 2, fullLinkDenied: true,
+      name: 'shared-' + profile + '-journey', distinctRegisteredUsers: 3, fullLinkDenied: true,
       settingsChanged: true, revokedLinkDenied: true, metadataPrivacyVerified: true, qrVerified: true,
-      actionDisablementVerified: true, ownSurveysPublishedAndAnswered: true, otherAuthorDenied: true, defaultTemplateProvisioned: true,
+      actionDisablementVerified: true, ownSurveysPublishedAndAnswered: true, otherAuthorDenied: true, defaultTemplateProvisioned: true, existingAccountReentered: true,
     })) };
 }
 test('requires two exact independent browser profile receipts on the same revision', () => {
@@ -17,7 +17,7 @@ test('requires two exact independent browser profile receipts on the same revisi
 test('missing, duplicated, false, stale and unknown evidence cannot pass', () => {
   for (const mutate of [
     r => r.cases.pop(), r => { r.cases[1] = r.cases[0]; },
-    r => { r.cases[0].distinctRegisteredUsers = 1; }, r => { r.cases[0].fullLinkDenied = false; },
+    r => { r.cases[0].distinctRegisteredUsers = 2; }, r => { r.cases[0].fullLinkDenied = false; },
     r => { r.cases[1].actionDisablementVerified = false; }, r => { r.cases[0].qrVerified = false; },
     r => { r.cases[0].ownSurveysPublishedAndAnswered = false; }, r => { r.cases[1].otherAuthorDenied = false; },
     r => { r.cases[1].defaultTemplateProvisioned = false; },

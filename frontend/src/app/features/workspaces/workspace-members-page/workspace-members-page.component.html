@@ -13,7 +13,10 @@
     }
   </header>
   @if (management.access().workspaceId === workspaceId && management.access().canAddMember) {
-    <app-shared-registration-links [workspaceId]="workspaceId" />
+    <div class="workspace-members__invitation-options">
+      <app-shared-registration-links [workspaceId]="workspaceId" />
+      <a routerLink="/admin/invites">{{ i18n.locale() === 'ja' ? '個別・バルク・CSV招待' : 'Individual, bulk and CSV invitations' }}</a>
+    </div>
   }
   @if (management.saved()) {
     <p role="status" data-testid="workspace-member-management-saved">{{ i18n.translate('members.management.saved') }}</p>
