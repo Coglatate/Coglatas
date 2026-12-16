@@ -20,7 +20,7 @@ namespace Coglatas.Web.Controllers;
 [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status403Forbidden, "application/json")]
 [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status404NotFound, "application/json")]
 [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status500InternalServerError, "application/json")]
-public sealed class AqSurveyManagementController(AqSurveyManagementService service, AqWorkspaceSurveyResultsService workspaceResults,
+public sealed partial class AqSurveyManagementController(AqSurveyManagementService service, AqWorkspaceSurveyResultsService workspaceResults,
     WorkspaceSurveyExportRuntime? durableExports = null) : ControllerBase
 {
     [HttpPost("events/{eventId:guid}/publish")]
@@ -172,7 +172,8 @@ public sealed class AqSurveyManagementController(AqSurveyManagementService servi
     [HttpGet("forms")]
     [ProducesResponseType<ApiSuccessEnvelope<AqEventFormCatalogue>>(StatusCodes.Status200OK, "application/json")]
     public async Task<IActionResult> Forms([FromQuery] Guid eventId, CancellationToken ct, string? cursor = null,
-        int pageSize = 25, string? state = null) => Respond(await service.ListFormsAsync(eventId, cursor, pageSize, ct, state));
+        int pageSize = 25, string? state = null, Guid? selectedFormId = null) =>
+        Respond(await service.ListFormsAsync(eventId, cursor, pageSize, ct, state, selectedFormId));
 
     [HttpPatch("events/{eventId:guid}/forms/{formId:guid}/lifecycle")]
     [ProducesResponseType<ApiSuccessEnvelope<bool>>(StatusCodes.Status200OK, "application/json")]
@@ -188,6 +189,20 @@ public sealed class AqSurveyManagementController(AqSurveyManagementService servi
     public async Task<IActionResult> ProjectEventCreationAccess(
         [FromQuery] Guid projectId, [FromQuery] Guid workspaceId, CancellationToken ct) =>
         Respond(await service.GetProjectEventCreationAccessAsync(workspaceId, projectId, ct));
+
+    [HttpGet("forms/{formId:guid}/workspace-sharing")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqWorkspaceSurveySharing>>(StatusCodes.Status200OK, "application/json")]
+    public async Task<IActionResult> WorkspaceSurveySharing(Guid formId, CancellationToken ct) =>
+        Respond(await service.ReadWorkspaceSurveySharingAsync(formId, ct));
+
+    [HttpPut("forms/{formId:guid}/workspace-sharing")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqWorkspaceSurveySharing>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status413PayloadTooLarge, "application/json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType, "application/problem+json")]
+    public async Task<IActionResult> ChangeWorkspaceSurveySharing(Guid formId,
+        AqChangeWorkspaceSurveySharingRequest request, CancellationToken ct) =>
+        Respond(await service.ChangeWorkspaceSurveySharingAsync(formId, request, ct));
 
     [HttpGet("forms/workspace-access")]
     [ProducesResponseType<ApiSuccessEnvelope<AqWorkspaceSurveyAccess>>(StatusCodes.Status200OK, "application/json")]
@@ -262,8 +277,8 @@ public sealed class AqSurveyManagementController(AqSurveyManagementService servi
     [HttpGet("survey-templates")]
     [ProducesResponseType<ApiSuccessEnvelope<AqManagementPage<AqTemplateSummary>>>(StatusCodes.Status200OK, "application/json")]
     public async Task<IActionResult> SurveyTemplates(string scopeType, Guid scopeId, CancellationToken ct,
-        string? cursor = null, int pageSize = 25, string? search = null) =>
-        Respond(await service.ListTemplatesAsync(new(scopeType, scopeId), cursor, pageSize, ct, search));
+        string? cursor = null, int pageSize = 25, string? search = null, string? sort = null) =>
+        Respond(await service.ListTemplatesAsync(new(scopeType, scopeId), cursor, pageSize, ct, search, sort));
 
     [HttpGet("survey-templates/{templateId:guid}/versions")]
     [ProducesResponseType<ApiSuccessEnvelope<AqManagementPage<AqTemplateVersionSummary>>>(StatusCodes.Status200OK, "application/json")]
@@ -660,7 +675,8 @@ public sealed class AqSurveyManagementController(AqSurveyManagementService servi
             "AuthenticationRequired" => StatusCodes.Status401Unauthorized,
             "CapabilityDenied" or "RestrictedFieldDenied" => StatusCodes.Status403Forbidden,
             "NotFound" => StatusCodes.Status404NotFound,
-            "RowVersionConflict" or "InvalidStateTransition" or "ConcurrentModification" => StatusCodes.Status409Conflict,
+            "RowVersionConflict" or "InvalidStateTransition" or "ConcurrentModification" or
+                "DefaultTemplateUnavailable" or "DefaultTemplateRequired" => StatusCodes.Status409Conflict,
             _ => StatusCodes.Status400BadRequest
         };
         return StatusCode(status, ApiEnvelope.Error(HttpContext, status,

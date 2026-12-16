@@ -16,11 +16,21 @@ import { AqSurveyCopyPicker, type SurveyCopySource } from './aq-survey-copy-pick
 
 type LibraryScope = 'workspace' | 'personal' | 'tenant';
 type LibraryFilter = LibraryScope | 'all';
-type Source = 'blank' | 'standard' | 'library' | 'copy';
+type Source = 'default' | 'blank' | 'standard' | 'library' | 'copy';
+type DefaultTemplateMode = 'disabled' | 'default' | 'required';
+interface CreationAccess {
+  canOpenCatalogue: boolean;
+  onlyOwnAuthoring?: boolean;
+  defaultTemplateMode?: DefaultTemplateMode;
+  defaultTemplateAvailable?: boolean;
+  canSkipDefaultTemplate?: boolean;
+}
 interface CopyFrom { formId: string; versionId: string }
 type CreateBody = ReturnType<typeof surveyFormCreateBody> & {
   template?: { templateId: string; templateVersionId: string; intentId: string };
   copyFrom?: CopyFrom;
+  skipDefaultTemplate?: boolean;
+  creationIntentId?: string;
 };
 type Phase = 'loading' | 'ready' | 'denied' | 'error' | 'saving' | 'uncertain' | 'created';
 interface Template { id: string; title: string; versionId: string; scope?: LibraryScope }
@@ -30,6 +40,10 @@ interface TemplateChoice { template: Template; version?: Version }
 const labels = {
   en: {
     home: 'Forms', heading: 'New survey', destination: 'Create in', source: 'Start from',
+    schoolDefault: 'School default template', schoolDefaultInfo: 'Start with the questions configured by your school.',
+    schoolRequired: 'Your school requires this starting template. You can edit its questions after creating the draft.',
+    defaultUnavailable: 'Your school’s starting template is unavailable. Check again or contact your administrator.',
+    defaultChanged: 'The default template setting changed. Check the current setting before creating your draft.',
     blank: 'Blank form', blankInfo: 'Build a survey one question at a time.',
     standard: 'Presentation feedback', standardInfo: 'Start with two questions for presentation feedback.',
     library: 'Browse template library', libraryInfo: 'Use a template from your workspace, personal library, or tenant.',
@@ -52,6 +66,10 @@ const labels = {
   },
   ja: {
     home: 'フォーム', heading: '新しいアンケート', destination: '作成先', source: '作成方法',
+    schoolDefault: '学校指定テンプレート', schoolDefaultInfo: '学校が指定した設問から始めます。',
+    schoolRequired: '学校指定テンプレートを使用します。下書きの作成後は設問を編集できます。',
+    defaultUnavailable: '学校指定テンプレートを利用できません。再確認するか、管理者に連絡してください。',
+    defaultChanged: '既定のテンプレート設定が変更されました。最新の設定を確認してから下書きを作成してください。',
     blank: '空のフォーム', blankInfo: '設問を追加してアンケートを作成します。',
     standard: '発表へのフィードバック', standardInfo: '発表へのフィードバックを集める2つの設問から始めます。',
     library: 'テンプレートライブラリを開く', libraryInfo: 'ワークスペース、個人、組織のテンプレートを利用できます。',
@@ -130,6 +148,15 @@ export class AqSurveyCreation {
   });
   protected readonly source = signal<Source>('blank');
   protected readonly onlyOwnAuthoring = signal(false);
+  protected readonly defaultMode = signal<DefaultTemplateMode>('disabled');
+  private readonly defaultAvailable = signal(true);
+  private readonly canSkipDefault = signal(false);
+  protected readonly hasDefault = computed(() => this.defaultMode() !== 'disabled');
+  protected readonly defaultUnavailable = computed(() => this.hasDefault() && !this.defaultAvailable());
+  protected readonly canChooseBlank = computed(() => !this.hasDefault() ||
+    (!this.onlyOwnAuthoring() && this.defaultMode() === 'default' && this.canSkipDefault() && this.defaultAvailable()));
+  protected readonly canChooseAlternative = computed(() => !this.onlyOwnAuthoring() && this.canChooseBlank());
+  protected readonly defaultPolicyError = signal<'defaultUnavailable' | 'defaultChanged' | null>(null);
   protected readonly copySelection = signal<SurveyCopySource | null>(null);
   protected readonly title = signal('');
   protected readonly description = signal('');
@@ -154,7 +181,7 @@ export class AqSurveyCreation {
     const selected = this.selectedTemplate();
     return this.copySelection()?.form.title ?? selected?.version?.title ?? selected?.template.title ?? this.text().defaultTitle;
   });
-  private templateAttempt: CreateBody | null = null;
+  private retryableAttempt: CreateBody | null = null;
   private creationNeedsConfirmation = false;
   private previousDraftIdentity: string | null = null;
 
@@ -169,6 +196,10 @@ export class AqSurveyCreation {
       this.libraryRequest++;
       this.confirmedScope.set(null);
       this.source.set('blank');
+      this.defaultMode.set('disabled');
+      this.defaultAvailable.set(true);
+      this.canSkipDefault.set(false);
+      this.defaultPolicyError.set(null);
       this.copySelection.set(null);
       if (!sameDraft) {
         this.title.set('');
@@ -185,7 +216,7 @@ export class AqSurveyCreation {
       this.libraryError.set(false);
       this.saveError.set(false);
       this.createdId.set(null);
-      if (!this.creationNeedsConfirmation) this.templateAttempt = null;
+      if (!this.creationNeedsConfirmation) this.retryableAttempt = null;
       if (scope) untracked(() => this.checkAccess());
     });
   }
@@ -195,8 +226,9 @@ export class AqSurveyCreation {
     if (!scope) return;
     this.confirmedScope.set(scope);
     this.phase.set('loading');
+    this.defaultPolicyError.set(null);
     const request = ++this.request;
-    this.api.read<{ canOpenCatalogue: boolean; onlyOwnAuthoring?: boolean }>('forms/workspace-access', { workspaceId: scope.workspaceId })
+    this.api.read<CreationAccess>('forms/workspace-access', { workspaceId: scope.workspaceId })
       .pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
         next: access => {
           if (scope === this.scope() && request === this.request) {
@@ -204,16 +236,18 @@ export class AqSurveyCreation {
               this.phase.set('denied');
               return;
             }
-            const onlyOwnAuthoring = access.onlyOwnAuthoring === true;
-            this.onlyOwnAuthoring.set(onlyOwnAuthoring);
+            this.onlyOwnAuthoring.set(access.onlyOwnAuthoring === true);
+            this.defaultMode.set(access.defaultTemplateMode ?? 'disabled');
+            this.defaultAvailable.set(access.defaultTemplateAvailable === true);
+            this.canSkipDefault.set(access.canSkipDefaultTemplate === true);
             if (this.creationNeedsConfirmation) {
               this.phase.set('uncertain');
               return;
             }
             this.phase.set('ready');
-            if (onlyOwnAuthoring) this.source.set('blank');
-            else if (scope.duplicateId) this.chooseSource('copy');
-            else if (this.route.snapshot.fragment === 'templates') this.chooseSource('library');
+            this.source.set(this.hasDefault() ? 'default' : 'blank');
+            if (this.canChooseAlternative() && scope.duplicateId) this.chooseSource('copy');
+            else if (this.canChooseAlternative() && this.route.snapshot.fragment === 'templates') this.chooseSource('library');
           }
         },
         error: error => {
@@ -224,8 +258,7 @@ export class AqSurveyCreation {
   }
 
   protected chooseSource(source: Source): void {
-    if (this.state() !== 'ready' || source === this.source() ||
-        (source === 'copy' && !this.duplicateId()) || (this.onlyOwnAuthoring() && source !== 'blank')) return;
+    if (this.state() !== 'ready' || source === this.source() || !this.isAllowedSource(source)) return;
     this.source.set(source);
     this.copySelection.set(null);
     this.clearTemplateChoice();
@@ -235,6 +268,12 @@ export class AqSurveyCreation {
       this.libraryRequest++;
       this.libraryLoading.set(false);
     }
+  }
+
+  private isAllowedSource(source: Source): boolean {
+    if (source === 'default') return this.hasDefault();
+    if (source === 'blank') return this.canChooseBlank();
+    return this.canChooseAlternative() && (source !== 'copy' || Boolean(this.duplicateId()));
   }
 
   protected searchTemplates(event?: Event): void {
@@ -352,7 +391,8 @@ export class AqSurveyCreation {
   protected submit(event: Event, rawTitle: string, rawDescription: string): void {
     event.preventDefault();
     const scope = this.scope();
-    if (!scope || this.state() !== 'ready') return;
+    if (!scope || this.state() !== 'ready' || this.defaultUnavailable() || this.defaultPolicyError() ||
+      !this.isAllowedSource(this.source())) return;
     const selected = this.selectedTemplate();
     const copied = this.copySelection();
     if ((this.source() === 'library' && !selected) ||
@@ -362,19 +402,26 @@ export class AqSurveyCreation {
     if (title.length > 200 || description.length > this.descriptionLimit) return;
     const body = surveyFormCreateBody('workspace', scope.workspaceId, title,
       this.source() === 'standard' ? AQ_PRESENTATION_FEEDBACK_TEMPLATE : '', description);
-    if (selected) {
-      this.templateAttempt = { ...body, template: {
+    if (this.source() === 'default') {
+      this.retryableAttempt = { ...body, creationIntentId: createCryptographicUuid() };
+      this.persist(this.retryableAttempt);
+    } else if (selected) {
+      this.retryableAttempt = { ...body, template: {
         templateId: selected.template.id, templateVersionId: selected.version?.id ?? selected.template.versionId,
         intentId: createCryptographicUuid(),
       } };
+      this.persist(this.retryableAttempt);
+    } else if (copied) {
+      this.persist({ ...body, copyFrom: { formId: copied.form.id, versionId: copied.version.id } });
+    } else {
+      this.persist(this.source() === 'blank' && this.hasDefault() ? { ...body, skipDefaultTemplate: true } : body);
     }
-    this.persist(this.templateAttempt ?? (copied ? { ...body, copyFrom: { formId: copied.form.id, versionId: copied.version.id } } : body));
   }
 
-  protected canRetry = computed(() => this.state() === 'uncertain' && this.templateAttempt !== null);
+  protected canRetry = computed(() => this.state() === 'uncertain' && this.retryableAttempt !== null);
 
   protected retryCreation(): void {
-    if (this.canRetry() && this.templateAttempt) this.persist(this.templateAttempt);
+    if (this.canRetry() && this.retryableAttempt) this.persist(this.retryableAttempt);
   }
 
   private persist(body: CreateBody): void {
@@ -398,8 +445,13 @@ export class AqSurveyCreation {
       },
       error: error => {
         if (scope !== this.scope() || request !== this.request) return;
-        const { httpStatus } = normalizeApiError(error);
-        if (isAccessLost(error)) {
+        const { code, httpStatus } = normalizeApiError(error);
+        if (code === 'DefaultTemplateRequired' || code === 'DefaultTemplateUnavailable') {
+          this.creationNeedsConfirmation = false;
+          this.retryableAttempt = null;
+          this.phase.set('ready');
+          this.defaultPolicyError.set(code === 'DefaultTemplateUnavailable' ? 'defaultUnavailable' : 'defaultChanged');
+        } else if (isAccessLost(error)) {
           this.creationNeedsConfirmation = false;
           this.phase.set('denied');
         } else if (!httpStatus || httpStatus >= 500) {
@@ -407,7 +459,7 @@ export class AqSurveyCreation {
         } else {
           this.creationNeedsConfirmation = false;
           this.phase.set('ready');
-          this.templateAttempt = null;
+          this.retryableAttempt = null;
           this.saveError.set(true);
         }
       },

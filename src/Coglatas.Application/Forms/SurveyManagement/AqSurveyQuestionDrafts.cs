@@ -43,17 +43,20 @@ public sealed partial class AqSurveyManagementService
         if (!owner.IsSuccess)
             return Failure<AqQuestionDraft>(owner.ErrorDetail!);
         var draft = ToDraft(await FindDraftAsync(ownerId, forTarget, cancellationToken));
-        if (forTarget)
-            return Success(draft);
+        if (!forTarget)
+        {
+            var form = await store.FindAsync<FormDefinition>(item => item.Id == ownerId, cancellationToken);
+            if (form?.WorkspaceId is { } workspaceId)
+            {
+                var inherited = await ReadWorkspaceFormAppearanceLayerAsync(workspaceId, cancellationToken);
+                if (inherited is null)
+                    return Conflict<AqQuestionDraft>("The inherited Workspace appearance could not be read.");
+                draft = draft with { InheritedTheme = ToDraftTheme(FormDesignSnapshot.Preview(null, inherited, null, null).Theme) };
+            }
+        }
 
-        var form = await store.FindAsync<FormDefinition>(item => item.Id == ownerId, cancellationToken);
-        if (form?.WorkspaceId is not { } workspaceId)
-            return Success(draft);
-
-        var inherited = await ReadWorkspaceFormAppearanceLayerAsync(workspaceId, cancellationToken);
-        return inherited is null
-            ? Conflict<AqQuestionDraft>("The inherited Workspace appearance could not be read.")
-            : Success(draft with { InheritedTheme = ToDraftTheme(FormDesignSnapshot.Preview(null, inherited, null, null).Theme) });
+        owner = await RequireDraftOwnerAsync(ownerId, forTarget, cancellationToken, allowOwnAuthor: true);
+        return owner.IsSuccess ? Success(draft) : Failure<AqQuestionDraft>(owner.ErrorDetail!);
     }
 
     public Task<Result<AqQuestionDraft>> ReplaceQuestionDraftAsync(

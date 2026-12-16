@@ -13,6 +13,9 @@
   } @else if (status() === 'empty') {
     <app-empty-state title="No workspace available" message="Create or seed a workspace before issuing invites." />
   } @else {
+    @if (operationBusy() && !createDialogOpen() && !revokeDialogOpen()) {
+      <p role="status">Loading invitation data. Please wait.</p>
+    }
     <div class="admin-invites__actions">
       <button type="button" class="admin-invites__refresh" (click)="openCreateDialog('single')" [disabled]="operationBusy()" data-testid="invite-admin-open-create">Create invite</button>
       <button type="button" class="admin-invites__refresh" (click)="openCreateDialog('bulk')" [disabled]="operationBusy()" data-testid="invite-admin-open-bulk">Create bulk invites</button>
@@ -25,10 +28,10 @@
       [confirmLabel]="createMode() === 'bulk' ? 'Create bulk invites' : 'Create invite'"
       [confirmDisabled]="createMode() === 'bulk' ? !canSubmitBulk() : !canSubmit()"
       [busy]="submitting()"
-      (confirm)="confirmCreateInvite()"
+      confirmForm="invite-admin-create-form"
       (cancel)="createDialogOpen.set(false)"
       (closed)="createDialogOpen.set(false)">
-    <form class="admin-invites__form" [attr.aria-label]="createMode() === 'bulk' ? 'Create bulk invites' : 'Create invite'">
+    <form id="invite-admin-create-form" (ngSubmit)="confirmCreateInvite()" class="admin-invites__form" [attr.aria-label]="createMode() === 'bulk' ? 'Create bulk invites' : 'Create invite'">
       <label>
         Workspace
         <select name="workspaceId" [disabled]="submitting()" [ngModel]="selectedWorkspaceId()" (ngModelChange)="selectedWorkspaceId.set($event)" required>
@@ -65,7 +68,7 @@
 
       <div class="admin-form-field">
         <span>Expires at</span>
-        <app-coglatas-date-time-picker [value]="expiresAt() || null" ariaLabel="Expires at" (valueChanged)="expiresAt.set($event ?? '')" />
+        <app-coglatas-date-time-picker [value]="expiresAt() || null" ariaLabel="Expires at" [readOnly]="submitting()" (valueChanged)="expiresAt.set($event ?? '')" />
       </div>
       @if (createDialogOpen() && createMode() === 'bulk') {
         <app-invite-roster-import class="admin-invites__roster" [disabled]="submitting()" (recipientsConfirmed)="bulkEmails.set($event.join('\n'))" />
@@ -85,6 +88,9 @@
         <p id="invite-admin-bulk-count" class="admin-invites__bulk-count" role="status" data-testid="invite-admin-bulk-count">
           {{ bulkInviteEmails().length }} unique addresses (maximum 500).
         </p>
+      }
+      @if (!submitting() && (createMode() === 'bulk' ? !canSubmitBulk() : !canSubmit())) {
+        <p role="status">Select a workspace and role, enter the required email addresses, and resolve any pending CSV import before creating invitations.</p>
       }
     </form>
     @if (createDialogOpen() && message()) {

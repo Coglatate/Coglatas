@@ -62,7 +62,8 @@ public sealed partial class AqSurveyManagementService
         if (pageSize is < 1 or > 100 || !TryReadCursor<AuditLog>(cursor, eventId, out var after, query))
             return Invalid<AqManagementPage<AqEventManagementHistoryItem>>("The cursor or page size is invalid.");
 
-        var rows = await store.PageEventManagementHistoryAsync(eventId, actions, after, pageSize + 1, token);
+        var visibility = await privacy.VisibleFormsAsync(current.Actor, current.Project.WorkspaceId, token);
+        var rows = await store.PageEventManagementHistoryAsync(eventId, actions, visibility, after, pageSize + 1, token);
         var items = rows.Take(pageSize).Select(ToEventManagementHistoryItem).ToArray();
         var next = rows.Count > pageSize ? MakeCursor<AuditLog>(items[^1].Id, eventId, query) : null;
         return Success(new AqManagementPage<AqEventManagementHistoryItem>(items, next));

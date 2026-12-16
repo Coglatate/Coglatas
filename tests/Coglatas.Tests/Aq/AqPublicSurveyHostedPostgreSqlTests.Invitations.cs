@@ -78,6 +78,14 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
                 Assert.Equal(invitationId, row.GetProperty("id").GetGuid());
                 Assert.Equal("pending", row.GetProperty("status").GetString());
             }
+            using (var paged = await GetDataAsync(recipient, "/api/v1/core/me/feedback-invitations?direction=received&pageSize=1"))
+                Assert.Single(paged.RootElement.GetProperty("data").GetProperty("items").EnumerateArray());
+            using (var invalidPage = await recipient.GetAsync("/api/v1/core/me/feedback-invitations?pageSize=1%20"))
+            {
+                Assert.Equal(HttpStatusCode.BadRequest, invalidPage.StatusCode);
+                using var error = JsonDocument.Parse(await invalidPage.Content.ReadAsStringAsync());
+                Assert.Equal("ValidationFailed", error.RootElement.GetProperty("error").GetProperty("code").GetString());
+            }
             await AssertInvitationDeniedAsync(recipient, feedback);
             await AssertInvitationDeniedAsync(recipient, approvalQueue);
             using (var queue = await GetDataAsync(approver, approvalQueue))

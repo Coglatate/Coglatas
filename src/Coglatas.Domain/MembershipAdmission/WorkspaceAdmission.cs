@@ -18,6 +18,9 @@ public sealed record WorkspaceAdmissionScope
     public Guid WorkspaceId { get; }
 }
 
+public readonly record struct WorkspaceAdmissionRevocation(WorkspaceAdmissionScope Scope, Guid ActorUserId,
+    long ExpectedVersionNo, DateTimeOffset OccurredAtUtc);
+
 public enum WorkspaceAdmissionRequestStatus
 {
     Pending,
@@ -50,16 +53,16 @@ public sealed class WorkspaceAdmissionLink
         ChangedAtUtc = IssuedAtUtc;
     }
 
-    public Guid Id { get; private init; }
-    public Guid TenantId { get; private init; }
-    public Guid WorkspaceId { get; private init; }
+    public Guid Id { get; }
+    public Guid TenantId { get; }
+    public Guid WorkspaceId { get; }
     public WorkspaceAdmissionScope Scope => new(TenantId, WorkspaceId);
     public Guid IssuerUserId { get; private init; }
-    public int RequestLimit { get; private init; }
+    public int RequestLimit { get; }
     public int SubmittedRequestCount { get; private set; }
     public long VersionNo { get; private set; } = 1;
-    public DateTimeOffset IssuedAtUtc { get; private init; }
-    public DateTimeOffset ExpiresAtUtc { get; private init; }
+    public DateTimeOffset IssuedAtUtc { get; }
+    public DateTimeOffset ExpiresAtUtc { get; }
     public DateTimeOffset ChangedAtUtc { get; private set; }
     public DateTimeOffset? RevokedAtUtc { get; private set; }
     public Guid? RevokedByUserId { get; private set; }
@@ -91,7 +94,8 @@ public sealed class WorkspaceAdmissionLink
     public WorkspaceAdmissionRequest Submit(WorkspaceAdmissionScope currentScope, Guid requestId,
         Guid applicantUserId, long expectedVersionNo, DateTimeOffset utcNow)
     {
-        RequireCurrent(currentScope, expectedVersionNo, utcNow);
+        if (Scope != currentScope || VersionNo != expectedVersionNo || !IsCurrentAt(utcNow))
+            throw new InvalidOperationException("Admission link is not current.");
         if (requestId == Guid.Empty || applicantUserId == Guid.Empty || SubmittedRequestCount >= RequestLimit)
             throw new InvalidOperationException("Admission request cannot be submitted.");
 
@@ -102,31 +106,23 @@ public sealed class WorkspaceAdmissionLink
     }
 
     /// <summary>Revocation is terminal and does not modify existing memberships.</summary>
-    public void Revoke(WorkspaceAdmissionScope currentScope, Guid actorUserId,
-        long expectedVersionNo, DateTimeOffset utcNow)
+    public void Revoke(WorkspaceAdmissionRevocation revocation)
     {
-        if (Scope != currentScope || VersionNo != expectedVersionNo || RevokedAtUtc.HasValue ||
-            utcNow < ChangedAtUtc || actorUserId == Guid.Empty)
+        if (Scope != revocation.Scope || VersionNo != revocation.ExpectedVersionNo || RevokedAtUtc.HasValue ||
+            revocation.OccurredAtUtc < ChangedAtUtc || revocation.ActorUserId == Guid.Empty)
         {
             throw new InvalidOperationException("Admission link cannot be revoked.");
         }
 
-        RevokedByUserId = actorUserId;
-        RevokedAtUtc = utcNow.ToUniversalTime();
-        Advance(utcNow);
+        RevokedByUserId = revocation.ActorUserId;
+        RevokedAtUtc = revocation.OccurredAtUtc.ToUniversalTime();
+        Advance(revocation.OccurredAtUtc);
     }
 
     // Capacity is checked at submission, not at review: the last reserved
     // request may still be reviewed while the link is valid.
-    internal void RequireCurrent(WorkspaceAdmissionScope currentScope,
-        long expectedVersionNo, DateTimeOffset utcNow)
-    {
-        if (Scope != currentScope || VersionNo != expectedVersionNo || RevokedAtUtc.HasValue ||
-            utcNow < ChangedAtUtc || utcNow >= ExpiresAtUtc)
-        {
-            throw new InvalidOperationException("Admission link is not current.");
-        }
-    }
+    internal bool IsCurrentAt(DateTimeOffset utcNow) =>
+        !RevokedAtUtc.HasValue && utcNow >= ChangedAtUtc && utcNow < ExpiresAtUtc;
 
     private void Advance(DateTimeOffset utcNow)
     {
@@ -151,12 +147,12 @@ public sealed class WorkspaceAdmissionRequest
     }
 
     public Guid Id { get; private init; }
-    public Guid TenantId { get; private init; }
-    public Guid WorkspaceId { get; private init; }
+    public Guid TenantId { get; }
+    public Guid WorkspaceId { get; }
     public WorkspaceAdmissionScope Scope => new(TenantId, WorkspaceId);
-    public Guid LinkId { get; private init; }
-    public Guid ApplicantUserId { get; private init; }
-    public DateTimeOffset RequestedAtUtc { get; private init; }
+    public Guid LinkId { get; }
+    public Guid ApplicantUserId { get; }
+    public DateTimeOffset RequestedAtUtc { get; }
     public WorkspaceAdmissionRequestStatus Status { get; private set; } = WorkspaceAdmissionRequestStatus.Pending;
     public long VersionNo { get; private set; } = 1;
     public Guid? ReviewedByUserId { get; private set; }
@@ -179,7 +175,8 @@ public sealed class WorkspaceAdmissionRequest
             throw new InvalidOperationException("Admission request cannot be reviewed.");
         }
 
-        currentLink.RequireCurrent(currentScope, expectedLinkVersionNo, utcNow);
+        if (currentLink.VersionNo != expectedLinkVersionNo || !currentLink.IsCurrentAt(utcNow))
+            throw new InvalidOperationException("Admission link is not current.");
         Status = approve ? WorkspaceAdmissionRequestStatus.Approved : WorkspaceAdmissionRequestStatus.Rejected;
         ReviewedByUserId = reviewerUserId;
         ReviewedAtUtc = utcNow.ToUniversalTime();

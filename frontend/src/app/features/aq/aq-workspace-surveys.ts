@@ -17,6 +17,7 @@ import { confirmAqDraftDiscard } from './aq-draft-exit.guard';
 import { AqFormHistory } from './aq-form-history';
 import { AqWorkspaceDraftEditor, type AqDraftRecovery } from './aq-workspace-draft-editor';
 import { AqWorkspaceResults } from './aq-workspace-results';
+import { AqWorkspaceSurveySharingSettings } from './aq-workspace-survey-sharing-settings';
 import { AqPublicationReviewRecovery, AqWorkspacePublication } from './aq-workspace-publication';
 
 interface CatalogueScope {
@@ -24,6 +25,12 @@ interface CatalogueScope {
   readonly tenantId: string;
   readonly actorId: string;
   readonly authorizationRevision: number;
+}
+
+interface CatalogueCreationAccess {
+  canOpenCatalogue: boolean;
+  onlyOwnAuthoring?: boolean;
+  defaultTemplateMode?: 'disabled' | 'default' | 'required';
 }
 
 interface SurveySummary {
@@ -36,6 +43,7 @@ interface SurveySummary {
   canPublishFirstVersion?: boolean;
   canReadHistory?: boolean;
   canManageOwnPublication?: boolean;
+  canChangeWorkspaceSharing?: boolean;
   canEditPublishedMetadata?: boolean;
 }
 type SurveyStateFilter = '' | 'draft' | 'published';
@@ -128,10 +136,9 @@ const copy = {
 } as const;
 
 @Component({
-  imports: [NgTemplateOutlet, RouterLink, AqWorkspaceDraftEditor, AqWorkspacePublication, AqWorkspaceResults, AqAppearanceSettings, AqFormHistory, AqDesignPreview],
+  imports: [NgTemplateOutlet, RouterLink, AqWorkspaceDraftEditor, AqWorkspacePublication, AqWorkspaceResults, AqAppearanceSettings, AqFormHistory, AqDesignPreview, AqWorkspaceSurveySharingSettings],
   styleUrl: './aq-page.css',
   styles: [`
-    .aq-page.aq-editor-page { max-inline-size: 84rem; }
     .aq-form-settings { display: grid; gap: var(--coglatas-space-4); max-inline-size: 52rem; }
     .aq-form-settings h3, .aq-form-settings h4 { margin-block-start: 0; }
     .aq-form-settings dt { font-weight: 650; }
@@ -144,6 +151,31 @@ const copy = {
       gap: var(--coglatas-space-3);
     }
     .aq-metadata-actions { display: flex; flex-wrap: wrap; gap: var(--coglatas-space-2); }
+    .aq-catalogue-create { max-inline-size: 52rem; }
+    .aq-page .aq-catalogue-filters { display: flex; flex-wrap: wrap; align-items: end; }
+    .aq-catalogue-filters label { flex: 0 1 16rem; }
+    .aq-catalogue-filters {
+      padding: var(--coglatas-space-3);
+      border-block: 1px solid var(--coglatas-color-border-default);
+      background: var(--coglatas-color-bg-surface-subtle);
+      margin-block-start: var(--coglatas-space-4);
+    }
+    .aq-catalogue-filters :is(input, select, .coglatas-button--secondary),
+    .aq-catalogue-actions .coglatas-button--secondary {
+      border-color: var(--coglatas-color-text-muted);
+    }
+    .aq-catalogue-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: start;
+      gap: var(--coglatas-space-3);
+    }
+    .aq-catalogue-details { flex: 1 1 20rem; min-inline-size: 0; }
+    .aq-catalogue-details p { margin: 0; color: var(--coglatas-color-text-secondary); }
+    .aq-catalogue-actions { min-inline-size: 0; }
+    .aq-catalogue-actions:has(.aq-metadata-form, app-aq-form-history button[aria-expanded="true"]) {
+      flex: 1 0 100%;
+    }
     .aq-page .aq-metadata-actions button:not(.aq-primary) {
       border: 1px solid var(--coglatas-color-border-strong);
       background: var(--coglatas-color-bg-control);
@@ -155,7 +187,7 @@ const copy = {
   `],
   host: { '(window:beforeunload)': 'warnBeforeMetadataUnload($event)' },
   template: `
-    <section class="aq-page" [class.aq-editor-page]="view === 'edit'" [attr.lang]="i18n.localeTag()">
+    <section class="aq-page" [attr.lang]="i18n.localeTag()">
       @if (view === 'catalogue') {
         <a routerLink="/aq/forms">{{ labels().back }}</a>
       } @else {
@@ -209,6 +241,9 @@ const copy = {
               }
               <ng-container [ngTemplateOutlet]="metadataEditor" [ngTemplateOutletContext]="{ $implicit: form }" />
             </section>
+            @if (form.canChangeWorkspaceSharing === true) {
+              <app-aq-workspace-survey-sharing-settings [formId]="form.id" [authorityScope]="scope()" />
+            }
             @if (form.canReadHistory === true) {
               <section class="aq-panel" aria-labelledby="aq-form-settings-history">
                 <h3 id="aq-form-settings-history">{{ labels().historySettings }}</h3>
@@ -241,11 +276,11 @@ const copy = {
           [recovery]="draftRecovery()" (recoveryConsumed)="draftRecovery.set(undefined)"
           (closed)="closeEditor()" (published)="publicationCompleted($event)" />
       } @else {
-        @if (view === 'catalogue' && page()) {
-          <a [routerLink]="[...catalogueLink(), 'new']">{{ labels().newHeading }}</a>
+        @if ((view === 'catalogue' && page()) || (createAllowed() && useDedicatedCreation())) {
+          <a class="coglatas-button coglatas-button--primary" [routerLink]="[...catalogueLink(), 'new']">{{ labels().newHeading }}</a>
         }
-        @if (page() || createAllowed()) {
-        <form (submit)="create($event)">
+        @if ((page() || createAllowed()) && !useDedicatedCreation()) {
+        <form class="aq-catalogue-create" (submit)="create($event)">
           <fieldset class="aq-form-fields aq-grid" [disabled]="busy() || uncertainCreation()">
           <label>{{ labels().title }}
             <input type="text" required maxlength="200" [value]="title()" (input)="title.set($any($event.target).value)">
@@ -349,12 +384,12 @@ const copy = {
               </section>
             }
           }
-          <button type="submit">{{ labels().create }}</button>
+          <button class="coglatas-button coglatas-button--primary" type="submit">{{ labels().create }}</button>
           </fieldset>
         </form>
         }
         @if (page(); as available) {
-        <form class="aq-actions" (submit)="applyCatalogueFilters($event)">
+        <form class="aq-actions aq-catalogue-filters" (submit)="applyCatalogueFilters($event)">
           <label>{{ labels().search }}
             <input type="search" maxlength="100" [value]="searchText()" (input)="searchText.set($any($event.target).value)">
           </label>
@@ -365,27 +400,31 @@ const copy = {
               <option value="published">{{ labels().publishedState }}</option>
             </select>
           </label>
-          <button type="submit" [disabled]="busy()">{{ labels().apply }}</button>
+          <button class="coglatas-button coglatas-button--secondary" type="submit" [disabled]="busy()">{{ labels().apply }}</button>
           @if (catalogueFiltered()) {
-            <button type="button" [disabled]="busy()" (click)="clearCatalogueFilters()">{{ labels().clear }}</button>
+            <button class="coglatas-button coglatas-button--quiet" type="button" [disabled]="busy()" (click)="clearCatalogueFilters()">{{ labels().clear }}</button>
           }
         </form>
         <ul class="aq-list">
           @for (form of available.items; track form.id) {
-            <li class="aq-actions">
-              <span>{{ form.title }}</span>
-              <button type="button" [disabled]="busy()" [attr.aria-label]="labels().edit + ' · ' + form.title"
-                (click)="openEditor(form)">{{ labels().edit }}</button>
-              <ng-container [ngTemplateOutlet]="metadataEditor" [ngTemplateOutletContext]="{ $implicit: form }" />
-              @if (form.canReadHistory) {
-                <app-aq-form-history [formId]="form.id" [title]="form.title" />
-              }
-              @if (form.description) { <p>{{ form.description }}</p> }
+            <li class="aq-catalogue-row">
+              <div class="aq-catalogue-details">
+                <strong>{{ form.title }}</strong>
+                @if (form.description) { <p>{{ form.description }}</p> }
+              </div>
+              <div class="aq-actions aq-catalogue-actions">
+                <button class="coglatas-button coglatas-button--secondary" type="button" [disabled]="busy()"
+                  [attr.aria-label]="labels().edit + ' · ' + form.title" (click)="openEditor(form)">{{ labels().edit }}</button>
+                <ng-container [ngTemplateOutlet]="metadataEditor" [ngTemplateOutletContext]="{ $implicit: form }" />
+                @if (form.canReadHistory) {
+                  <app-aq-form-history [formId]="form.id" [title]="form.title" />
+                }
+              </div>
             </li>
           } @empty { <li>{{ catalogueFiltered() ? labels().noMatches : labels().empty }}</li> }
         </ul>
         @if (available.nextCursor) {
-          <button type="button" [disabled]="busy()" (click)="loadMore(available.nextCursor)">{{ labels().more }}</button>
+          <button class="coglatas-button coglatas-button--secondary" type="button" [disabled]="busy()" (click)="loadMore(available.nextCursor)">{{ labels().more }}</button>
         }
         }
       }
@@ -439,7 +478,7 @@ const copy = {
       </form>
     } @else if (form.versionNo === 1 || form.canEditPublishedMetadata === true) {
       @let label = form.versionNo === 1 ? labels().editDetails : labels().editPublishedDetails;
-      <button #metadataEditButton type="button" [disabled]="busy()" [attr.aria-label]="label + ' · ' + form.title"
+      <button #metadataEditButton class="coglatas-button coglatas-button--quiet" type="button" [disabled]="busy()" [attr.aria-label]="label + ' · ' + form.title"
         (click)="beginMetadata(form)">{{ label }}</button>
     }
     </ng-template>
@@ -512,11 +551,13 @@ export class AqWorkspaceSurveys {
       key: JSON.stringify([scope.workspaceId, scope.tenantId, scope.actorId, scope.authorizationRevision]) }] : [];
   });
   private revision = 0;
+  private creationAccessRevision = 0;
   private previousEditorScope?: { workspaceId: string; tenantId: string; actorId: string; formId: string };
   protected readonly draftRecovery = signal<AqDraftRecovery | undefined>(undefined);
   protected readonly publicationReviewRecovery = signal<AqPublicationReviewRecovery | undefined>(undefined);
   protected readonly page = signal<Page<SurveySummary> | null>(null);
   protected readonly createAllowed = signal(false);
+  protected readonly useDedicatedCreation = signal(true);
   protected readonly searchText = signal('');
   protected readonly selectedState = signal<SurveyStateFilter>('');
   private readonly catalogueFilters = signal<{ search: string; state: SurveyStateFilter }>({ search: '', state: '' });
@@ -591,6 +632,7 @@ export class AqWorkspaceSurveys {
       this.revision++;
       this.page.set(null);
       this.createAllowed.set(false);
+      this.useDedicatedCreation.set(true);
       this.editing.set(null);
       this.searchText.set('');
       this.selectedState.set('');
@@ -768,6 +810,7 @@ export class AqWorkspaceSurveys {
     }
     const { search, state } = this.catalogueFilters();
     const query = { ...(cursor ? { cursor } : {}), ...(search ? { search } : {}), ...(state ? { state } : {}) };
+    if (!cursor) this.loadCatalogueCreationAccess(scope);
     this.api.read<Page<SurveySummary>>('workspaces/' + aqSegment(scope.workspaceId) + '/survey-forms', query)
       .pipe(takeUntilDestroyed(this.destroy)).subscribe({
         next: value => {
@@ -779,6 +822,24 @@ export class AqWorkspaceSurveys {
       });
   }
 
+  private loadCatalogueCreationAccess(scope: CatalogueScope): void {
+    const request = ++this.creationAccessRevision;
+    this.api.read<CatalogueCreationAccess>('forms/workspace-access', { workspaceId: scope.workspaceId })
+      .pipe(takeUntilDestroyed(this.destroy)).subscribe({
+        next: access => {
+          if (scope === this.scope() && request === this.creationAccessRevision) this.applyCreationAccess(access);
+        },
+        error: () => {
+          if (scope === this.scope() && request === this.creationAccessRevision) this.useDedicatedCreation.set(true);
+        },
+      });
+  }
+
+  private applyCreationAccess(access: CatalogueCreationAccess): void {
+    this.useDedicatedCreation.set(!access?.canOpenCatalogue || access.onlyOwnAuthoring === true ||
+      access.defaultTemplateMode === 'default' || access.defaultTemplateMode === 'required');
+  }
+
   private loadRouteView(scope: CatalogueScope, revision: number): void {
     const formId = this.routeForm();
     this.createAllowed.set(false);
@@ -787,8 +848,8 @@ export class AqWorkspaceSurveys {
       this.busy.set(false);
       return;
     }
-    const request: Observable<SurveySummary | { canOpenCatalogue: boolean }> = this.view === 'create'
-      ? this.api.read<{ canOpenCatalogue: boolean }>('forms/workspace-access', { workspaceId: scope.workspaceId })
+    const request: Observable<SurveySummary | CatalogueCreationAccess> = this.view === 'create'
+      ? this.api.read<CatalogueCreationAccess>('forms/workspace-access', { workspaceId: scope.workspaceId })
       : this.api.read<SurveySummary>(
         'workspaces/' + aqSegment(scope.workspaceId) + '/survey-forms/' + aqSegment(formId!));
     request.pipe(takeUntilDestroyed(this.destroy)).subscribe({
@@ -796,6 +857,7 @@ export class AqWorkspaceSurveys {
         if (!this.current(scope, revision) || formId !== this.routeForm()) return;
         this.busy.set(false);
         if (result && 'canOpenCatalogue' in result && result.canOpenCatalogue) {
+          this.applyCreationAccess(result);
           this.createAllowed.set(true);
         } else if (result && 'id' in result && result.id === formId) {
           if (!this.mayOpenPublication(result)) this.publicationReviewRecovery.set(undefined);
@@ -899,7 +961,8 @@ export class AqWorkspaceSurveys {
     const scope = this.scope();
     const title = this.title().trim();
     const description = this.description().trim();
-    if (!scope || !title || description.length > this.descriptionLimit || !(this.page() || this.createAllowed()) || this.busy() || this.uncertainCreation()) return;
+    if (!scope || !title || description.length > this.descriptionLimit || !(this.page() || this.createAllowed()) ||
+      this.useDedicatedCreation() || this.busy() || this.uncertainCreation()) return;
     const revision = ++this.revision;
     this.busy.set(true);
     this.failed.set(false);
@@ -939,6 +1002,13 @@ export class AqWorkspaceSurveys {
           }
         },
         error: error => {
+          const { code, httpStatus } = normalizeApiError(error);
+          if ((code === 'DefaultTemplateRequired' || code === 'DefaultTemplateUnavailable') && this.current(scope, revision)) {
+            this.creationPending = false;
+            this.busy.set(false);
+            this.useDedicatedCreation.set(true);
+            return;
+          }
           if (this.view !== 'create') {
             this.fail(scope, revision);
             return;
@@ -946,7 +1016,6 @@ export class AqWorkspaceSurveys {
           if (!this.current(scope, revision)) return;
           this.creationPending = false;
           this.busy.set(false);
-          const { httpStatus } = normalizeApiError(error);
           if (isTemplateAccessLost(error)) {
             this.createAllowed.set(false);
             this.unavailable.set(true);

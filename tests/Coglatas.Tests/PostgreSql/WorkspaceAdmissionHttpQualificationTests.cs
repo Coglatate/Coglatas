@@ -11,6 +11,7 @@ using Coglatas.Infrastructure.Security;
 using Coglatas.Web.Configuration;
 using Coglatas.Web.Controllers;
 using Coglatas.Web.Middleware;
+using Coglatas.Web.Models;
 using Coglatas.Web.Services;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -29,6 +30,25 @@ namespace Coglatas.Tests.PostgreSql;
 
 public sealed partial class WorkspaceAdmissionMembershipStagingPostgreSqlTests
 {
+    [PostgreSqlFact]
+    public Task AdmissionIssuanceProjectionPreservesShareFieldsWithoutLoggingTheCredential() =>
+        WithIntegratedAsync(async fixture =>
+        {
+            var issued = await fixture.ManagerCommands.IssueAsync(fixture.Graph.WorkspaceId, 2, 7);
+            Assert.NotNull(issued);
+            var share = WorkspaceAdmissionShareArtifact.Create(new Uri("https://portal.example.test/"), issued.Token);
+            var response = new WorkspaceAdmissionIssuedShareResponse(issued, share);
+
+            Assert.Equal(issued.LinkId, response.LinkId);
+            Assert.Equal(fixture.Graph.WorkspaceId, response.WorkspaceId);
+            Assert.Equal(2, response.RequestLimit);
+            Assert.Equal(Now.AddDays(7), response.ExpiresAtUtc);
+            Assert.Equal(1L, response.VersionNo);
+            Assert.True(share.Url.AsSpan().SequenceEqual(response.Url));
+            Assert.True(share.PngBase64.AsSpan().SequenceEqual(response.PngBase64));
+            Assert.Equal(nameof(WorkspaceAdmissionIssuedShareResponse), response.ToString());
+        });
+
     [PostgreSqlFact]
     public Task AdmissionHttpCandidateIsExcludedFromNormalDiscovery() =>
         WithIntegratedAsync(async fixture =>
@@ -102,12 +122,9 @@ public sealed partial class WorkspaceAdmissionMembershipStagingPostgreSqlTests
             Assert.Equal(linkId, row.GetProperty("linkId").GetGuid());
             Assert.Equal("Pending", row.GetProperty("status").GetString());
             Assert.True(row.GetProperty("reviewAllowed").GetBoolean());
-            var selection = new
-            {
-                linkId, requestId,
-                expectedLinkVersionNo = row.GetProperty("linkVersion").GetInt64(),
-                expectedRequestVersionNo = row.GetProperty("requestVersion").GetInt64()
-            };
+            var selection = new WorkspaceAdmissionReviewSelection(linkId, requestId,
+                ExpectedRequestVersionNo: row.GetProperty("requestVersion").GetInt64(),
+                ExpectedLinkVersionNo: row.GetProperty("linkVersion").GetInt64());
             Assert.False(page.GetRawText().Contains(token, StringComparison.Ordinal));
             Assert.False(page.GetRawText().Contains("@example.invalid", StringComparison.Ordinal));
 

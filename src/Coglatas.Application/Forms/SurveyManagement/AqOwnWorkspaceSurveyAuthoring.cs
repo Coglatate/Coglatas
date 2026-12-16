@@ -29,15 +29,20 @@ public sealed partial class AqSurveyManagementService
 
     private async Task<bool> HasOwnFormAuthoringAsync(Guid actor, FormDefinition form, CancellationToken token)
     {
-        if (form.WorkspaceId is not { } workspaceId || form.GroupId is not null || form.ProjectId is not null ||
-            form.TenantId != currentTenant.TenantId || form.CreatedByUserId != actor ||
-            form.Purpose != FormPurpose.Survey || form.DeletedAt is not null || form.Status == FormStatus.Archived)
+        if (form.WorkspaceId is not { } workspaceId || !IsCurrentOwnedWorkspaceSurvey(form, actor, currentTenant.TenantId))
             return false;
 
         // Re-read the persisted owner and scope, not the request or a stale
         // tracked graph, before granting this narrower authority.
         return await HasOwnFormAuthoringAsync(actor, workspaceId, form.Id, token);
     }
+
+    private static bool IsCurrentOwnedWorkspaceSurvey(FormDefinition form, Guid actor, Guid tenantId) =>
+        form is
+        {
+            WorkspaceId: not null, GroupId: null, ProjectId: null, Purpose: FormPurpose.Survey,
+            DeletedAt: null, Status: not FormStatus.Archived
+        } && form.TenantId == tenantId && form.CreatedByUserId == actor;
 
     internal async Task<bool> HasOwnFormAuthoringAsync(Guid actor, Guid workspaceId, Guid formId, CancellationToken token)
     {
@@ -56,7 +61,8 @@ public sealed partial class AqSurveyManagementService
         {
             CanPublishFirstVersion = form.VersionNo == 1,
             CanEditPublishedMetadata = form.VersionNo > 1,
-            CanManageOwnPublication = form.VersionNo > 1
+            CanManageOwnPublication = form.VersionNo > 1,
+            CanChangeWorkspaceSharing = true
         };
 
     private async Task<Result<AqManagementPage<AqFormSummary>>> ListOwnWorkspaceFormsAsync(

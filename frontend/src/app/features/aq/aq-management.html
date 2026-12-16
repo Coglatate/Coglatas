@@ -506,7 +506,7 @@
       }
       @if (!archivedLifecycle()) {
         <app-aq-project-form-lifecycle [eventId]="id" [active]="lifecycleForm()" [catalogueRevision]="surveyCatalogueRevision()"
-          (changed)="selectForm(''); load()" />
+          (changed)="selectForm($event); load()" />
       }
       @if (editingKind() === 'common' && selectedFormTitle()) {
         <app-aq-form-history [formId]="formId()" [title]="selectedFormTitle()" />

@@ -2,7 +2,7 @@ import { signal, type Signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
-import { EMPTY, of, Subject, throwError } from 'rxjs';
+import { EMPTY, of, Subject, throwError, type Observable } from 'rxjs';
 import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
@@ -23,7 +23,8 @@ describe('AQ workspace survey forms', () => {
   });
   function render(read: ReturnType<typeof vi.fn>, command?: ReturnType<typeof vi.fn>,
     selection: Signal<{ workspaceId: string | null; status?: string }> = signal({ workspaceId: 'workspace' }),
-    view: 'catalogue' | 'create' | 'edit' = 'catalogue', formId?: string, editorView?: string) {
+    view: 'catalogue' | 'create' | 'edit' = 'catalogue', formId?: string, editorView?: string,
+    catalogueAccess: Observable<unknown> = of({ canOpenCatalogue: true })) {
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]),
@@ -33,7 +34,11 @@ describe('AQ workspace survey forms', () => {
         { provide: ActivatedRoute, useValue: { snapshot: { data: { surveyWorkspaceView: view } },
           queryParamMap: of(convertToParamMap(editorView ? { view: editorView } : {})),
           paramMap: of(convertToParamMap({ workspaceId: 'workspace', ...(formId ? { formId } : {}) })) } },
-        { provide: AqApi, useValue: { read, command } },
+        { provide: AqApi, useValue: {
+          read: (path: string, ...args: unknown[]) =>
+            view === 'catalogue' && path === 'forms/workspace-access' ? catalogueAccess : Reflect.apply(read, undefined, [path, ...args]),
+          command,
+        } },
         { provide: I18nService, useValue: { locale: () => 'en', localeTag: () => 'en' } },
       ],
     });
@@ -41,6 +46,24 @@ describe('AQ workspace survey forms', () => {
     fixture.detectChanges();
     return fixture;
   }
+
+  it.each([
+    { canOpenCatalogue: true, defaultTemplateMode: 'default' },
+    { canOpenCatalogue: true, defaultTemplateMode: 'required' },
+    { canOpenCatalogue: true, onlyOwnAuthoring: true },
+  ])('routes policy-controlled or limited catalogue authors to the dedicated creation surface (%o)', access => {
+    const command = vi.fn();
+    const pending = new Subject<unknown>();
+    const fixture = render(vi.fn().mockReturnValue(of({ items: [] })), command, undefined, 'catalogue', undefined,
+      undefined, pending);
+    const root: HTMLElement = fixture.nativeElement;
+    expect(root.querySelector('form fieldset')).toBeNull();
+    pending.next(access);
+    fixture.detectChanges();
+    expect(root.querySelector('form fieldset')).toBeNull();
+    expect(root.querySelector('a.coglatas-button--primary[href$="/survey-forms/new"]')).not.toBeNull();
+    expect(command).not.toHaveBeenCalled();
+  });
 
   it('opens the dedicated editor with the form ID confirmed by the create API', () => {
     const read = vi.fn().mockReturnValue(of({ canOpenCatalogue: true }));
@@ -112,6 +135,30 @@ describe('AQ workspace survey forms', () => {
     fixture.detectChanges();
     const revision = [...root.querySelectorAll('.aq-form-settings dt')].find(term => term.textContent?.trim() === 'Form revision');
     expect(revision?.nextElementSibling?.textContent?.trim()).toBe('1');
+  });
+
+  it.each([false, true])('only reads sharing settings for an editor authorized to change them (%s)', canChange => {
+    const sharingPath = 'forms/selected/workspace-sharing';
+    const read = vi.fn((path: string) => {
+      if (path === sharingPath) return of({
+        formId: 'selected', shareWithTeachers: true, shareWithAdministrators: false, revision: 2,
+      });
+      if (path.endsWith('/question-draft')) return of({ revision: 0, questions: [] });
+      if (path.endsWith('/versions')) return of({ items: [] });
+      return of({ id: 'selected', title: 'Selected form', versionNo: 1, canChangeWorkspaceSharing: canChange });
+    });
+    const fixture = render(read, undefined, undefined, 'edit', 'selected', 'settings');
+    const root = fixture.nativeElement as HTMLElement;
+    const panel = root.querySelector('app-aq-workspace-survey-sharing-settings');
+    if (canChange) {
+      expect(read).toHaveBeenCalledWith(sharingPath);
+      expect(panel?.textContent).toContain('Privacy and sharing');
+      expect(Array.from(panel!.querySelectorAll<HTMLInputElement>('input[type=checkbox]'), input => input.checked))
+        .toEqual([true, false]);
+    } else {
+      expect(read).not.toHaveBeenCalledWith(sharingPath);
+      expect(panel).toBeNull();
+    }
   });
 
   it.each([false, true])('opens publication after the first question version (own author: %s)', onlyOwnAuthoring => {
@@ -506,6 +553,9 @@ describe('AQ workspace survey forms', () => {
     const filters = input.form!;
     const state = filters.querySelector('select')!;
     const button = (label: string) => [...root.querySelectorAll('button')].find(item => item.textContent?.trim() === label)!;
+    expect(filters.querySelector('button[type=submit]')?.classList.contains('coglatas-button--secondary')).toBe(true);
+    expect(root.querySelector('.aq-catalogue-row .coglatas-button--secondary')?.getAttribute('aria-label'))
+      .toContain('Unfiltered survey');
     input.value = '  replies  ';
     input.dispatchEvent(new Event('input'));
     state.value = 'published';

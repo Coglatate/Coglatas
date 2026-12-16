@@ -123,12 +123,12 @@ test('publishes a fixed cross-Tenant timeout checkpoint without exposing report 
   const result = { status: 'timedOut', retry: 0, errors: [{ message: 'PRIVATE_ERROR' }], annotations: [
     { type: 'other', description: 'PRIVATE_OTHER' },
     { type: 'aq-journey-checkpoint', description: 'authenticate' },
-    { type: 'aq-journey-checkpoint', description: 'workspace-sections', extra: 'PRIVATE_EXTRA' },
+    { type: 'aq-journey-checkpoint', description: 'event-draft-save-receipt', extra: 'PRIVATE_EXTRA' },
   ] };
   item.tests[0].results[0] = result;
   const summary = browserFailureSummary('cross-tenant', r);
   assert.deepEqual(summary.failures, [{
-    title: item.title, project: projects[0], status: 'timedOut', checkpoint: 'workspace-sections',
+    title: item.title, project: projects[0], status: 'timedOut', checkpoint: 'event-draft-save-receipt',
   }]);
   assert.deepEqual(validatedBrowserFailureSummary(summary, 'cross-tenant'), summary);
   result.annotations.at(-1).description = 'PRIVATE_VALUE';

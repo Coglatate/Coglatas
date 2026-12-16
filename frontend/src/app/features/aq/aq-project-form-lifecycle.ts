@@ -85,7 +85,7 @@ export class AqProjectFormLifecycle {
   readonly eventId = input.required<string>();
   readonly active = input<FormRow | null>(null);
   readonly catalogueRevision = input(0);
-  readonly changed = output<void>();
+  readonly changed = output<string>();
   private readonly api = inject(AqApi);
   private readonly view = inject(ChangeDetectorRef);
   private readonly archiveSummary = viewChild<ElementRef<HTMLElement>>('archiveSummary');
@@ -202,16 +202,16 @@ export class AqProjectFormLifecycle {
     this.api.command<boolean>('PATCH', 'events/' + aqSegment(id) + '/forms/' + aqSegment(row.id) + '/lifecycle',
       { state: archive ? 'archived' : 'active', expectedRevision: row.lifecycleRevision })
       .pipe(takeUntilDestroyed(this.destroy)).subscribe({
-        next: () => this.finish(id, generation, focusAfter, 'done'),
+        next: () => this.finish(id, generation, focusAfter, 'done', archive ? '' : row.id),
         error: () => this.finish(id, generation, focusAfter, 'error'),
       });
   }
 
-  private finish(id: string, generation: number, focusAfter: HTMLElement, outcome: 'done' | 'error'): void {
+  private finish(id: string, generation: number, focusAfter: HTMLElement, outcome: 'done' | 'error', restoredId = ''): void {
     if (generation !== this.generation || id !== this.eventId()) return;
     this.clear(focusAfter);
     this.outcome.set(outcome);
-    this.changed.emit();
+    this.changed.emit(restoredId);
     if (this.archivesOpen) this.readArchives();
   }
 

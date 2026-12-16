@@ -14,7 +14,6 @@ using Npgsql;
 namespace Coglatas.Tests.PostgreSql;
 
 [Trait("Category", "PostgreSQLIntegration")]
-[Trait("Scope", "Issue527")]
 public sealed class InviteAcceptancePostgreSqlTests
 {
     private const string Token = "issue-527-invite-token";
@@ -24,6 +23,7 @@ public sealed class InviteAcceptancePostgreSqlTests
     private static readonly DateTimeOffset Now = new(2026, 9, 2, 3, 0, 0, TimeSpan.Zero);
 
     [PostgreSqlFact]
+    [Trait("Scope", "Issue527")]
     public async Task NewUserRegistrationCommitsUserMembershipsInviteSessionAndMetadataOnlyAuditTogether()
     {
         var connectionString = PostgreSqlTestEnvironment.RequireConnectionString();
@@ -74,6 +74,7 @@ public sealed class InviteAcceptancePostgreSqlTests
     }
 
     [PostgreSqlFact]
+    [Trait("Scope", "Issue527")]
     public async Task ConcurrentWorkspaceAdminAcceptanceForExistingEligibleUserSerializesWithoutTenantRoleEscalation()
     {
         var connectionString = PostgreSqlTestEnvironment.RequireConnectionString();
@@ -114,6 +115,7 @@ public sealed class InviteAcceptancePostgreSqlTests
     }
 
     [PostgreSqlFact]
+    [Trait("Scope", "Issue527")]
     public async Task AdministrativeTenantLifecycleStatesCannotBeReactivatedByInvite()
     {
         var connectionString = PostgreSqlTestEnvironment.RequireConnectionString();
@@ -165,6 +167,7 @@ public sealed class InviteAcceptancePostgreSqlTests
     }
 
     [PostgreSqlFact]
+    [Trait("Scope", "Issue527")]
     public async Task SuspendedWorkspaceMembershipCannotBeReactivatedByInvite()
     {
         var connectionString = PostgreSqlTestEnvironment.RequireConnectionString();
@@ -207,6 +210,7 @@ public sealed class InviteAcceptancePostgreSqlTests
     }
 
     [PostgreSqlFact]
+    [Trait("Scope", "Issue527")]
     public async Task InvitedTenantAndPendingWorkspaceMembershipCanActivateFromInvite()
     {
         var connectionString = PostgreSqlTestEnvironment.RequireConnectionString();
@@ -244,6 +248,7 @@ public sealed class InviteAcceptancePostgreSqlTests
     }
 
     [PostgreSqlFact]
+    [Trait("Scope", "Issue527")]
     public async Task CrossTenantInviteFailsClosedWithoutCreatingIdentityOrMembershipState()
     {
         var connectionString = PostgreSqlTestEnvironment.RequireConnectionString();
@@ -284,6 +289,7 @@ public sealed class InviteAcceptancePostgreSqlTests
     }
 
     [PostgreSqlFact]
+    [Trait("Scope", "Issue527")]
     public async Task PersistenceFailureRollsBackInviteUserMembershipAndSessionTogether()
     {
         var connectionString = PostgreSqlTestEnvironment.RequireConnectionString();
@@ -311,6 +317,7 @@ public sealed class InviteAcceptancePostgreSqlTests
     }
 
     [PostgreSqlFact]
+    [Trait("Scope", "Issue527")]
     public async Task LoginAndExistingAccountInviteCannotIssueFromAnOutdatedAccountSnapshot()
     {
         var connectionString = PostgreSqlTestEnvironment.RequireConnectionString();
@@ -350,6 +357,7 @@ public sealed class InviteAcceptancePostgreSqlTests
     }
 
     [PostgreSqlFact]
+    [Trait("Scope", "Issue527")]
     public async Task SessionOutsideTheBulkRevocationQueryCannotAuthenticate()
     {
         var connectionString = PostgreSqlTestEnvironment.RequireConnectionString();
@@ -418,6 +426,64 @@ public sealed class InviteAcceptancePostgreSqlTests
     }
 
     [PostgreSqlFact]
+    public async Task SharedLinkJoinsExistingAccountAndDoesNotConsumeAnExistingMembershipTwice()
+    {
+        var connectionString = PostgreSqlTestEnvironment.RequireConnectionString();
+        await PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(connectionString, async database =>
+        {
+            var graph = await SeedInviteAsync(database);
+            var otherTenant = new Tenant
+            {
+                Name = "Unrelated Tenant", DisplayName = "Unrelated Tenant",
+                Slug = "unrelated-" + Guid.NewGuid().ToString("N"), Status = TenantStatus.Active
+            };
+            var credential = new string('8', 64);
+            var link = await SeedSharedLinkAsync(database, graph, credential, 1);
+            Guid userId;
+            Guid sessionId;
+            await using (var seed = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database))
+            {
+                var account = await seed.Users.SingleAsync(row => row.Id == graph.Invite.InvitedByUserId);
+                userId = account.Id;
+                var session = new Session
+                {
+                    UserId = account.Id, ExpiresAt = Now.AddHours(1), AccountGeneration = account.SessionGeneration
+                };
+                sessionId = session.Id;
+                seed.Tenants.Add(otherTenant);
+                seed.Sessions.Add(session);
+                await seed.SaveChangesAsync();
+            }
+
+            var actor = new SignedInCurrentUser(userId, sessionId);
+            async Task<Result<Guid>> JoinAsync(Tenant tenant)
+            {
+                await using var scope = CreateTenantScope(database, tenant);
+                return await CreateService(scope.Context, scope.CurrentTenant, actor).JoinBySharedLinkAsync(credential);
+            }
+
+            Assert.False((await JoinAsync(otherTenant)).IsSuccess);
+            var results = await Task.WhenAll(JoinAsync(graph.Tenant), JoinAsync(graph.Tenant));
+            Assert.All(results, result =>
+            {
+                Assert.True(result.IsSuccess);
+                Assert.Equal(graph.Workspace.Id, result.Value);
+            });
+
+            await using var verify = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+            var persisted = await verify.SharedRegistrationLinks.SingleAsync(row => row.Id == link.Id);
+            Assert.Equal(1, persisted.RegistrationCount);
+            Assert.Equal(WorkspaceRole.Member, (await verify.WorkspaceMembers.SingleAsync(row =>
+                row.WorkspaceId == graph.Workspace.Id && row.UserId == userId)).Role);
+            Assert.Equal(TenantUserRole.Member, (await verify.TenantUsers.SingleAsync(row =>
+                row.TenantId == graph.Tenant.Id && row.UserId == userId)).Role);
+            Assert.True(persisted.TryRevoke(persisted.VersionNo, Now));
+            await verify.SaveChangesAsync();
+            Assert.False((await JoinAsync(graph.Tenant)).IsSuccess);
+        });
+    }
+
+    [PostgreSqlFact]
     public async Task SharedRegistrationRejectsConcurrentDuplicateEmailWithoutConsumingExtraSlot()
     {
         var connectionString = PostgreSqlTestEnvironment.RequireConnectionString();
@@ -436,7 +502,7 @@ public sealed class InviteAcceptancePostgreSqlTests
 
             var results = await Task.WhenAll(RegisterAsync("shared-duplicate@example.invalid"),
                 RegisterAsync("SHARED-DUPLICATE@example.invalid"));
-            Assert.Single(results.Where(result => result.IsSuccess));
+            Assert.Single(results, result => result.IsSuccess);
             await using var verify = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
             Assert.Equal(1, (await verify.SharedRegistrationLinks.SingleAsync(row => row.Id == link.Id)).RegistrationCount);
             Assert.Equal(1, await verify.Users.CountAsync(row => row.NormalizedEmail == "SHARED-DUPLICATE@EXAMPLE.INVALID"));
@@ -626,9 +692,10 @@ public sealed class InviteAcceptancePostgreSqlTests
         return link;
     }
 
-    private static AuthService CreateService(AppDbContext context, CurrentTenantService currentTenant)
+    private static AuthService CreateService(AppDbContext context, CurrentTenantService currentTenant,
+        ICurrentUser? actor = null)
     {
-        var currentUser = new AnonymousCurrentUser();
+        var currentUser = actor ?? new AnonymousCurrentUser();
         var clock = new FixedClock(Now);
         var unitOfWork = new EfUnitOfWork(context);
         return new AuthService(
@@ -782,6 +849,15 @@ public sealed class InviteAcceptancePostgreSqlTests
     private sealed class FixedClock(DateTimeOffset now) : IClock
     {
         public DateTimeOffset UtcNow { get; } = now;
+    }
+
+    private sealed class SignedInCurrentUser(Guid userId, Guid sessionId) : ICurrentUser
+    {
+        public Guid? UserId => userId;
+        public Guid? SessionId => sessionId;
+        public string? Email => null;
+        public SystemRole? SystemRole => null;
+        public bool IsAuthenticated => true;
     }
 
     private sealed class AnonymousCurrentUser : ICurrentUser

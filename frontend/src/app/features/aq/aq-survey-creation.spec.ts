@@ -61,6 +61,82 @@ function render(read = vi.fn().mockReturnValue(access), command = vi.fn(), fragm
 }
 
 describe('AQ survey creation', () => {
+  it('starts an invited author from the school template and retries the same creation intent', () => {
+    const read = vi.fn().mockReturnValue(of({
+      canOpenCatalogue: true, onlyOwnAuthoring: true, defaultTemplateMode: 'required',
+      defaultTemplateAvailable: true, canSkipDefaultTemplate: false,
+    }));
+    const command = vi.fn().mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 502 })))
+      .mockReturnValueOnce(of({ id: 'from-school-template' }));
+    const { root, click, submit, navigate } = render(read, command, 'templates', 'unowned-form');
+    expect(root.querySelector('button[aria-pressed="true"]')?.textContent?.trim()).toBe('School default template');
+    expect(root.textContent).not.toContain('Blank form');
+    expect(root.textContent).not.toContain('Browse template library');
+    expect(root.textContent).not.toContain('Duplicate published survey');
+    expect(read.mock.calls).toEqual([['forms/workspace-access', { workspaceId: 'workspace-a' }]]);
+    root.querySelector<HTMLInputElement>('.confirmation input')!.value = 'Classroom feedback';
+    submit();
+    click('Retry the same creation');
+    expect(command.mock.calls[0]).toEqual(['POST', 'forms', {
+      owner: { scopeType: 'workspace', scopeId: 'workspace-a' }, purpose: 'survey',
+      title: 'Classroom feedback', creationIntentId: expect.any(String),
+    }]);
+    expect(command.mock.calls[1]).toEqual(command.mock.calls[0]);
+    expect(navigate).toHaveBeenCalledExactlyOnceWith(
+      ['/workspaces', 'workspace-a', 'survey-forms', 'from-school-template', 'edit'], { replaceUrl: true },
+    );
+  });
+
+  it('sends an explicit blank choice only when the optional school template may be skipped', () => {
+    const read = vi.fn().mockReturnValue(of({
+      canOpenCatalogue: true, defaultTemplateMode: 'default', defaultTemplateAvailable: true, canSkipDefaultTemplate: true,
+    }));
+    const command = vi.fn().mockReturnValue(of({ id: 'blank' }));
+    const { root, click, submit } = render(read, command);
+    expect(root.querySelector('button[aria-pressed="true"]')?.textContent?.trim()).toBe('School default template');
+    click('Blank form');
+    submit();
+    expect(command).toHaveBeenCalledExactlyOnceWith('POST', 'forms', {
+      owner: { scopeType: 'workspace', scopeId: 'workspace-a' }, purpose: 'survey', title: 'Untitled survey',
+      skipDefaultTemplate: true,
+    });
+  });
+
+  it('blocks an unavailable school default until creation access is refreshed', () => {
+    const read = vi.fn().mockReturnValueOnce(of({
+      canOpenCatalogue: true, defaultTemplateMode: 'default', defaultTemplateAvailable: false, canSkipDefaultTemplate: true,
+    })).mockReturnValueOnce(access);
+    const command = vi.fn().mockReturnValue(of({ id: 'blank' }));
+    const { root, click, submit } = render(read, command);
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain('starting template is unavailable');
+    expect(root.querySelector<HTMLButtonElement>('button[type="submit"]')?.disabled).toBe(true);
+    expect(root.textContent).not.toContain('Blank form');
+    submit();
+    expect(command).not.toHaveBeenCalled();
+    click('Try again');
+    submit();
+    expect(command).toHaveBeenCalledExactlyOnceWith('POST', 'forms', {
+      owner: { scopeType: 'workspace', scopeId: 'workspace-a' }, purpose: 'survey', title: 'Untitled survey',
+    });
+  });
+
+  it('requires a fresh selection after the server rejects a now-mandatory default', () => {
+    const read = vi.fn().mockReturnValueOnce(access).mockReturnValueOnce(of({
+      canOpenCatalogue: true, defaultTemplateMode: 'required', defaultTemplateAvailable: true,
+    }));
+    const command = vi.fn().mockReturnValueOnce(throwError(() => new HttpErrorResponse({
+      status: 409, error: { code: 'DefaultTemplateRequired', message: 'A default template is required.' },
+    }))).mockReturnValueOnce(of({ id: 'after-refresh' }));
+    const { root, click, submit } = render(read, command);
+    submit();
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain('setting changed');
+    submit();
+    expect(command).toHaveBeenCalledTimes(1);
+    click('Try again');
+    submit();
+    expect(command.mock.calls[1][2]).toMatchObject({ creationIntentId: expect.any(String) });
+  });
+
   it('only offers a blank draft when access is limited to own survey authoring', () => {
     const read = vi.fn().mockReturnValue(of({ canOpenCatalogue: true, onlyOwnAuthoring: true }));
     const { root } = render(read, vi.fn(), 'templates', 'unowned-form');

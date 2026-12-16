@@ -63,6 +63,19 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
             using (var foreignScope = await host.Client.GetAsync($"{templates}?scopeType=all&scopeId={Guid.NewGuid():D}&search=workshop"))
                 Assert.Equal(HttpStatusCode.NotFound, foreignScope.StatusCode);
 
+            var ascending = await GetAsync(host.Client, query + "&sort=title-asc");
+            Assert.Equal("Workshop personal", Assert.Single(ascending.GetProperty("items").EnumerateArray())
+                .GetProperty("title").GetString());
+            var orderedCursor = Uri.EscapeDataString(ascending.GetProperty("nextCursor").GetString()!);
+            var ascendingSecond = await GetAsync(host.Client, query + "&sort=title-asc&cursor=" + orderedCursor);
+            Assert.Equal("Workshop tenant", Assert.Single(ascendingSecond.GetProperty("items").EnumerateArray())
+                .GetProperty("title").GetString());
+            using (var wrongSort = await host.Client.GetAsync(query + "&sort=title-desc&cursor=" + orderedCursor))
+                Assert.Equal(HttpStatusCode.BadRequest, wrongSort.StatusCode);
+            var descending = await GetAsync(host.Client, query + "&sort=title-desc");
+            Assert.Equal("Workshop workspace", Assert.Single(descending.GetProperty("items").EnumerateArray())
+                .GetProperty("title").GetString());
+
             var actualIds = new HashSet<Guid>();
             var scopes = new HashSet<string>();
             while (true)

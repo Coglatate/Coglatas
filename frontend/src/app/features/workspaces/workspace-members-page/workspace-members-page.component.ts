@@ -2,7 +2,7 @@ import { I18nService } from '../../../core/i18n/i18n.service';
 import { ChangeDetectionStrategy, ChangeDetectorRef, Component, ElementRef, OnDestroy, ViewChild, computed, effect, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { distinctUntilChanged, map } from 'rxjs';
 
 import {
@@ -28,6 +28,7 @@ import { SharedRegistrationLinksComponent } from '../shared-registration-links/s
   standalone: true,
   imports: [
     FormsModule,
+    RouterLink,
     AppDataGridComponent,
     AppEmptyStateComponent,
     AppInlineLoadingComponent,

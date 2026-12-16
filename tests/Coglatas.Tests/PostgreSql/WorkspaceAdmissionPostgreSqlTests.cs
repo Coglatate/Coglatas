@@ -89,8 +89,8 @@ public sealed class WorkspaceAdmissionPostgreSqlTests
             var results = await Task.WhenAll(first, second);
             var winner = Assert.Single(results.OfType<WorkspaceAdmissionRequest>());
             await using var db = factory.CreateDbContext();
-            var persisted = await db.Set<WorkspaceAdmissionLink>().AsNoTracking().SingleAsync();
-            var request = await db.Set<WorkspaceAdmissionRequest>().AsNoTracking().SingleAsync();
+            var persisted = await db.Set<WorkspaceAdmissionLink>().AsNoTracking().SingleAsync(CancellationToken.None);
+            var request = await db.Set<WorkspaceAdmissionRequest>().AsNoTracking().SingleAsync(CancellationToken.None);
             Assert.Equal(1, persisted.SubmittedRequestCount);
             Assert.Equal(2L, persisted.VersionNo);
             Assert.Equal(winner.Id, request.Id);
@@ -172,14 +172,14 @@ public sealed class WorkspaceAdmissionPostgreSqlTests
                 await review;
             }
             Assert.False(await review);
-            Assert.False(await store.TryReviewAsync(scope, link.Id, requestId, Guid.NewGuid(), true, 1, 3));
-            Assert.Null(await store.TrySubmitAsync(scope, link.Id, Guid.NewGuid(), Guid.NewGuid(), 3));
+            Assert.False(await store.TryReviewAsync(scope, link.Id, requestId, Guid.NewGuid(), true, 1, 3, CancellationToken.None));
+            Assert.Null(await store.TrySubmitAsync(scope, link.Id, Guid.NewGuid(), Guid.NewGuid(), 3, CancellationToken.None));
             await using var db = factory.CreateDbContext();
-            var persisted = await db.Set<WorkspaceAdmissionLink>().SingleAsync();
+            var persisted = await db.Set<WorkspaceAdmissionLink>().SingleAsync(CancellationToken.None);
             Assert.Equal(revoker, persisted.RevokedByUserId);
             Assert.Equal(clock.UtcNow, persisted.RevokedAtUtc);
             Assert.Equal(3L, persisted.VersionNo);
-            var request = await db.Set<WorkspaceAdmissionRequest>().SingleAsync();
+            var request = await db.Set<WorkspaceAdmissionRequest>().SingleAsync(CancellationToken.None);
             Assert.Equal(WorkspaceAdmissionRequestStatus.Pending, request.Status);
             Assert.Equal(1L, request.VersionNo);
         });
@@ -209,10 +209,10 @@ public sealed class WorkspaceAdmissionPostgreSqlTests
             }
             Assert.Null(await submission);
             await using var db = factory.CreateDbContext();
-            var current = await db.Set<WorkspaceAdmissionLink>().SingleAsync();
+            var current = await db.Set<WorkspaceAdmissionLink>().SingleAsync(CancellationToken.None);
             Assert.Equal(0, current.SubmittedRequestCount);
             Assert.Equal(1L, current.VersionNo);
-            Assert.Empty(await db.Set<WorkspaceAdmissionRequest>().ToListAsync());
+            Assert.Empty(await db.Set<WorkspaceAdmissionRequest>().ToListAsync(CancellationToken.None));
         });
 
     [PostgreSqlFact]

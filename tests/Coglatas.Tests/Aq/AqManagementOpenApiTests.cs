@@ -39,13 +39,25 @@ public sealed class AqManagementOpenApiTests
         var root = document.RootElement;
         var paths = root.GetProperty("paths");
         var operations = paths.EnumerateObject().SelectMany(path => path.Value.EnumerateObject()).ToArray();
-        Assert.Equal(109, operations.Length);
+        Assert.Equal(113, operations.Length);
         foreach (var operation in operations)
         {
             var responses = operation.Value.GetProperty("responses");
             Assert.NotEqual(responses.TryGetProperty("200", out _), responses.TryGetProperty("201", out _));
             Assert.True(JsonSchema(root, responses.GetProperty("400")).TryGetProperty("error", out _));
         }
+        var sharing = paths.GetProperty("/api/v1/core/forms/{formId}/workspace-sharing");
+        var sharingGet = EnvelopeData(root, sharing.GetProperty("get").GetProperty("responses"), "200");
+        Assert.True(sharingGet.TryGetProperty("formId", out _));
+        Assert.True(sharingGet.TryGetProperty("shareWithTeachers", out _));
+        Assert.True(sharingGet.TryGetProperty("shareWithAdministrators", out _));
+        Assert.True(sharingGet.TryGetProperty("revision", out _));
+        var sharingPut = sharing.GetProperty("put");
+        Assert.True(sharingPut.GetProperty("responses").TryGetProperty("409", out _));
+        var sharingRequest = JsonSchema(root, sharingPut.GetProperty("requestBody"));
+        Assert.True(sharingRequest.TryGetProperty("shareWithTeachers", out _));
+        Assert.True(sharingRequest.TryGetProperty("shareWithAdministrators", out _));
+        Assert.True(sharingRequest.TryGetProperty("expectedRevision", out _));
         var publishEvent = paths.GetProperty("/api/v1/core/events/{eventId}/publish")
             .GetProperty("post").GetProperty("responses");
         var publication = EnvelopeData(root, publishEvent, "200");
@@ -149,9 +161,18 @@ public sealed class AqManagementOpenApiTests
         var workspaceAccess = paths.GetProperty("/api/v1/core/forms/workspace-access")
             .GetProperty("get").GetProperty("responses");
         var accessProperties = EnvelopeData(root, workspaceAccess, "200").EnumerateObject().ToArray();
-        Assert.Equal(["canManageTenantTemplates", "canManageWorkspaceTemplates", "canOpenCatalogue", "onlyOwnAuthoring"],
+        Assert.Equal(["canManageTenantTemplates", "canManageWorkspaceTemplates", "canOpenCatalogue",
+                "canSkipDefaultTemplate", "defaultTemplateAvailable", "defaultTemplateMode", "onlyOwnAuthoring"],
             accessProperties.Select(property => property.Name).Order(StringComparer.Ordinal));
-        Assert.All(accessProperties, property => Assert.Equal("boolean", property.Value.GetProperty("type").GetString()));
+        foreach (var property in accessProperties)
+        {
+            var expectedType = property.Name == "defaultTemplateMode" ? "string" : "boolean";
+            var type = property.Value.GetProperty("type");
+            if (type.ValueKind == JsonValueKind.Array)
+                Assert.Contains(type.EnumerateArray(), value => value.GetString() == expectedType);
+            else
+                Assert.Equal(expectedType, type.GetString());
+        }
         var eventCreationAccess = paths.GetProperty("/api/v1/core/projects/aq-event-creation-access")
             .GetProperty("get").GetProperty("responses");
         var eventAccessProperty = Assert.Single(EnvelopeData(root, eventCreationAccess, "200").EnumerateObject());
@@ -222,6 +243,13 @@ public sealed class AqManagementOpenApiTests
         var templates = paths.GetProperty("/api/v1/core/survey-templates");
         Assert.True(EnvelopeData(root, templates.GetProperty("get").GetProperty("responses"), "200").TryGetProperty("items", out _));
         Assert.True(EnvelopeData(root, templates.GetProperty("post").GetProperty("responses"), "201").TryGetProperty("versionId", out _));
+        var defaultTemplates = paths.GetProperty("/api/v1/core/forms/survey-template-defaults/{scopeType}/{scopeId}");
+        var settings = EnvelopeData(root, defaultTemplates.GetProperty("get").GetProperty("responses"), "200");
+        Assert.True(settings.TryGetProperty("effective", out _));
+        Assert.True(settings.TryGetProperty("templateVersionId", out _));
+        var updatePolicy = defaultTemplates.GetProperty("put");
+        Assert.True(updatePolicy.GetProperty("responses").TryGetProperty("409", out _));
+        Assert.True(JsonSchema(root, updatePolicy.GetProperty("requestBody")).TryGetProperty("expectedRevision", out _));
 
         foreach (var owner in new[] { "/api/v1/core/forms/{formId}", "/api/v1/core/survey-targets/{targetId}" })
         {

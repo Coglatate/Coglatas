@@ -10,10 +10,12 @@ import { I18nService } from '../../core/i18n/i18n.service';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
 import { WorkspaceSelectionFacade } from '../../core/workspace/workspace-selection.facade';
 import { AqApi, Page, aqSegment } from './aq-api';
+import { AqDefaultTemplateSettings } from './aq-default-template-settings';
 import { AqPersonalTemplateHistory } from './aq-personal-template-history';
 import { AqSurveyCopyPicker, type SurveyCopySource } from './aq-survey-copy-picker';
 
 type TemplateScope = 'personal' | 'workspace' | 'tenant';
+type TemplateOrder = '' | 'title-asc' | 'title-desc';
 interface TemplateAccess {
   canOpenCatalogue: boolean;
   canManageWorkspaceTemplates?: boolean;
@@ -30,11 +32,15 @@ const copy = {
     back: 'Forms', heading: 'Personal templates', library: 'Browse templates', new: 'New personal template',
     scope: 'Template scope', scopes: { personal: 'Personal', workspace: 'Workspace', tenant: 'Tenant' },
     scopeHeading: { workspace: 'Workspace templates', tenant: 'Tenant templates' },
+    defaultSettings: 'Default survey template settings',
     newScoped: 'New template', sharedEmpty: 'This template library is empty.',
     readOnly: 'You can view templates and version history here.',
     history: 'Version history', current: 'Current', historyFailed: 'Version history could not be loaded.',
     historyUnavailable: 'This template is unavailable.',
     source: 'Published survey', sourceSearch: 'Find a source survey', choose: 'Choose a survey', search: 'Search',
+    templateSearch: 'Search template titles', templateSearchAction: 'Filter templates',
+    noMatchingTemplates: 'No templates match this search.',
+    templateOrder: 'Order', defaultOrder: 'Default order', ascendingOrder: 'Title A–Z', descendingOrder: 'Title Z–A',
     update: 'Publish new version', revision: 'Revision', retire: 'Retire', confirmRetire: 'Confirm retirement',
     retireHint: 'This removes the template from your library. Forms already created from it retain their questions.',
     newHeading: 'Publish a template', updateHeading: 'Publish a template version', title: 'Template title', publish: 'Publish template',
@@ -53,11 +59,15 @@ const copy = {
     back: 'フォーム', heading: '個人テンプレート', library: 'テンプレートを見る', new: '個人テンプレートを作成',
     scope: 'テンプレートの範囲', scopes: { personal: '個人', workspace: 'ワークスペース', tenant: 'テナント' },
     scopeHeading: { workspace: 'ワークスペースのテンプレート', tenant: 'テナントのテンプレート' },
+    defaultSettings: '既定のアンケートテンプレート設定',
     newScoped: 'テンプレートを作成', sharedEmpty: 'この範囲にはテンプレートがありません。',
     readOnly: 'テンプレートと公開履歴を確認できます。',
     history: '公開履歴', current: '現在の版', historyFailed: '公開履歴を読み込めませんでした。',
     historyUnavailable: 'このテンプレートは利用できません。',
     source: '公開済みアンケート', sourceSearch: '元のアンケートを探す', choose: 'アンケートを選択', search: '検索',
+    templateSearch: 'テンプレート名で検索', templateSearchAction: 'テンプレートを絞り込む',
+    noMatchingTemplates: '一致するテンプレートがありません。',
+    templateOrder: '並び順', defaultOrder: '既定の順序', ascendingOrder: '名前の昇順', descendingOrder: '名前の降順',
     update: '新しい版を公開', revision: 'リビジョン', retire: '利用を終了', confirmRetire: '利用終了を確認',
     retireHint: 'ライブラリから削除されます。このテンプレートから作成済みのフォームには設問が残ります。',
     newHeading: 'テンプレートを公開', updateHeading: 'テンプレートの新しい版を公開', title: 'テンプレート名', publish: 'テンプレートを公開',
@@ -75,7 +85,8 @@ const copy = {
 } as const;
 
 @Component({
-  imports: [RouterLink, LucideArrowLeft, LucideLibraryBig, LucidePlus, AqSurveyCopyPicker, AqPersonalTemplateHistory],
+  imports: [RouterLink, LucideArrowLeft, LucideLibraryBig, LucidePlus, AqDefaultTemplateSettings,
+    AqSurveyCopyPicker, AqPersonalTemplateHistory],
   templateUrl: './aq-personal-templates.html',
   styleUrl: './aq-personal-templates.css',
 })
@@ -105,6 +116,7 @@ export class AqPersonalTemplates {
   }, { equal: (a, b) => a?.key === b?.key });
 
   protected readonly libraryScope = signal<TemplateScope>('personal');
+  protected readonly settingsOpen = signal(false);
   protected readonly libraryScopes: readonly TemplateScope[] = ['personal', 'workspace', 'tenant'];
   private readonly access = signal<TemplateAccess | null>(null);
   protected readonly canManage = computed(() => {
@@ -123,6 +135,10 @@ export class AqPersonalTemplates {
     return scope === this.confirmedScope() ? this.phase() : 'loading';
   });
   protected readonly page = signal<Page<PersonalTemplate> | null>(null);
+  protected readonly templateSearch = signal('');
+  protected readonly templateOrder = signal<TemplateOrder>('');
+  protected readonly showTemplateSearch = computed(() => this.access()?.canOpenCatalogue === true &&
+    this.visiblePhase() !== 'denied');
   protected readonly historyId = signal<string | null>(null);
   protected readonly morePending = signal(false);
   protected readonly moreFailed = signal(false);
@@ -149,8 +165,11 @@ export class AqPersonalTemplates {
       this.sourceGeneration++;
       this.confirmedScope.set(null);
       this.access.set(null);
+      this.settingsOpen.set(false);
       this.returnFocus = undefined;
       this.page.set(null);
+      this.templateSearch.set('');
+      this.templateOrder.set('');
       this.historyId.set(null);
       this.morePending.set(false);
       this.moreFailed.set(false);
@@ -166,6 +185,7 @@ export class AqPersonalTemplates {
   protected chooseScope(kind: TemplateScope): void {
     if (!this.scope() || this.saving() || kind === this.libraryScope()) return;
     this.libraryScope.set(kind);
+    this.settingsOpen.set(false);
     this.historyId.set(null);
     this.cancel();
     this.notice.set(null);
@@ -177,11 +197,31 @@ export class AqPersonalTemplates {
     return kind === 'workspace' ? scope.workspaceId : kind === 'tenant' ? scope.tenantId : scope.actorId;
   }
 
+  protected applyTemplateSearch(event: Event, value: string): void {
+    event.preventDefault();
+    if (this.visiblePhase() !== 'ready' || this.saving() || this.morePending()) return;
+    const query = value.trim();
+    if (query === this.templateSearch()) return;
+    this.templateSearch.set(query);
+    this.historyId.set(null);
+    this.load();
+  }
+
+  protected applyTemplateOrder(value: string): void {
+    if (this.visiblePhase() !== 'ready' || this.saving() || this.morePending()) return;
+    if ((value !== '' && value !== 'title-asc' && value !== 'title-desc') || value === this.templateOrder()) return;
+    this.templateOrder.set(value);
+    this.historyId.set(null);
+    this.load();
+  }
+
   protected load(cursor?: string): void {
     const scope = this.scope();
     if (!scope || this.saving() || this.morePending()) return;
     const read = ++this.readGeneration;
     const kind = this.libraryScope();
+    const search = this.templateSearch();
+    const sort = this.templateOrder();
     this.moreFailed.set(false);
     this.confirmedScope.set(scope);
     if (cursor) this.morePending.set(true);
@@ -196,7 +236,8 @@ export class AqPersonalTemplates {
         if (scope !== this.scope() || read !== this.readGeneration || access?.canOpenCatalogue !== true) return of(null);
         this.access.set(access);
         return this.api.read<Page<PersonalTemplate>>('survey-templates', {
-          scopeType: kind, scopeId: this.scopeId(scope, kind), ...(cursor ? { cursor } : {}),
+          scopeType: kind, scopeId: this.scopeId(scope, kind),
+          ...(search ? { search } : {}), ...(sort ? { sort } : {}), ...(cursor ? { cursor } : {}),
         });
       }),
       takeUntilDestroyed(this.destroyRef),

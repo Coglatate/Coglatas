@@ -29,6 +29,28 @@
     </div>
   }
 
+  @if (showTemplateSearch()) {
+    <form class="actions source-search template-search" (submit)="applyTemplateSearch($event, templateQuery.value)">
+      <label>
+        {{ copy.templateSearch }}
+        <input #templateQuery type="search" maxlength="100" [value]="templateSearch()"
+               [readOnly]="phase !== 'ready' || saving() || morePending()" />
+      </label>
+      <button class="coglatas-button coglatas-button--secondary" type="submit"
+              [disabled]="phase !== 'ready' || saving() || morePending()">{{ copy.templateSearchAction }}</button>
+      <label>
+        {{ copy.templateOrder }}
+        <select #templateOrderInput [value]="templateOrder()"
+                [disabled]="phase !== 'ready' || saving() || morePending()"
+                (change)="applyTemplateOrder(templateOrderInput.value)">
+          <option value="">{{ copy.defaultOrder }}</option>
+          <option value="title-asc">{{ copy.ascendingOrder }}</option>
+          <option value="title-desc">{{ copy.descendingOrder }}</option>
+        </select>
+      </label>
+    </form>
+  }
+
   @if (phase !== 'denied' && notice(); as result) {
     <p class="notice" [class.notice--error]="result !== 'published' && result !== 'retired'" [attr.role]="result === 'published' || result === 'retired' ? 'status' : 'alert'">{{ copy[result] }}</p>
   }
@@ -43,6 +65,15 @@
     }
     @case ('ready') {
       @if (!canManage()) { <p>{{ copy.readOnly }}</p> }
+      @if (scope !== 'personal' && workspace && canManage()) {
+        <button type="button" class="coglatas-button coglatas-button--secondary"
+                [attr.aria-expanded]="settingsOpen()" (click)="settingsOpen.set(!settingsOpen())">
+          {{ copy.defaultSettings }}
+        </button>
+        @if (settingsOpen()) {
+          <app-aq-default-template-settings [workspaceId]="workspace" [scope]="scope" />
+        }
+      }
       @if (retirement(); as template) {
         <section class="panel review retirement" aria-labelledby="retire-template-title">
           <h2 id="retire-template-title" #reviewHeading tabindex="-1">{{ copy.retire }} · {{ template.title }}</h2>
@@ -156,7 +187,7 @@
             }
           </ul>
         } @else {
-          <p class="notice">{{ scope === 'personal' ? copy.empty : copy.sharedEmpty }}</p>
+          <p class="notice">{{ templateSearch() ? copy.noMatchingTemplates : (scope === 'personal' ? copy.empty : copy.sharedEmpty) }}</p>
         }
         @if (morePending()) { <p role="status">{{ copy.loading }}</p> }
         @if (moreFailed()) { <p role="alert">{{ copy.loadError }}</p> }

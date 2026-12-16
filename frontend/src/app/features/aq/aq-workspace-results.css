@@ -1,8 +1,8 @@
 .results, .detail, .entries { display: grid; gap: var(--coglatas-space-3); min-inline-size: 0; }
 .filters, .actions { display: flex; flex-wrap: wrap; gap: var(--coglatas-space-3); align-items: end; }
-.filters label { display: grid; gap: var(--coglatas-space-1); max-inline-size: 100%; }
+.filters label { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--coglatas-space-1); min-inline-size: 0; max-inline-size: 100%; }
 .filters label[hidden] { display: none; }
-.filters input, .filters select { max-inline-size: 100%; }
+.filters input, .filters select { box-sizing: border-box; min-inline-size: 0; max-inline-size: 100%; }
 .entries { padding: 0; margin: 0; list-style: none; }
 .entries li {
   display: flex;
@@ -37,7 +37,39 @@
   outline-offset: 2px;
 }
 .entries li > div { display: grid; gap: .25rem; }
-.trend ul { max-inline-size: 64rem; }
+.analytics-overview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: var(--coglatas-space-4);
+}
+
+.trend,
+.charts > app-aq-question-summary-card {
+  padding: var(--coglatas-space-4);
+  border: 1px solid var(--coglatas-color-border-default);
+  border-radius: var(--coglatas-radius-lg);
+  background: var(--coglatas-color-bg-surface-subtle);
+}
+
+.charts > app-aq-question-summary-card { padding: var(--coglatas-space-3); }
+
+.trend h4 { margin-block-start: 0; }
+@media (forced-colors: none) {
+  .trend meter::-webkit-meter-bar {
+    background: var(--coglatas-color-border-default);
+    border: 0;
+  }
+
+  .trend meter::-webkit-meter-optimum-value { background: var(--coglatas-color-action-primary); }
+  .trend meter::-moz-meter-bar { background: var(--coglatas-color-action-primary); }
+}
+
+@container aq-results (min-width: 76rem) {
+  .analytics-overview:has(.trend):has(app-aq-question-summary-card) {
+    grid-template-columns: minmax(17rem, 1fr) minmax(0, 2fr);
+  }
+}
 
 .filters-panel {
   padding: var(--coglatas-space-3);
@@ -103,6 +135,7 @@
 
 .results {
   container: aq-results / inline-size;
+  grid-template-columns: minmax(0, 1fr);
 }
 
 @container aq-results (min-width: 42rem) {

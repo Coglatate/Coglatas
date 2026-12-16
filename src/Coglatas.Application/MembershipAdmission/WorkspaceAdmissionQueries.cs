@@ -25,7 +25,7 @@ public sealed record WorkspaceAdmissionApplicantView(Guid WorkspaceId, string Wo
 
 public static class WorkspaceAdmissionReadLimits
 {
-    public const int MaximumPageSize = 50;
+    private const int MaximumPageSize = 50;
 
     public static bool ValidLinkPage(int take, WorkspaceAdmissionLinkCursor? after) =>
         take is >= 1 and <= MaximumPageSize &&

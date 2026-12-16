@@ -32,9 +32,13 @@ public sealed partial class AqSurveyManagementService
         if (formActions.Length == 0 && publicationActions.Length == 0)
             return Invalid<AqManagementPage<AqFormHistoryItem>>("The history category is invalid.");
 
-        return await PageAsync<AuditLog, AqFormHistoryItem>(
+        var page = await PageAsync<AuditLog, AqFormHistoryItem>(
             (after, take, ct) => store.PageFormHistoryAsync(formId, formActions, publicationActions, after, take, ct),
             formId, cursor, pageSize, ToFormHistoryItem, token, $"form-history:{category}");
+        if (!page.IsSuccess)
+            return page;
+        var current = await RequireFormHistoryAsync(formId, token);
+        return current.IsSuccess ? page : Failure<AqManagementPage<AqFormHistoryItem>>(current.ErrorDetail!);
     }
 
     public async Task<Result<AqVersionDetail>> ReadFormHistoryPublicationAsync(
@@ -45,10 +49,13 @@ public sealed partial class AqSurveyManagementService
             return Failure<AqVersionDetail>(authorized.ErrorDetail!);
 
         var publication = await store.FindCommonVersionAsync(formId, publicationId, token);
-        return publication is null
-            ? NotFound<AqVersionDetail>()
-            : Success(ToVersionDetail(publication.Id, publication.Number, publication.Fields, publication.CompatibilityChangeReason,
-                publication.ReadWorkspaceLocalizedContent()));
+        if (publication is null)
+            return NotFound<AqVersionDetail>();
+        var current = await RequireFormHistoryAsync(formId, token);
+        return current.IsSuccess
+            ? Success(ToVersionDetail(publication.Id, publication.Number, publication.Fields, publication.CompatibilityChangeReason,
+                publication.ReadWorkspaceLocalizedContent()))
+            : Failure<AqVersionDetail>(current.ErrorDetail!);
     }
 
     private async Task<Result<FormDefinition>> RequireFormHistoryAsync(Guid formId, CancellationToken token)

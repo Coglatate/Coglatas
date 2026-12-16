@@ -104,8 +104,10 @@ internal static partial class SecurityArchitectureRlsRowFixtures
                 WHERE table_schema = 'public' AND table_name = 'form_versions'
                   AND column_name = 'WorkspaceLocalizedContentSnapshotJson')
             """);
+        var hasDefaultTemplatePolicies = await PostgreSqlMigrationTestDatabase.ScalarAsync<bool>(database,
+            "SELECT to_regclass('public.survey_default_template_policies') IS NOT NULL");
         var survey = historicalForms ? null : CreateSurveySourceRows(byTable, tenant, hasQuestionDrafts,
-            hasArtifactReservations, hasStoredGrants);
+            hasArtifactReservations, hasStoredGrants, hasDefaultTemplatePolicies);
         if (survey is not null)
         {
             foreach (var row in survey.Rows)
@@ -389,6 +391,10 @@ internal static partial class SecurityArchitectureRlsRowFixtures
         var isSurveySource = SurveySourceTypes.Contains(type.ClrType);
         var properties = type.GetProperties().Where(property => property.GetComputedColumnSql() is null
             && !(isSurveySource && property.IsShadowProperty() && property.TryGetDefaultValue(out _))
+            // These synthetic forms use the database defaults; older schemas lack both columns.
+            && !(row is FormDefinition { WorkspaceTeachersExcluded: false, WorkspaceAdministratorsExcluded: false, WorkspaceSharingRevision: 1 } &&
+                property.Name is nameof(FormDefinition.WorkspaceTeachersExcluded) or
+                    nameof(FormDefinition.WorkspaceAdministratorsExcluded) or nameof(FormDefinition.WorkspaceSharingRevision))
             && !(workspaceOnlyHeader && property.Name is
                 nameof(SurveyPublishedHeader.SurveyTargetId) or nameof(SurveyPublishedHeader.PublishedSurveySchemaId))
             && !(!hasWorkspaceSubmissionReview && row is WorkspaceSurveyPublication &&

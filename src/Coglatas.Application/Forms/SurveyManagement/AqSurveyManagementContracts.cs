@@ -18,6 +18,20 @@ public interface IAqSurveyManagementStore
 
     Task<IReadOnlyList<Presentation>> PagePresentationsByStartAsync(
         Expression<Func<Presentation, bool>> predicate, Guid? after, int take, CancellationToken cancellationToken);
+
+    Task<IReadOnlyList<SurveyTemplate>> PageTemplatesByTitleAsync(
+        Expression<Func<SurveyTemplate, bool>> predicate, Guid? after, int take, bool descending,
+        CancellationToken cancellationToken);
+
+    Task<bool> HasVisibleFormAsync(Guid formId, Expression<Func<FormDefinition, bool>> visibility,
+        CancellationToken cancellationToken);
+    Task<bool> HasRestrictedSurveyLinkAsync(Guid tenantId, Guid actor, Guid eventId, Guid? presentationId,
+        bool teacher, bool administrator, CancellationToken cancellationToken);
+    Task<IReadOnlyList<Guid>> ReadLinkedPresentationIdsAsync(Guid formId, CancellationToken cancellationToken);
+    Task<IReadOnlyList<Guid>> ReadVisibleTargetIdsAsync(Guid eventId, Guid[] targetIds,
+        Expression<Func<FormDefinition, bool>> visibility, CancellationToken cancellationToken);
+    Task<IReadOnlyList<SurveyCampaign>> PageVisibleCampaignsAsync(Guid eventId,
+        Expression<Func<FormDefinition, bool>> visibility, Guid? after, int take, CancellationToken cancellationToken);
     Task<IReadOnlyList<FormDefinition>> PageWorkspaceFormsAsync(
         Expression<Func<FormDefinition, bool>> predicate, Guid? after, int take, string? sort, string? reception,
         DateTimeOffset now, CancellationToken cancellationToken);
@@ -40,7 +54,7 @@ public interface IAqSurveyManagementStore
         string[] publicationActions, Guid? after, int take, CancellationToken cancellationToken);
 
     Task<IReadOnlyList<AqEventHistoryAudit>> PageEventManagementHistoryAsync(Guid eventId, AqEventHistoryActions actions,
-        Guid? after, int take, CancellationToken cancellationToken);
+        Expression<Func<FormDefinition, bool>> visibility, Guid? after, int take, CancellationToken cancellationToken);
 
     Task<FormVersion?> FindCommonVersionAsync(Guid formId, Guid versionId, CancellationToken cancellationToken);
     Task<TargetQuestionSetVersion?> FindPublishedAdditionalVersionAsync(Guid targetId, Guid versionId,
@@ -97,10 +111,12 @@ public sealed record AqPresentationResultsSettings(bool ResultsStopped, bool Eff
 
 public sealed record AqFormOwnerRequest(string ScopeType, Guid ScopeId);
 public sealed record AqEventFormCatalogue(IReadOnlyList<AqFormSummary> Items, string? NextCursor,
-    IReadOnlyList<AqFormOwnerRequest> CreateOwners);
+    IReadOnlyList<AqFormOwnerRequest> CreateOwners,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AqFormSummary? SelectedForm = null);
 public sealed record AqFormCopySource(Guid FormId, Guid VersionId);
 public sealed record AqCreateFormRequest(AqFormOwnerRequest? Owner, string Purpose, string Title, string? Description,
-    AqFormCopySource? CopyFrom = null, string? StandardTemplateVersion = null, AqTemplateUseRequest? Template = null);
+    AqFormCopySource? CopyFrom = null, string? StandardTemplateVersion = null, AqTemplateUseRequest? Template = null,
+    bool SkipDefaultTemplate = false, Guid? CreationIntentId = null);
 public sealed record AqUpdateWorkspaceSurveyMetadataRequest(
     string ExpectedTitle, string? ExpectedDescription, string Title, string? Description, long? ExpectedVersionNo = null,
     AqWorkspaceConfirmationMessageChange? Confirmation = null,
@@ -116,7 +132,10 @@ public sealed record AqFormCreated(Guid Id, string State, long VersionNo);
 public sealed record AqWorkspaceSurveyAccess(bool CanOpenCatalogue,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CanManageWorkspaceTemplates = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CanManageTenantTemplates = false,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool OnlyOwnAuthoring = false);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool OnlyOwnAuthoring = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DefaultTemplateMode = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? DefaultTemplateAvailable = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CanSkipDefaultTemplate = false);
 public sealed record AqWorkspaceCataloguePublication(Guid FormId, bool HasActivePublicCode, WorkspaceSurveyReceptionState Reception);
 public sealed record AqProjectEventCreationAccess(bool CanCreateEvent);
 public sealed record AqFormSummary(Guid Id, string Title, string Purpose, string State, long VersionNo,
@@ -133,7 +152,8 @@ public sealed record AqFormSummary(Guid Id, string Title, string Purpose, string
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ConfirmationMessage = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WorkspaceSurveyContentSettings? ContentSettings = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? LifecycleRevision = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CanManageOwnPublication = false);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CanManageOwnPublication = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CanChangeWorkspaceSharing = false);
 public sealed record AqFormField(
     string FieldKey, string Label, string Type, bool Required,
     IReadOnlyList<SurveyOption>? Options, SurveyFieldConstraints? Constraints);

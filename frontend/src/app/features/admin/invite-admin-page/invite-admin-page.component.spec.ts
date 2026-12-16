@@ -3,6 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { By } from '@angular/platform-browser';
+import { vi } from 'vitest';
 
 import { COGLATAS_AUTH_SESSION_MOCK, DEFAULT_AUTH_SESSION } from '../../../core/auth/auth-session.facade';
 import { authSessionInterceptor } from '../../../core/auth/auth-session.interceptor';
@@ -388,6 +389,79 @@ describe('InviteAdminPageComponent', () => {
     httpMock.expectOne('/api/admin/invites').flush({ items: [] });
     expect(component.status()).toBe('ready');
     expect(component.operationBusy()).toBe(false);
+  });
+
+  for (const mode of ['single', 'bulk'] as const) {
+    it(`rejects invalid expiration without locking the ${mode} form or issuing a request`, () => {
+      component.openCreateDialog(mode);
+      component.email.set('first@example.invalid');
+      component.bulkEmails.set('first@example.invalid');
+      component.expiresAt.set('invalid-date');
+      component.confirmCreateInvite();
+      expect(component.submitting()).toBe(false);
+      expect(component.createDialogOpen()).toBe(true);
+      expect(component.message()).toContain('valid expiration');
+      httpMock.expectNone('/api/security/csrf-token');
+      component.expiresAt.set('');
+      expect(mode === 'single' ? component.canSubmit() : component.canSubmitBulk()).toBe(true);
+    });
+  }
+
+  it('issues a single invite through the actual dialog confirmation button', () => {
+    const root = fixture.nativeElement as HTMLElement;
+    (root.querySelector('[data-testid="invite-admin-open-create"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    const input = root.querySelector('[data-testid="invite-admin-email"]') as HTMLInputElement;
+    input.value = 'first@example.invalid';
+    input.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    const confirm = root.querySelector('.coglatas-dialog__confirm') as HTMLButtonElement;
+    expect(confirm.disabled).toBe(false);
+    confirm.click();
+    httpMock.expectOne('/api/security/csrf-token').flush({ token: 'csrf-click', headerName: 'X-CSRF-Token' });
+    const request = httpMock.expectOne({ method: 'POST', url: '/api/admin/invites' });
+    request.flush({ email: 'first@example.invalid', role: 3, inviteUrl: 'https://portal.example.test/app/register/invite?token=click-synthetic' });
+    httpMock.expectOne('/api/admin/invites').flush({ items: [] });
+    expect(component.createdInvite()?.inviteUrl).toContain('click-synthetic');
+    expect(component.createDialogOpen()).toBe(false);
+  });
+
+  it('releases list loading after a timeout without silently disabling creation', () => {
+    vi.useFakeTimers();
+    try {
+      component.load();
+      httpMock.expectOne('/api/workspaces').flush([{ id: 'workspace-a', name: 'Workspace A' }]);
+      const pending = httpMock.expectOne('/api/admin/invites');
+      vi.advanceTimersByTime(30_001);
+      expect(pending.cancelled).toBe(true);
+      expect(component.operationBusy()).toBe(false);
+      expect(component.message()).toContain('could not be refreshed');
+      component.openCreateDialog('single');
+      expect(component.createDialogOpen()).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('reports an uncertain creation timeout, releases the lock and refreshes without repeating POST', () => {
+    vi.useFakeTimers();
+    try {
+      component.openCreateDialog('single');
+      component.email.set('first@example.invalid');
+      component.confirmCreateInvite();
+      httpMock.expectOne('/api/security/csrf-token').flush({ token: 'csrf-timeout', headerName: 'X-CSRF-Token' });
+      const pending = httpMock.expectOne({ method: 'POST', url: '/api/admin/invites' });
+      vi.advanceTimersByTime(30_001);
+      expect(pending.cancelled).toBe(true);
+      expect(component.submitting()).toBe(false);
+      expect(component.createDialogOpen()).toBe(false);
+      expect(component.message()).toContain('outcome is unknown');
+      httpMock.expectOne({ method: 'GET', url: '/api/admin/invites' }).flush({ items: [] });
+      httpMock.expectNone({ method: 'POST', url: '/api/admin/invites' });
+      expect(component.operationBusy()).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   function flushInitialLoad(): void {
