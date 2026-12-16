@@ -121,6 +121,23 @@ else:
                 self.check(False)
                 self.run[key] = old
 
+class DeliveryArtifactContractTests(unittest.TestCase):
+    def test_delivery_artifact_contains_only_runtime_and_identity(self):
+        root = Path(__file__).resolve().parents[2]
+        main = (root / ".github/workflows/main-build-artifacts.yml").read_text()
+        upload = main.split("      - name: Upload minimal deployment artifact\n", 1)[1].split("\n      - name:", 1)[0]
+        self.assertIn("name: main-runtime-delivery", upload)
+        paths = upload.split("          path: |\n", 1)[1].split("          if-no-files-found:", 1)[0]
+        self.assertEqual(sorted(line.strip().rsplit("/", 1)[-1] for line in paths.splitlines()),
+                         sorted(["source-sha", "runtime-image-name", "runtime-image-id", "runtime-image.tar.gz"]))
+        self.assertIn("if-no-files-found: error", upload)
+        cd = (root / ".github/workflows/aq-azure-cd.yml").read_text()
+        download = cd.split("      - name: Download admitted runtime from exact Main CI run\n", 1)[1].split("\n      - name:", 1)[0]
+        self.assertIn("name: main-runtime-delivery", download)
+        self.assertIn("run-id: ${{ needs.gate.outputs.run_id }}", download)
+        self.assertIn("github-token: ${{ github.token }}", download)
+        self.assertIn('test -s "$artifact/runtime-image.tar.gz"', cd)
+
 if __name__ == "__main__":
     unittest.main()
 
