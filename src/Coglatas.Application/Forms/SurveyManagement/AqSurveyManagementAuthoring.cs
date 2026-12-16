@@ -991,7 +991,7 @@ public sealed partial class AqSurveyManagementService
     public async Task<Result<FileImageCandidate>> ReadWorkspaceSurveyDesignImageCandidateAsync(
         Guid formId, Guid fileObjectId, Guid versionId, CancellationToken cancellationToken)
     {
-        var authorized = await RequireFormAsync(formId, cancellationToken);
+        var authorized = await RequireFormAsync(formId, cancellationToken, allowOwnAuthor: true);
         if (!authorized.IsSuccess)
             return Failure<FileImageCandidate>(authorized.ErrorDetail!);
         if (authorized.Value is not { WorkspaceId: { } workspaceId, Status: not FormStatus.Archived })
@@ -1002,7 +1002,7 @@ public sealed partial class AqSurveyManagementService
         if (!candidate.IsSuccess)
             return NotFound<FileImageCandidate>();
 
-        var current = await RequireFormAsync(formId, cancellationToken);
+        var current = await RequireFormAsync(formId, cancellationToken, allowOwnAuthor: true);
         return current is { IsSuccess: true, Value: { Status: not FormStatus.Archived } form } &&
             form.WorkspaceId == workspaceId
             ? candidate : NotFound<FileImageCandidate>();
