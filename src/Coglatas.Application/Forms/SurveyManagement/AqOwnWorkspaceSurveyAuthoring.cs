@@ -38,9 +38,11 @@ public sealed partial class AqSurveyManagementService
     }
 
     private static bool IsCurrentOwnedWorkspaceSurvey(FormDefinition form, Guid actor, Guid tenantId) =>
-        form.WorkspaceId.HasValue && form.GroupId is null && form.ProjectId is null &&
-        form.TenantId == tenantId && form.CreatedByUserId == actor && form.Purpose == FormPurpose.Survey &&
-        form.DeletedAt is null && form.Status != FormStatus.Archived;
+        form is
+        {
+            WorkspaceId: not null, GroupId: null, ProjectId: null, Purpose: FormPurpose.Survey,
+            DeletedAt: null, Status: not FormStatus.Archived
+        } && form.TenantId == tenantId && form.CreatedByUserId == actor;
 
     internal async Task<bool> HasOwnFormAuthoringAsync(Guid actor, Guid workspaceId, Guid formId, CancellationToken token)
     {

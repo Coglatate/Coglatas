@@ -46,7 +46,7 @@ public sealed class AqSurveyManagementRepository(AppDbContext db, ICurrentTenant
         Expression<Func<FormDefinition, bool>> visibility, CancellationToken cancellationToken)
     {
         var forms = Rows<FormDefinition>().Where(visibility);
-        return await Rows<SurveyTarget>().Where(row => row.EventId == eventId && targetIds.Contains(row.Id) &&
+        return await Rows<SurveyTarget>().Where(row => row.EventId == eventId && Enumerable.Contains(targetIds, row.Id) &&
             forms.Any(form => form.Id == row.FormDefinitionId)).Select(row => row.Id).ToArrayAsync(cancellationToken);
     }
 

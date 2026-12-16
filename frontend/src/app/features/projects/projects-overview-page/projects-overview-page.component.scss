@@ -1,7 +1,7 @@
 .projects-page {
   display: grid;
-  gap: 1.25rem;
-  padding: 1.5rem;
+  gap: var(--coglatas-space-5);
+  min-inline-size: 0;
   color: var(--coglatas-color-text-primary);
 }
 
@@ -9,7 +9,8 @@
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 1rem;
+  flex-wrap: wrap;
+  gap: var(--coglatas-space-4);
 }
 
 .projects-page__header h1,
@@ -30,10 +31,6 @@
 
 
 @media (max-width: 720px) {
-  .projects-page {
-    padding: 1rem;
-  }
-
   .projects-page__header {
     display: grid;
   }

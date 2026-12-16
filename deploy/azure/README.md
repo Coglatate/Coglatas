@@ -1,7 +1,7 @@
 # AQ Azure VM continuous deployment
 
 This opt-in pipeline deploys the exact licensed runtime produced by a successful
-current Main CI push. It does not build the Angular or runtime image on the VM,
+current Main CI push (or a Qodana-only failed run under the explicit synthetic-data test exception described below). It does not build the Angular or runtime image on the VM,
 publish the licensed image publicly, silently enable any AQ feature flags or
 certify the release. It does not supersede the existing AQ acceptance decision. Keep
 AQ_AZURE_CD_ENABLED unset until the owner approves the applicable deployment
@@ -41,6 +41,13 @@ in-place migration of existing Sakura or GCP volumes.
 - Repository variable AQ_AZURE_CD_ENABLED=true is the explicit CD opt-in.
   Unset it to stop new automatic and manual deployment jobs. This does not
   cancel an already running VM operation or withdraw the existing route.
+- Repository variable `AQ_AZURE_CD_TEST_ONLY=true` permits deployment to the
+  owner-designated synthetic-data test target when the completed Main CI run
+  failed only in the two named Qodana jobs. All non-Qodana failures still block
+  deployment; required runtime, build, frontend, security, specification and
+  functional checks must succeed. Unset this variable before admitting real
+  users. The protected environment, reviewer approval, OIDC and release gates
+  are unchanged; Main CI itself still reports Qodana failures.
 
 ## Host configuration
 
@@ -87,12 +94,12 @@ probe adaptation before enabling CD.
 ## First deployment and updates
 
 After merging the deployment PR, configure the environment and VM. Confirm the
-current Main CI completed successfully and its main-build-artifacts artifact
+current Main CI completed and satisfies the admission policy above, and its main-build-artifacts artifact
 is available (currently retained seven days). Enable the repository variable
 and run AQ Azure CD manually from main, approving the environment job. Later Main pushes start a read-only gate that polls the exact push's Main CI
-run (up to three hours) and deploys only on success. A failed or superseded
-run does not deploy; if the failed CI is subsequently rerun successfully,
-manually dispatch AQ Azure CD from main. A failed CI, superseded
+run (up to three hours) and deploys only if the admission policy passes.
+A non-eligible or superseded run does not deploy; if CI is subsequently rerun
+and becomes eligible, manually dispatch AQ Azure CD from main. A non-eligible CI, superseded
 Main, mismatched producer SHA, invalid transfer hash, mismatched Docker image
 ID, failed migration or failed readiness/security probe must not receive an
 AQ_DEPLOY_OK acknowledgement.
@@ -140,7 +147,8 @@ Run bash deploy/azure/test-contract.sh on a Docker Compose v2 host. The
 independent unprivileged contract workflow does not contact Azure or request
 secrets. It checks shell syntax and the rendered Compose boundary; live
 Azure, Cloudflare, migration and authenticated browser verification are
-separate.
+separate. The contract also tests the shared candidate checker with synthetic
+GitHub API responses; the test does not contact GitHub or Azure.
 
 References:
 - https://learn.microsoft.com/azure/developer/github/connect-from-azure-openid-connect

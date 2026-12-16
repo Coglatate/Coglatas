@@ -147,7 +147,7 @@ public sealed class SecurityArchitectureRlsSourceReferenceTests
                     foreach (var name in new[] { "survey_creation_intents", "survey_default_template_policies" })
                     {
                         Assert.Equal(boundary.Version == SecurityArchitectureRlsRelationCatalogue.DefaultTemplatePoliciesVersion,
-                            catalogue.Relations.Any(row => row.Name == name && row.Kind == "r" && row.TenantColumnType == "uuid"));
+                            catalogue.Relations.Any(row => row.Name == name && row is { Kind: "r", TenantColumnType: "uuid" }));
                     }
                     await SecurityArchitectureRlsRelationCatalogue.AssertCurrentAqSourcesAsync(database, catalogue);
                 }

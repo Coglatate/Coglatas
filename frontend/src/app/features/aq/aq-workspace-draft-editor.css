@@ -1,6 +1,6 @@
 .aq-draft-editor {
   container: aq-draft / inline-size;
-  max-inline-size: 80rem;
+  min-inline-size: 0;
 }
 
 .aq-editor-heading {

@@ -103,7 +103,7 @@ public sealed class PostgreSqlWorkspaceAdmissionStore<TContext>(
 
         try
         {
-            link.Revoke(scope, actorUserId, expectedLinkVersionNo, clock.UtcNow);
+            link.Revoke(new WorkspaceAdmissionRevocation(scope, actorUserId, expectedLinkVersionNo, clock.UtcNow));
         }
         catch (InvalidOperationException)
         {

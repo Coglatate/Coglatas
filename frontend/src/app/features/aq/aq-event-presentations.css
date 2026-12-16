@@ -1,5 +1,5 @@
 .aq-presentation-catalogue {
-  max-inline-size: 74rem;
+  min-inline-size: 0;
   container-type: inline-size;
 }
 
