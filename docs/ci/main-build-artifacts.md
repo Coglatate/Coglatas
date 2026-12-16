@@ -176,3 +176,7 @@ therefore executes only against the repository's trusted `main` push revision.
 
 Downstream reusable workflows use the caller revision and same-run artifacts.
 They do not accept an arbitrary checkout SHA from workflow inputs.
+
+## P1 consumer scheduling
+
+Qodana Community and Cloud consume `main-dotnet-build` directly and do not wait for the frontend or combined runtime. Functional Extended, Functional Full and licensed real-backend acceptance independently consume the same immutable runtime; release admission still requires all three results. Their gate-specific artifacts and isolated runners remain separate.
