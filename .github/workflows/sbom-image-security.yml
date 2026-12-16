@@ -56,7 +56,7 @@ jobs:
       - name: Restore main runtime image
         if: inputs.reuse_main_artifacts == true
         shell: bash
-        run: bash scripts/ci/restore-main-build-artifacts.sh "$RUNNER_TEMP/main-build-artifacts" "$TARGET_SHA" "$GITHUB_WORKSPACE"
+        run: bash scripts/ci/restore-main-build-artifacts.sh "$RUNNER_TEMP/main-build-artifacts" "$TARGET_SHA" "$GITHUB_WORKSPACE" --runtime-only
 
       - name: Tag redistributed runtime image for SBOM scan
         if: inputs.reuse_main_artifacts == true

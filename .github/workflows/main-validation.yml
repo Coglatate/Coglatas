@@ -58,7 +58,7 @@ jobs:
       - name: Download main build artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: main-build-artifacts
+          name: main-dotnet-build
           path: ${{ runner.temp }}/main-build-artifacts
 
       - name: Restore prebuilt .NET outputs
@@ -233,7 +233,7 @@ jobs:
       - name: Download main build artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: main-build-artifacts
+          name: main-frontend-build
           path: ${{ runner.temp }}/main-build-artifacts
 
       - name: Restore prebuilt frontend outputs
@@ -324,19 +324,25 @@ jobs:
       - name: Download main build artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: main-build-artifacts
+          name: main-dotnet-build
           path: ${{ runner.temp }}/main-build-artifacts
 
       - name: Restore prebuilt .NET outputs
         run: bash scripts/ci/restore-main-dotnet-build.sh "$RUNNER_TEMP/main-build-artifacts" "$GITHUB_SHA" "$GITHUB_WORKSPACE"
 
+      - name: Download authoritative OpenAPI artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: main-openapi
+          path: ${{ runner.temp }}/main-openapi
       - name: Restore authoritative OpenAPI artifact
         shell: bash
         run: |
           set -euo pipefail
-          test -f "$RUNNER_TEMP/main-build-artifacts/openapi/coglatas-openapi.json"
+          [[ "$(tr -d '\r\n' < "$RUNNER_TEMP/main-openapi/source-sha")" == "$GITHUB_SHA" ]]
+          test -s "$RUNNER_TEMP/main-openapi/openapi/coglatas-openapi.json"
           mkdir -p artifacts/openapi
-          cp "$RUNNER_TEMP/main-build-artifacts/openapi/coglatas-openapi.json" artifacts/openapi/coglatas-openapi.json
+          cp "$RUNNER_TEMP/main-openapi/openapi/coglatas-openapi.json" artifacts/openapi/coglatas-openapi.json
 
       - name: Create masked synthetic security credential
         shell: bash
