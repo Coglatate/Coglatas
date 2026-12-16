@@ -358,6 +358,11 @@ jobs:
     with:
       lane: security
 
+  main-source-security:
+    name: Main Source and Dependency Security
+    needs: main-dotnet-build
+    uses: ./.github/workflows/main-source-security.yml
+
   specification-contract:
     name: specification-contract
     # Keep this non-required Advisory result outside reusable Main validation and all required aggregators.
@@ -417,7 +422,7 @@ jobs:
 
   security-scan:
     name: security-scan
-    needs: [main-dotnet-build, main-validation]
+    needs: [main-dotnet-build, main-validation, main-source-security]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -726,7 +731,7 @@ jobs:
   release-admission:
     name: Main release admission
     if: always()
-    needs: [main-browser-route, main-dotnet-build, main-frontend-build, main-build-artifacts, main-backend-validation, main-frontend-validation, main-validation, build-test, frontend-test, security-scan, actor-replacement, performance-environment, performance-db, licensed-real-backend, functional-fast, functional-domains, functional-full, sbom-image-security, functional-extended, browser-engine-compatibility, mobile-browser-compatibility]
+    needs: [main-browser-route, main-dotnet-build, main-frontend-build, main-build-artifacts, main-backend-validation, main-frontend-validation, main-validation, main-source-security, build-test, frontend-test, security-scan, actor-replacement, performance-environment, performance-db, licensed-real-backend, functional-fast, functional-domains, functional-full, sbom-image-security, functional-extended, browser-engine-compatibility, mobile-browser-compatibility]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -738,7 +743,7 @@ jobs:
           python3 - <<'PY'
           import json, os
           needs = json.loads(os.environ["NEEDS_JSON"])
-          mandatory = ["main-browser-route","main-dotnet-build","main-frontend-build","main-build-artifacts","main-backend-validation","main-frontend-validation","main-validation","build-test","frontend-test","security-scan","actor-replacement","performance-environment","performance-db","licensed-real-backend","functional-fast","functional-domains","functional-full","sbom-image-security","functional-extended"]
+          mandatory = ["main-browser-route","main-dotnet-build","main-frontend-build","main-build-artifacts","main-backend-validation","main-frontend-validation","main-validation","main-source-security","build-test","frontend-test","security-scan","actor-replacement","performance-environment","performance-db","licensed-real-backend","functional-fast","functional-domains","functional-full","sbom-image-security","functional-extended"]
           routed = ["browser-engine-compatibility", "mobile-browser-compatibility"]
           assert set(needs) == set(mandatory + routed)
           assert os.environ["BROWSER_REQUIRED"] in ("true", "false")

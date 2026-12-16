@@ -213,6 +213,7 @@ class RequiredWorkflowConcurrencyTests(unittest.TestCase):
         calls = {job["uses"] for job in caller["jobs"].values() if job.get("uses", "").startswith("./.github/workflows/")}
         self.assertEqual(calls, {"./.github/workflows/functional-validation.yml", "./.github/workflows/resharper_pr.yml"})
         calls.add("./.github/workflows/main-validation.yml")
+        calls.add("./.github/workflows/main-source-security.yml")
         main = workflow(".github/workflows/main-build-artifacts.yml")
         for job, lane, producer in (
             ("main-backend-validation", "backend", "main-dotnet-build"),
@@ -227,8 +228,12 @@ class RequiredWorkflowConcurrencyTests(unittest.TestCase):
                 self.assertEqual(selected["if"], f"inputs.lane == '{lane}'")
                 download = next(step for step in selected['steps'] if step['name'] == 'Download main build artifacts')
                 self.assertEqual(download['with']['name'], producer)
+        source = main["jobs"]["main-source-security"]
+        self.assertEqual(source["uses"], "./.github/workflows/main-source-security.yml")
+        self.assertEqual(source["needs"], "main-dotnet-build")
+        self.assertIn("main-source-security", main["jobs"]["security-scan"]["needs"])
         admission = main["jobs"]["release-admission"]["needs"]
-        for lane in ("main-backend-validation", "main-frontend-validation", "main-validation"):
+        for lane in ("main-backend-validation", "main-frontend-validation", "main-validation", "main-source-security"):
             self.assertIn(lane, admission)
         self.assertNotIn("specification-contract", admission)
         for relative in sorted(calls):

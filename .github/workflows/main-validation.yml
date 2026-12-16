@@ -12,6 +12,13 @@ permissions:
   actions: read
 
 jobs:
+  invalid-lane:
+    if: inputs.lane != 'backend' && inputs.lane != 'frontend' && inputs.lane != 'security'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 1
+    steps:
+      - run: exit 1
+
   main-backend-test:
     if: inputs.lane == 'backend'
     name: Main Test
@@ -367,19 +374,6 @@ jobs:
       - name: Restore NuGet packages
         run: dotnet restore Coglatas.slnx --disable-parallel --verbosity minimal
 
-      - name: Reject vulnerable NuGet packages
-        shell: bash
-        run: |
-          set +e
-          dotnet list Coglatas.slnx package --vulnerable --include-transitive > dotnet-vulnerable-packages.txt 2>&1
-          status=$?
-          set -e
-          cat dotnet-vulnerable-packages.txt
-          if grep -q "has the following vulnerable packages" dotnet-vulnerable-packages.txt; then
-            exit 1
-          fi
-          exit "$status"
-
       - name: Verify prebuilt SEC-01 / AV-MIG contract
         env:
           COGLATAS_SECURITY_OPENAPI_DETERMINISM_RUNS: "1"
@@ -438,39 +432,6 @@ jobs:
           SYNCFUSION_LICENSE: compose-config-validation-placeholder
         run: bash scripts/ci/run-security-runtime-parallel.sh
 
-      - name: Scan repository filesystem with Trivy
-        shell: bash
-        run: |
-          set +e
-          docker run --rm \
-            -v "$PWD:/repo" \
-            aquasec/trivy:0.65.0 \
-            fs --db-repository ghcr.io/aquasecurity/trivy-db:2 --scanners vuln \
-            --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \
-            --format table --output /repo/trivy-filesystem-report.txt \
-            /repo
-          status=$?
-          set -e
-          cat trivy-filesystem-report.txt
-          exit "$status"
-
-      - name: Scan current main history with Gitleaks
-        shell: bash
-        run: |
-          set -euo pipefail
-          set +e
-          docker run --rm \
-            -v "$PWD:/repo" \
-            zricethezav/gitleaks:v8.24.3 \
-            detect --source /repo --redact --verbose \
-            --log-opts="$GITHUB_SHA" \
-            --report-format json \
-            --report-path /repo/gitleaks-report.json
-          status=$?
-          set -e
-          [[ -f gitleaks-report.json ]] || printf '[]\n' > gitleaks-report.json
-          exit "$status"
-
       - name: Upload security evidence
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
@@ -479,8 +440,5 @@ jobs:
           path: |
             artifacts/security/
             artifacts/openapi/coglatas-openapi.json
-            dotnet-vulnerable-packages.txt
-            trivy-filesystem-report.txt
-            gitleaks-report.json
           if-no-files-found: warn
           retention-days: 7
