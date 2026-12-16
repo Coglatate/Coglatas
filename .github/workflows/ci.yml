@@ -44,8 +44,11 @@ jobs:
       security_image: ${{ steps.route.outputs.security_image }}
       functional: ${{ steps.route.outputs.functional }}
       aq_browser: ${{ steps.route.outputs.aq_browser }}
+      aq_browser_required: ${{ steps.route.outputs.aq_browser_required }}
+      aq_pr_profiles: ${{ steps.route.outputs.aq_pr_profiles }}
       shared_registration_browser: ${{ steps.route.outputs.shared_registration_browser }}
       functional_reason: ${{ steps.route.outputs.functional_reason }}
+      functional_domains: ${{ steps.route.outputs.functional_domains }}
 
     steps:
       - name: Checkout
@@ -106,6 +109,8 @@ jobs:
       - name: Validate CI helper syntax
         run: |
           bash -n scripts/ci/parallel-lane-lib.sh
+          bash -n scripts/ci/run-main-dotnet-tests.sh
+          python3 -B scripts/ci/test-main-dotnet-tests.py
           bash -n scripts/ci/run-frontend-parallel.sh
           bash -n scripts/ci/run-security-runtime-parallel.sh
           bash -n scripts/ci/restore-main-build-artifacts.sh
@@ -130,7 +135,16 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
           BASE_REF: ${{ github.event.pull_request.base.ref || github.event.merge_group.base_ref }}
           HEAD_REF: ${{ github.event.pull_request.head.ref || github.event.merge_group.head_ref }}
-        run: bash scripts/ci/route-main-ci-changes.sh
+        run: |
+          # Queue candidates must exercise the full existing validation graph,
+          # independently of the changed-file selection used for PR feedback.
+          if [[ "$GITHUB_EVENT_NAME" == merge_group ]]; then
+            git merge-base --is-ancestor "$BASE_SHA" "$GITHUB_SHA"
+            test "$HEAD_SHA" = "$GITHUB_SHA"
+            BASE_SHA='' bash scripts/ci/route-main-ci-changes.sh
+          else
+            bash scripts/ci/route-main-ci-changes.sh
+          fi
 
   dotnet-build:
     name: .NET build producer
@@ -310,16 +324,30 @@ jobs:
       contents: read
       actions: read
     needs: [changes, functional-runtime]
-    if: needs.changes.outputs.functional == 'true'
+    if: github.event_name == 'pull_request' && needs.changes.outputs.functional == 'true'
     uses: ./.github/workflows/functional-validation.yml
     with:
       gate: functional-fast
+      domains: ${{ needs.changes.outputs.functional_domains }}
       artifact_name: pr-functional-runtime
+
+  queue-functional-full:
+    name: Queue Full Functional domains
+    permissions:
+      contents: read
+      actions: read
+    needs: [changes, functional-runtime]
+    if: github.event_name == 'merge_group' && needs.changes.outputs.functional == 'true'
+    uses: ./.github/workflows/functional-validation.yml
+    with:
+      gate: functional-full
+      artifact_name: pr-functional-runtime
+      candidate_sha: ${{ github.sha }}
 
   actor-replacement:
     name: PR same-document actor replacement
     needs: [changes, functional-runtime]
-    if: needs.changes.outputs.functional == 'true'
+    if: github.event_name == 'merge_group' && needs.changes.outputs.functional == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -369,66 +397,20 @@ jobs:
           retention-days: 14
 
   aq-basic-browser:
-    name: PR AQ real-browser journeys (${{ matrix.profile }})
+    name: PR AQ real-browser journeys
     needs: [changes, functional-runtime]
-    if: needs.changes.outputs.aq_browser == 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        profile: [basic, cross-tenant, workspace-survey]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - name: Checkout exact producer revision
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Set up pinned Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
-        with:
-          node-version: "26"
-      - name: Validate fixed browser manifest and false-green controls
-        run: |
-          node --check tests/aq-acceptance/run-basic-ci.mjs
-          node --check tests/aq-acceptance/run-basic-host.mjs
-          node --test tests/aq-acceptance/basic-ci-evidence.node-test.mjs
-      - name: Install locked browser dependencies without scripts
-        run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Download same-run canonical PR runtime
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: pr-functional-runtime
-          path: ${{ runner.temp }}/aq-basic-inputs
-      - name: Download same-run frontend provenance
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: frontend-build-artifacts
-          path: ${{ runner.temp }}/aq-basic-inputs
-      - name: Restore exact producer runtime without rebuilding
-        run: bash scripts/ci/restore-main-build-artifacts.sh "$RUNNER_TEMP/aq-basic-inputs" "$GITHUB_SHA" "$GITHUB_WORKSPACE"
-      - name: Prepare immutable browser image
-        run: docker pull mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
-      - name: Execute basic AQ real-browser journeys
-        id: run
-        env:
-          AQ_ARTIFACT_ROOT: ${{ runner.temp }}/aq-basic-inputs
-          AQ_BROWSER_PROFILE: ${{ matrix.profile }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
-        run: node tests/aq-acceptance/run-basic-host.mjs
-      - name: Publish finite AQ browser receipt
-        if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
-        with:
-          name: aq-basic-browser-${{ matrix.profile }}-pr-${{ github.run_attempt }}
-          path: artifacts/aq-basic-browser/receipt.json
-          if-no-files-found: error
-          retention-days: 14
+    if: needs.changes.outputs.aq_browser_required == 'true'
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/aq-browser-validation.yml
+    with:
+      profiles: ${{ github.event_name == 'merge_group' && '["basic","cross-tenant","workspace-survey"]' || needs.changes.outputs.aq_pr_profiles }}
 
   shared-registration-browser:
     name: PR shared registration real-browser journeys
     needs: [changes, functional-runtime]
-    if: needs.changes.outputs.shared_registration_browser == 'true'
+    if: github.event_name == 'merge_group' && needs.changes.outputs.shared_registration_browser == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -479,7 +461,7 @@ jobs:
 
   functional-fast:
     name: functional-fast
-    needs: [changes, functional-runtime, functional-run, aq-basic-browser, shared-registration-browser]
+    needs: [changes, functional-runtime, functional-run, aq-basic-browser, shared-registration-browser, queue-functional-full, actor-replacement]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -491,7 +473,10 @@ jobs:
           ROUTING_REASON: ${{ needs.changes.outputs.functional_reason }}
           RUNTIME_RESULT: ${{ needs.functional-runtime.result }}
           FUNCTIONAL_RESULT: ${{ needs.functional-run.result }}
+          QUEUE_FULL_RESULT: ${{ needs.queue-functional-full.result }}
+          ACTOR_RESULT: ${{ needs.actor-replacement.result }}
           AQ_REQUIRED: ${{ needs.changes.outputs.aq_browser }}
+          AQ_PR_PROFILES: ${{ needs.changes.outputs.aq_pr_profiles }}
           AQ_RESULT: ${{ needs.aq-basic-browser.result }}
           SHARED_REQUIRED: ${{ needs.changes.outputs.shared_registration_browser }}
           SHARED_RESULT: ${{ needs.shared-registration-browser.result }}
@@ -504,7 +489,11 @@ jobs:
           case "$REQUIRED" in
             true)
               test "$RUNTIME_RESULT" = success
-              test "$FUNCTIONAL_RESULT" = success
+              if [[ "$GITHUB_EVENT_NAME" == merge_group ]]; then
+                test "$FUNCTIONAL_RESULT" = skipped
+              else
+                test "$FUNCTIONAL_RESULT" = success
+              fi
               ;;
             false)
               test "$ROUTING_REASON" = validated-documentation-only
@@ -514,13 +503,30 @@ jobs:
               ;;
             *) exit 1 ;;
           esac
+          if [[ "$GITHUB_EVENT_NAME" == merge_group ]]; then
+            test "$REQUIRED" = true
+            test "$QUEUE_FULL_RESULT" = success
+            test "$ACTOR_RESULT" = success
+          else
+            test "$QUEUE_FULL_RESULT" = skipped
+            test "$ACTOR_RESULT" = skipped
+          fi
+          case "$AQ_PR_PROFILES" in
+            '[]'|'["basic"]'|'["basic","workspace-survey"]'|'["basic","cross-tenant","workspace-survey"]') ;;
+            *) exit 1 ;;
+          esac
           case "$AQ_REQUIRED" in
             true)
               test "$REQUIRED" = true
-              test "$AQ_RESULT" = success
-              echo "AQ browser regression: both profiles passed" >> "$GITHUB_STEP_SUMMARY"
+              if [[ "$GITHUB_EVENT_NAME" == merge_group || "$AQ_PR_PROFILES" != '[]' ]]; then
+                test "$AQ_RESULT" = success
+              else
+                test "$AQ_RESULT" = skipped
+                echo "AQ browser: shared-runtime change deferred to mandatory Merge Queue" >> "$GITHUB_STEP_SUMMARY"
+              fi
               ;;
             false)
+              test "$AQ_PR_PROFILES" = '[]'
               test "$AQ_RESULT" = skipped
               echo "AQ browser regression: NOT_APPLICABLE (validated routing)" >> "$GITHUB_STEP_SUMMARY"
               ;;
@@ -529,8 +535,12 @@ jobs:
           case "$SHARED_REQUIRED" in
             true)
               test "$REQUIRED" = true
-              test "$SHARED_RESULT" = success
-              echo "Shared registration: Chromium and WebKit passed" >> "$GITHUB_STEP_SUMMARY"
+              if [[ "$GITHUB_EVENT_NAME" == merge_group ]]; then
+                test "$SHARED_RESULT" = success
+              else
+                test "$SHARED_RESULT" = skipped
+                echo "SHARED browser: deferred to mandatory Merge Queue" >> "$GITHUB_STEP_SUMMARY"
+              fi
               ;;
             false)
               test "$SHARED_RESULT" = skipped
@@ -871,7 +881,7 @@ jobs:
   resharper-pr:
     name: ReSharper PR fast lane
     needs: dotnet-build
-    if: ${{ needs.dotnet-build.outputs.built == 'true' }}
+    if: ${{ github.event_name == 'pull_request' && needs.dotnet-build.outputs.built == 'true' }}
     uses: ./.github/workflows/resharper_pr.yml
 
   frontend-build:

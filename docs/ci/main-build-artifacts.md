@@ -20,6 +20,37 @@ may cancel an older in-flight .NET producer, frontend producer, runtime assemble
 or Qodana Cloud job for the same ref, while unrelated downstream work does not
 block the next build from starting.
 
+## Independent validation lanes
+
+Backend and security runtime validation start after the exact-SHA `.NET` producer; frontend validation starts after the frontend producer. Neither waits for the combined runtime assembler. The Main Source Security reusable workflow runs fresh NuGet vulnerability, Trivy repository filesystem and Gitleaks full-history scans independently of the live runtime security lane. Both security lanes must succeed for `security-scan` and release admission. The combined runtime remains required by release admission and image/browser/functional consumers. Specification-contract and Qodana are advisory rather than release-admission dependencies.
+
+PR CI routes the fast Functional matrix by narrowly owned Files, Messaging, and Projects feature paths; core and authorization-negative domains are always retained for these scoped changes. Unknown, shared, mixed-unclassified, and Merge Queue changes retain all four domains. Existing required contexts stay unfiltered. Merge Queue always executes full Functional coverage.
+
+## AQ and .NET test scheduling
+
+Direct AQ-owned PR changes invoke the separate `aq-browser-validation.yml`
+reusable workflow. Event/feedback component styling, templates and tests select
+Basic; narrowly scoped workspace/design UI styling, templates and tests select
+Basic and Workspace Survey. Other direct AQ source or mixed changes select all
+three profiles. Shared-runtime-only changes defer AQ browser work to Merge Queue;
+unknown diffs and Merge Queue always run all profiles. The aggregate
+`functional-fast` gate rejects a missing or failed selected child.
+
+Main starts Backend and Architecture test assemblies concurrently on the same
+trusted runner after migration/model verification. They use separate TRX/coverage
+directories and both must succeed. Keeping the two raw results local preserves
+the existing candidate-bound SEC-ARCH observations, combined coverage and
+sanitized Advisory publication without adding raw TRX artifacts.
+
+Main starts queue qualification alongside the producers, requiring the queue preflight job and every mandatory gate. Only verified queue source tests are reused; Main backend and frontend statuses cannot pass without this same-run qualification. Main retains fresh runtime and source-security scans, and Azure rechecks provenance at admission.
+
+The Azure admission gate prefers exact queue SHA evidence. For an alternate
+single-parent squash commit it requires the identical tree and parent, the one
+authoritative merged PR, the exact protected queue branch for that PR and parent,
+and all required jobs from the successful pre-merge runs. It rejects ambiguous,
+post-merge, failed, foreign, or multi-parent candidates rather than accepting
+tree equivalence alone.
+
 ## Build graph
 
 ```text
@@ -48,23 +79,25 @@ push main
           +-- assemble production runtime image once
           +-- publish combined compatibility artifact
       |
-      +--> Main Test
+      +--> Main Test (from .NET producer, independent of runtime assembler)
       |     +-- restore .NET bin/obj
       |     +-- EF migration/model validation --no-build
       |     +-- full backend + architecture tests --no-build
       |     +-- coverage
       |
-      +--> Main Frontend
+      +--> Main Frontend (from frontend producer, independent of runtime assembler)
       |     +-- restore production dist + Storybook
-      |     +-- unit + architecture + license checks
+      |     +-- license checks (full source unit + architecture in Merge Queue)
       |     +-- Playwright reuses redistributed dist
       |
-      +--> Main Security
+      +--> Main Security (from .NET producer)
       |     +-- restore .NET bin/obj + authoritative OpenAPI
       |     +-- dependency / Compose / contract checks
       |     +-- assemble SDK security image from prebuilt bin/obj
       |     +-- SEC-03/04/05/06 + AUD-02 runtime lanes
-      |     +-- Trivy + Gitleaks
+      |
+      +--> Main Source Security (from .NET producer)
+      |     +-- fresh NuGet vulnerability scan + Trivy + Gitleaks full history
       |
       +--> Qodana Community
       |     +-- restore .NET bin/obj
