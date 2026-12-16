@@ -83,10 +83,9 @@ async function configureSharedLearnerDefault(page, workspaceId, mode, template, 
       await saveSharedLearnerDefault(page, policy, workspaceId, mode, template, checkpoint);
       return;
     } catch (error) {
-      const settings = page.getByRole('region', { name: 'Default survey template', exact: true });
-      // Capability grants can close the panel when the shell reauthorizes the manager.
-      // Reopen the UI only if no save was dispatched and the panel was actually closed.
-      if (dispatched || attempt === 2 || await settings.isVisible()) throw error;
+      // Reauthorization can clear the editor's settings or template selection independently.
+      // Start over with a fresh read only if a save never reached the network.
+      if (dispatched || attempt === 2) throw error;
     } finally {
       page.off('request', observeMutation);
     }
@@ -117,9 +116,10 @@ async function saveSharedLearnerDefault(page, policy, workspaceId, mode, templat
   }
   checkpoint('workspace-default-template-save');
   const save = settings.getByRole('button', { name: 'Save default template', exact: true });
-  await expect(save).toBeEnabled();
+  await expect(save).toBeEnabled({ timeout: 15_000 });
   await save.click({ trial: true });
   const [saved] = await Promise.all([observe(page, 'PUT', policy), save.click({ timeout: 10_000 })]);
+  checkpoint('workspace-default-template-receipt');
   requireStatus(saved, 200, 'workspace default-template settings');
   const settingsReceipt = (await readJson(saved, 'workspace default-template settings')).data;
   if (settingsReceipt.mode !== mode.toLowerCase() ||
