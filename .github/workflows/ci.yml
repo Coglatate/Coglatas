@@ -130,7 +130,16 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
           BASE_REF: ${{ github.event.pull_request.base.ref || github.event.merge_group.base_ref }}
           HEAD_REF: ${{ github.event.pull_request.head.ref || github.event.merge_group.head_ref }}
-        run: bash scripts/ci/route-main-ci-changes.sh
+        run: |
+          # Queue candidates must exercise the full existing validation graph,
+          # independently of the changed-file selection used for PR feedback.
+          if [[ "$GITHUB_EVENT_NAME" == merge_group ]]; then
+            git merge-base --is-ancestor "$BASE_SHA" "$GITHUB_SHA"
+            test "$HEAD_SHA" = "$GITHUB_SHA"
+            BASE_SHA= bash scripts/ci/route-main-ci-changes.sh
+          else
+            bash scripts/ci/route-main-ci-changes.sh
+          fi
 
   dotnet-build:
     name: .NET build producer
