@@ -136,7 +136,7 @@ jobs:
           if [[ "$GITHUB_EVENT_NAME" == merge_group ]]; then
             git merge-base --is-ancestor "$BASE_SHA" "$GITHUB_SHA"
             test "$HEAD_SHA" = "$GITHUB_SHA"
-            BASE_SHA= bash scripts/ci/route-main-ci-changes.sh
+            BASE_SHA='' bash scripts/ci/route-main-ci-changes.sh
           else
             bash scripts/ci/route-main-ci-changes.sh
           fi
