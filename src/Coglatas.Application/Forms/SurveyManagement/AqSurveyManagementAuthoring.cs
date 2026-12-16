@@ -91,10 +91,12 @@ public sealed partial class AqSurveyManagementService
         var tenantId = currentTenant.TenantId;
         var page = await PageAsync<FormDefinition, AqFormSummary>(
             (after, take, ct) => store.PageWorkspaceFormsAsync(filter, after, take, sort, reception, now, ct),
-            workspaceId, cursor, pageSize, form => ToWorkspaceFormSummary(form, actor, canManage) with
-            {
-                CanChangeWorkspaceSharing = canAuthorOwn && IsCurrentOwnedWorkspaceSurvey(form, actor, tenantId)
-            }, token, cursorContext);
+            workspaceId, cursor, pageSize, form => !canManage && canAuthorOwn && IsCurrentOwnedWorkspaceSurvey(form, actor, tenantId)
+                ? ToOwnWorkspaceFormSummary(form, actor)
+                : ToWorkspaceFormSummary(form, actor, canManage) with
+                {
+                    CanChangeWorkspaceSharing = canAuthorOwn && IsCurrentOwnedWorkspaceSurvey(form, actor, tenantId)
+                }, token, cursorContext);
 
         if (reception is not null && (!await CanOpenWorkspaceCatalogueAsync(actor, workspaceId, token) ||
             !await HasAsync(actor, workspaceId, Manage, token)))
@@ -196,6 +198,11 @@ public sealed partial class AqSurveyManagementService
 
         var canManage = await HasAsync(actor, workspaceId, Manage, token);
         var canChangeWorkspaceSharing = await HasOwnFormAuthoringAsync(actor, form, token);
+        // Catalogue access does not imply management access. Preserve the
+        // independently authorized owner-only publication capabilities.
+        if (!canManage && canChangeWorkspaceSharing)
+            return Success(ToOwnWorkspaceFormSummary(form, actor));
+
         return Success(ToWorkspaceFormSummary(form, actor, canManage) with
         {
             CanChangeWorkspaceSharing = canChangeWorkspaceSharing
