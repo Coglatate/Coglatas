@@ -880,7 +880,7 @@ jobs:
   resharper-pr:
     name: ReSharper PR fast lane
     needs: dotnet-build
-    if: ${{ needs.dotnet-build.outputs.built == 'true' }}
+    if: ${{ github.event_name == 'pull_request' && needs.dotnet-build.outputs.built == 'true' }}
     uses: ./.github/workflows/resharper_pr.yml
 
   frontend-build:
