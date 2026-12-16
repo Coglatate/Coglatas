@@ -34,9 +34,9 @@ public sealed partial class AqSurveyManagementService
         Guid formId, AqWorkspaceSurveyPublishRequest request, CancellationToken cancellationToken) =>
         store.WriteAsync(async token =>
         {
-            // Header review/approval retains its existing management boundary.
-            var owner = await RequireWorkspacePublicationAuthorityAsync(formId, token,
-                allowOwnAuthor: request.HeaderReviewDigest is null);
+            var owner = await RequireWorkspacePublicationAuthorityAsync(formId, token, allowOwnAuthor: true);
+            if (owner.IsSuccess && owner.Value.Form.CreatedByUserId != currentUser.UserId)
+                return NotFound<AqWorkspaceSurveyPublication>();
             if (!owner.IsSuccess)
                 return Failure<AqWorkspaceSurveyPublication>(owner.ErrorDetail!);
 
