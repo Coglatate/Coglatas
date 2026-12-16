@@ -6585,7 +6585,7 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
 
                     b.ToTable("survey_default_template_policies", null, t =>
                         {
-                            t.HasCheckConstraint("CK_survey_default_template_policies_mode", "(\"Mode\" IN ('Default', 'Required') AND \"TemplateId\" IS NOT NULL AND \"TemplateVersionId\" IS NOT NULL)\nOR (\"Mode\" = 'Disabled' AND \"TemplateId\" IS NULL AND \"TemplateVersionId\" IS NULL)\nOR (\"Mode\" = 'Inherit' AND \"WorkspaceId\" IS NOT NULL AND \"TemplateId\" IS NULL AND \"TemplateVersionId\" IS NULL)");
+                            t.HasCheckConstraint("CK_survey_default_template_policies_mode", "(\"Mode\"::text IN ('Default', 'Required') AND \"TemplateId\" IS NOT NULL AND \"TemplateVersionId\" IS NOT NULL)\nOR (\"Mode\" = 'Disabled' AND \"TemplateId\" IS NULL AND \"TemplateVersionId\" IS NULL)\nOR (\"Mode\" = 'Inherit' AND \"WorkspaceId\" IS NOT NULL AND \"TemplateId\" IS NULL AND \"TemplateVersionId\" IS NULL)");
 
                             t.HasCheckConstraint("CK_survey_default_template_policies_revision", " \"Revision\" > 0 ");
                         });
