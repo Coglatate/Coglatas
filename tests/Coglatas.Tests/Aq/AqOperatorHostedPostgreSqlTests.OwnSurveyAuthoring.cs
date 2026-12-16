@@ -101,6 +101,26 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 using (var denied = await SendAsync(host.Client, HttpMethod.Post, formsRoute,
                     request with { Owner = new("project", Guid.NewGuid()) }))
                     Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+                var theme = new AqCustomDraftTheme("#FFFFFF", "#29374C", "#143C75", "#F0F4FA",
+                    "light", "systemSerif", "large", "spacious");
+                var appearance = draftRequest with
+                {
+                    ExpectedVersionNo = draft.GetProperty("revision").GetInt64(),
+                    Appearance = new AqDraftAppearanceChange("custom", theme)
+                };
+                using (var denied = await SendAsync(host.Client, HttpMethod.Put, foreign + "/question-draft", appearance))
+                    Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+                draft = await WriteAsync(host.Client, HttpMethod.Put, own + "/question-draft", appearance);
+                Assert.Equal(theme.ActionBackground, draft.GetProperty("customTheme").GetProperty("actionBackground").GetString());
+                var reloadedDesign = await GetAsync(host.Client, own + "/question-draft");
+                Assert.Equal(theme.Font, reloadedDesign.GetProperty("customTheme").GetProperty("font").GetString());
+                Assert.Equal(draft.GetProperty("revision").GetInt64(), reloadedDesign.GetProperty("revision").GetInt64());
+                using (var staleDesign = await SendAsync(host.Client, HttpMethod.Put, own + "/question-draft", appearance))
+                    Assert.Equal(HttpStatusCode.Conflict, staleDesign.StatusCode);
+                var currentAppearance = appearance with { ExpectedVersionNo = draft.GetProperty("revision").GetInt64() };
+                using (var denied = await SendAsync(host.Client, HttpMethod.Put, own + "/question-draft",
+                    currentAppearance with { Appearance = null, Branch = new AqDraftBranchChange(null) }))
+                    Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
                 var publicationPath = own + "/workspace-publication";
                 var foreignPublicationPath = foreign + "/workspace-publication";
                 var publish = new AqPublishQuestionVersionRequest(created.GetProperty("versionNo").GetInt64(),
@@ -180,6 +200,8 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
 
                 grant.RevokedAt = DateTimeOffset.UtcNow;
                 await db.SaveChangesAsync();
+                using (var denied = await SendAsync(host.Client, HttpMethod.Put, own + "/question-draft", currentAppearance))
+                    Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
                 using (var denied = await host.Client.GetAsync(catalogue))
                     Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
                 using (var denied = await host.Client.GetAsync(own + "/question-draft"))
@@ -196,6 +218,8 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 grant.RevokedAt = null;
                 membership.Status = MembershipStatus.Suspended;
                 await db.SaveChangesAsync();
+                using (var denied = await SendAsync(host.Client, HttpMethod.Put, own + "/question-draft", currentAppearance))
+                    Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
                 using (var denied = await host.Client.GetAsync(catalogue))
                     Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
                 using (var denied = await host.Client.GetAsync(publicationPath + "/qr-share"))
