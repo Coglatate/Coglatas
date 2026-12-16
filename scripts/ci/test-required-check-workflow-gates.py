@@ -191,13 +191,14 @@ class FunctionalGateTests(WorkflowBashTests):
     @staticmethod
     def applicable() -> dict:
         return {"ROUTE_RESULT": "success", "REQUIRED": "true", "ROUTING_REASON": "runtime-or-unclassified-change",
-                "RUNTIME_RESULT": "success", "FUNCTIONAL_RESULT": "success",
+                "GITHUB_EVENT_NAME": "merge_group", "RUNTIME_RESULT": "success", "FUNCTIONAL_RESULT": "skipped",
+                "QUEUE_FULL_RESULT": "success", "ACTOR_RESULT": "success",
                 "AQ_REQUIRED": "true", "AQ_RESULT": "success",
                 "SHARED_REQUIRED": "true", "SHARED_RESULT": "success", "PR_HEAD_SHA": SHA}
 
     def test_success_and_only_the_documentation_exemption_pass(self) -> None:
         self.assert_exit(self.step(), self.applicable(), success=True)
-        exempt = self.applicable() | {"REQUIRED": "false", "ROUTING_REASON": "validated-documentation-only",
+        exempt = self.applicable() | {"GITHUB_EVENT_NAME": "pull_request", "QUEUE_FULL_RESULT": "skipped", "ACTOR_RESULT": "skipped", "REQUIRED": "false", "ROUTING_REASON": "validated-documentation-only",
                                      "RUNTIME_RESULT": "skipped", "FUNCTIONAL_RESULT": "skipped",
                                      "AQ_REQUIRED": "false", "AQ_RESULT": "skipped",
                                      "SHARED_REQUIRED": "false", "SHARED_RESULT": "skipped"}
@@ -218,7 +219,7 @@ class FunctionalGateTests(WorkflowBashTests):
         self.assert_exit(self.step(), exempt | {"SHARED_REQUIRED": "true", "SHARED_RESULT": "success"}, success=False)
 
     def test_applicable_route_requires_both_successful_children_and_a_valid_router(self) -> None:
-        for key in ("ROUTE_RESULT", "RUNTIME_RESULT", "FUNCTIONAL_RESULT", "AQ_RESULT", "SHARED_RESULT"):
+        for key in ("ROUTE_RESULT", "RUNTIME_RESULT", "QUEUE_FULL_RESULT", "ACTOR_RESULT", "AQ_RESULT", "SHARED_RESULT"):
             for value in (*INVALID_STATES, None):
                 with self.subTest(key=key, value=value):
                     self.assert_exit(self.step(), self.applicable() | {key: value}, success=False)
@@ -233,7 +234,7 @@ class FunctionalGateTests(WorkflowBashTests):
         for result in ("success", "failure", "cancelled", "", "unknown", None):
             with self.subTest(result=result):
                 self.assert_exit(self.step(), unselected | {"AQ_RESULT": result}, success=False)
-        self.assert_exit(self.step(), unselected | {"FUNCTIONAL_RESULT": "skipped"}, success=False)
+        self.assert_exit(self.step(), unselected | {"QUEUE_FULL_RESULT": "skipped"}, success=False)
 
     def test_unselected_shared_registration_may_skip_without_waiving_other_children(self) -> None:
         unselected = self.applicable() | {"SHARED_REQUIRED": "false", "SHARED_RESULT": "skipped"}
@@ -243,9 +244,19 @@ class FunctionalGateTests(WorkflowBashTests):
                 self.assert_exit(self.step(), unselected | {"SHARED_RESULT": result}, success=False)
         self.assert_exit(self.step(), unselected | {"AQ_RESULT": "skipped"}, success=False)
 
+    def test_pr_defers_only_queue_children_and_requires_fast(self) -> None:
+        pr = self.applicable() | {"GITHUB_EVENT_NAME": "pull_request", "FUNCTIONAL_RESULT": "success",
+                                  "QUEUE_FULL_RESULT": "skipped", "ACTOR_RESULT": "skipped",
+                                  "AQ_RESULT": "skipped", "SHARED_RESULT": "skipped"}
+        self.assert_exit(self.step(), pr, success=True)
+        for child in ("QUEUE_FULL_RESULT", "ACTOR_RESULT", "AQ_RESULT", "SHARED_RESULT"):
+            for result in ("success", "failure", "cancelled", None):
+                self.assert_exit(self.step(), pr | {child: result}, success=False)
+        self.assert_exit(self.step(), pr | {"FUNCTIONAL_RESULT": "skipped"}, success=False)
+
     def test_selected_shared_registration_runs_without_step_exemptions(self) -> None:
         job = workflow_jobs(CI)["shared-registration-browser"]
-        self.assertEqual("needs.changes.outputs.shared_registration_browser == 'true'", job["if"])
+        self.assertEqual("github.event_name == 'merge_group' && needs.changes.outputs.shared_registration_browser == 'true'", job["if"])
         self.assertEqual(["changes", "functional-runtime"], job["needs"])
         self.assertNotIn("continue-on-error", job)
         for step in job["steps"]:
@@ -260,7 +271,7 @@ class FunctionalGateTests(WorkflowBashTests):
 
     def test_selected_aq_matrix_runs_each_profile_without_step_exemptions(self) -> None:
         job = workflow_jobs(CI)["aq-basic-browser"]
-        self.assertEqual("needs.changes.outputs.aq_browser == 'true'", job["if"])
+        self.assertEqual("github.event_name == 'merge_group' && needs.changes.outputs.aq_browser == 'true'", job["if"])
         self.assertEqual(["changes", "functional-runtime"], job["needs"])
         self.assertEqual(["basic", "cross-tenant", "workspace-survey"], job["strategy"]["matrix"]["profile"])
         self.assertNotIn("continue-on-error", job)
@@ -273,7 +284,7 @@ class FunctionalGateTests(WorkflowBashTests):
         receipt = workflow_step(CI, "aq-basic-browser", "Publish finite AQ browser receipt")
         self.assertEqual("always()", receipt["if"])
         self.assertEqual("error", receipt["with"]["if-no-files-found"])
-        self.assertEqual(["changes", "functional-runtime", "functional-run", "aq-basic-browser", "shared-registration-browser"],
+        self.assertEqual(["changes", "functional-runtime", "functional-run", "aq-basic-browser", "shared-registration-browser", "queue-functional-full", "actor-replacement"],
                          workflow_jobs(CI)["functional-fast"]["needs"])
 
     def test_actual_gate_bindings_and_registered_child_conditions_remain_strict(self) -> None:
@@ -285,17 +296,21 @@ class FunctionalGateTests(WorkflowBashTests):
             "ROUTING_REASON": "${{ needs.changes.outputs.functional_reason }}",
             "RUNTIME_RESULT": "${{ needs.functional-runtime.result }}",
             "FUNCTIONAL_RESULT": "${{ needs.functional-run.result }}",
+            "QUEUE_FULL_RESULT": "${{ needs.queue-functional-full.result }}",
+            "ACTOR_RESULT": "${{ needs.actor-replacement.result }}",
             "AQ_REQUIRED": "${{ needs.changes.outputs.aq_browser }}",
             "AQ_RESULT": "${{ needs.aq-basic-browser.result }}",
             "SHARED_REQUIRED": "${{ needs.changes.outputs.shared_registration_browser }}",
             "SHARED_RESULT": "${{ needs.shared-registration-browser.result }}",
             "PR_HEAD_SHA": "${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}",
         }, self.step()["env"])
-        for child in ("functional-runtime", "functional-run"):
-            self.assertEqual("needs.changes.outputs.functional == 'true'", workflow_jobs(CI)[child]["if"])
-        self.assertEqual("needs.changes.outputs.aq_browser == 'true'", workflow_jobs(CI)["aq-basic-browser"]["if"])
+        self.assertEqual("needs.changes.outputs.functional == 'true'", workflow_jobs(CI)["functional-runtime"]["if"])
+        self.assertEqual("github.event_name == 'pull_request' && needs.changes.outputs.functional == 'true'", workflow_jobs(CI)["functional-run"]["if"])
+        for child in ("queue-functional-full", "actor-replacement"):
+            self.assertEqual("github.event_name == 'merge_group' && needs.changes.outputs.functional == 'true'", workflow_jobs(CI)[child]["if"])
+        self.assertEqual("github.event_name == 'merge_group' && needs.changes.outputs.aq_browser == 'true'", workflow_jobs(CI)["aq-basic-browser"]["if"])
         self.assertEqual("${{ steps.route.outputs.aq_browser }}", workflow_jobs(CI)["changes"]["outputs"]["aq_browser"])
-        self.assertEqual("needs.changes.outputs.shared_registration_browser == 'true'", workflow_jobs(CI)["shared-registration-browser"]["if"])
+        self.assertEqual("github.event_name == 'merge_group' && needs.changes.outputs.shared_registration_browser == 'true'", workflow_jobs(CI)["shared-registration-browser"]["if"])
         self.assertEqual("${{ steps.route.outputs.shared_registration_browser }}",
                          workflow_jobs(CI)["changes"]["outputs"]["shared_registration_browser"])
 
@@ -535,7 +550,9 @@ class RequiredContextContractTests(unittest.TestCase):
             "BASE_REF": "${{ github.event.pull_request.base.ref || github.event.merge_group.base_ref }}",
             "HEAD_REF": "${{ github.event.pull_request.head.ref || github.event.merge_group.head_ref }}",
         }, step["env"])
-        self.assertEqual("bash scripts/ci/route-main-ci-changes.sh", step["run"])
+        self.assertIn("git merge-base --is-ancestor", step["run"])
+        self.assertIn("BASE_SHA=\'\' bash scripts/ci/route-main-ci-changes.sh", step["run"])
+        self.assertIn('test "$HEAD_SHA" = "$GITHUB_SHA"', step["run"])
 
     def test_each_context_rejects_failed_cancelled_skipped_missing_and_unknown_check_evidence(self) -> None:
         registry = contract.load_required_check_registry()
