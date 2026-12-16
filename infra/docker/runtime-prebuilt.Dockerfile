@@ -44,6 +44,10 @@ RUN set -eu; \
         curl \
         openssl \
         libssl3t64 \
+    && if dpkg-query -W -f='${db:Status-Status}' libbrotli1 2>/dev/null | grep -qx installed; then \
+         apt-get -o Acquire::Retries=3 install -y --no-install-recommends --only-upgrade libbrotli1 \
+         && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libbrotli1)" ge 1.2.0-3ubuntu0.1; \
+       fi \
     && if [ "$PR_FUNCTIONAL_APT_FALLBACK" = 1 ]; then \
          mv /tmp/ubuntu-canonical.sources /etc/apt/sources.list.d/ubuntu.sources \
          && rm -f /etc/apt/ubuntu-archive.mirrors /etc/apt/ubuntu-security.mirrors /etc/apt/apt.conf.d/99pr-functional-timeout; \
