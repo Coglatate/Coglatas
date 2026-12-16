@@ -214,7 +214,23 @@ class RequiredWorkflowConcurrencyTests(unittest.TestCase):
         self.assertEqual(calls, {"./.github/workflows/functional-validation.yml", "./.github/workflows/resharper_pr.yml"})
         calls.add("./.github/workflows/main-validation.yml")
         main = workflow(".github/workflows/main-build-artifacts.yml")
-        self.assertEqual(main["jobs"]["main-validation"]["uses"], "./.github/workflows/main-validation.yml")
+        for job, lane, producer in (
+            ("main-backend-validation", "backend", "main-dotnet-build"),
+            ("main-frontend-validation", "frontend", "main-frontend-build"),
+            ("main-validation", "security", "main-dotnet-build"),
+        ):
+            with self.subTest(lane=lane):
+                self.assertEqual(main["jobs"][job]["uses"], "./.github/workflows/main-validation.yml")
+                self.assertEqual(main["jobs"][job]["with"], {"lane": lane})
+                self.assertEqual(main["jobs"][job]["needs"], producer)
+                selected = workflow(".github/workflows/main-validation.yml")["jobs"][f"main-{'backend' if lane == 'backend' else lane}-test"]
+                self.assertEqual(selected["if"], f"inputs.lane == '{lane}'")
+                download = next(step for step in selected['steps'] if step['name'] == 'Download main build artifacts')
+                self.assertEqual(download['with']['name'], producer)
+        admission = main["jobs"]["release-admission"]["needs"]
+        for lane in ("main-backend-validation", "main-frontend-validation", "main-validation"):
+            self.assertIn(lane, admission)
+        self.assertNotIn("specification-contract", admission)
         for relative in sorted(calls):
             with self.subTest(workflow=relative):
                 config = workflow(relative[2:])

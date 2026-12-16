@@ -53,6 +53,7 @@ route_all() {
   write_output "frontend_unit_scope" "full"
   write_output "frontend_unit_features" ""
   write_output "functional_reason" "unknown-diff-run-all"
+  write_output "functional_domains" '["core","files","collaboration","authz-negative"]'
   if [[ -n "$summary_file" ]]; then
     echo "Unable to establish a safe complete diff; all CI work is enabled." >> "$summary_file"
   fi
@@ -781,6 +782,30 @@ if [[ "$frontend_unit" == "true" ]]; then
   fi
 fi
 
+# Fast Functional matrix: only narrowly owned feature paths can omit a lane.
+# Shared, mixed with unknown paths, or queue candidates retain the complete graph.
+functional_domains='["core","files","collaboration","authz-negative"]'
+if [[ "${GITHUB_EVENT_NAME:-}" == pull_request && "$functional" == true ]]; then
+  scoped=true
+  files=false
+  collaboration=false
+  while IFS= read -r -d '' path; do
+    case "$path" in
+      frontend/src/app/features/files/*|tests/Coglatas.Tests/Files/*.cs) files=true ;;
+      frontend/src/app/features/messaging/*|tests/Coglatas.Tests/Messaging/*.cs|tests/Coglatas.Tests/Notifications/*.cs) collaboration=true ;;
+      frontend/src/app/features/projects/*|tests/Coglatas.Tests/Projects/*.cs) ;;
+      *) scoped=false ;;
+    esac
+  done < "$changed_file_list"
+  if [[ "$scoped" == true ]]; then
+    # Core tasks and authorization negative checks protect shared integration boundaries.
+    functional_domains='["core"'
+    [[ "$files" != true ]] || functional_domains+=',"files"'
+    [[ "$collaboration" != true ]] || functional_domains+=',"collaboration"'
+    functional_domains+=',"authz-negative"]'
+  fi
+fi
+
 for key in "${keys[@]}"; do
   write_output "$key" "${!key}"
 done
@@ -789,12 +814,14 @@ write_output "backend_test_filter" "$backend_test_filter"
 write_output "frontend_unit_scope" "$frontend_unit_scope"
 write_output "frontend_unit_features" "$frontend_unit_features"
 write_output "functional_reason" "$functional_reason"
+write_output "functional_domains" "$functional_domains"
 
 if [[ -n "$summary_file" ]]; then
   {
     echo "### CI routing"
     echo "- backend: $backend"
     echo "- Functional: $functional ($functional_reason)"
+    echo "- Fast Functional domains: $functional_domains"
     echo "- AQ browser regression: $aq_browser"
     echo "- Shared registration browser regression: $shared_registration_browser"
     echo "  - EF migration/model validation: $backend_ef"

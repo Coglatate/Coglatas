@@ -336,15 +336,32 @@ jobs:
         if: always()
         run: docker image rm --force "$IMAGE_NAME" || true
 
-  main-validation:
-    name: Main Test / Frontend / Security
-    needs: main-build-artifacts
+  main-backend-validation:
+    name: Main Backend validation
+    needs: main-dotnet-build
     uses: ./.github/workflows/main-validation.yml
+    with:
+      lane: backend
+
+  main-frontend-validation:
+    name: Main Frontend validation
+    needs: main-frontend-build
+    uses: ./.github/workflows/main-validation.yml
+    with:
+      lane: frontend
+
+  main-validation:
+    # Retain the SEC-14 evidence producer's established job identity.
+    name: Main Test / Frontend / Security
+    needs: main-dotnet-build
+    uses: ./.github/workflows/main-validation.yml
+    with:
+      lane: security
 
   specification-contract:
     name: specification-contract
     # Keep this non-required Advisory result outside reusable Main validation and all required aggregators.
-    needs: main-validation
+    needs: main-backend-validation
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -366,7 +383,7 @@ jobs:
 
   build-test:
     name: build-test
-    needs: [main-dotnet-build, main-build-artifacts, main-validation, performance-db]
+    needs: [main-dotnet-build, main-backend-validation, performance-db]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -383,7 +400,7 @@ jobs:
 
   frontend-test:
     name: frontend-test
-    needs: [main-frontend-build, main-build-artifacts, main-validation]
+    needs: [main-frontend-build, main-frontend-validation]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -400,7 +417,7 @@ jobs:
 
   security-scan:
     name: security-scan
-    needs: [main-dotnet-build, main-build-artifacts, main-validation]
+    needs: [main-dotnet-build, main-validation]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -709,7 +726,7 @@ jobs:
   release-admission:
     name: Main release admission
     if: always()
-    needs: [main-browser-route, main-dotnet-build, main-frontend-build, main-build-artifacts, main-validation, specification-contract, build-test, frontend-test, security-scan, actor-replacement, performance-environment, performance-db, licensed-real-backend, functional-fast, functional-domains, functional-full, sbom-image-security, functional-extended, browser-engine-compatibility, mobile-browser-compatibility]
+    needs: [main-browser-route, main-dotnet-build, main-frontend-build, main-build-artifacts, main-backend-validation, main-frontend-validation, main-validation, build-test, frontend-test, security-scan, actor-replacement, performance-environment, performance-db, licensed-real-backend, functional-fast, functional-domains, functional-full, sbom-image-security, functional-extended, browser-engine-compatibility, mobile-browser-compatibility]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -721,7 +738,7 @@ jobs:
           python3 - <<'PY'
           import json, os
           needs = json.loads(os.environ["NEEDS_JSON"])
-          mandatory = ["main-browser-route","main-dotnet-build","main-frontend-build","main-build-artifacts","main-validation","specification-contract","build-test","frontend-test","security-scan","actor-replacement","performance-environment","performance-db","licensed-real-backend","functional-fast","functional-domains","functional-full","sbom-image-security","functional-extended"]
+          mandatory = ["main-browser-route","main-dotnet-build","main-frontend-build","main-build-artifacts","main-backend-validation","main-frontend-validation","main-validation","build-test","frontend-test","security-scan","actor-replacement","performance-environment","performance-db","licensed-real-backend","functional-fast","functional-domains","functional-full","sbom-image-security","functional-extended"]
           routed = ["browser-engine-compatibility", "mobile-browser-compatibility"]
           assert set(needs) == set(mandatory + routed)
           assert os.environ["BROWSER_REQUIRED"] in ("true", "false")

@@ -105,7 +105,7 @@ route_boolean_keys=(
 assert_output_contract() {
   local output="$1"
   if ! awk -F= \
-    -v expected="${route_boolean_keys[*]} backend_test_scope backend_test_filter frontend_unit_scope frontend_unit_features functional_reason" '
+    -v expected="${route_boolean_keys[*]} backend_test_scope backend_test_filter frontend_unit_scope frontend_unit_features functional_reason functional_domains" '
     BEGIN {
       count = split(expected, keys, " ")
       for (i = 1; i <= count; i++) allowed[keys[i]] = 1
@@ -872,3 +872,27 @@ output="$(route_repo "$repo" "$owner_head" "$docs_head" pull_request integration
 assert_documentation_only "$output" "shared integration documentation only"
 
 echo "route-main-ci-changes regression tests passed ($(wc -l < "$tmp_root/router-invocations.txt") route invocations)"
+
+# Domain selection: precise PR feature changes only; mixed/unknown/queue stay full.
+repo="$tmp_root/functional-domains"
+init_repo "$repo" Files Messaging Projects
+mkdir -p "$repo/frontend/src/app/features/"{files,messaging,projects}
+base="$(commit_all "$repo" base)"
+echo change > "$repo/frontend/src/app/features/files/feature.ts"
+files_head="$(commit_all "$repo" files)"
+output="$(route_repo "$repo" "$base" "$files_head")"
+assert_eq '["core","files","authz-negative"]' "$(value_of "$output" functional_domains)" "files functional matrix"
+echo change > "$repo/frontend/src/app/features/messaging/feature.ts"
+mixed_head="$(commit_all "$repo" messaging)"
+output="$(route_repo "$repo" "$files_head" "$mixed_head")"
+assert_eq '["core","collaboration","authz-negative"]' "$(value_of "$output" functional_domains)" "messaging functional matrix"
+output="$(route_repo "$repo" "$base" "$mixed_head")"
+assert_eq '["core","files","collaboration","authz-negative"]' "$(value_of "$output" functional_domains)" "mixed functional matrix"
+output="$(route_repo "$repo" "$base" "$files_head" merge_group)"
+assert_eq '["core","files","collaboration","authz-negative"]' "$(value_of "$output" functional_domains)" "queue all functional domains"
+echo change > "$repo/unknown.txt"
+unknown_head="$(commit_all "$repo" unknown)"
+output="$(route_repo "$repo" "$base" "$unknown_head")"
+assert_eq '["core","files","collaboration","authz-negative"]' "$(value_of "$output" functional_domains)" "unknown path fallback"
+output="$(route_repo "$repo" 0000000000000000000000000000000000000000 "$files_head")"
+assert_eq '["core","files","collaboration","authz-negative"]' "$(value_of "$output" functional_domains)" "missing base fallback"

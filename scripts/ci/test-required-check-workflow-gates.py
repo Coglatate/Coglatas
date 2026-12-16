@@ -306,6 +306,9 @@ class FunctionalGateTests(WorkflowBashTests):
         }, self.step()["env"])
         self.assertEqual("needs.changes.outputs.functional == 'true'", workflow_jobs(CI)["functional-runtime"]["if"])
         self.assertEqual("github.event_name == 'pull_request' && needs.changes.outputs.functional == 'true'", workflow_jobs(CI)["functional-run"]["if"])
+        self.assertEqual("${{ needs.changes.outputs.functional_domains }}", workflow_jobs(CI)["functional-run"]["with"]["domains"])
+        self.assertNotIn("domains", workflow_jobs(CI)["queue-functional-full"]["with"])
+        self.assertEqual("${{ steps.route.outputs.functional_domains }}", workflow_jobs(CI)["changes"]["outputs"]["functional_domains"])
         for child in ("queue-functional-full", "actor-replacement"):
             self.assertEqual("github.event_name == 'merge_group' && needs.changes.outputs.functional == 'true'", workflow_jobs(CI)[child]["if"])
         self.assertEqual("github.event_name == 'merge_group' && needs.changes.outputs.aq_browser == 'true'", workflow_jobs(CI)["aq-basic-browser"]["if"])

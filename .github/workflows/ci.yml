@@ -46,6 +46,7 @@ jobs:
       aq_browser: ${{ steps.route.outputs.aq_browser }}
       shared_registration_browser: ${{ steps.route.outputs.shared_registration_browser }}
       functional_reason: ${{ steps.route.outputs.functional_reason }}
+      functional_domains: ${{ steps.route.outputs.functional_domains }}
 
     steps:
       - name: Checkout
@@ -323,6 +324,7 @@ jobs:
     uses: ./.github/workflows/functional-validation.yml
     with:
       gate: functional-fast
+      domains: ${{ needs.changes.outputs.functional_domains }}
       artifact_name: pr-functional-runtime
 
   queue-functional-full:
