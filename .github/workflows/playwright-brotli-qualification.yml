@@ -1,0 +1,32 @@
+name: Playwright Brotli qualification
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/playwright-brotli-qualification.yml'
+      - 'infra/docker/playwright.Dockerfile'
+      - 'infra/compose/**'
+      - 'package-lock.json'
+      - 'scripts/ci/run-webkit-pinned.mjs'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Inspect pinned browser runtime without repository credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          image=mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
+          docker pull "$image"
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 --entrypoint sh "$image" -ec '
+            cat /etc/os-release
+            node -p "JSON.stringify(process.versions)"
+            dpkg-query -W -f="\${Package} \${Version}\n" | grep -i brotli || :
+            node -e "const [a,b,c]=process.versions.node.split(String.fromCharCode(46)).map(Number); const floors={22:[23,4],24:[22,1],26:[12,1]}; const f=floors[a]; if(!f || b<f[0] || (b===f[0] && c<f[1])) process.exit(1)"
+            if v=$(dpkg-query -W -f="\${Version}" libbrotli1 2>/dev/null); then
+              dpkg --compare-versions "$v" ge 1.1.0-2ubuntu0.1
+            fi
+          '
