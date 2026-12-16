@@ -393,7 +393,7 @@ public sealed class SecurityArchitectureApiInventoryTests
                 row.GetProperty("controller").GetString() == typeof(AqPublicSurveyController).FullName).ToArray();
             Assert.Equal(aqPublicOperations.Length, aqPublic.Length);
             // Explicitly classified legacy and shared-registration public operations.
-            Assert.Equal(19, noPolicyOperations.Length - aqPublic.Length);
+            Assert.Equal(20, noPolicyOperations.Length - aqPublic.Length);
             foreach (var (route, method, accessPath, authority) in aqPublicOperations)
             {
                 var operation = Assert.Single(aqPublic, row => row.GetProperty("normalizedPath").GetString() == route &&
@@ -411,6 +411,11 @@ public sealed class SecurityArchitectureApiInventoryTests
                 row.GetProperty("method").GetString() == "POST");
             Assert.Equal("PUBLIC_SHARED_REGISTRATION_CREDENTIAL_EXCHANGE",
                 sharedRegistration.GetProperty("accessPathObservation").GetProperty("observedAccessPath").GetString());
+            var preview = Assert.Single(noPolicyOperations, row =>
+                row.GetProperty("normalizedPath").GetString() == "/api/auth/preview-shared-link" &&
+                row.GetProperty("method").GetString() == "POST");
+            Assert.Equal("PUBLIC_SHARED_REGISTRATION_LINK_PREVIEW",
+                preview.GetProperty("accessPathObservation").GetProperty("observedAccessPath").GetString());
             Assert.Equal(6, noPolicyOperations.Count(row => row.GetProperty("accessPathObservation")
                 .GetProperty("observedAccessPath").GetString() == "APPLICATION_OWNED_AUTHENTICATION_AND_RESOURCE_AUTHORIZATION"));
             Assert.All(noPolicyOperations, row =>
