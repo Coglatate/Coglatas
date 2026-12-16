@@ -11,7 +11,7 @@ namespace Coglatas.Tests.SecurityArchitecture;
 public sealed class SecurityArchitectureApiInventoryTests
 {
     private const int PreAqProtectedHttpEndpointCount = 387;
-    private const int SharedRegistrationProtectedEndpointCount = 4;
+    private const int SharedRegistrationProtectedEndpointCount = 5;
 
     private static readonly (Type Controller, int EndpointCount)[] AqProtectedControllers =
     [
@@ -165,18 +165,24 @@ public sealed class SecurityArchitectureApiInventoryTests
             var protectedHttp = endpoints.Where(row => row.GetProperty("authorizationRequired").GetBoolean() &&
                 row.GetProperty("kind").GetString() != "HUB").ToArray();
             var aqControllers = AqProtectedControllers.Select(controller => controller.Controller.FullName!).ToHashSet(StringComparer.Ordinal);
-            var sharedRegistrationControllers = protectedHttp.Where(row =>
-                row.GetProperty("controller").GetString() == typeof(SharedRegistrationLinksController).FullName).ToArray();
-            Assert.Equal(SharedRegistrationProtectedEndpointCount, sharedRegistrationControllers.Length);
+            var sharedRegistrationControllers = new[]
+            {
+                typeof(SharedRegistrationController).FullName!,
+                typeof(SharedRegistrationLinksController).FullName!
+            }.ToHashSet(StringComparer.Ordinal);
+            var sharedRegistrationEndpoints = protectedHttp.Where(row =>
+                sharedRegistrationControllers.Contains(row.GetProperty("controller").GetString()!)).ToArray();
+            Assert.Equal(SharedRegistrationProtectedEndpointCount, sharedRegistrationEndpoints.Length);
             foreach (var (routePath, method) in new[]
             {
+                ("/api/auth/join-by-shared-link", "POST"),
                 ("/api/workspaces/{workspaceId}/registration-links", "GET"),
                 ("/api/workspaces/{workspaceId}/registration-links", "POST"),
                 ("/api/workspaces/{workspaceId}/registration-links/{linkId}", "PATCH"),
                 ("/api/workspaces/{workspaceId}/registration-links/{linkId}/revoke", "POST")
             })
             {
-                var operation = Assert.Single(sharedRegistrationControllers, row =>
+                var operation = Assert.Single(sharedRegistrationEndpoints, row =>
                     row.GetProperty("normalizedPath").GetString() == routePath &&
                     row.GetProperty("method").GetString() == method);
                 Assert.False(operation.GetProperty("allowAnonymous").GetBoolean());
@@ -185,7 +191,7 @@ public sealed class SecurityArchitectureApiInventoryTests
             }
             Assert.Equal(PreAqProtectedHttpEndpointCount,
                 protectedHttp.Count(row => !aqControllers.Contains(row.GetProperty("controller").GetString()!) &&
-                    row.GetProperty("controller").GetString() != typeof(SharedRegistrationLinksController).FullName));
+                    !sharedRegistrationControllers.Contains(row.GetProperty("controller").GetString()!)));
             foreach (var (controller, count) in AqProtectedControllers)
             {
                 var operations = endpoints.Where(row => row.GetProperty("controller").GetString() == controller.FullName).ToArray();

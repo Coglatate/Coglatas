@@ -138,6 +138,7 @@ public sealed class SharedRegistrationController(ISharedRegistrationService regi
     [EnableRateLimiting(HttpSecurityPolicy.SharedRegistrationPreviewRateLimitPolicy)]
     [Consumes("application/json")]
     [RequestSizeLimit(1024)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Preview(SharedRegistrationJoinInput input, CancellationToken cancellationToken)
     {
         if (Request.QueryString.HasValue || currentTenant.IsPlatformScope || input.TenantId == Guid.Empty)
@@ -181,6 +182,7 @@ public sealed class SharedRegistrationController(ISharedRegistrationService regi
     [EnableRateLimiting(HttpSecurityPolicy.SharedRegistrationRateLimitPolicy)]
     [Consumes("application/json")]
     [RequestSizeLimit(1024)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Join(SharedRegistrationJoinInput input, CancellationToken cancellationToken)
     {
         if (Request.QueryString.HasValue || !currentTenant.IsAvailable || currentTenant.IsPlatformScope ||
