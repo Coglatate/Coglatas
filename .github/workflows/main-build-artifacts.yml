@@ -361,6 +361,19 @@ jobs:
           retention-days: 7
           compression-level: 0
 
+      - name: Upload minimal deployment artifact
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: main-runtime-delivery
+          path: |
+            ${{ runner.temp }}/main-build-artifacts/source-sha
+            ${{ runner.temp }}/main-build-artifacts/runtime-image-name
+            ${{ runner.temp }}/main-build-artifacts/runtime-image-id
+            ${{ runner.temp }}/main-build-artifacts/runtime-image.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
       - name: Remove per-run runtime image
         if: always()
         run: docker image rm --force "$IMAGE_NAME" || true
