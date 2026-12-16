@@ -249,8 +249,10 @@ jobs:
         shell: bash
         env:
           FRONTEND_BUILD: "false"
-          FRONTEND_UNIT: "true"
-          FRONTEND_ARCHITECTURE: "true"
+          # Full unit and architecture checks are required on the exact merge-group SHA.
+          # Main validates the separately licensed runtime rather than rerunning source-only suites.
+          FRONTEND_UNIT: "false"
+          FRONTEND_ARCHITECTURE: "false"
           FRONTEND_LICENSE_GUARD: "true"
           FRONTEND_STORYBOOK: "false"
           FRONTEND_PLAYWRIGHT: "true"
