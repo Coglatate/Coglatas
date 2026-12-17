@@ -220,6 +220,20 @@ class RuntimeCompatibilityTests(unittest.TestCase):
                 self.assertNotIn('allow-unauthenticated', runtime)
                 self.assertNotIn('allow-insecure-repositories', runtime)
 
+    def test_both_runtime_recipes_upgrade_passwd_and_enforce_security_floor(self):
+        for relative_path in ('Dockerfile', 'infra/docker/runtime-prebuilt.Dockerfile'):
+            with self.subTest(recipe=relative_path):
+                recipe = (ROOT / relative_path).read_text(encoding='utf-8')
+                runtime = recipe.split(' AS runtime', 1)[1].split('COPY ', 1)[0]
+                self.assertRegex(
+                    runtime,
+                    r'apt-get -o Acquire::Retries=3 install -y --no-install-recommends --only-upgrade\s+\\\s+apt libapt-pkg7\.0 passwd\b',
+                )
+                self.assertIn(
+                    '''&& dpkg --compare-versions "$(dpkg-query -W -f='${Version}' passwd)" ge 1:4.17.4-2ubuntu3.2''',
+                    runtime,
+                )
+
     def test_pr_runtime_mirror_fallback_is_scoped_and_preserves_source_policy(self):
         packaging = (ROOT / 'scripts/ci/package-pr-functional-runtime.sh').read_text()
         self.assertIn('--build-arg PR_FUNCTIONAL_APT_FALLBACK=1', packaging)
