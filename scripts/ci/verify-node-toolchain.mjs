@@ -18,7 +18,7 @@ const sdkVersionPattern = typeof sdkImageTag === 'string' ? sdkImageTag.replaceA
 const runtimePattern = new RegExp(`^FROM\\s+(mcr\\.microsoft\\.com/dotnet/aspnet:${runtimeTagPattern}${digest})\\s+AS\\s+runtime\\s*$`, 'm');
 await verifyDockerBase('Dockerfile', new RegExp(`^FROM\\s+node:(\\d+)(?:\\.[^@\\s]*)?${digest}\\s+AS\\s+frontend-deps\\s*$`, 'm'), 'production frontend dependency stage');
 await verifyFrontendDockerStages('Dockerfile');
-await verifyDockerBase('infra/docker/frontend-dev.Dockerfile', new RegExp(`^FROM\\s+node:(\\d+)(?:\\.[^-@\\s]*)?-alpine${digest}\\s*$`, 'm'), 'frontend development container');
+await verifyDockerBase('infra/docker/frontend-dev.Dockerfile', new RegExp(`^FROM\\s+node:(\\d+)(?:\\.[^-@\\s]*)?-alpine(?:[0-9]+(?:\\.[0-9]+)*)?${digest}\\s*$`, 'm'), 'frontend development container');
 const productionSdk = await verifyPinnedDockerBase('Dockerfile', new RegExp(`^FROM\\s+(mcr\\.microsoft\\.com/dotnet/sdk:${sdkVersionPattern}${digest})\\s+AS\\s+build\\s*$`, 'm'), 'production build SDK');
 const productionRuntime = await verifyPinnedDockerBase('Dockerfile', runtimePattern, 'production runtime');
 const prebuiltRuntime = await verifyPinnedDockerBase('infra/docker/runtime-prebuilt.Dockerfile', runtimePattern, 'prebuilt runtime');
