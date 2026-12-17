@@ -34,11 +34,13 @@ public sealed partial class AqSurveyManagementService
         Guid formId, AqWorkspaceSurveyPublishRequest request, CancellationToken cancellationToken) =>
         store.WriteAsync(async token =>
         {
-            var owner = await RequireWorkspacePublicationAuthorityAsync(formId, token, allowOwnAuthor: true);
-            if (owner.IsSuccess && owner.Value.Form.CreatedByUserId != currentUser.UserId)
-                return NotFound<AqWorkspaceSurveyPublication>();
+            // Header approval still requires the separate management authority.
+            var owner = await RequireWorkspacePublicationAuthorityAsync(formId, token,
+                allowOwnAuthor: request.HeaderReviewDigest is null);
             if (!owner.IsSuccess)
                 return Failure<AqWorkspaceSurveyPublication>(owner.ErrorDetail!);
+            if (owner.Value.Form.CreatedByUserId != currentUser.UserId)
+                return NotFound<AqWorkspaceSurveyPublication>();
 
             if (request.FormVersionId == Guid.Empty || request.ExpectedVersionNo is not { } expectedVersionNo || expectedVersionNo < 0)
                 return Invalid<AqWorkspaceSurveyPublication>("Supply a reviewed question version and a valid publication revision.");
