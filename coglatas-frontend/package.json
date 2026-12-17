@@ -60,11 +60,11 @@
     "body-parser": "2.4.0",
     "hono": "5.0.3",
     "postcss": "8.5.35",
-    "webpack-dev-server": "6.2.1",
+    "webpack-dev-server": "6.4.1",
     "less": "4.9.1",
     "@storybook/builder-webpack5": {
-      "webpack-dev-middleware": "8.8.0",
-      "fork-ts-checker-webpack-plugin": "9.1.0"
+      "webpack-dev-middleware": "8.9.0",
+      "fork-ts-checker-webpack-plugin": "9.2.4"
     },
     "vite@<8.3.5": "^8.3.5"
   },
