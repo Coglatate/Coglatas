@@ -243,9 +243,29 @@ class RuntimeCompatibilityTests(unittest.TestCase):
                 self.assertIn('ARG PR_FUNCTIONAL_APT_FALLBACK=0', runtime)
                 self.assertIn('if [ "$PR_FUNCTIONAL_APT_FALLBACK" = 1 ]', runtime)
                 self.assertIn('for host in archive security', runtime)
+                self.assertIn('if [ "$host" = security ]; then', runtime)
+                self.assertIn(r'https://security.ubuntu.com/ubuntu/\tpriority:1\nhttps://mirrors.mit.edu/ubuntu/\tpriority:2', runtime)
                 self.assertIn(r'https://mirrors.mit.edu/ubuntu/\tpriority:1 type:deb\nhttps://%s.ubuntu.com/ubuntu/\tpriority:2\nhttps://mirrors.mit.edu/ubuntu/\tpriority:3', runtime)
                 self.assertIn('mirror+file:${list}', runtime)
                 self.assertIn('mv /tmp/ubuntu-canonical.sources /etc/apt/sources.list.d/ubuntu.sources', runtime)
+
+    def test_stale_pr_security_mirror_forces_canonical_refresh_before_passwd_floor(self):
+        floor = '''dpkg --compare-versions "$(dpkg-query -W -f='${Version}' passwd)" ge 1:4.17.4-2ubuntu3.2'''
+        for path in ('Dockerfile', 'infra/docker/runtime-prebuilt.Dockerfile'):
+            with self.subTest(recipe=path):
+                runtime = (ROOT / path).read_text().split(' AS runtime', 1)[1].split('COPY ', 1)[0]
+                start = runtime.index('if [ "$PR_FUNCTIONAL_APT_FALLBACK" = 1 ] && ! ' + floor)
+                end = runtime.index('&& ' + floor, start)
+                retry = runtime[start:end]
+                operations = [
+                    'cp /tmp/ubuntu-canonical.sources /etc/apt/sources.list.d/ubuntu.sources',
+                    'rm -rf /var/lib/apt/lists/*',
+                    'apt-get -o Acquire::Retries=3 --error-on=any update',
+                    'apt-get -o Acquire::Retries=3 install -y --no-install-recommends --only-upgrade passwd',
+                ]
+                offsets = [retry.index(operation) for operation in operations]
+                self.assertEqual(offsets, sorted(offsets))
+                self.assertIn('&& ' + floor, runtime[end:])
 
     def test_baseline_preparation_remains_main_only_while_duration_assurance_is_suspended(self):
         capture = (ROOT / '.github/workflows/performance-db-baseline-capture.yml').read_text()
