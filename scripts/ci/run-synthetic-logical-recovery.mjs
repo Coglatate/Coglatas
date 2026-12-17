@@ -10,7 +10,7 @@ import { writeRecoveryReceipt } from './synthetic-logical-recovery-receipt.mjs';
 const ROOT = realpathSync(resolve(dirname(fileURLToPath(import.meta.url)), '../..'));
 const DOCKER = '/usr/bin/docker', GIT = '/usr/bin/git', SOCKET = '/var/run/docker.sock';
 const NODE_IMAGE = 'node@sha256:e7add2a490bb17d97b485b8641bd88455fff7839ade0f5eba493c3508124d413';
-const SDK_IMAGE = 'mcr.microsoft.com/dotnet/sdk:11.0.101@sha256:6a14ece77c00a311b43289dd63ba7ae5aec70242374648fb9c32e629a1434f7d';
+const SDK_IMAGE = 'mcr.microsoft.com/dotnet/sdk:11.0.101@sha256:2a660309f71c98a08ed4f643fa97af262918c1ceb692121c05b08ad9b5e36e01';
 const BASE = 'infra/compose/test/real-backend-smoke.yml';
 const OVERLAY = 'infra/compose/test/acceptance/logical-recovery-source.yml';
 const TARGET = 'infra/compose/test/logical-recovery-target.yml';

@@ -311,8 +311,8 @@ end
 # The production build and development images must stay on an owner-approved
 # Node LTS major. Renovate digest updates within that major remain allowed.
 NODE_LTS_DOCKER_IMAGES = {
-  'Dockerfile' => /\AFROM node:26@sha256:[0-9a-f]{64} AS frontend-deps\z/,
-  'infra/docker/frontend-dev.Dockerfile' => /\AFROM node:26-alpine@sha256:[0-9a-f]{64}\z/
+  'Dockerfile' => /\AFROM node:26(?:\.\d+\.\d+)?@sha256:[0-9a-f]{64} AS frontend-deps\z/,
+  'infra/docker/frontend-dev.Dockerfile' => /\AFROM node:26(?:\.\d+\.\d+)?-alpine(?:\d+\.\d+)?@sha256:[0-9a-f]{64}\z/
 }.freeze
 
 def node_lts_image_errors(sources)
@@ -558,7 +558,7 @@ abort('Guard missed SDK image/version mismatch') if image_errors(bad_sdk, sdk_ve
 end
 
 bad_node_major = {
-  'Dockerfile' => (ROOT / 'Dockerfile').read.sub(/FROM node:26@sha256:/, 'FROM node:28@sha256:')
+  'Dockerfile' => (ROOT / 'Dockerfile').read.sub(/FROM node:26(?=[.@])/, 'FROM node:28')
 }
 abort('Guard missed unreviewed Node major') if node_lts_image_errors(bad_node_major).empty?
 bad_node_digest = {

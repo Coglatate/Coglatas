@@ -256,10 +256,16 @@ test('retains the reviewed Storybook type-checker graph without introducing mini
     ['coglatas-frontend', coglatasPackageJson, coglatasPackageLock],
   ]) {
     assert.equal(manifest.overrides['@storybook/builder-webpack5']['fork-ts-checker-webpack-plugin'], '9.1.0', workspace);
-    const checker = lockfile.packages['node_modules/fork-ts-checker-webpack-plugin'];
+    const builder = 'node_modules/@storybook/builder-webpack5';
+    const checkerName = 'fork-ts-checker-webpack-plugin';
+    const checkerPath = Object.hasOwn(lockfile.packages, `${builder}/node_modules/${checkerName}`)
+      ? `${builder}/node_modules/${checkerName}`
+      : `node_modules/${checkerName}`;
+    const checker = lockfile.packages[checkerPath];
     assert.equal(checker?.version, '9.1.0', workspace);
     assert.match(checker?.integrity ?? '', /^sha512-/u, workspace);
-    const minimatch = lockfile.packages['node_modules/fork-ts-checker-webpack-plugin/node_modules/minimatch']
+    const minimatch = lockfile.packages[`${checkerPath}/node_modules/minimatch`]
+      ?? (checkerPath.startsWith(`${builder}/`) ? lockfile.packages[`${builder}/node_modules/minimatch`] : undefined)
       ?? lockfile.packages['node_modules/minimatch'];
     assert.equal(minimatch?.version, '3.1.5', workspace);
     assert.match(minimatch?.integrity ?? '', /^sha512-/u, workspace);

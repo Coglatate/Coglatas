@@ -278,7 +278,7 @@ jobs:
           path: ${{ runner.temp }}/security-openapi-build.tar
           if-no-files-found: error
           retention-days: 1
-          compression-level: 0
+          compression-level: 3
 
   functional-runtime:
     name: PR Functional runtime from shared artifacts
@@ -315,7 +315,7 @@ jobs:
           name: pr-functional-runtime
           path: ${{ runner.temp }}/pr-functional-runtime
           if-no-files-found: error
-          compression-level: 0
+          compression-level: 3
           retention-days: 1
 
   functional-run:
@@ -558,7 +558,7 @@ jobs:
 
     services:
       postgres:
-        image: postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328 # PostgreSQL 18.7
+        image: postgres:18.7@sha256:768da55bc59463b98ff61568830df30af8bd092a37cd58b96de65ce3ceb8b2a1 # PostgreSQL 18.7
         env:
           POSTGRES_DB: coglatas_ci
           POSTGRES_USER: coglatas_ci
@@ -967,7 +967,7 @@ jobs:
           path: ${{ runner.temp }}/frontend-build-artifacts.tar
           if-no-files-found: error
           retention-days: 1
-          compression-level: 0
+          compression-level: 3
 
   frontend-test:
     name: frontend-test
