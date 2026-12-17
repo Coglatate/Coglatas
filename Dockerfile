@@ -93,16 +93,28 @@ RUN set -eu; \
       cp "$sources" /tmp/ubuntu-canonical.sources; \
       for host in archive security; do \
         list="/etc/apt/ubuntu-${host}.mirrors"; \
-        printf 'https://mirrors.mit.edu/ubuntu/\tpriority:1 type:deb\nhttps://%s.ubuntu.com/ubuntu/\tpriority:2\nhttps://mirrors.mit.edu/ubuntu/\tpriority:3\n' "$host" > "$list"; \
+        if [ "$host" = security ]; then \
+          printf 'https://security.ubuntu.com/ubuntu/\tpriority:1\nhttps://mirrors.mit.edu/ubuntu/\tpriority:2\n' > "$list"; \
+        else \
+          printf 'https://mirrors.mit.edu/ubuntu/\tpriority:1 type:deb\nhttps://%s.ubuntu.com/ubuntu/\tpriority:2\nhttps://mirrors.mit.edu/ubuntu/\tpriority:3\n' "$host" > "$list"; \
+        fi; \
         sed -i "s|https://${host}\\.ubuntu\\.com/ubuntu/|mirror+file:${list}|g" "$sources"; \
       done; \
       printf 'Acquire::https::Timeout "15";\n' > /etc/apt/apt.conf.d/99pr-functional-timeout; \
     fi; \
     apt-get -o Acquire::Retries=3 --error-on=any update \
     && apt-get -o Acquire::Retries=3 install -y --no-install-recommends --only-upgrade \
-        apt libapt-pkg7.0 \
+        apt libapt-pkg7.0 passwd \
     && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' apt)" ge 3.2.1ubuntu0.1 \
     && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libapt-pkg7.0)" ge 3.2.1ubuntu0.1 \
+    && if [ "$PR_FUNCTIONAL_APT_FALLBACK" = 1 ] && ! dpkg --compare-versions "$(dpkg-query -W -f='${Version}' passwd)" ge 1:4.17.4-2ubuntu3.2; then \
+         echo "Refreshing canonical Ubuntu indexes for the required passwd security update." >&2; \
+         cp /tmp/ubuntu-canonical.sources /etc/apt/sources.list.d/ubuntu.sources \
+         && rm -rf /var/lib/apt/lists/* \
+         && apt-get -o Acquire::Retries=3 --error-on=any update \
+         && apt-get -o Acquire::Retries=3 install -y --no-install-recommends --only-upgrade passwd; \
+       fi \
+    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' passwd)" ge 1:4.17.4-2ubuntu3.2 \
     && apt-get -o Acquire::Retries=3 install -y --no-install-recommends --only-upgrade \
         libc6 libc-bin libc-gconv-modules-extra \
     && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libc6)" ge 2.43-2ubuntu2.8 \
