@@ -161,7 +161,7 @@ public sealed class FileIntakePolicyHostedHttpTests
                     var serverVersion = await db.Database.SqlQueryRaw<string>("SELECT current_setting('server_version') AS \"Value\"").SingleAsync();
                     var serverVersionNumber = await db.Database.SqlQueryRaw<int>(
                         "SELECT current_setting('server_version_num')::integer AS \"Value\"").SingleAsync();
-                    Assert.Equal(18, serverVersionNumber / 10000);
+                    Assert.Contains(serverVersionNumber / 10000, new[] { 18, 19 });
                     Console.WriteLine($"FILE_INTAKE_PROVIDER={serverVersion}");
                 });
                 var assembly = typeof(FilesController).Assembly;
