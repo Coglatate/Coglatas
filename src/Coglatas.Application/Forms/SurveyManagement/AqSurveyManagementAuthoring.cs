@@ -517,6 +517,8 @@ public sealed partial class AqSurveyManagementService
             var managed = await HasAsync(actor, workspaceId.Value, Manage, token) &&
                 await forms.CanCreateForm(actor, form.WorkspaceId, form.GroupId, form.ProjectId, token) &&
                 await HasAsync(actor, workspaceId.Value, EditQuestions, token);
+            if (form is { WorkspaceId: not null, GroupId: null, ProjectId: null } && form.CreatedByUserId != actor)
+                return NotFound<AqVersionSummary>();
             if (!managed && !await HasOwnFormAuthoringAsync(actor, form, token))
                 return NotFound<AqVersionSummary>();
 
@@ -1098,7 +1100,8 @@ public sealed partial class AqSurveyManagementService
                 LifecycleRevision: canManage ? FormLifecycleRevision(form) : null)
             : ToFormSummary(form) with
             {
-                CanPublishFirstVersion = canManage && form.VersionNo == 1,
+                CanPublishFirstVersion = canManage && form.CreatedByUserId == actor && form.VersionNo == 1,
+                CanManageOwnPublication = canManage && form.CreatedByUserId == actor && form.VersionNo > 1,
                 ConfirmationMessage = form.WorkspaceConfirmationMessage,
                 ContentSettings = form.ReadWorkspaceContentSettings(),
                 CanReadHistory = canManage,

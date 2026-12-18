@@ -177,6 +177,8 @@ jobs:
           }
 
       - name: Gate digest-bound SBOM vulnerabilities
+        env:
+          REUSE_MAIN_ARTIFACTS: ${{ inputs.reuse_main_artifacts }}
         shell: bash
         run: |
           set -euo pipefail
@@ -215,6 +217,12 @@ jobs:
             --output "/repo/$final_out/trivy-vulnerabilities.json" \
             "$IMAGE_DIGEST"
 
+          policy=security/sbom-vulnerability-policy.json
+          if [[ "$REUSE_MAIN_ARTIFACTS" == true ]]; then
+            python3 scripts/ci/prepare_main_sbom_policy.py "$policy" "$IMAGE_DIGEST" \
+              > "$final_out/effective-policy.json"
+            policy="$final_out/effective-policy.json"
+          fi
           python3 scripts/ci/verify_sbom_vulnerability_gate.py \
             --sbom "$final_out/sbom.cyclonedx.json" \
             --sbom-metadata "$final_out/metadata.json" \
@@ -226,7 +234,7 @@ jobs:
             --trivy-report "$final_out/trivy-vulnerabilities.json" \
             --trivy-version-json "$final_out/trivy-version.json" \
             --trivy-version "$TRIVY_VERSION" \
-            --policy security/sbom-vulnerability-policy.json \
+            --policy "$policy" \
             --normalized-out "$final_out/vulnerabilities.normalized.json" \
             --summary-out "$final_out/vulnerability-gate-summary.json"
 
@@ -243,6 +251,7 @@ jobs:
             artifacts/sbom/image/trivy-version.json
             artifacts/sbom/image/trivy-vulnerabilities.json
             artifacts/sbom/image/vulnerabilities.normalized.json
+            artifacts/sbom/image/effective-policy.json
             artifacts/sbom/image/vulnerability-gate-summary.json
             artifacts/sbom/image/component-inventory-warnings.json
             artifacts/sbom/image/metadata.json
