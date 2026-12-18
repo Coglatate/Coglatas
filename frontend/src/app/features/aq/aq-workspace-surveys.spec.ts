@@ -1,6 +1,7 @@
 import { signal, type Signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
 import { EMPTY, of, Subject, throwError, type Observable } from 'rxjs';
 import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
@@ -8,6 +9,7 @@ import { I18nService } from '../../core/i18n/i18n.service';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
 import { WorkspaceSelectionFacade, type WorkspaceSelectionSnapshot } from '../../core/workspace/workspace-selection.facade';
 import { AQ_PRESENTATION_FEEDBACK_TEMPLATE, AqApi } from './aq-api';
+import { AqWorkspaceDraftEditor } from './aq-workspace-draft-editor';
 import { AqWorkspaceSurveys } from './aq-workspace-surveys';
 
 describe('AQ workspace survey forms', () => {
@@ -170,7 +172,7 @@ describe('AQ workspace survey forms', () => {
       if (path.endsWith('/workspace-publication')) return of({ versionNo: 0, receptionOpen: false });
       if (path.endsWith('/versions')) return of({ items: [{ id: 'version', versionNo: 1 }] });
       return of(published ? { ...form, versionNo: 2, canPublishFirstVersion: false,
-        canManageOwnPublication: onlyOwnAuthoring } : form);
+        canManageOwnPublication: true } : form);
     });
     const command = vi.fn().mockImplementation(() => {
       published = true;
@@ -196,7 +198,20 @@ describe('AQ workspace survey forms', () => {
     expect(root.querySelector('app-aq-workspace-publication')?.textContent).toContain('Public Survey');
     expect(button('Responses')).toBeDefined();
     expect(button('Analytics')).toBeDefined();
+    const editor: AqWorkspaceDraftEditor = fixture.debugElement.query(By.directive(AqWorkspaceDraftEditor)).componentInstance;
+    expect(editor.canPublishNextVersion()).toBe(true);
     if (onlyOwnAuthoring) expect(read.mock.calls.some(([path]) => path.endsWith('/history'))).toBe(false);
+  });
+
+  it('does not grant next-version publication from history access alone', () => {
+    const read = vi.fn((path: string) => {
+      if (path.endsWith('/question-draft')) return of({ revision: 1, questions: [] });
+      if (path.endsWith('/versions')) return of({ items: [{ id: 'version', versionNo: 1 }] });
+      return of({ id: 'survey', title: 'Feedback', versionNo: 2, canReadHistory: true, canManageOwnPublication: false });
+    });
+    const fixture = render(read, undefined, undefined, 'edit', 'survey');
+    const editor: AqWorkspaceDraftEditor = fixture.debugElement.query(By.directive(AqWorkspaceDraftEditor)).componentInstance;
+    expect(editor.canPublishNextVersion()).toBe(false);
   });
 
   it.each(['allow', 'changed revision', 'deny', 'replace actor'] as const)
