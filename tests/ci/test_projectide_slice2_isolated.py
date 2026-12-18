@@ -3,8 +3,12 @@
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
-from projectide_slice2_isolated import (ISOLATED_ARCHITECTURE_EXPECTED, ISOLATED_PROJECTIDE_EXPECTED, changes, counters, git, sha)
+from projectide_entry_isolated import owned_commits
+
+from projectide_slice2_isolated import (ISOLATED_ARCHITECTURE_EXPECTED, ISOLATED_PROJECTIDE_EXPECTED,
+                                       changes, composition_paths, counters, git, scratch_path, sha)
 
 
 class IsolatedEvidenceTests(unittest.TestCase):
@@ -67,9 +71,69 @@ class IsolatedEvidenceTests(unittest.TestCase):
                 changes(root, base, git(root, "rev-parse", "HEAD"), ("tests/",))
 
     def test_branch_names_and_shell_text_are_not_candidate_shas(self):
-        for invalid in ("main", "HEAD", "a" * 39, "A" * 40, "a" * 40 + ";echo secret", "a" * 40 + "\n"):
+        for invalid in (None, 42, "main", "HEAD", "a" * 39, "A" * 40, "a" * 40 + ";echo secret", "a" * 40 + "\n"):
             with self.subTest(value=invalid), self.assertRaises(ValueError):
                 sha(invalid)
+
+    def test_commit_inventory_refuses_malformed_ids_before_per_commit_queries(self):
+        base, head, valid = "a" * 40, "b" * 40, "c" * 40
+        for operation, module in ((changes, "projectide_slice2_isolated"),
+                                  (owned_commits, "projectide_entry_isolated")):
+            for invalid in ("HEAD", "d" * 39, "D" * 40, " " + "d" * 40,
+                            "d" * 40 + " extra"):
+                with self.subTest(operation=operation.__name__, invalid=invalid):
+                    with patch(module + ".git", side_effect=["", valid + "\n" + invalid]) as git_call:
+                        with self.assertRaisesRegex(ValueError, "exact lowercase commit SHA"):
+                            operation(Path.cwd(), base, head, ("tests/",))
+                        self.assertEqual(2, git_call.call_count)
+
+    def test_commit_inventory_rejects_unbound_range_endpoints_without_git(self):
+        for operation, module in ((changes, "projectide_slice2_isolated"),
+                                  (owned_commits, "projectide_entry_isolated")):
+            for base, head in (("HEAD", "b" * 40), ("a" * 40, "HEAD")):
+                with self.subTest(operation=operation.__name__, base=base, head=head):
+                    with patch(module + ".git") as git_call:
+                        with self.assertRaisesRegex(ValueError, "exact lowercase commit SHA"):
+                            operation(Path.cwd(), base, head, ("tests/",))
+                        git_call.assert_not_called()
+
+    def test_commit_inventory_retains_valid_exact_git_ids_and_ownership_checks(self):
+        base, head, valid = "a" * 40, "b" * 40, "c" * 40
+        for operation, module in ((changes, "projectide_slice2_isolated"),
+                                  (owned_commits, "projectide_entry_isolated")):
+            with self.subTest(operation=operation.__name__):
+                with patch(module + ".git", side_effect=["", valid, valid + " " + base,
+                                                          "tests/fixture.cs"]) as git_call:
+                    self.assertEqual([valid], operation(Path.cwd(), base, head, ("tests/",)))
+                    self.assertEqual(4, git_call.call_count)
+                with patch(module + ".git", side_effect=["", valid, valid + " " + base,
+                                                          "src/fixture.cs"]):
+                    with self.assertRaises(ValueError):
+                        operation(Path.cwd(), base, head, ("tests/",))
+
+    def test_hosted_outputs_must_belong_to_runner_scratch(self):
+        with tempfile.TemporaryDirectory() as directory:
+            outer = Path(directory).resolve()
+            scratch = outer / "runner"
+            scratch.mkdir()
+            checkout = scratch / "checkout"
+            checkout.mkdir()
+            with patch.dict("os.environ", {"GITHUB_ACTIONS": "true", "RUNNER_TEMP": str(scratch)}):
+                worktree, evidence = composition_paths(checkout, scratch / "worktree", scratch / "results")
+                self.assertEqual((scratch / "worktree", scratch / "results"), (worktree, evidence))
+                for outside in (outer / "different-root", scratch, checkout / "untracked"):
+                    with self.subTest(outside=outside), self.assertRaisesRegex(ValueError, "outside the checkout"):
+                        scratch_path(outside, checkout)
+                with self.assertRaisesRegex(ValueError, "must be separate"):
+                    composition_paths(checkout, worktree, worktree / "results")
+                evidence.mkdir()
+                with self.assertRaisesRegex(ValueError, "Fresh"):
+                    composition_paths(checkout, worktree, evidence)
+
+    def test_hosted_missing_runner_root_fails_closed(self):
+        with patch.dict("os.environ", {"GITHUB_ACTIONS": "true", "RUNNER_TEMP": ""}):
+            with self.assertRaisesRegex(ValueError, "absolute runner scratch root"):
+                scratch_path(Path("results"), Path.cwd())
 
 
 if __name__ == "__main__":
