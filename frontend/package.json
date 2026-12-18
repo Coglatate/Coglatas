@@ -57,7 +57,7 @@
     "@types/node": "26.6.12",
     "@vitest/coverage-istanbul": "5.1.2",
     "axe-core": "4.14.1",
-    "jsdom": "31.2.0",
+    "jsdom": "31.3.0",
     "prettier": "3.10.3",
     "storybook": "11.0.7",
     "typescript": "6.0.3",
@@ -90,8 +90,8 @@
     "webpack-dev-server": "6.4.1",
     "less": "4.9.1",
     "@storybook/builder-webpack5": {
-      "webpack-dev-middleware": "8.9.0",
-      "fork-ts-checker-webpack-plugin": "9.1.0"
+      "webpack-dev-middleware": "8.9.1",
+      "fork-ts-checker-webpack-plugin": "9.2.4"
     },
     "vite@<8.3.5": "^8.3.5",
     "@angular-devkit/core": "22.3.2"
