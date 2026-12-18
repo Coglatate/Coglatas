@@ -39,7 +39,7 @@
     "@ngrx/entity": "22.0.1",
     "@ngrx/store": "22.0.1",
     "@syncfusion/ej2-angular-gantt": "34.2.8",
-    "@syncfusion/ej2-angular-grids": "35.2.17",
+    "@syncfusion/ej2-angular-grids": "36.1.28",
     "@syncfusion/ej2-angular-inputs": "35.2.17",
     "@syncfusion/ej2-angular-popups": "36.1.28",
     "ag-grid-angular": "37.0.0",
