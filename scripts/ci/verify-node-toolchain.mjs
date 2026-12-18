@@ -7,6 +7,11 @@ const expectedPackageManager = 'npm@11.17.0';
 const failures = [];
 const observations = [];
 
+// CVE-2026-111497: enforce the actual runtime, not only its requested major.
+if (!isApprovedNodeRuntime(process.versions.node)) {
+  failures.push(`Node runtime ${process.versions.node} is below the approved security floor 26.12.1 or outside Node 26.`);
+}
+
 const digest = '@sha256:[a-f0-9]{64}';
 // Use the checked-in SDK policy rather than a second hardcoded version in CI.
 const sdkPolicy = JSON.parse(await readFile('global.json', 'utf8')).sdk;
@@ -121,4 +126,10 @@ async function verifyWorkflowNodeVersions(directory) {
       }
     }
   }
+}
+
+export function isApprovedNodeRuntime(version) {
+  if (!/^26\.[0-9]+\.[0-9]+$/u.test(version)) return false;
+  const [, minor, patch] = version.split('.').map(Number);
+  return minor > 12 || (minor === 12 && patch >= 1);
 }
