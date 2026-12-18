@@ -32,7 +32,7 @@ const angularJson = JSON.parse(await readFile(new URL('../angular.json', import.
 
 // Node's test runner owns completion and reports callback failures.
 
-void test('keeps Angular 22.3 chokidar 6 peer isolated from webpack watcher 5', () => {
+void test('keeps Angular 22.3 on chokidar 6 and webpack-dev-server on Watchpack', () => {
   assert.equal(packageJson.overrides['@angular-devkit/core'], '22.3.2');
   const rootDevKit = frontendPackageLock.packages['node_modules/@angular-devkit/core'];
   assert.equal(rootDevKit?.version, '22.3.2');
@@ -44,11 +44,16 @@ void test('keeps Angular 22.3 chokidar 6 peer isolated from webpack watcher 5', 
   assert.match(rootWatcher?.integrity ?? '', /^sha512-/u);
   assert.equal(frontendPackageLock.packages['node_modules/readdirp']?.version, '5.1.1');
 
-  const webpackServer = frontendPackageLock.packages['node_modules/webpack-dev-server'];
-  assert.equal(webpackServer?.dependencies?.chokidar, '^5.0.0');
-  const nestedWatcher = frontendPackageLock.packages['node_modules/webpack-dev-server/node_modules/chokidar'];
-  assert.equal(nestedWatcher?.version, '5.0.0');
-  assert.match(nestedWatcher?.integrity ?? '', /^sha512-/u);
+  for (const lockfile of [frontendPackageLock, coglatasPackageLock]) {
+    const webpackServer = lockfile.packages['node_modules/webpack-dev-server'];
+    assert.equal(webpackServer?.dependencies?.watchpack, '^2.8.0');
+    assert.equal(webpackServer?.dependencies?.chokidar, undefined);
+
+    const watchpack = lockfile.packages['node_modules/watchpack'];
+    assert.match(watchpack?.version ?? '', /^2\.8\.\d+$/u);
+    assert.match(watchpack?.integrity ?? '', /^sha512-/u);
+    assert.equal(lockfile.packages['node_modules/webpack-dev-server/node_modules/chokidar'], undefined);
+  }
 });
 
 void test('keeps the reviewed Angular 22 third-party versions pinned in manifests and lockfile', () => {
