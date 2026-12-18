@@ -178,12 +178,12 @@ security_zap_verify_toolchain() {
     sleep $((attempt * 5))
   done
 
-  version="$(docker run --rm --platform "$ZAP_PLATFORM" --entrypoint /zap/zap.sh "$ZAP_IMAGE" -cmd -silent -version 2>&1 | tr -d '\r')" ||
+  version="$(docker run --rm --label "coglatas.security.scanner-project=${project:?scanner project is required}" --platform "$ZAP_PLATFORM" --entrypoint /zap/zap.sh "$ZAP_IMAGE" -cmd -silent -version 2>&1 | tr -d '\r')" ||
     security_zap_fail "pinned image could not report its ZAP version" || return 1
   [[ "$version" == *"$ZAP_VERSION"* ]] ||
     security_zap_fail "pinned image did not report ZAP $ZAP_VERSION" || return 1
 
-  addon_list="$(docker run --rm --platform "$ZAP_PLATFORM" --entrypoint /zap/zap.sh "$ZAP_IMAGE" -cmd -silent -addonlist 2>&1 | tr -d '\r')" ||
+  addon_list="$(docker run --rm --label "coglatas.security.scanner-project=${project:?scanner project is required}" --platform "$ZAP_PLATFORM" --entrypoint /zap/zap.sh "$ZAP_IMAGE" -cmd -silent -addonlist 2>&1 | tr -d '\r')" ||
     security_zap_fail "pinned image could not enumerate its add-ons" || return 1
   for required in automation openapi pscan pscanrules ascanrules reports replacer alertFilters scripts graaljs; do
     grep -Eiq "(^|[^[:alnum:]_-])${required}([^[:alnum:]_-]|$)" <<<"$addon_list" ||
@@ -262,7 +262,7 @@ security_zap_run_role() {
 
   set +e
   timeout --signal=TERM --kill-after=30s "$role_timeout" \
-    docker run --rm \
+    docker run --rm --label "coglatas.security.scanner-project=${project:?scanner project is required}" \
       --name "$container_name" \
       --platform "$ZAP_PLATFORM" \
       --user "$(id -u):$(id -g)" \
