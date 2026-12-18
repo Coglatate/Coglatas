@@ -13,7 +13,7 @@ const angularJson = JSON.parse(await readFile(new URL('../angular.json', import.
     '@syncfusion/ej2-angular-gantt': '34.2.8',
     '@syncfusion/ej2-angular-grids': '35.2.17',
     '@syncfusion/ej2-angular-inputs': '35.2.17',
-    '@syncfusion/ej2-angular-popups': '35.2.17',
+    '@syncfusion/ej2-angular-popups': '36.1.28',
     'ag-grid-angular': '37.0.0',
     'ag-grid-community': '37.0.0',
     rxjs: '7.8.2',
@@ -195,11 +195,12 @@ void test('pins the qualified Angular 22 CDK and sibling CLI/DevKit package inte
   }
 });
 
-void test('denies the Popups nested Syncfusion 35.2.12 base install script', () => {
+void test('denies the Popups nested Syncfusion 36.1.28 base install script', () => {
   const node = frontendPackageLock.packages[
     'node_modules/@syncfusion/ej2-angular-popups/node_modules/@syncfusion/ej2-angular-base'
   ];
-  assert.equal(node?.version, '35.2.12');
+  assert.equal(node?.version, '36.1.28');
+  assert.equal(Object.hasOwn(packageJson.allowScripts, '@syncfusion/ej2-angular-base@36.1.28'), false);
   assert.equal(node?.hasInstallScript, true);
   assert.equal(packageJson.allowScripts['@syncfusion/ej2-angular-base'], false);
 });
