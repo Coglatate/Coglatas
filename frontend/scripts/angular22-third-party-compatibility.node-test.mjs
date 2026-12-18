@@ -7,7 +7,7 @@ const angularJson = JSON.parse(await readFile(new URL('../angular.json', import.
   coglatasPackageJson = JSON.parse(await readFile(new URL('../../coglatas-frontend/package.json', import.meta.url), 'utf8')),
   coglatasPackageLock = JSON.parse(await readFile(new URL('../../coglatas-frontend/package-lock.json', import.meta.url), 'utf8')),
   expectedDependencies = {
-    '@lucide/angular': '1.93.0',
+    '@lucide/angular': '1.94.0',
     // This major update is explicitly part of the coordinated .NET 11 migration PR.
     '@microsoft/signalr': '11.0.0',
     '@syncfusion/ej2-angular-gantt': '34.2.8',
@@ -119,7 +119,7 @@ test('keeps the coordinated Storybook 11.0.7 dependency graph pinned in both wor
   assert.match(reactDom?.integrity ?? '', /^sha512-/u);
 });
 
-test('keeps the approved Angular 22.3.3 runtime and compiler patches pinned in both workspaces', () => {
+test('keeps the approved Angular 22.3.4 runtime and compiler patches pinned in both workspaces', () => {
   const runtime = ['@angular/animations', '@angular/common', '@angular/compiler', '@angular/core',
     '@angular/forms', '@angular/platform-browser', '@angular/router'];
   for (const [workspace, manifest, lockfile] of [
@@ -128,10 +128,10 @@ test('keeps the approved Angular 22.3.3 runtime and compiler patches pinned in b
   ]) {
     for (const name of [...runtime, '@angular/platform-browser-dynamic', '@angular/compiler-cli']) {
       const section = Object.hasOwn(manifest.dependencies ?? {}, name) ? 'dependencies' : 'devDependencies';
-      assert.equal(manifest[section][name], '22.3.3', `${workspace}: ${name} manifest`);
-      assert.equal(lockfile.packages[''][section][name], '22.3.3', `${workspace}: ${name} lock root`);
+      assert.equal(manifest[section][name], '22.3.4', `${workspace}: ${name} manifest`);
+      assert.equal(lockfile.packages[''][section][name], '22.3.4', `${workspace}: ${name} lock root`);
       const installed = lockfile.packages[`node_modules/${name}`];
-      assert.equal(installed?.version, '22.3.3', `${workspace}: ${name} installed version`);
+      assert.equal(installed?.version, '22.3.4', `${workspace}: ${name} installed version`);
       assert.match(installed?.integrity ?? '', /^sha512-/u, `${workspace}: ${name} integrity`);
     }
     assert.equal(lockfile.packages['node_modules/vitest']?.version, '5.1.2', `${workspace}: Vitest`);
