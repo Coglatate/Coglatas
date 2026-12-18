@@ -7,7 +7,7 @@ const angularJson = JSON.parse(await readFile(new URL('../angular.json', import.
   coglatasPackageJson = JSON.parse(await readFile(new URL('../../coglatas-frontend/package.json', import.meta.url), 'utf8')),
   coglatasPackageLock = JSON.parse(await readFile(new URL('../../coglatas-frontend/package-lock.json', import.meta.url), 'utf8')),
   expectedDependencies = {
-    '@lucide/angular': '1.91.0',
+    '@lucide/angular': '1.93.0',
     // This major update is explicitly part of the coordinated .NET 11 migration PR.
     '@microsoft/signalr': '11.0.0',
     '@syncfusion/ej2-angular-gantt': '34.2.8',
@@ -22,10 +22,10 @@ const angularJson = JSON.parse(await readFile(new URL('../angular.json', import.
   },
   qualifiedJsdomRanges = Object.freeze({ '30.1.3': '^30.1.3', '31.0.0': '^31.0.0', '31.0.1': '^31.0.0', '31.2.0': '^31.0.0' }),
   expectedDevDependencies = {
-    '@angular-devkit/build-angular': '22.3.0',
-    '@storybook/angular': '11.0.4',
+    '@angular-devkit/build-angular': '22.3.2',
+    '@storybook/angular': '11.0.7',
     jsdom: '30.1.3',
-    storybook: '11.0.4',
+    storybook: '11.0.7',
     vitest: '5.1.2',
   },
   packageJson = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
@@ -33,9 +33,9 @@ const angularJson = JSON.parse(await readFile(new URL('../angular.json', import.
 // Node's test runner owns completion and reports callback failures.
 
 void test('keeps Angular 22.3 chokidar 6 peer isolated from webpack watcher 5', () => {
-  assert.equal(packageJson.overrides['@angular-devkit/core'], '22.3.0');
+  assert.equal(packageJson.overrides['@angular-devkit/core'], '22.3.2');
   const rootDevKit = frontendPackageLock.packages['node_modules/@angular-devkit/core'];
-  assert.equal(rootDevKit?.version, '22.3.0');
+  assert.equal(rootDevKit?.version, '22.3.2');
   assert.equal(rootDevKit?.peerDependencies?.chokidar, '^6.0.0');
   assert.match(rootDevKit?.integrity ?? '', /^sha512-/u);
 
@@ -75,8 +75,8 @@ void test('keeps the reviewed Angular 22 third-party versions pinned in manifest
 });
 
 
-test('keeps the coordinated Storybook 11.0.4 dependency graph pinned in both workspaces', () => {
-  const version = '11.0.4';
+test('keeps the coordinated Storybook 11.0.7 dependency graph pinned in both workspaces', () => {
+  const version = '11.0.7';
   const core = ['storybook', '@storybook/angular'];
   const addons = ['@storybook/addon-a11y', '@storybook/addon-docs', '@storybook/addon-onboarding'];
   for (const [workspace, manifest, lockfile, direct] of [
@@ -171,16 +171,16 @@ void test('denies unreviewed nested Syncfusion 35.2.12 installers with a package
 });
 
 void test('pins the qualified Angular 22 CDK and sibling CLI/DevKit package integrity', () => {
-  assert.equal(packageJson.dependencies['@angular/cdk'], '22.3.3');
-  assert.equal(frontendPackageLock.packages[''].dependencies['@angular/cdk'], '22.3.3');
-  assert.equal(frontendPackageLock.packages['node_modules/@angular/cdk'].version, '22.3.3');
+  assert.equal(packageJson.dependencies['@angular/cdk'], '22.3.4');
+  assert.equal(frontendPackageLock.packages[''].dependencies['@angular/cdk'], '22.3.4');
+  assert.equal(frontendPackageLock.packages['node_modules/@angular/cdk'].version, '22.3.4');
   assert.match(frontendPackageLock.packages['node_modules/@angular/cdk'].integrity ?? '', /^sha512-/u);
   for (const [name, version] of Object.entries({
-    '@angular-devkit/architect': '0.2203.0',
-    '@angular-devkit/build-angular': '22.3.0',
-    '@angular-devkit/core': '22.3.0',
-    '@angular/build': '22.3.0',
-    '@angular/cli': '22.3.0',
+    '@angular-devkit/architect': '0.2203.2',
+    '@angular-devkit/build-angular': '22.3.2',
+    '@angular-devkit/core': '22.3.2',
+    '@angular/build': '22.3.2',
+    '@angular/cli': '22.3.2',
   })) {
     assert.equal(coglatasPackageJson.devDependencies[name], version);
     assert.equal(coglatasPackageLock.packages[''].devDependencies[name], version);
@@ -256,10 +256,16 @@ test('retains the reviewed Storybook type-checker graph without introducing mini
     ['coglatas-frontend', coglatasPackageJson, coglatasPackageLock],
   ]) {
     assert.equal(manifest.overrides['@storybook/builder-webpack5']['fork-ts-checker-webpack-plugin'], '9.1.0', workspace);
-    const checker = lockfile.packages['node_modules/fork-ts-checker-webpack-plugin'];
+    const builder = 'node_modules/@storybook/builder-webpack5';
+    const checkerName = 'fork-ts-checker-webpack-plugin';
+    const checkerPath = Object.hasOwn(lockfile.packages, `${builder}/node_modules/${checkerName}`)
+      ? `${builder}/node_modules/${checkerName}`
+      : `node_modules/${checkerName}`;
+    const checker = lockfile.packages[checkerPath];
     assert.equal(checker?.version, '9.1.0', workspace);
     assert.match(checker?.integrity ?? '', /^sha512-/u, workspace);
-    const minimatch = lockfile.packages['node_modules/fork-ts-checker-webpack-plugin/node_modules/minimatch']
+    const minimatch = lockfile.packages[`${checkerPath}/node_modules/minimatch`]
+      ?? (checkerPath.startsWith(`${builder}/`) ? lockfile.packages[`${builder}/node_modules/minimatch`] : undefined)
       ?? lockfile.packages['node_modules/minimatch'];
     assert.equal(minimatch?.version, '3.1.5', workspace);
     assert.match(minimatch?.integrity ?? '', /^sha512-/u, workspace);

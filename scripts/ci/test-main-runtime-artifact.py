@@ -186,7 +186,7 @@ esac
 
 class RuntimeArtifactTests(unittest.TestCase):
     def restore(self, *, source=SHA, dotnet=SHA, image=None, identity=IMAGE_ID,
-                actual=IMAGE_ID, event="push", missing=None):
+                actual=IMAGE_ID, event="push", missing=None, image_only=False, ref="refs/heads/main"):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             artifact, workspace, commands = (root / name for name in ("artifact", "workspace", "bin"))
@@ -196,11 +196,14 @@ class RuntimeArtifactTests(unittest.TestCase):
             family = "coglatas-pr-functional" if event in ("pull_request", "merge_group") else "coglatas-main-runtime"
             (artifact / "runtime-image-name").write_text((image or family + ":" + SHA) + "\n")
             (artifact / "runtime-image-id").write_text(identity + "\n")
-            with tarfile.open(artifact / "dotnet-release-build.tar", "w") as archive:
-                content = (dotnet + "\n").encode()
-                entry = tarfile.TarInfo("artifacts/ci/dotnet-build-sha")
-                entry.size = len(content)
-                archive.addfile(entry, io.BytesIO(content))
+            if image_only:
+                (artifact / "dotnet-build-sha").write_text(dotnet + "\n")
+            else:
+                with tarfile.open(artifact / "dotnet-release-build.tar", "w") as archive:
+                    content = (dotnet + "\n").encode()
+                    entry = tarfile.TarInfo("artifacts/ci/dotnet-build-sha")
+                    entry.size = len(content)
+                    archive.addfile(entry, io.BytesIO(content))
             with gzip.open(artifact / "runtime-image.tar.gz", "wb") as archive:
                 archive.write(b"unit fixture for docker load")
             docker = commands / "docker"
@@ -212,9 +215,9 @@ class RuntimeArtifactTests(unittest.TestCase):
                 (artifact / missing).unlink()
             exported = root / "exported-env"
             result = subprocess.run(["bash", (ROOT / "scripts/ci/restore-main-build-artifacts.sh").as_posix(),
-                                     "artifact", SHA, "workspace"], cwd=root,
+                                     "artifact", SHA, "workspace"] + (["--image-only"] if image_only else []), cwd=root,
                                     env=os.environ | {"PATH": str(commands) + os.pathsep + os.environ["PATH"],
-                                                      "GITHUB_EVENT_NAME": event,
+                                                      "GITHUB_EVENT_NAME": event, "GITHUB_REF": ref,
                                                       "GITHUB_ENV": str(exported), "TEST_IMAGE_ID": actual},
                                     capture_output=True, text=True)
             return result, exported.read_text() if exported.exists() else ""
@@ -251,6 +254,22 @@ class RuntimeArtifactTests(unittest.TestCase):
                 self.assertNotEqual(0, result.returncode)
                 self.assertEqual("", exported)
 
+    def test_image_only_restores_runtime_without_claiming_dotnet_build(self):
+        result, exported = self.restore(image_only=True)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn("COGLATAS_REUSE_PREBUILT_APP_IMAGE=1", exported)
+        self.assertNotIn("COGLATAS_REUSE_PREBUILT_DOTNET_", exported)
+
+    def test_image_only_rejects_invalid_provenance_and_non_main_events(self):
+        for change in ({"source": "c" * 40}, {"dotnet": "c" * 40},
+                       {"missing": "dotnet-build-sha"}, {"missing": "runtime-image.tar.gz"},
+                       {"actual": "sha256:" + "c" * 64}, {"event": "pull_request"},
+                       {"event": "merge_group"}, {"ref": "refs/heads/feature"}):
+            with self.subTest(change=change):
+                result, exported = self.restore(image_only=True, **change)
+                self.assertNotEqual(0, result.returncode)
+                self.assertEqual("", exported)
+
     def test_main_calls_exact_same_run_structural_collector_and_aggregates_its_result(self):
         workflow = (ROOT / ".github/workflows/main-build-artifacts.yml").read_text()
         call = workflow.split("  performance-db:\n", 1)[1].split("\n  licensed-real-backend:", 1)[0]
@@ -261,7 +280,7 @@ class RuntimeArtifactTests(unittest.TestCase):
                          "producer_result: ${{ needs.main-build-artifacts.result }}"):
             self.assertIn(required, call)
         build = workflow.split("  build-test:\n", 1)[1].split("\n  frontend-test:", 1)[0]
-        self.assertIn("needs: [main-dotnet-build, main-build-artifacts, main-validation, performance-db]", build)
+        self.assertIn("needs: [main-dotnet-build, main-backend-validation, performance-db, queue-qualification]", build)
         self.assertIn("if: always()", build)
         self.assertNotIn("--duration", call)
         for producer in (workflow, (ROOT / "scripts/ci/package-pr-functional-runtime.sh").read_text()):
@@ -1276,6 +1295,23 @@ exit 1
         self.assertEqual(self.engine, exported["COGLATAS_REUSE_PREBUILT_APP_ENGINE_ID"])
         self.assertTrue(Path(exported["COGLATAS_REUSE_PREBUILT_APP_IMAGE_BINDING"]).is_file())
         self.assertEqual(self.producer, (self.artifact / "runtime-image-id").read_text().strip())
+
+    def test_image_only_preserves_canonical_oci_identity_translation(self):
+        self.image = "coglatas-main-runtime:" + SHA
+        self.build_archive()
+        for name, content in {"source-sha": SHA, "runtime-image-name": self.image,
+                              "runtime-image-id": self.producer, "dotnet-build-sha": SHA}.items():
+            (self.artifact / name).write_text(content + "\n")
+        exported = self.root / "image-only-env"
+        result = subprocess.run(["bash", str(ROOT / "scripts/ci/restore-main-build-artifacts.sh"),
+                                 str(self.artifact), SHA, str(self.workspace), "--image-only"],
+                                capture_output=True, text=True, env=self.environment() | {
+                                    "GITHUB_EVENT_NAME": "push", "GITHUB_REF": "refs/heads/main",
+                                    "GITHUB_ENV": str(exported)})
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertTrue(self.proof.is_file())
+        self.assertIn("COGLATAS_REUSE_PREBUILT_APP_ENGINE_ID=" + self.engine, exported.read_text())
+        self.assertNotIn("COGLATAS_REUSE_PREBUILT_DOTNET_", exported.read_text())
 
     def test_canonical_restore_rejects_wrong_stamps_before_export(self):
         for change in ({"source-sha": "c" * 40}, {"dotnet-sha": "c" * 40}, {"runtime-image-name": "coglatas-main-runtime:" + SHA}):

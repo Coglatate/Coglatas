@@ -268,7 +268,7 @@ const copy = {
           [description]="form.description ?? null" [formVersionNo]="form.versionNo" [settings]="formSettings"
           [metadataPending]="metadataDirty() || metadataSaving()"
           [canPublishFirstVersion]="form.canPublishFirstVersion === true && !busy() && !metadataDirty() && !metadataSaving()"
-          [canPublishNextVersion]="form.canReadHistory === true && !busy() && !metadataDirty() && !metadataSaving()"
+          [canPublishNextVersion]="form.canManageOwnPublication === true && !busy() && !metadataDirty() && !metadataSaving()"
           [publication]="mayOpenPublication(form) ? formPublication : undefined"
           [responses]="mayOpenPublication(form) ? formResponses : undefined"
           [analytics]="mayOpenPublication(form) ? formAnalytics : undefined"
