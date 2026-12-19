@@ -3,6 +3,8 @@ name: npm Security Audit
 on:
   pull_request:
     paths:
+      - "**/.npmrc"
+      - "tests/ci/test_npm_audit_policy.py"
       - "**/package.json"
       - "**/package-lock.json"
       - "scripts/ci/verify-npm-lockfile.mjs"
@@ -14,6 +16,8 @@ on:
   push:
     branches: ["main"]
     paths:
+      - "**/.npmrc"
+      - "tests/ci/test_npm_audit_policy.py"
       - "**/package.json"
       - "**/package-lock.json"
       - "scripts/ci/verify-npm-lockfile.mjs"
@@ -37,11 +41,69 @@ jobs:
     timeout-minutes: 30
 
     steps:
-      - name: Checkout
+      - name: Checkout candidate Git objects
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          clean: true
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          path: candidate
+          fetch-depth: 0
           persist-credentials: false
+
+      - name: Stage immutable policy and manifest-only candidate inputs
+        shell: bash
+        env:
+          POLICY_SHA: ${{ github.event.pull_request.base.sha || github.sha }}
+          INPUT_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$POLICY_SHA" =~ ^[a-f0-9]{40}$ && "$INPUT_SHA" =~ ^[a-f0-9]{40}$ ]]
+          [[ "$(git -C candidate rev-parse HEAD)" == "$INPUT_SHA" ]]
+          trusted_dir="$(mktemp -d "$RUNNER_TEMP/npm-policy.XXXXXXXX")"
+          for file in verify-npm-lockfile.mjs check-npm-audit-baseline.mjs \
+                      check-npm-audit-baseline.node-test.mjs npm-audit-baseline.json npm-ci-retry.sh; do
+            git -C candidate show "$POLICY_SHA:scripts/ci/$file" > "$trusted_dir/$file"
+          done
+          echo "TRUSTED_POLICY_DIR=$trusted_dir" >> "$GITHUB_ENV"
+          mkdir npm-inputs
+          python3 -I - <<'PYTHON'
+          import json, os, pathlib, re, subprocess
+          def git(*args):
+              return subprocess.check_output(["git", "-C", "candidate", *args])
+          def inventory(sha):
+              records = git("ls-tree", "-rz", sha).split(b"\0")
+              files = {}
+              for item in filter(None, records):
+                  meta, raw = item.split(b"\t", 1)
+                  path = pathlib.PurePosixPath(raw.decode())
+                  if path.name not in {"package.json", "package-lock.json", ".npmrc"}:
+                      continue
+                  if meta.split()[0] != b"100644" or not re.fullmatch(r"[a-zA-Z0-9_./-]+", str(path)):
+                      raise ValueError("Expected a regular manifest in a supported scope")
+                  files[path] = meta.split()[2].decode()
+              return files
+          policy = inventory(os.environ["POLICY_SHA"])
+          inputs = inventory(os.environ["INPUT_SHA"])
+          if any(path.name == "package-lock.json" and path not in inputs for path in policy):
+              raise ValueError("A reviewed lockfile is missing")
+          for path, blob in inputs.items():
+              if path.name == ".npmrc":
+                  continue
+              data = git("cat-file", "blob", blob)
+              if path.name == "package.json":
+                  before = json.loads(git("cat-file", "blob", policy[path])) if path in policy else {}
+                  allowed = before.get("allowScripts", {})
+                  for name, enabled in json.loads(data).get("allowScripts", {}).items():
+                      if enabled is True and allowed.get(name) is not True:
+                          raise ValueError("New install script approval requires independent policy review")
+              target = pathlib.Path("npm-inputs") / path
+              target.parent.mkdir(parents=True, exist_ok=True)
+              target.write_bytes(data)
+          for path, blob in policy.items():
+              if path.name == ".npmrc":
+                  target = pathlib.Path("npm-inputs") / path
+                  target.parent.mkdir(parents=True, exist_ok=True)
+                  target.write_bytes(git("cat-file", "blob", blob))
+          PYTHON
 
       - name: Setup Node.js
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
@@ -58,6 +120,7 @@ jobs:
           npm --version
 
       - name: Verify npm supply-chain policy
+        working-directory: npm-inputs
         shell: bash
         run: |
           set -euo pipefail
@@ -74,17 +137,19 @@ jobs:
 
           for lockfile in "${lockfiles[@]}"; do
             package_dir="$(dirname "$lockfile")"
-            node scripts/ci/verify-npm-lockfile.mjs "$package_dir"
+            node "$TRUSTED_POLICY_DIR/verify-npm-lockfile.mjs" "$package_dir"
           done
 
       - name: Verify every npm lockfile is installable without lifecycle scripts
+        working-directory: npm-inputs
         shell: bash
         run: |
           set -euo pipefail
           mapfile -d '' lockfiles < <(
-            git ls-files -z -- '**/package-lock.json' 'package-lock.json'
+            find . -name package-lock.json -print0 | sort -z
           )
           test "${#lockfiles[@]}" -gt 0
+          find . \( -name package.json -o -name package-lock.json \) -print0 | sort -z | xargs -0 sha256sum > "$RUNNER_TEMP/npm-before"
           for lockfile in "${lockfiles[@]}"; do
             package_dir="$(dirname "$lockfile")"
             echo "::group::npm lockfile consistency: $package_dir"
@@ -92,12 +157,14 @@ jobs:
               --no-audit --no-fund --engine-strict
             echo "::endgroup::"
           done
-          git diff --exit-code -- '**/package.json' '**/package-lock.json' package.json package-lock.json
+          find . \( -name package.json -o -name package-lock.json \) -print0 | sort -z | xargs -0 sha256sum > "$RUNNER_TEMP/npm-after"
+          cmp "$RUNNER_TEMP/npm-before" "$RUNNER_TEMP/npm-after"
 
       - name: Verify npm audit evidence rejection controls
-        run: node --test scripts/ci/check-npm-audit-baseline.node-test.mjs
+        run: node --test "$TRUSTED_POLICY_DIR/check-npm-audit-baseline.node-test.mjs"
 
       - name: Audit npm dependency trees
+        working-directory: npm-inputs
         id: audit
         shell: bash
         env:
@@ -173,9 +240,9 @@ jobs:
         env:
           EVIDENCE_DIR: ${{ steps.audit.outputs.evidence_dir }}
         run: |
-          node scripts/ci/check-npm-audit-baseline.mjs \
+          node "$TRUSTED_POLICY_DIR/check-npm-audit-baseline.mjs" \
             "$EVIDENCE_DIR/reports" \
-            scripts/ci/npm-audit-baseline.json \
+            "$TRUSTED_POLICY_DIR/npm-audit-baseline.json" \
             "$EVIDENCE_DIR/scopes"
 
       - name: Report accepted npm audit debt
@@ -187,17 +254,78 @@ jobs:
 
   install-policy:
     name: npm install policy
+    strategy:
+      fail-fast: false
+      matrix:
+        scope: [root, frontend, legacy, inspection]
     needs: audit
     runs-on: ubuntu-24.04
     timeout-minutes: 30
 
     steps:
-      - name: Checkout
+      - name: Checkout candidate Git objects
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          clean: true
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          path: candidate
           fetch-depth: 0
           persist-credentials: false
+
+      - name: Stage immutable policy and manifest-only candidate inputs
+        shell: bash
+        env:
+          POLICY_SHA: ${{ github.event.pull_request.base.sha || github.sha }}
+          INPUT_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$POLICY_SHA" =~ ^[a-f0-9]{40}$ && "$INPUT_SHA" =~ ^[a-f0-9]{40}$ ]]
+          [[ "$(git -C candidate rev-parse HEAD)" == "$INPUT_SHA" ]]
+          trusted_dir="$(mktemp -d "$RUNNER_TEMP/npm-policy.XXXXXXXX")"
+          for file in verify-npm-lockfile.mjs check-npm-audit-baseline.mjs \
+                      check-npm-audit-baseline.node-test.mjs npm-audit-baseline.json npm-ci-retry.sh; do
+            git -C candidate show "$POLICY_SHA:scripts/ci/$file" > "$trusted_dir/$file"
+          done
+          echo "TRUSTED_POLICY_DIR=$trusted_dir" >> "$GITHUB_ENV"
+          mkdir npm-inputs
+          python3 -I - <<'PYTHON'
+          import json, os, pathlib, re, subprocess
+          def git(*args):
+              return subprocess.check_output(["git", "-C", "candidate", *args])
+          def inventory(sha):
+              records = git("ls-tree", "-rz", sha).split(b"\0")
+              files = {}
+              for item in filter(None, records):
+                  meta, raw = item.split(b"\t", 1)
+                  path = pathlib.PurePosixPath(raw.decode())
+                  if path.name not in {"package.json", "package-lock.json", ".npmrc"}:
+                      continue
+                  if meta.split()[0] != b"100644" or not re.fullmatch(r"[a-zA-Z0-9_./-]+", str(path)):
+                      raise ValueError("Expected a regular manifest in a supported scope")
+                  files[path] = meta.split()[2].decode()
+              return files
+          policy = inventory(os.environ["POLICY_SHA"])
+          inputs = inventory(os.environ["INPUT_SHA"])
+          if any(path.name == "package-lock.json" and path not in inputs for path in policy):
+              raise ValueError("A reviewed lockfile is missing")
+          for path, blob in inputs.items():
+              if path.name == ".npmrc":
+                  continue
+              data = git("cat-file", "blob", blob)
+              if path.name == "package.json":
+                  before = json.loads(git("cat-file", "blob", policy[path])) if path in policy else {}
+                  allowed = before.get("allowScripts", {})
+                  for name, enabled in json.loads(data).get("allowScripts", {}).items():
+                      if enabled is True and allowed.get(name) is not True:
+                          raise ValueError("New install script approval requires independent policy review")
+              target = pathlib.Path("npm-inputs") / path
+              target.parent.mkdir(parents=True, exist_ok=True)
+              target.write_bytes(data)
+          for path, blob in policy.items():
+              if path.name == ".npmrc":
+                  target = pathlib.Path("npm-inputs") / path
+                  target.parent.mkdir(parents=True, exist_ok=True)
+                  target.write_bytes(git("cat-file", "blob", blob))
+          PYTHON
 
       - name: Setup Node.js
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
@@ -211,6 +339,7 @@ jobs:
         run: npm install --global npm@11.17.0 --ignore-scripts --no-audit --no-fund
 
       - name: Classify changed npm install scopes
+        working-directory: candidate
         id: scope
         shell: bash
         env:
@@ -242,7 +371,7 @@ jobs:
             while IFS= read -r path; do
               [[ -n "$path" ]] || continue
               case "$path" in
-                .github/workflows/npm-security-audit.yml|scripts/ci/verify-npm-lockfile.mjs|scripts/ci/npm-ci-retry.sh)
+                .github/workflows/npm-security-audit.yml|scripts/ci/*npm*|.npmrc|*/.npmrc)
                   route_all
                   ;;
                 package.json|package-lock.json)
@@ -277,17 +406,37 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Enforce root install policy
-        if: steps.scope.outputs.root == 'true'
-        run: bash scripts/ci/npm-ci-retry.sh .
+        working-directory: npm-inputs
+        if: matrix.scope == 'root' && steps.scope.outputs.root == 'true'
+        run: bash "$TRUSTED_POLICY_DIR/npm-ci-retry.sh" .
 
       - name: Enforce frontend install policy
-        if: steps.scope.outputs.frontend == 'true'
-        run: bash scripts/ci/npm-ci-retry.sh frontend
+        working-directory: npm-inputs
+        if: matrix.scope == 'frontend' && steps.scope.outputs.frontend == 'true'
+        run: bash "$TRUSTED_POLICY_DIR/npm-ci-retry.sh" frontend
 
       - name: Enforce legacy frontend install policy
-        if: steps.scope.outputs.legacy == 'true'
-        run: bash scripts/ci/npm-ci-retry.sh coglatas-frontend
+        working-directory: npm-inputs
+        if: matrix.scope == 'legacy' && steps.scope.outputs.legacy == 'true'
+        run: bash "$TRUSTED_POLICY_DIR/npm-ci-retry.sh" coglatas-frontend
 
       - name: Enforce frontend inspection install policy
-        if: steps.scope.outputs.inspection == 'true'
-        run: bash scripts/ci/npm-ci-retry.sh tools/frontend-inspections
+        working-directory: npm-inputs
+        if: matrix.scope == 'inspection' && steps.scope.outputs.inspection == 'true'
+        run: bash "$TRUSTED_POLICY_DIR/npm-ci-retry.sh" tools/frontend-inspections
+
+  candidate-tests:
+    name: Candidate npm policy tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: "26"
+          package-manager-cache: false
+      - run: node --test scripts/ci/check-npm-audit-baseline.node-test.mjs
+      - run: python3 -B tests/ci/test_npm_audit_policy.py
