@@ -40,6 +40,9 @@ public interface ISessionRepository
 
     Task<bool> RevokeAsync(Guid sessionId, DateTimeOffset revokedAt, CancellationToken cancellationToken = default);
 
+    /// <summary>Stages recipient-only events in the credential transaction, independent of the selected tenant.</summary>
+    Task StagePasswordChangeInvalidationsAsync(Guid userId, IClock clock, CancellationToken cancellationToken = default);
+
     Task<int> RevokeUserSessionsAsync(Guid userId, DateTimeOffset revokedAt, Guid? exceptSessionId = null, CancellationToken cancellationToken = default);
 }
 
