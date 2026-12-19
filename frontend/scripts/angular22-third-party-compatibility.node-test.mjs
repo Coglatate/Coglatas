@@ -12,7 +12,7 @@ const angularJson = JSON.parse(await readFile(new URL('../angular.json', import.
     '@microsoft/signalr': '11.0.0',
     '@syncfusion/ej2-angular-gantt': '34.2.8',
     '@syncfusion/ej2-angular-grids': '36.1.28',
-    '@syncfusion/ej2-angular-inputs': '35.2.17',
+    '@syncfusion/ej2-angular-inputs': '36.1.28',
     '@syncfusion/ej2-angular-popups': '36.1.28',
     'ag-grid-angular': '37.0.0',
     'ag-grid-community': '37.0.0',
@@ -157,6 +157,7 @@ void test('denies unreviewed nested Syncfusion installers with a package-wide fa
   assert.equal(Object.hasOwn(packageJson.allowScripts, '@syncfusion/ej2-angular-base@36.1.28'), false);
   for (const dependent of ['@syncfusion/ej2-angular-grids', '@syncfusion/ej2-angular-inputs']) {
     const nested = frontendPackageLock.packages[`node_modules/${dependent}/node_modules/@syncfusion/ej2-angular-base`];
+    const expectedBaseVersion = dependent === '@syncfusion/ej2-angular-inputs' ? '36.1.28' : '35.2.12';
     const expectedBaseVersion = dependent === '@syncfusion/ej2-angular-grids' ? '36.1.28' : '35.2.12';
     assert.equal(nested?.version, expectedBaseVersion, `${dependent} must pin the newly proposed base version`);
     assert.equal(nested?.hasInstallScript, true, `${dependent} base script must remain observable`);
