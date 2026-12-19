@@ -66,6 +66,35 @@ Keep the default tenant slug stable.
 AQ_ENABLE_PUBLIC_SURVEYS defaults to false and maps to the runtime setting
 AQ__EnablePublicSurveys. Only set it true after separate owner approval and
 the public-route checks in docs/verification/aq-restricted-pilot-admission.md.
+
+### Recover a published survey returning HTTP 404
+
+A successful page load is not evidence of public API admission. Check the
+nonsecret setting on the actual application container using the existing
+deployment project and release files:
+
+```sh
+sudo docker ps --filter label=com.docker.compose.project=coglatas-aq \
+  --filter label=com.docker.compose.service=app --format '{{.ID}}'
+# For the uniquely identified running application container:
+sudo docker exec <container-id> printenv AQ__EnablePublicSurveys
+```
+
+If the service was approved for public survey intake but the flag is missing
+or false, the authorized operator should correct only
+`AQ_ENABLE_PUBLIC_SURVEYS=true` in the root-only host deploy.env, retain the
+existing database, tenant slug and keys, and dispatch the normal protected
+Azure CD against an admitted exact Main candidate. Do not regenerate survey
+codes or recreate volumes. If the flag is already true, investigate the
+current publication/code binding, active tenant and workspace, and live
+runtime identity instead of changing the switch. Use a separately approved
+synthetic entry for read-and-submit smoke tests; never submit test data to a
+live participant survey. New deployments verify the container setting matches
+the rendered configuration and retain only the boolean in
+`public-surveys-setting` alongside the root-only release evidence. This does
+not itself prove public response availability or authorize activation.
+
+
 `AQ_ENABLE_WORKSPACE_SURVEY_EXPORTS` defaults to `false`. An admitted test
 deployment can set it to `true` to use the Workspace Survey CSV routes with
 the production application runtime. The setting uses a dedicated subdirectory
