@@ -190,6 +190,35 @@ describe('AuthSessionFacade logout', () => {
     expect(snapshots.at(-1)?.capabilities).not.toContain('invite:create');
   });
 
+  it('keeps a request guard through identical read-only session refreshes but rejects changed authority', () => {
+    const user = { userId: 'user-1', displayName: 'Member', email: 'member@example.test',
+      systemRole: 'User', status: 'Active', capabilities: ['workspace:view'],
+      currentWorkspace: null, workspaces: [] };
+    const tenant = { tenantId: 'tenant-1', tenantSlug: 'default', isAvailable: true,
+      isPlatformScope: false, displayName: 'Default', status: 'Active', currentUserRole: 'Admin',
+      appMode: 'OnPremSingleTenant', allowTenantSwitching: false };
+    authSession.bootstrap().subscribe();
+    httpMock.expectOne('/api/auth/me').flush(user);
+    httpMock.expectOne('/api/tenants/current').flush(tenant);
+
+    const original = authSession.session();
+    const current = authSession.captureCurrentRequestGuard();
+    authSession.refreshSessionContext().subscribe();
+    httpMock.expectOne('/api/auth/status').flush({ isAuthenticated: true, user: { ...user } });
+    authSession.refreshCurrentTenant().subscribe();
+    httpMock.expectOne('/api/tenants/current').flush({ ...tenant });
+    expect(authSession.session()).toBe(original);
+    expect(current()).toBe(true);
+
+    authSession.refreshCurrentTenant().subscribe();
+    httpMock.expectOne('/api/tenants/current').flush({ ...tenant, currentUserRole: 'Member' });
+    expect(current()).toBe(false);
+    const next = authSession.captureCurrentRequestGuard();
+    authSession.refreshCurrentUser().subscribe();
+    httpMock.expectOne('/api/auth/me').flush({ ...user, userId: 'replacement-user' });
+    expect(next()).toBe(false);
+  });
+
   it('does not choose the first auth Workspace when multiple authorized Workspaces require selection', () => {
     authSession.bootstrap().subscribe();
 
