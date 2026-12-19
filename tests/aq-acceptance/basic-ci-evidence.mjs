@@ -93,6 +93,11 @@ export function verifyPlaywrightReport(suite, report) {
 // Only checked-in case/project identities, fixed status values and bounded
 // source coordinates, checked-in checkpoints and a bounded HTTP status may leave the private report.
 const failureStatuses = Object.freeze(['failed', 'timedOut', 'interrupted', 'skipped', 'missing', 'invalid-result']);
+const workspaceSaveStages = Object.freeze([
+  'workspace-first-save', 'workspace-second-save', 'workspace-reorder-save',
+]);
+const workspaceRecoveryCheckpoints = Object.freeze(workspaceSaveStages.flatMap(stage =>
+  [stage + '-reset-await-editor', stage + '-reset-readback']));
 const suiteCheckpoints = Object.freeze({
   'workspace-survey': [
     'authenticate', 'create-workspace', 'grant-operator', 'open-forms', 'create-survey',
@@ -114,6 +119,7 @@ const suiteCheckpoints = Object.freeze({
 });
 
 const crossTenantCheckpoints = Object.freeze([
+  ...workspaceRecoveryCheckpoints,
   'authenticate', 'workspace-draft', 'workspace-first-save', 'workspace-second-save', 'workspace-reorder-save',
   'workspace-editor-reset', 'workspace-reopen', 'workspace-sections', 'workspace-publish',
   'event-draft', 'event-draft-route-ready', 'event-draft-reception-configure', 'event-draft-reception-confirm',
@@ -170,6 +176,26 @@ function isKnownCheckpoint(suite, title, checkpoint) {
 function isWorkspaceDraftHttpStatus(suite, checkpoint, status) {
   return suite === 'cross-tenant' && checkpoint === 'workspace-draft' &&
     Number.isInteger(status) && status >= 200 && status <= 599 && status !== 201;
+}
+
+function recoveryStage(suite, checkpoint) {
+  if (suite !== 'cross-tenant' || !workspaceRecoveryCheckpoints.includes(checkpoint)) return undefined;
+  return workspaceSaveStages.find(stage => checkpoint.startsWith(stage + '-reset-'));
+}
+
+function recoveryHttpStatus(annotations, suite, checkpoint, route) {
+  const stage = recoveryStage(suite, checkpoint);
+  if (!stage || !Array.isArray(annotations)) return undefined;
+  const observed = annotations.findLast(annotation =>
+    annotation?.type === 'aq-workspace-recovery-' + route + '-http-status' &&
+    typeof annotation.description === 'string' && annotation.description.startsWith(stage + ':'))?.description;
+  const status = typeof observed === 'string' ? observed.slice(stage.length + 1) : '';
+  return /^[2-5]\d{2}$/.test(status) ? Number(status) : undefined;
+}
+
+function isRecoveryHttpStatus(suite, checkpoint, status) {
+  return recoveryStage(suite, checkpoint) !== undefined &&
+    Number.isInteger(status) && status >= 200 && status <= 599;
 }
 
 const failureFiles = Object.freeze({
@@ -233,7 +259,11 @@ export function browserFailureSummary(suite, report) {
       annotation?.type === 'aq-workspace-draft-http-status')?.description : undefined;
     const httpStatus = typeof observedStatus === 'string' && /^[2-5]\d{2}$/.test(observedStatus)
       ? Number(observedStatus) : null;
+    const catalogueHttpStatus = recoveryHttpStatus(annotations, suite, checkpoint, 'catalogue');
+    const draftHttpStatus = recoveryHttpStatus(annotations, suite, checkpoint, 'draft');
     failures.push({ title: item.title, project: item.project, status,
+      ...(catalogueHttpStatus === undefined ? {} : { catalogueHttpStatus }),
+      ...(draftHttpStatus === undefined ? {} : { draftHttpStatus }),
       ...(line === null ? {} : { line }),
       ...(isKnownCheckpoint(suite, item.title, checkpoint) ? { checkpoint } : {}),
       ...(isWorkspaceDraftHttpStatus(suite, checkpoint, httpStatus) ? { httpStatus } : {}) });
@@ -256,11 +286,15 @@ export function validatedBrowserFailureSummary(value, profile) {
         failures.some(row => row.title === match.title && row.project === match.project) ||
         (item.line !== undefined && boundedLine(item.line) === null) ||
         (item.checkpoint !== undefined && !isKnownCheckpoint(value.suite, match.title, item.checkpoint)) ||
-        (item.httpStatus !== undefined && !isWorkspaceDraftHttpStatus(value.suite, item.checkpoint, item.httpStatus))) return null;
+        (item.httpStatus !== undefined && !isWorkspaceDraftHttpStatus(value.suite, item.checkpoint, item.httpStatus)) ||
+        (item.catalogueHttpStatus !== undefined && !isRecoveryHttpStatus(value.suite, item.checkpoint, item.catalogueHttpStatus)) ||
+        (item.draftHttpStatus !== undefined && !isRecoveryHttpStatus(value.suite, item.checkpoint, item.draftHttpStatus))) return null;
     failures.push({ title: match.title, project: match.project, status: item.status,
       ...(item.line === undefined ? {} : { line: item.line }),
       ...(item.checkpoint === undefined ? {} : { checkpoint: item.checkpoint }),
-      ...(item.httpStatus === undefined ? {} : { httpStatus: item.httpStatus }) });
+      ...(item.httpStatus === undefined ? {} : { httpStatus: item.httpStatus }),
+      ...(item.catalogueHttpStatus === undefined ? {} : { catalogueHttpStatus: item.catalogueHttpStatus }),
+      ...(item.draftHttpStatus === undefined ? {} : { draftHttpStatus: item.draftHttpStatus }) });
   }
   return { suite: value.suite, reason: value.reason, failures };
 }

@@ -455,6 +455,56 @@ describe('AQ historical answer labels', () => {
     }
   });
 
+  it.each(['object URL creation', 'anchor click'])('reports failed browser handoff during %s and permits explicit retry', async stage => {
+    durableExport = true;
+    const harness = await RouterTestingHarness.create('/feedback/presentation');
+    const root = harness.routeNativeElement!;
+    const button = (label: string) => [...root.querySelectorAll('button')].find(item => item.textContent?.trim() === label);
+    const url = 'blob:synthetic-aq-handoff';
+    const createUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue(url);
+    const revokeUrl = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    try {
+      if (stage === 'object URL creation') {
+        createUrl.mockImplementationOnce(() => { throw new Error('Synthetic object URL failure'); });
+      } else {
+        click.mockImplementationOnce(() => { throw new Error('Synthetic anchor click failure'); });
+      }
+      button('集計を準備')!.click();
+      harness.detectChanges();
+      button('CSVを確認・保存')!.click();
+      harness.detectChanges();
+
+      expect(root.textContent).toContain('操作を完了できませんでした。');
+      expect(root.textContent).not.toContain('出力を保存しました。');
+      expect(button('CSVを確認・保存')?.disabled).toBe(false);
+      expect(command).toHaveBeenCalledTimes(2);
+      expect(download).toHaveBeenCalledTimes(1);
+      if (stage === 'object URL creation') {
+        expect(click).not.toHaveBeenCalled();
+        expect(revokeUrl).not.toHaveBeenCalled();
+      } else {
+        expect(click).toHaveBeenCalledTimes(1);
+        expect(revokeUrl).toHaveBeenCalledExactlyOnceWith(url);
+      }
+
+      button('CSVを確認・保存')!.click();
+      harness.detectChanges();
+
+      expect(root.textContent).toContain('出力を保存しました。');
+      expect(root.textContent).not.toContain('操作を完了できませんでした。');
+      expect(command).toHaveBeenCalledTimes(3);
+      expect(command.mock.calls[1]).not.toEqual(command.mock.calls[2]);
+      expect(download).toHaveBeenCalledTimes(2);
+      expect(click).toHaveBeenCalledTimes(stage === 'object URL creation' ? 1 : 2);
+      expect(command.mock.calls.filter(([, path]) => path.endsWith('/feedback-export'))).toHaveLength(1);
+    } finally {
+      click.mockRestore();
+      revokeUrl.mockRestore();
+      createUrl.mockRestore();
+    }
+  });
+
   it.each([0, 408, 429, 503])('retries an unconfirmed export creation with its original key and columns after HTTP %s', async status => {
     summaryMode = 'empty';
     exportCapabilities = { exportAggregate: true, exportDetail: true };
@@ -1081,6 +1131,33 @@ describe('AQ historical answer labels', () => {
         'presentation-feedback-exports/export/download-grants/grant/content', { format: 'csv' });
       expect(click).toHaveBeenCalledTimes(1);
       expect(root.textContent).not.toContain('操作を完了できませんでした。');
+    } finally {
+      click.mockRestore();
+      objectUrl.mockRestore();
+    }
+  });
+
+  it('clears an earlier save confirmation when the next status receipt is invalid', async () => {
+    durableExport = true;
+    const harness = await RouterTestingHarness.create('/feedback/presentation');
+    const root = harness.routeNativeElement!;
+    const button = (label: string) => [...root.querySelectorAll('button')].find(item => item.textContent?.trim() === label);
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const objectUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:synthetic-aq-save');
+    try {
+      button('集計を準備')!.click();
+      harness.detectChanges();
+      button('CSVを確認・保存')!.click();
+      harness.detectChanges();
+      expect(root.textContent).toContain('出力を保存しました。');
+
+      exportStatusOverride = invalidStatusReceipts[0].response;
+      button('JSONを確認・保存')!.click();
+      harness.detectChanges();
+      expect(root.textContent).toContain('操作を完了できませんでした。');
+      expect(root.textContent).not.toContain('出力を保存しました。');
+      expect(button('JSONを確認・保存')?.disabled).toBe(false);
+      expect(download).toHaveBeenCalledTimes(1);
     } finally {
       click.mockRestore();
       objectUrl.mockRestore();

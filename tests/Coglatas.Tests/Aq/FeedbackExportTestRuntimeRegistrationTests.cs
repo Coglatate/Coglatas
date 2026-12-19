@@ -29,14 +29,11 @@ public sealed class FeedbackExportTestRuntimeRegistrationTests
         Assert.Empty(services);
     }
 
-    [Theory]
+    [LinuxTheory]
     [InlineData(typeof(IFeedbackExportEnrollment))]
     [InlineData(typeof(FeedbackExportRequestRuntime))]
     public void FixtureEnrollmentRejectsExistingOwnerWithoutChangingRegistration(Type serviceType)
     {
-        if (!OperatingSystem.IsLinux())
-            return;
-
         IServiceCollection services = new ServiceCollection();
         var existing = ServiceDescriptor.Scoped(serviceType, _ => throw new InvalidOperationException());
         services.Add(existing);
@@ -76,12 +73,9 @@ public sealed class FeedbackExportTestRuntimeRegistrationTests
         Assert.Equal(count, services.Count);
     }
 
-    [Fact]
+    [LinuxFact]
     public void CompatibleLegacyCreationRegistersFacadeWithoutEnrollment()
     {
-        if (!OperatingSystem.IsLinux())
-            return;
-
         var services = new ServiceCollection();
         FeedbackExportTestRuntime.Add(services, new TestEnvironment("Test"), Configuration(FixtureDatabase),
             FixtureRoot(), FeedbackExportCreationMode.Legacy);
@@ -92,6 +86,24 @@ public sealed class FeedbackExportTestRuntimeRegistrationTests
         Assert.DoesNotContain(services, item => item.ServiceType == typeof(IFeedbackExportEnrollment));
         Assert.DoesNotContain(services, item => item.ServiceType == typeof(IHostedService));
         Assert.DoesNotContain(services, item => item.ServiceType == typeof(IFeedbackExportMaintenanceAuthority));
+    }
+
+    private sealed class LinuxFactAttribute : FactAttribute
+    {
+        public LinuxFactAttribute()
+        {
+            if (!OperatingSystem.IsLinux())
+                Skip = "Export fixture registration requires Linux.";
+        }
+    }
+
+    private sealed class LinuxTheoryAttribute : TheoryAttribute
+    {
+        public LinuxTheoryAttribute()
+        {
+            if (!OperatingSystem.IsLinux())
+                Skip = "Export fixture registration requires Linux.";
+        }
     }
 
     [Fact]

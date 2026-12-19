@@ -183,6 +183,45 @@ test('reports only a bounded HTTP code for a failed cross-Tenant workspace draft
   assert.equal(validatedBrowserFailureSummary(summary, 'cross-tenant'), null);
 });
 
+test('bounds Workspace recovery diagnostics to the active save stage and the two scoped HTTP statuses', () => {
+  for (const stage of ['workspace-first-save', 'workspace-second-save', 'workspace-reorder-save']) {
+    for (const phase of ['reset-await-editor', 'reset-readback']) {
+      const r = report('cross-tenant');
+      const item = r.suites[0].specs[0];
+      item.tests[0].status = 'unexpected';
+      const checkpoint = stage + '-' + phase;
+      const result = { status: 'timedOut', retry: 0, annotations: [
+        { type: 'aq-journey-checkpoint', description: checkpoint },
+        { type: 'aq-workspace-recovery-catalogue-http-status', description: stage + ':200' },
+        { type: 'aq-workspace-recovery-draft-http-status', description: stage + ':403', extra: 'PRIVATE_BODY' },
+        { type: 'aq-workspace-recovery-catalogue-http-status', description: stage + ':503' },
+        { type: 'aq-workspace-recovery-draft-http-status', description: 'other-stage:404' },
+      ] };
+      item.tests[0].results[0] = result;
+      const summary = browserFailureSummary('cross-tenant', r);
+      assert.deepEqual(summary.failures, [{ title: item.title, project: projects[0], status: 'timedOut',
+        checkpoint, catalogueHttpStatus: 503, draftHttpStatus: 403 }]);
+      assert.deepEqual(validatedBrowserFailureSummary(summary, 'cross-tenant'), summary);
+      assert.ok(!JSON.stringify(summary).includes('PRIVATE_BODY'));
+      result.annotations.push({ type: 'aq-workspace-recovery-draft-http-status', description: stage + ':403 PRIVATE_BODY' });
+      assert.equal(browserFailureSummary('cross-tenant', r).failures[0].draftHttpStatus, undefined);
+      for (const invalid of [true, '403', 199, 600]) {
+        assert.equal(validatedBrowserFailureSummary({ ...summary, failures: [
+          { ...summary.failures[0], draftHttpStatus: invalid },
+        ] }, 'cross-tenant'), null);
+      }
+      assert.equal(validatedBrowserFailureSummary({ ...summary, failures: [
+        { ...summary.failures[0], checkpoint: 'workspace-draft' },
+      ] }, 'cross-tenant'), null);
+      result.annotations[0].description = 'workspace-sections';
+      const unrelated = browserFailureSummary('cross-tenant', r).failures[0];
+      assert.equal(unrelated.catalogueHttpStatus, undefined);
+      assert.equal(unrelated.draftHttpStatus, undefined);
+      assert.throws(() => verifyPlaywrightReport('cross-tenant', r));
+    }
+  }
+});
+
 test('reports an Event CSV checkpoint only for the first-use case', () => {
   const r = report('authoring');
   const item = r.suites[0].specs.find(spec => spec.title.startsWith('publishes an Event Survey'));

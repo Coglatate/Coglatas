@@ -39,7 +39,8 @@ public sealed partial class FeedbackCsvService
                 if (!source.IsSuccess)
                     throw new FeedbackCsvRejectedException(source.ErrorDetail!);
                 var context = WorkspaceExportContext(actor, scope, request.Mode!);
-                var formatted = FeedbackCsvFormatter.Format(request, source.Value!, redaction, context);
+                var formatted = FeedbackCsvFormatter.Format(request, source.Value!, redaction, context,
+                    cancellationToken: cancellation);
                 if (!formatted.IsSuccess)
                     throw new FeedbackCsvRejectedException(formatted.ErrorDetail!);
 
@@ -179,7 +180,8 @@ public sealed partial class FeedbackCsvService
         if (!source.IsSuccess)
             return Forward<FeedbackExportWorkInput, FeedbackCsvSnapshot>(source);
         var context = WorkspaceExportContext(actor, access.Value.Scope, request.Mode);
-        var formatted = FeedbackCsvFormatter.Format(selection, source.Value!, redaction, context);
+        var formatted = FeedbackCsvFormatter.Format(selection, source.Value!, redaction, context,
+            cancellationToken: token);
         if (!formatted.IsSuccess)
             return Forward<FeedbackExportWorkInput, FeedbackCsvFile>(formatted);
         if (!string.Equals(formatted.Value!.SourceDigest, request.SourceDigest, StringComparison.Ordinal))
