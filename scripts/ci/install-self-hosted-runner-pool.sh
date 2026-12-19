@@ -149,7 +149,7 @@ if ! [[ "$runner_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   exit 2
 fi
 
-for command_name in curl sha256sum tar useradd usermod systemctl; do
+for command_name in curl sha256sum tar useradd usermod systemctl runuser sed cmp realpath stat; do
   if ! command -v "$command_name" >/dev/null 2>&1; then
     echo "Required command not found: $command_name" >&2
     exit 1
@@ -194,6 +194,32 @@ if ! [[ "$runner_sha256" =~ ^[0-9A-Fa-f]{64}$ ]]; then
   exit 2
 fi
 runner_sha256="${runner_sha256,,}"
+
+if ! [[ "$repo_url" =~ ^https://github\.com/[a-zA-Z0-9_-]+(/[a-zA-Z0-9._-]+)?$ &&
+        "$name_prefix" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ &&
+        "$user_prefix" =~ ^[a-z_][a-z0-9_-]*$ &&
+        "$install_root" =~ ^/[a-zA-Z0-9._/-]+$ &&
+        "$(realpath -m "$install_root")" == "$install_root" ]]; then
+  echo "Unsupported repository, runner name, account or installation path." >&2
+  exit 2
+fi
+
+# Reject symlinks and runner-writable ancestors before creating the cache.
+require_owned_directory() {
+  local dir="$1"
+  while [[ "$dir" != / ]]; do
+    if [[ -L "$dir" ]] || { [[ -e "$dir" ]] && {
+      [[ ! -d "$dir" || "$(stat -c %u "$dir")" != 0 ]] ||
+        (( (8#$(stat -c %a "$dir") & 0022) != 0 ))
+    }; }; then
+      echo "Service and cache directories must be root-controlled." >&2
+      exit 1
+    fi
+    dir="$(dirname "$dir")"
+  done
+}
+require_owned_directory "$install_root/cache"
+require_owned_directory /etc/systemd/system
 
 cache_dir="$install_root/cache"
 archive_name="actions-runner-linux-${runner_arch}-${runner_version}.tar.gz"
@@ -244,6 +270,77 @@ if ! printf '%s  %s\n' "$runner_sha256" "$archive_path" | sha256sum --check --st
   exit 1
 fi
 
+trusted_dir="$(mktemp -d "$cache_dir/service.XXXXXXXX")"
+trap 'rm -f "$download_path"; rm -rf "$trusted_dir"' EXIT
+chmod 0700 "$trusted_dir"
+# The archive contains templates under bin/. Configuration generates svc.sh.
+tar --extract --gzip --file "$archive_path" --directory "$trusted_dir" \
+  --no-anchored bin/systemd.svc.sh.template bin/actions.runner.service.template bin/runsvc.sh
+
+install_runner_unit() {
+  local runner_name="$1" runner_user="$2" runner_dir="$3"
+  local scope="${repo_url#https://github.com/}"
+  local identity="${scope//\//-}.$runner_name"
+  local unit="actions.runner.$identity.service"
+  local destination="/etc/systemd/system/$unit"
+  local description="GitHub Actions Runner ($identity)"
+  # Longer names are randomized upstream, so they cannot be reconstructed.
+  if (( ${#unit} > 150 )); then
+    echo "Runner service name exceeds the deterministic unit-name limit." >&2
+    exit 1
+  fi
+  sed -e "s|{{SvcNameVar}}|$unit|g" -e "s|{{SvcDescription}}|$description|g" \
+    "$trusted_dir/bin/systemd.svc.sh.template" > "$trusted_dir/expected-svc.sh"
+  printf '%s\n' "$unit" > "$trusted_dir/expected-service"
+  local helper
+  for helper in svc.sh bin/runsvc.sh; do
+    local expected="$trusted_dir/$helper"
+    if [[ "$helper" == svc.sh ]]; then expected="$trusted_dir/expected-svc.sh"; fi
+    if [[ ! -f "$runner_dir/$helper" || -L "$runner_dir/$helper" ]] ||
+       ! runuser -u "$runner_user" -- cmp -s -- "$runner_dir/$helper" - < "$expected"; then
+      echo "Unexpected runner helper. Inspect the installation before continuing." >&2
+      exit 1
+    fi
+  done
+
+  if [[ -e "$runner_dir/.service" || -L "$runner_dir/.service" ]]; then
+    if [[ -L "$runner_dir/.service" || ! -f "$runner_dir/.service" ]] ||
+       ! runuser -u "$runner_user" -- cmp -s -- "$runner_dir/.service" - < "$trusted_dir/expected-service"; then
+      echo "Existing service registration differs from the expected runner." >&2
+      exit 1
+    fi
+  else
+    runuser -u "$runner_user" -- bash -eC -c 'umask 022; cat > "$1"' bash \
+      "$runner_dir/.service" < "$trusted_dir/expected-service"
+  fi
+  # Only the unprivileged service user ever executes the runner startup script.
+  # Never invoke an installer or copy a unit definition from the runner tree.
+  if [[ -e "$runner_dir/runsvc.sh" || -L "$runner_dir/runsvc.sh" ]]; then
+    if [[ -L "$runner_dir/runsvc.sh" || ! -f "$runner_dir/runsvc.sh" ]] ||
+       ! runuser -u "$runner_user" -- cmp -s -- "$runner_dir/runsvc.sh" - < "$trusted_dir/bin/runsvc.sh"; then
+      echo "Unexpected existing service launcher." >&2
+      exit 1
+    fi
+  else
+    runuser -u "$runner_user" -- bash -eC -c 'umask 022; cat > "$1"; chmod 0755 "$1"' bash \
+      "$runner_dir/runsvc.sh" < "$trusted_dir/bin/runsvc.sh"
+  fi
+
+  sed -e "s|{{User}}|$runner_user|g" -e "s|{{Description}}|$description|g" \
+      -e "s|{{RunnerRoot}}|$runner_dir|g" \
+      "$trusted_dir/bin/actions.runner.service.template" > "$trusted_dir/unit"
+  if [[ -L "$destination" ]] || { [[ -e "$destination" ]] &&
+      ! cmp -s -- "$destination" "$trusted_dir/unit"; }; then
+    echo "An unexpected systemd unit already exists." >&2
+    exit 1
+  fi
+  install -m 0644 "$trusted_dir/unit" "$destination"
+  systemctl daemon-reload
+  systemctl enable -- "$unit"
+  systemctl start -- "$unit"
+  systemctl status --no-pager -- "$unit"
+}
+
 last_index=$((start_index + runner_count - 1))
 
 for index in $(seq "$start_index" "$last_index"); do
@@ -258,12 +355,15 @@ for index in $(seq "$start_index" "$last_index"); do
     useradd --create-home --shell /bin/bash "$runner_user"
   fi
 
+  if [[ "$(id -u "$runner_user")" == 0 || -L "$runner_dir" ]]; then
+    echo "An unprivileged user and a real runner directory are required." >&2
+    exit 1
+  fi
   usermod --append --groups docker "$runner_user"
   install -d -o "$runner_user" -g "$runner_user" -m 0755 "$runner_dir"
 
   if [[ ! -x "$runner_dir/config.sh" ]]; then
-    tar --extract --gzip --file "$archive_path" --directory "$runner_dir"
-    chown -R "$runner_user:$runner_user" "$runner_dir"
+    runuser -u "$runner_user" -- tar --extract --gzip --file - --directory "$runner_dir" < "$archive_path"
   fi
 
   if [[ ! -f "$runner_dir/.runner" ]]; then
@@ -284,18 +384,7 @@ for index in $(seq "$start_index" "$last_index"); do
     echo "$runner_name is already configured; preserving its registration."
   fi
 
-  if [[ ! -f "$runner_dir/.service" ]]; then
-    (
-      cd "$runner_dir"
-      ./svc.sh install "$runner_user"
-    )
-  fi
-
-  (
-    cd "$runner_dir"
-    ./svc.sh start
-    ./svc.sh status
-  )
+  install_runner_unit "$runner_name" "$runner_user" "$runner_dir"
 done
 
 cat <<EOF
