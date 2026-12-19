@@ -66,7 +66,7 @@ services:
       dotnet ef database update --project src/Coglatas.Infrastructure --startup-project src/Coglatas.Web --configuration Release"
 
   postgres:
-    image: postgres:18.7@sha256:d1c808ec33bc29f4c3cc461e6fb551b6c3573efa740e807b65834d349df1959d
+    image: postgres:19.0@sha256:20b384dbfbfa8097f8714aac02995252948d22b8592121637f3dac525d031752
     restart: unless-stopped
     environment:
       POSTGRES_DB: coglatas
