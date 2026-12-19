@@ -22,8 +22,12 @@ config and layer bytes are reconciled with the exact immutable published
 subject. The job needs only `contents: read` and `packages: read`;
 it has no signing authority, protected build environment or new secret.
 
-The existing promotion prerequisites remain `publish-release-image` and
-`verify-release-subject`. This observation does not promote enforcement or
+Promotion requires `publish-release-image`, `verify-release-subject` and
+`release-vulnerability-gate`. The native SEC-10 step emits the exact subject
+and revision only after it independently validates the original inputs and
+returns a pass. Missing, malformed, blocked or mismatched evidence prevents
+promotion. The subsequent SEC-14 report, reconciliation and artifact upload
+remain Advisory. Their outcome does not replace the native decision or
 replace the existing actual Cosign verification. The six Required Checks,
 scanner baselines, exceptions, Medium inventory policy, numeric thresholds,
 DB-duration suspension and commented deep schedule are unchanged.
