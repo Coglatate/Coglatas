@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parent
 
 
 class DeploymentConfigTests(unittest.TestCase):
-    def validate(self, **overrides):
+    def validate(self, include_public_surveys=False, **overrides):
         env = {
             "AllowedHosts": "localhost;aq.example.test",
             "Tenancy__DefaultTenantSlug": "default",
@@ -22,7 +22,8 @@ class DeploymentConfigTests(unittest.TestCase):
             **overrides,
         }
         result = subprocess.run(
-            ["python3", str(ROOT / "validate-config.py")],
+            ["python3", str(ROOT / "validate-config.py")] +
+            (["--include-public-surveys"] if include_public_surveys else []),
             input=json.dumps({"services": {"app": {"environment": env}}}),
             text=True, capture_output=True, check=False,
         )
@@ -37,6 +38,13 @@ class DeploymentConfigTests(unittest.TestCase):
                                AQ__EnablePublicSurveys="true", AQ__EnableWorkspaceSurveyExports="true")
         self.assertEqual(result.returncode, 0)
         self.assertEqual(result.stdout.strip(), "aq.example.test restored-aq")
+
+    def test_public_survey_state_is_explicit_in_deploy_preflight(self):
+        for enabled in ("false", "true"):
+            with self.subTest(enabled=enabled):
+                result = self.validate(include_public_surveys=True, AQ__EnablePublicSurveys=enabled)
+                self.assertEqual(result.returncode, 0)
+                self.assertEqual(result.stdout.strip(), "aq.example.test default " + enabled)
 
     def test_invalid_config_is_rejected_without_dumping_values(self):
         for changes in [

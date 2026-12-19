@@ -15,7 +15,8 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
         PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(
             PostgreSqlTestEnvironment.RequireConnectionString(), async database =>
             {
-                await using var host = await AdmissionHost.CreateAsync(database);
+                await using var host = await AdmissionHost.CreateAsync(database,
+                    configurationOverrides: new Dictionary<string, string?> { ["AQ:EnablePublicSurveys"] = "true" });
                 await host.LoginAsync();
                 await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
                 var membership = await db.WorkspaceMembers.SingleAsync(row =>

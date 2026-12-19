@@ -118,14 +118,23 @@ public sealed class AqSurveyEntryCodesController(AqSurveyManagementService servi
     [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
     [ProducesResponseType<ErrorResponse>(StatusCodes.Status413PayloadTooLarge, "application/json")]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType, "application/problem+json")]
-    public async Task<IActionResult> RotateWorkspaceSurvey(Guid formId, AqChangeCodeRequest request, CancellationToken ct) =>
-        Respond(await service.RotateWorkspaceSurveyCodeAsync(formId, request, ct));
+    public async Task<IActionResult> RotateWorkspaceSurvey(Guid formId, AqChangeCodeRequest request, CancellationToken ct)
+    {
+        // Do not replace an existing working link while public intake is disabled.
+        if (!configuration.GetValue<bool>("AQ:EnablePublicSurveys"))
+            return Respond(Result<AqChangedCode>.Failure(new ApplicationErrorDetail("NotFound", "The resource was not found.")));
+
+        return Respond(await service.RotateWorkspaceSurveyCodeAsync(formId, request, ct));
+    }
 
     [HttpGet("forms/{formId:guid}/workspace-publication/qr-share")]
     [ProducesResponseType<ApiSuccessEnvelope<AqQrShare>>(StatusCodes.Status200OK, "application/json")]
     [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
     public async Task<IActionResult> ShareWorkspaceSurveyQr(Guid formId, CancellationToken ct)
     {
+        if (!configuration.GetValue<bool>("AQ:EnablePublicSurveys"))
+            return Respond(Result<AqQrShare>.Failure(new ApplicationErrorDetail("NotFound", "The resource was not found.")));
+
         var artifact = await service.GenerateWorkspaceSurveyQrAsync(formId, entry =>
         {
             if (!TryGetOrigin(out var origin))

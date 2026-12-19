@@ -266,13 +266,14 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
       const save = panel.getByTestId('shared-registration-save');
       const authoring = panel.getByRole('checkbox', { name: 'Allow new members to create and publish their own surveys' });
       const issued = await issueFromMembers(page, open, panel, path, checkpoint);
-      checkpoint('manager-share');
+      checkpoint('manager-share-response');
       requireStatus(issued, 201, 'shared browser issuance');
       const data = (await readJson(issued, 'shared browser issuance')).data;
       if (data.link.enableOwnSurveyAuthoring !== true) throw new Error('Own survey policy was not persisted.');
       const linkId = requiredString(data.link, 'linkId', 'shared issuance');
       const token = requiredString(data, 'token', 'shared issuance');
       if (!/^[0-9a-f]{64}$/u.test(token)) throw new Error('Noncanonical shared credential.');
+      checkpoint('manager-share-url');
       const urlInput = panel.getByTestId('shared-registration-url');
       await expect(urlInput).toBeVisible();
       const sharedUrl = await urlInput.inputValue();
@@ -280,6 +281,7 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
       if (parsed.origin !== new URL(baseURL).origin || parsed.pathname !== '/app/register/invite' ||
           parsed.search || parsed.hash !== '#shared=' + token)
         throw new Error('Invalid shared URL projection.');
+      checkpoint('manager-share-qr');
       if (data.share) {
         if (data.share.url !== sharedUrl) throw new Error('QR and shared URL differ.');
         const image = panel.getByTestId('shared-registration-qr');
@@ -288,6 +290,7 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
       } else if (['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname)) {
         throw new Error('Approved loopback issuance lacked QR material.');
       }
+      checkpoint('manager-share-dismiss');
       await panel.getByTestId('shared-registration-dismiss').click();
       await expect(urlInput).toHaveCount(0);
       await expect(panel.getByTestId('shared-registration-qr')).toHaveCount(0);

@@ -229,7 +229,7 @@ export class AuthSessionFacade {
           // principal. Discard that cache before any authenticated unsafe call
           // (including SignalR negotiate) obtains its token.
           this.csrfTokens.clearToken();
-          this.patchUser(user);
+          this.patchUser(user, true);
         }),
         switchMap(() => boundary === this.sessionBoundary ? this.refreshCurrentTenant() : of(null)),
         map(() => this.sessionState())
@@ -384,9 +384,13 @@ export class AuthSessionFacade {
     this.bootstrapRequestId++;
     this.loadingState.set(false);
   }
-  private patchUser(user: AuthCurrentUser): void {
+  private patchUser(user: AuthCurrentUser, forceReplacement = false): void {
+    // A read-only refresh of exactly the same canonical projection is not a
+    // replacement. Keep its identity so an in-flight, issuance-only receipt
+    // is not discarded. Login still forces a new session snapshot.
     this.sessionState.update((session) =>
-      createSessionSnapshot(
+      !forceReplacement && session.status === 'active' &&
+      JSON.stringify(session.currentUser) === JSON.stringify(user) ? session : createSessionSnapshot(
         user,
         session.currentTenant,
         'active',
@@ -397,7 +401,7 @@ export class AuthSessionFacade {
 
   private patchTenant(tenant: AuthCurrentTenant): void {
     this.sessionState.update((session) =>
-      createSessionSnapshot(
+      JSON.stringify(session.currentTenant) === JSON.stringify(tenant) ? session : createSessionSnapshot(
         session.currentUser,
         tenant,
         session.currentUser ? 'active' : 'anonymous',

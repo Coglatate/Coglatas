@@ -39,7 +39,13 @@ def main():
         # All validation errors above are constant messages; no environment dump.
         print(error, file=sys.stderr)
         return 1
-    print(host, slug)
+    if sys.argv[1:] == ["--include-public-surveys"]:
+        print(host, slug, config["services"]["app"]["environment"]["AQ__EnablePublicSurveys"])
+    elif not sys.argv[1:]:
+        print(host, slug)
+    else:
+        print("Invalid AQ configuration validation arguments.", file=sys.stderr)
+        return 1
     return 0
 
 
