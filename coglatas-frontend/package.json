@@ -13,13 +13,13 @@
   "private": true,
   "packageManager": "npm@11.17.0",
   "dependencies": {
-    "@angular/animations": "22.3.3",
-    "@angular/common": "22.3.3",
-    "@angular/compiler": "22.3.3",
-    "@angular/core": "22.3.3",
-    "@angular/forms": "22.3.3",
-    "@angular/platform-browser": "22.3.3",
-    "@angular/router": "22.3.3",
+    "@angular/animations": "22.3.4",
+    "@angular/common": "22.3.4",
+    "@angular/compiler": "22.3.4",
+    "@angular/core": "22.3.4",
+    "@angular/forms": "22.3.4",
+    "@angular/platform-browser": "22.3.4",
+    "@angular/router": "22.3.4",
     "rxjs": "~7.8.0",
     "tslib": "^2.3.0"
   },
@@ -29,8 +29,8 @@
     "@angular-devkit/core": "22.3.2",
     "@angular/build": "22.3.2",
     "@angular/cli": "22.3.2",
-    "@angular/compiler-cli": "22.3.3",
-    "@angular/platform-browser-dynamic": "22.3.3",
+    "@angular/compiler-cli": "22.3.4",
+    "@angular/platform-browser-dynamic": "22.3.4",
     "@compodoc/compodoc": "^2.0.0",
     "@storybook/addon-a11y": "11.0.7",
     "@storybook/addon-docs": "11.0.7",
@@ -63,7 +63,7 @@
     "webpack-dev-server": "6.4.1",
     "less": "4.9.1",
     "@storybook/builder-webpack5": {
-      "webpack-dev-middleware": "8.9.0",
+      "webpack-dev-middleware": "8.9.1",
       "fork-ts-checker-webpack-plugin": "9.1.0"
     },
     "vite@<8.3.5": "^8.3.5"

@@ -7,13 +7,13 @@ const angularJson = JSON.parse(await readFile(new URL('../angular.json', import.
   coglatasPackageJson = JSON.parse(await readFile(new URL('../../coglatas-frontend/package.json', import.meta.url), 'utf8')),
   coglatasPackageLock = JSON.parse(await readFile(new URL('../../coglatas-frontend/package-lock.json', import.meta.url), 'utf8')),
   expectedDependencies = {
-    '@lucide/angular': '1.93.0',
+    '@lucide/angular': '1.94.0',
     // This major update is explicitly part of the coordinated .NET 11 migration PR.
     '@microsoft/signalr': '11.0.0',
     '@syncfusion/ej2-angular-gantt': '34.2.8',
-    '@syncfusion/ej2-angular-grids': '35.2.17',
+    '@syncfusion/ej2-angular-grids': '36.1.28',
     '@syncfusion/ej2-angular-inputs': '36.1.28',
-    '@syncfusion/ej2-angular-popups': '35.2.17',
+    '@syncfusion/ej2-angular-popups': '36.1.28',
     'ag-grid-angular': '37.0.0',
     'ag-grid-community': '37.0.0',
     rxjs: '7.8.2',
@@ -119,7 +119,7 @@ test('keeps the coordinated Storybook 11.0.7 dependency graph pinned in both wor
   assert.match(reactDom?.integrity ?? '', /^sha512-/u);
 });
 
-test('keeps the approved Angular 22.3.3 runtime and compiler patches pinned in both workspaces', () => {
+test('keeps the approved Angular 22.3.4 runtime and compiler patches pinned in both workspaces', () => {
   const runtime = ['@angular/animations', '@angular/common', '@angular/compiler', '@angular/core',
     '@angular/forms', '@angular/platform-browser', '@angular/router'];
   for (const [workspace, manifest, lockfile] of [
@@ -128,10 +128,10 @@ test('keeps the approved Angular 22.3.3 runtime and compiler patches pinned in b
   ]) {
     for (const name of [...runtime, '@angular/platform-browser-dynamic', '@angular/compiler-cli']) {
       const section = Object.hasOwn(manifest.dependencies ?? {}, name) ? 'dependencies' : 'devDependencies';
-      assert.equal(manifest[section][name], '22.3.3', `${workspace}: ${name} manifest`);
-      assert.equal(lockfile.packages[''][section][name], '22.3.3', `${workspace}: ${name} lock root`);
+      assert.equal(manifest[section][name], '22.3.4', `${workspace}: ${name} manifest`);
+      assert.equal(lockfile.packages[''][section][name], '22.3.4', `${workspace}: ${name} lock root`);
       const installed = lockfile.packages[`node_modules/${name}`];
-      assert.equal(installed?.version, '22.3.3', `${workspace}: ${name} installed version`);
+      assert.equal(installed?.version, '22.3.4', `${workspace}: ${name} installed version`);
       assert.match(installed?.integrity ?? '', /^sha512-/u, `${workspace}: ${name} integrity`);
     }
     assert.equal(lockfile.packages['node_modules/vitest']?.version, '5.1.2', `${workspace}: Vitest`);
@@ -158,6 +158,7 @@ void test('denies unreviewed nested Syncfusion installers with a package-wide fa
   for (const dependent of ['@syncfusion/ej2-angular-grids', '@syncfusion/ej2-angular-inputs']) {
     const nested = frontendPackageLock.packages[`node_modules/${dependent}/node_modules/@syncfusion/ej2-angular-base`];
     const expectedBaseVersion = dependent === '@syncfusion/ej2-angular-inputs' ? '36.1.28' : '35.2.12';
+    const expectedBaseVersion = dependent === '@syncfusion/ej2-angular-grids' ? '36.1.28' : '35.2.12';
     assert.equal(nested?.version, expectedBaseVersion, `${dependent} must pin the newly proposed base version`);
     assert.equal(nested?.hasInstallScript, true, `${dependent} base script must remain observable`);
   }
@@ -197,11 +198,12 @@ void test('pins the qualified Angular 22 CDK and sibling CLI/DevKit package inte
   }
 });
 
-void test('denies the Popups nested Syncfusion 35.2.12 base install script', () => {
+void test('denies the Popups nested Syncfusion 36.1.28 base install script', () => {
   const node = frontendPackageLock.packages[
     'node_modules/@syncfusion/ej2-angular-popups/node_modules/@syncfusion/ej2-angular-base'
   ];
-  assert.equal(node?.version, '35.2.12');
+  assert.equal(node?.version, '36.1.28');
+  assert.equal(Object.hasOwn(packageJson.allowScripts, '@syncfusion/ej2-angular-base@36.1.28'), false);
   assert.equal(node?.hasInstallScript, true);
   assert.equal(packageJson.allowScripts['@syncfusion/ej2-angular-base'], false);
 });
