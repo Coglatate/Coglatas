@@ -42,11 +42,30 @@ def integrated_pr_base(repo: Path, head: str, base: str) -> str | None:
         raise ValueError("Checkout differs from event head")
     return base if is_ancestor(repo, base, head) else None
 
-def resolve_source_baseline(repo: Path, configured: str, head: str, base: str) -> str:
+def resolve_source_baseline(repo: Path, configured: str, head: str, base: str, packet_id: str) -> str:
     integrated = integrated_pr_base(repo, head, base)
-    if integrated and is_ancestor(repo, configured, integrated):
+    if packet_id not in ALLOWED_PACKETS or not re.fullmatch(r"[0-9a-f]{40}", configured):
+        raise ValueError("Require an approved packet and immutable baseline")
+    if not is_ancestor(repo, configured, base) or not is_ancestor(repo, configured, head):
+        raise ValueError("Configured baseline must be an ancestor of both event revisions")
+    if integrated:
         return integrated
+    # A common ancestor alone is not approval of a historical comparison boundary.
+    # Read the pin from the event base object, never from the candidate checkout.
+    directory = "scripts/ci/qodana-packets/"
+    path = directory + f"selections/{packet_id}.json"
+    if not checked(["git", "ls-tree", "--name-only", base, "--", path], repo, capture=True):
+        path = directory + "selection.json"
+    reviewed = json.loads(checked(["git", "show", f"{base}:{path}"], repo, capture=True))
+    if reviewed.get("packet") != packet_id or reviewed.get("baseline_sha") != configured:
+        raise ValueError("Historical packet baseline differs from the reviewed event base selection")
     return configured
+
+def require_packet_paths(changed: list[str], source_paths: set[str]) -> None:
+    auxiliary = {".github/workflows/qodana-packet-verification.yml", "docs/ci/qodana-packet-verification.md"}
+    for path in changed:
+        if path not in source_paths and path not in auxiliary and not path.startswith("scripts/ci/qodana-packets/"):
+            raise ValueError(f"Out-of-packet source/dependency/test drift: {path}")
 
 def trx_inventory(path: Path) -> collections.Counter:
     root = parse_xml_file(path)
@@ -158,7 +177,7 @@ def main() -> None:
     checked(["git", "merge-base", "--is-ancestor", baseline_sha, head_sha], source)
     configured_baseline_sha = baseline_sha
     event_base_sha = os.environ["PACKET_BASE_SHA"]
-    baseline_sha = resolve_source_baseline(source, baseline_sha, head_sha, event_base_sha)
+    baseline_sha = resolve_source_baseline(source, baseline_sha, head_sha, event_base_sha, packet_id)
     if checked(["dotnet", "--version"], source, capture=True).strip() != "10.0.402":
         raise ValueError("SDK drift: require 10.0.402")
     if not os.environ.get("POSTGRES_TEST_CONNECTION_STRING", "").strip():
@@ -180,10 +199,7 @@ def main() -> None:
         raise ValueError("Fixed test payload support requires a separate reviewed extension")
     source_paths = {entry["path"] for entry in packet["files"]}
     changed = checked(["git", "diff", "--name-only", baseline_sha, head_sha], source, capture=True).splitlines()
-    auxiliary = {".github/workflows/qodana-packet-verification.yml", "docs/ci/qodana-packet-verification.md"}
-    for path in changed:
-        if path not in source_paths and path not in auxiliary and not path.startswith("scripts/ci/qodana-packets/"):
-            raise ValueError(f"Out-of-packet source/dependency/test drift: {path}")
+    require_packet_paths(changed, source_paths)
     if stage == "prepare" and any(path in source_paths for path in changed):
         raise ValueError("Prepare requires unchanged production source")
     helper_path, plan_path = temp / "apply_plan.py", temp / "execution-plan.json"

@@ -21,7 +21,10 @@ The workflow records the immutable PR event head and base revisions before any
 checks, so a preflight failure still preserves revision evidence. If the event
 base is already an ancestor of the exact checked-out head and descends from the
 configured source baseline, P01/P02/P04 use that integrated base for fresh full
-baseline/candidate execution. Otherwise the configured baseline remains in use.
+baseline/candidate execution. A configured baseline must belong to both event histories. When the event base
+is not integrated, the configured SHA must also match the reviewed packet
+selection read from the immutable event base. This applies to both packet
+families. A missing, mismatched or candidate-only baseline stops proof.
 The whole baseline-to-head diff still rejects every out-of-packet source,
 dependency or test change, and all frozen preimage/canonical-result checks remain.
 No moving branch is checked out and no prior-head evidence is reused.

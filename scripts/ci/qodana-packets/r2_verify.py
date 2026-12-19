@@ -131,10 +131,11 @@ def main() -> None:
     payload, historical, namespace = load_payload(config)
     packet = next(p for p in payload["plan"]["packets"] if p["id"] == packet_id)
     event_base_sha = os.environ["PACKET_BASE_SHA"]
-    integrated = verify.integrated_pr_base(source, head_sha, event_base_sha)
+    comparison_sha = verify.resolve_source_baseline(
+        source, selection["baseline_sha"], head_sha, event_base_sha, packet_id)
+    integrated = comparison_sha == event_base_sha
     # With main already integrated, head contains unchanged main production plus
     # the exact fixed test. Verify the entire diff before using head as baseline.
-    comparison_sha = integrated or selection["baseline_sha"]
     baseline_sha = head_sha if integrated and stage == "baseline" else comparison_sha
     changed = verify.checked(["git", "diff", "--name-only", comparison_sha, head_sha],
                              source, capture=True).splitlines()
