@@ -30,6 +30,14 @@ reconstructs the original exact input from its saved delta and verifies both
 the stored digest and the resulting Source/input identity before returning it.
 The persisted viewer and operation policies are rechecked before disclosure.
 
+An explicit rebase preview reconstructs the exact saved revision and computes
+a proposed revision on a supplied immutable base from the same branch. It
+uses the Core rebase planner to refuse changed overridden values or missing
+targets. Before releasing the preview, the host checks current preview
+authority over both bases, the saved input and any proposed input, and
+rechecks access to the original private assumptions. The preview creates no
+database row, claim, audit event, or run. The proposed revision is ephemeral.
+
 Comparison accepts server-owned original Simulation runs and exact expected
 digests. The development host supplies immutable Sources, semantic models and
 run results from trusted execution or reconstruction. A client result assertion
