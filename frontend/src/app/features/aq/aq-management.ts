@@ -5,7 +5,7 @@ import { Component, DestroyRef, type ElementRef, Injector, afterNextRender, comp
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { LucideGripVertical } from '@lucide/angular';
-import { type Observable, catchError, distinctUntilChanged, firstValueFrom, forkJoin, map, of, switchMap } from 'rxjs';
+import { type Observable, catchError, distinctUntilChanged, firstValueFrom, forkJoin, map, of, switchMap, throwError } from 'rxjs';
 import { AqEventDetailsEditor } from './aq-event-details-editor';
 import { AQ_PRESENTATION_FEEDBACK_TEMPLATE, AqApi, type AqEventScope, type ManageableEventCandidate, type Page, type SurveyField, type SurveyLabelTranslations, aqSegment, surveyFormCreateBody } from './aq-api';
 import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
@@ -874,7 +874,7 @@ export class AqManagement {
     forkJoin({
       data: this.api.read<EventManagement>(root + '/feedback-settings').pipe(
         catchError((error: { httpStatus?: number }) => {
-          if (error.httpStatus !== 404) throw error;
+          if (error.httpStatus !== 404) return throwError(() => error);
           return of(null);
         }),
       ),
