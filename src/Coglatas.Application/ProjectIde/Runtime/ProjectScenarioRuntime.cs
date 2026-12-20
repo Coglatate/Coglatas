@@ -88,11 +88,20 @@ public sealed class ProjectScenarioRuntime(ProjectIdeOperationAccess access, IPr
                 async (existingId, token) =>
                 {
                     var existing = await FindAsync(viewer, baseSource, new(existingId), ProjectScenarioOperations.Save, token);
-                    return existing?.Input.Identity.OverlayDigest == plan.OverlayDigest.Value ? existing : null;
+                    if (existing is null || existing.Input.Identity.OverlayDigest != plan.OverlayDigest.Value ||
+                        !await HasExactStoredOverlayAsync(existing, plan.Overlay.CanonicalText, token))
+                        return null;
+
+                    return existing;
                 },
                 async token =>
                 {
-                    if (!await AllowedAsync(viewer, ProjectScenarioOperations.Save, baseSource, token) ||
+                    // The shared coordinator has flushed the scenario, claim and audit.
+                    // Validate the original stored identity and bytes inside that transaction.
+                    var stored = await store.FindAsync(viewer.TenantId, baseSource.Identity.ProjectId, scenario.Id, token);
+                    if (stored != scenario ||
+                        !await HasExactStoredOverlayAsync(scenario, plan.Overlay.CanonicalText, token) ||
+                        !await AllowedAsync(viewer, ProjectScenarioOperations.Save, baseSource, token) ||
                         !await AllowedAsync(viewer, ProjectScenarioOperations.Save, scenario.Input, token))
                         throw new ScenarioAccessChangedException();
                 }, cancellationToken);
@@ -158,6 +167,16 @@ public sealed class ProjectScenarioRuntime(ProjectIdeOperationAccess access, IPr
         {
             return null;
         }
+    }
+
+    // Save/replay compares the exact prepared canonical bytes without exposing private
+    // assumptions or granting the caller ReadAssumptions authority.
+    private async Task<bool> HasExactStoredOverlayAsync(SavedProjectScenario scenario, string expected,
+        CancellationToken cancellationToken)
+    {
+        var stored = await store.FindOverlayAsync(scenario.Basis.Identity.TenantId, scenario.Basis.Identity.ProjectId,
+            scenario.Id, scenario.Revision, cancellationToken);
+        return string.Equals(stored, expected, StringComparison.Ordinal);
     }
 
     private async Task<SourceJson?> ReadOverlayAsync(ProjectIdeViewerContext viewer, SavedProjectScenario scenario,
