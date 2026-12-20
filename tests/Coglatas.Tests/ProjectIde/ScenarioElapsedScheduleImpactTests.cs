@@ -35,6 +35,26 @@ public sealed class ScenarioElapsedScheduleImpactTests
         Assert.All(changed.Tasks, row => Assert.Equal(scenario.Input.Source.Context, row.Task.Context));
     }
 
+    [Theory]
+    [InlineData(2, 15, -2, 0)]
+    [InlineData(0, 14, -3, 1)]
+    public void ShorteningTheCriticalTaskCanMoveTheCriticalPath(long duration, long horizon, long delta, long shortenedFloat)
+    {
+        var (scenario, before, after) = Pair(ProjectSimulationTests.Plan(first: 10, second: 4), duration, taskId: 8);
+
+        var impact = Compare(scenario, before, after);
+
+        Assert.Equal(ScenarioElapsedScheduleImpactState.Complete, impact.State);
+        Assert.Equal(delta, impact.ModeledFinishDeltaTicks);
+        var basis = Assert.IsType<ElapsedRunSchedule>(impact.Baseline);
+        var changed = Assert.IsType<ElapsedRunSchedule>(impact.Hypothesis);
+        Assert.Equal(17, basis.FinishOffsetTicks);
+        Assert.Equal(0, Task(basis, 8).TotalFloatTicks);
+        Assert.Equal(horizon, changed.FinishOffsetTicks);
+        Assert.Equal(shortenedFloat, Task(changed, 8).TotalFloatTicks);
+        Assert.Equal(horizon, Task(changed, 9).FinishOffsetTicks);
+    }
+
     [Fact]
     public void MultipleSuccessorsUseTheTightestLatestFinish()
     {
@@ -136,9 +156,9 @@ public sealed class ScenarioElapsedScheduleImpactTests
     }
 
     private static (ProjectScenarioPlan Scenario, ProjectSimulationRun Before, ProjectSimulationRun After) Pair(
-        CompilerExecutionPlan plan, long duration, int revision = 801)
+        CompilerExecutionPlan plan, long duration, int revision = 801, int taskId = 7)
     {
-        var node = plan.Data.Value.GetProperty("tasks").EnumerateArray().Single(row => row.GetProperty("sourceEntityId").GetString() == Id(7));
+        var node = plan.Data.Value.GetProperty("tasks").EnumerateArray().Single(row => row.GetProperty("sourceEntityId").GetString() == Id(taskId));
         var target = ProjectLocation.Parse(SourceJson.Parse(node.GetProperty("location").GetRawText()));
         var value = JsonNode.Parse(node.GetProperty("duration").GetRawText())!;
         value["value"] = duration.ToString(CultureInfo.InvariantCulture);
