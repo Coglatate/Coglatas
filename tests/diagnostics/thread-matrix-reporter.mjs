@@ -12,7 +12,7 @@ export default class ThreadMatrixReporter {
     if (this.listOnly) { console.log(`Mocked Thread diagnostic discovery: ${this.tests.length}; NOT_EXECUTED.`); }
   }
   onEnd(result) {
-    if (this.listOnly) { return; }
+    if (this.listOnly) { return undefined; }
     const rows = this.tests.map((test) => {
       const annotated = test.annotations.find((item) => item.type === 'investigationCase')?.description;
       const id = this.mode === 'matrix' ? CASES.includes(annotated) ? annotated : 'UNKNOWN' :
@@ -46,5 +46,6 @@ export default class ThreadMatrixReporter {
         failureKind: row.failureKind }))));
       return { status: 'failed' };
     }
+    return undefined;
   }
 }
