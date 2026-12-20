@@ -63,7 +63,7 @@ jobs:
           bash scripts/ci/npm-ci-retry.sh tools/frontend-inspections --ignore-scripts
 
       - name: Verify actual ESLint and Stylelint source scope
-        run: node --test tools/frontend-inspections/scope.node-test.mjs
+        run: node --test tests/ci/frontend-inspection-scope.node-test.mjs
 
       - name: Test native lint inventory refusal controls
         run: python3 scripts/ci/test-report-frontend-lint-counts.py

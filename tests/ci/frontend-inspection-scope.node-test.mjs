@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
 import { relative, resolve } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { ESLint } from 'eslint';
-import stylelint from 'stylelint';
-import { nonSourceGlobs } from './scope.mjs';
+import { nonSourceGlobs } from '../../tools/frontend-inspections/scope.mjs';
 
-const toolRoot = fileURLToPath(new URL('./', import.meta.url));
+const toolRoot = fileURLToPath(new URL('../../tools/frontend-inspections/', import.meta.url));
 const repoRoot = resolve(toolRoot, '../..');
+const require = createRequire(resolve(toolRoot, 'package.json'));
+const { ESLint } = require('eslint');
+const stylelint = require('stylelint');
 const configFile = resolve(toolRoot, 'stylelint.config.mjs');
 const legacyStyle = 'coglatas-frontend/src/styles.scss';
 const activeStyles = [
