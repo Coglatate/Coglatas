@@ -9,6 +9,7 @@ public static class ProjectScenarioOperations
     public static SecurityOperationRef Save { get; } = new("coglatas.projectide.scenario.save");
     public static SecurityOperationRef Read { get; } = new("coglatas.projectide.scenario.read");
     public static SecurityOperationRef ReadAssumptions { get; } = new("coglatas.projectide.scenario.read-assumptions");
+    public static SecurityOperationRef PreviewRebase { get; } = new("coglatas.projectide.scenario.preview-rebase");
     public static SecurityOperationRef CompareRuns { get; } = new("coglatas.projectide.scenario.compare-runs");
 }
 
@@ -152,16 +153,63 @@ public sealed class ProjectScenarioRuntime(ProjectIdeOperationAccess access, IPr
         if (scenario is null || await ReadOverlayAsync(viewer, scenario, cancellationToken) is not { } overlay)
             return null;
 
+        var restored = RestorePlan(exactBasis, scenario, overlay, cancellationToken);
+        return restored is not null &&
+            await AllowedAsync(viewer, ProjectScenarioOperations.ReadAssumptions, baseSource, cancellationToken) &&
+            await AllowedAsync(viewer, ProjectScenarioOperations.ReadAssumptions, scenario.Input, cancellationToken)
+                ? restored.Input : null;
+    }
+
+    /// <summary>Previews an explicit rebase of an exact saved revision without persisting the proposed revision.</summary>
+    public async Task<ProjectScenarioPreview?> PreviewRebaseAsync(PartialSemanticModel exactBasis, ScenarioId scenarioId,
+        ScenarioRevisionId expectedRevision, PartialSemanticModel newBasis, ContentDigest expectedNewInput,
+        CancellationToken cancellationToken)
+    {
+        var viewer = access.CaptureViewer();
+        if (viewer is null)
+            return null;
+
+        var source = ProjectScenarioSource.Capture(exactBasis.Input);
+        var target = ProjectScenarioSource.Capture(newBasis.Input);
+        if (source.Identity.TenantId != target.Identity.TenantId || source.Identity.ProjectId != target.Identity.ProjectId ||
+            source.Identity.BranchId != target.Identity.BranchId)
+            return null;
+
+        async Task<bool> CanPreviewAsync() =>
+            await AllowedAsync(viewer, ProjectScenarioOperations.PreviewRebase, source, cancellationToken) &&
+            await AllowedAsync(viewer, ProjectScenarioOperations.PreviewRebase, target, cancellationToken);
+
+        if (!await CanPreviewAsync())
+            return null;
+
+        var saved = await FindAsync(viewer, source, scenarioId, ProjectScenarioOperations.ReadAssumptions, cancellationToken);
+        if (saved is null || saved.Revision != expectedRevision ||
+            !await AllowedAsync(viewer, ProjectScenarioOperations.PreviewRebase, saved.Input, cancellationToken) ||
+            await ReadOverlayAsync(viewer, saved, cancellationToken) is not { } overlay ||
+            RestorePlan(exactBasis, saved, overlay, cancellationToken) is not { } original)
+            return null;
+
+        var preview = ProjectScenarios.Rebase(original, newBasis, expectedNewInput, ScenarioRevisionId.New(), cancellationToken);
+        if (preview.Plan is { } proposed &&
+            !await AllowedAsync(viewer, ProjectScenarioOperations.PreviewRebase, ProjectScenarioSource.Capture(proposed.Input), cancellationToken))
+            return null;
+
+        return await CanPreviewAsync() &&
+            await AllowedAsync(viewer, ProjectScenarioOperations.PreviewRebase, saved.Input, cancellationToken) &&
+            await AllowedAsync(viewer, ProjectScenarioOperations.ReadAssumptions, source, cancellationToken) &&
+            await AllowedAsync(viewer, ProjectScenarioOperations.ReadAssumptions, saved.Input, cancellationToken)
+                ? preview : null;
+    }
+
+    private static ProjectScenarioPlan? RestorePlan(PartialSemanticModel exactBasis, SavedProjectScenario scenario,
+        SourceJson overlay, CancellationToken cancellationToken)
+    {
         try
         {
             var restored = ProjectScenarios.Prepare(exactBasis, exactBasis.Input.InputDigest, scenario.Id,
                 scenario.Revision, DecodeOverrides(overlay), cancellationToken).Plan;
-            if (restored is null || !restored.Overlay.Equals(overlay) || ProjectScenarioSource.Capture(restored.Input) != scenario.Input)
-                return null;
-
-            return await AllowedAsync(viewer, ProjectScenarioOperations.ReadAssumptions, baseSource, cancellationToken) &&
-                await AllowedAsync(viewer, ProjectScenarioOperations.ReadAssumptions, scenario.Input, cancellationToken)
-                    ? restored.Input : null;
+            return restored is not null && restored.Overlay.Equals(overlay) &&
+                ProjectScenarioSource.Capture(restored.Input) == scenario.Input ? restored : null;
         }
         catch (Exception error) when (error is FormatException or JsonException or UnsupportedSourceException)
         {

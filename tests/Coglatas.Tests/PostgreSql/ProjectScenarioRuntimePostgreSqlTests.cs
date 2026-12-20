@@ -295,13 +295,87 @@ public sealed class ProjectScenarioRuntimePostgreSqlTests
             "SELECT COUNT(*) AS \"Value\" FROM projectide_development.projectide_scenarios").SingleAsync());
     });
 
-    private static CompilerInputManifest Basis(Guid tenantId, int revision = 5, string title = "private-basis-title")
+    [PostgreSqlFact]
+    [Trait("Category", "PostgreSQLIntegration")]
+    public Task PreviewRebaseUsesExactSavedRevisionWithoutWriting() => WithScenarioDatabase(async fixture =>
+    {
+        var input = Basis(fixture.Tenant.Id);
+        var target = Basis(fixture.Tenant.Id, revision: 6, title: "rebased-title");
+        fixture.Policy.ExactBasis = ProjectScenarioSource.Capture(input);
+        fixture.Policy.RebaseTarget = ProjectScenarioSource.Capture(target);
+        var model = ProjectSemanticBinder.Bind(input);
+        var newBasis = ProjectSemanticBinder.Bind(target);
+        await using var db = fixture.OpenContext();
+        var runtime = fixture.Runtime(db);
+        var saved = Assert.IsType<ProjectScenarioSummary>(await runtime.SaveAsync(
+            model, input.InputDigest, [Override(input, "20")], "preview-rebase", default));
+
+        var preview = Assert.IsType<ProjectScenarioPreview>(await runtime.PreviewRebaseAsync(
+            model, saved.Id, saved.Revision, newBasis, target.InputDigest, default));
+        Assert.Equal(ProjectScenarioState.Ready, preview.State);
+        var plan = Assert.IsType<ProjectScenarioPlan>(preview.Plan);
+        Assert.Equal(target.InputDigest, plan.Basis.InputDigest);
+        Assert.Equal(saved.Id, plan.Input.Source.Context.Scenario!.ScenarioId);
+        Assert.NotEqual(saved.Revision, plan.Input.Source.Context.Scenario!.ScenarioRevisionId);
+        Assert.Equal(Duration("20"), Assert.Single(plan.Changes).Override.Value);
+        Assert.Equal(ProjectScenarioState.StaleInput, (await runtime.PreviewRebaseAsync(
+            model, saved.Id, saved.Revision, newBasis, input.InputDigest, default))?.State);
+        Assert.Null(await runtime.PreviewRebaseAsync(
+            model, saved.Id, ScenarioRevisionId.New(), newBasis, target.InputDigest, default));
+        var proposedAuthorizationReached = false;
+        fixture.Policy.BeforeDecision = (operation, source, _) =>
+        {
+            if (operation == ProjectScenarioOperations.PreviewRebase &&
+                source.ScenarioRevisionId is { } proposedRevision && proposedRevision != saved.Revision.Value)
+            {
+                proposedAuthorizationReached = true;
+                fixture.Policy.DeniedOperation = ProjectScenarioOperations.ReadAssumptions;
+            }
+
+            return Task.CompletedTask;
+        };
+        Assert.Null(await runtime.PreviewRebaseAsync(
+            model, saved.Id, saved.Revision, newBasis, target.InputDigest, default));
+        Assert.True(proposedAuthorizationReached);
+        Assert.Equal(saved, await runtime.FindAsync(input, saved.Id, default));
+        Assert.Null(await runtime.FindAsync(target, saved.Id, default));
+        Assert.Single(await fixture.Writer.IdempotencyRecords.AsNoTracking().ToListAsync());
+        Assert.Single(await fixture.Writer.AuditLogs.AsNoTracking().ToListAsync());
+    });
+
+    [PostgreSqlFact]
+    [Trait("Category", "PostgreSQLIntegration")]
+    public Task PreviewRebaseRefusesConflictingValuesAndRevokedAssumptionAccess() => WithScenarioDatabase(async fixture =>
+    {
+        var input = Basis(fixture.Tenant.Id);
+        var target = Basis(fixture.Tenant.Id, revision: 6, duration: "8");
+        fixture.Policy.ExactBasis = ProjectScenarioSource.Capture(input);
+        fixture.Policy.RebaseTarget = ProjectScenarioSource.Capture(target);
+        var model = ProjectSemanticBinder.Bind(input);
+        var newBasis = ProjectSemanticBinder.Bind(target);
+        await using var db = fixture.OpenContext();
+        var runtime = fixture.Runtime(db);
+        var saved = Assert.IsType<ProjectScenarioSummary>(await runtime.SaveAsync(
+            model, input.InputDigest, [Override(input, "20")], "preview-conflict", default));
+
+        var conflict = Assert.IsType<ProjectScenarioPreview>(await runtime.PreviewRebaseAsync(
+            model, saved.Id, saved.Revision, newBasis, target.InputDigest, default));
+        Assert.Equal(ProjectScenarioState.Conflict, conflict.State);
+        Assert.Null(conflict.Plan);
+        fixture.Policy.DeniedOperation = ProjectScenarioOperations.ReadAssumptions;
+        Assert.Null(await runtime.PreviewRebaseAsync(model, saved.Id, saved.Revision, newBasis, target.InputDigest, default));
+        fixture.Policy.DeniedOperation = ProjectScenarioOperations.PreviewRebase;
+        Assert.Null(await runtime.PreviewRebaseAsync(model, saved.Id, saved.Revision, newBasis, target.InputDigest, default));
+        Assert.Equal(saved, await runtime.FindAsync(input, saved.Id, default));
+    });
+
+    private static CompilerInputManifest Basis(Guid tenantId, int revision = 5, string title = "private-basis-title", string duration = "5")
     {
         var context = SourceRevisionContext.Committed(new(new(new(tenantId), new(Project), BranchId.Parse(Id(3))), RevisionId.Parse(Id(revision))));
         var document = SourceDocument.Create(DocumentId.Parse(Id(4)), title,
             Json(Obj(new { entityId = Id(6), kind = "coglatas.project", schemaVersion = 1, payload = new { } })));
         var task = Obj(new { entityId = Id(7), documentId = Id(4), kind = "coglatas.task", schemaVersion = 1,
-            payload = new { duration = Duration("5").Value, ports = Array.Empty<object>() } });
+            payload = new { duration = Duration(duration).Value, ports = Array.Empty<object>() } });
         var source = ProjectSource.Create(context, [document], Json(new JsonArray(task)), Json(new JsonArray()));
         return CompilerExecutionPlanTests.Request(Input(source: source));
     }
@@ -403,6 +477,7 @@ public sealed class ProjectScenarioRuntimePostgreSqlTests
     private sealed class ScenarioPolicy : IProjectIdeOperationAuthorization
     {
         public ProjectScenarioSource? ExactBasis { get; set; }
+        public ProjectScenarioSource? RebaseTarget { get; set; }
         public SecurityOperationRef? DeniedOperation { get; set; }
         public bool DenyScenario { get; set; }
         public Func<SecurityOperationRef, SecuritySourceIdentitySnapshot, CancellationToken, Task>? BeforeDecision { get; set; }
@@ -413,10 +488,13 @@ public sealed class ProjectScenarioRuntimePostgreSqlTests
             if (BeforeDecision is { } observe)
                 await observe(operation, source, cancellationToken);
             return viewer.TenantId == source.TenantId && source.ProjectId == Project && operation != DeniedOperation &&
-                (source.ScenarioId is not null ? !DenyScenario : ExactBasis is { } basis &&
-                    source.ContextDigest == basis.Identity.ContextDigest && sourceDigest == basis.Digest);
+                (source.ScenarioId is not null ? !DenyScenario : Matches(ExactBasis, source, sourceDigest) ||
+                    (operation == ProjectScenarioOperations.PreviewRebase && Matches(RebaseTarget, source, sourceDigest)));
         }
     }
+
+    private static bool Matches(ProjectScenarioSource? expected, SecuritySourceIdentitySnapshot actual, string digest) =>
+        expected is not null && actual.ContextDigest == expected.Identity.ContextDigest && digest == expected.Digest;
 
     private sealed class Viewer(Guid userId, Guid sessionId) : ICurrentUser
     {
