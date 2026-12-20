@@ -300,7 +300,9 @@ export class CoglatasKanbanComponent extends CoglatasAdapterShellInput implement
     if (this.restoredFocusId === focusId && !this.restoreFocusAfterItemsChange) {return;}
     this.restoredFocusId = focusId;
     this.restoreFocusAfterItemsChange = false;
-    queueMicrotask(() => this.restoredFocusElement = this.focus(focusId));
+    queueMicrotask(() => {
+      this.restoredFocusElement = this.focus(focusId);
+    });
   }
   private beginMove(item: object, status: string, position: string, source: 'drag' | 'keyboard'): void {
     this.movingItemId = this.contract.itemIdentity(item);
