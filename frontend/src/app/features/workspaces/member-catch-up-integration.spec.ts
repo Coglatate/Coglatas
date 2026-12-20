@@ -1,5 +1,5 @@
 import { Component, EventEmitter, Input, Output, signal } from '@angular/core';
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ActivatedRoute, convertToParamMap } from '@angular/router';
@@ -9,8 +9,8 @@ import { COGLATAS_AUTH_SESSION_MOCK, DEFAULT_AUTH_SESSION } from '../../core/aut
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
 import { ActiveWorkspaceFacade } from '../../core/workspace/active-workspace.facade';
 import { AppDataGridComponent } from '../../shared/grid/app-data-grid/app-data-grid.component';
-import { AppDataGridActionEvent } from '../../shared/grid/app-data-grid/app-data-grid.types';
-import { WorkspaceMemberGridRow } from './members.types';
+import type { AppDataGridActionEvent } from '../../shared/grid/app-data-grid/app-data-grid.types';
+import type { WorkspaceMemberGridRow } from './members.types';
 import { WorkspaceMemberManagementFacade } from './member-management.facade';
 import { WorkspaceMembersPageComponent } from './workspace-members-page/workspace-members-page.component';
 

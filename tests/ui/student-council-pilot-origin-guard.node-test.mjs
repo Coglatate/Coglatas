@@ -5,7 +5,7 @@ import { chromium } from '@playwright/test';
 import { installChromiumOriginGuard } from './student-council-pilot-origin-guard.mjs';
 
 // These loopback servers are transport regression fixtures only. They are not
-// product APIs, a public deployment, or a Student Council qualification receipt.
+// Product APIs, a public deployment, or a Student Council qualification receipt.
 // Node's test runner owns completion and reports callback failures.
 void test('Chromium guard blocks credential bodies on actual 307 and 308 redirect hops', async () => {
   const browser = await chromium.launch();
@@ -21,16 +21,16 @@ void test('Chromium guard blocks credential bodies on actual 307 and 308 redirec
     response.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
     if (request.method === 'OPTIONS') { response.writeHead(204).end(); return; }
     let body = '';
-    for await (const chunk of request) body += chunk;
-    if (request.method === 'POST' && body.includes('synthetic-redirect-password')) foreignBodies++;
+    for await (const chunk of request) {body += chunk;}
+    if (request.method === 'POST' && body.includes('synthetic-redirect-password')) {foreignBodies++;}
     response.end('received');
   });
   const source = createServer(async (request, response) => {
     if (request.url === '/app/login') { response.setHeader('Content-Type', 'text/html'); response.end('<!doctype html><title>Synthetic login transport</title>'); return; }
     // Count bytes only; do not retain or log synthetic request content.
     let bodyBytes = 0;
-    for await (const chunk of request) bodyBytes += chunk.length;
-    if (request.method === 'POST') sourcePostSizes.push(bodyBytes);
+    for await (const chunk of request) {bodyBytes += chunk.length;}
+    if (request.method === 'POST') {sourcePostSizes.push(bodyBytes);}
     if (request.url === '/api/auth/login') { response.writeHead(redirectStatus, { Location: `${sinkOrigin}/credential-sink` }).end(); return; }
     response.end('same-origin-ok');
   });
@@ -40,12 +40,12 @@ void test('Chromium guard blocks credential bodies on actual 307 and 308 redirec
     for (const status of [307, 308]) {
       redirectStatus = status;
       // A positive counterexample proves the servers/browser really forward
-      // the POST body through a redirect despite Playwright route interception.
+      // The POST body through a redirect despite Playwright route interception.
       const unguarded = await browser.newContext();
       const unguardedPage = await unguarded.newPage();
       await unguarded.route('**/*', async (route) => {
-        if (new URL(route.request().url()).origin === sourceOrigin) await route.continue();
-        else await route.abort();
+        if (new URL(route.request().url()).origin === sourceOrigin) {await route.continue();}
+        else {await route.abort();}
       });
       await unguardedPage.goto(`${sourceOrigin}/app/login`);
       const beforeCounterexample = foreignBodies;

@@ -49,7 +49,7 @@ function fixture(t, { browser = true, unit = false } = {}) {
   writeFileSync(join(root, 'artifacts/ci/frontend-build-sha'), sourceSha + '\n');
   const write = () => {
     writeFileSync(join(root, inputDirectory, 'lanes.json'), JSON.stringify(lanes) + '\n');
-    if (browser) writeFileSync(join(root, inputDirectory, 'observation.json'), JSON.stringify(observation) + '\n');
+    if (browser) {writeFileSync(join(root, inputDirectory, 'observation.json'), JSON.stringify(observation) + '\n');}
   };
   write();
   return { root, env, lanes, observation, write, output: join(root, frontendExecutionOutputDirectory) };
@@ -117,7 +117,7 @@ void test('missing or unexpected browser records cannot satisfy selected lane ow
   const unexpected = fixture(t, { browser: false });
   writeFileSync(join(unexpected.root, inputDirectory, 'observation.json'), JSON.stringify(unexpected.observation) + '\n');
   assert.throws(() => collectFrontendExecution(unexpected.root, unexpected.env));
-  for (const f of [missing, unexpected]) assert.equal(existsSync(f.output), false);
+  for (const f of [missing, unexpected]) {assert.equal(existsSync(f.output), false);}
 });
 
 void test('source, run, attempt, logical job and lane selection are independently bound', (t) => {
@@ -136,8 +136,8 @@ void test('source, run, attempt, logical job and lane selection are independentl
 void test('browser observations must fall within the actual child lane interval', (t) => {
   for (const interval of ['late-start', 'early-end']) {
     const f = fixture(t);
-    if (interval === 'late-start') f.lanes.lanes[0].startedAtUtc = '2026-12-01T00:00:01.000000Z';
-    else f.lanes.lanes[0].completedAtUtc = '2026-12-01T00:00:02.500000Z';
+    if (interval === 'late-start') {f.lanes.lanes[0].startedAtUtc = '2026-12-01T00:00:01.000000Z';}
+    else {f.lanes.lanes[0].completedAtUtc = '2026-12-01T00:00:02.500000Z';}
     f.write(); assert.throws(() => collectFrontendExecution(f.root, f.env));
     assert.equal(existsSync(f.output), false);
   }
@@ -146,9 +146,9 @@ void test('browser observations must fall within the actual child lane interval'
 void test('malformed, duplicate-key, missing and extra timing records cannot publish', (t) => {
   for (const mutation of ['malformed', 'duplicate-key', 'missing-file', 'missing-lane', 'duplicate-lane', 'private-field']) {
     const f = fixture(t), file = join(f.root, inputDirectory, 'lanes.json');
-    if (mutation === 'malformed') writeFileSync(file, '{');
-    if (mutation === 'duplicate-key') writeFileSync(file, JSON.stringify(f.lanes).replace('"schemaVersion":1', '"schemaVersion":1,"schemaVersion":1') + '\n');
-    if (mutation === 'missing-file') rmSync(file);
+    if (mutation === 'malformed') {writeFileSync(file, '{');}
+    if (mutation === 'duplicate-key') {writeFileSync(file, JSON.stringify(f.lanes).replace('"schemaVersion":1', '"schemaVersion":1,"schemaVersion":1') + '\n');}
+    if (mutation === 'missing-file') {rmSync(file);}
     if (mutation === 'missing-lane') { f.lanes.lanes.pop(); f.write(); }
     if (mutation === 'duplicate-lane') { f.lanes.lanes.push(f.lanes.lanes[0]); f.write(); }
     if (mutation === 'private-field') { f.lanes.privateText = 'private-canary'; f.write(); }
@@ -160,16 +160,16 @@ void test('malformed, duplicate-key, missing and extra timing records cannot pub
 void test('source changes and unsafe input/output paths fail without replacement', (t) => {
   for (const mutation of ['dirty', 'input-link', 'lane-link', 'output-file', 'output-directory', 'output-link', 'dangling-output-link']) {
     const f = fixture(t);
-    if (mutation === 'dirty') writeFileSync(join(f.root, '.gitignore'), 'changed\n');
+    if (mutation === 'dirty') {writeFileSync(join(f.root, '.gitignore'), 'changed\n');}
     if (mutation === 'input-link') { rmSync(join(f.root, inputDirectory), { recursive: true }); symlinkSync(join(f.root, 'artifacts/ci'), join(f.root, inputDirectory)); }
     if (mutation === 'lane-link') { rmSync(join(f.root, inputDirectory, 'lanes.json')); symlinkSync(join(f.root, 'artifacts/ci/frontend-build-sha'), join(f.root, inputDirectory, 'lanes.json')); }
-    if (mutation === 'output-file') writeFileSync(f.output, 'preserve-existing');
-    if (mutation === 'output-directory') mkdirSync(f.output);
-    if (mutation === 'output-link') symlinkSync(join(f.root, inputDirectory), f.output);
-    if (mutation === 'dangling-output-link') symlinkSync(join(f.root, 'missing'), f.output);
+    if (mutation === 'output-file') {writeFileSync(f.output, 'preserve-existing');}
+    if (mutation === 'output-directory') {mkdirSync(f.output);}
+    if (mutation === 'output-link') {symlinkSync(join(f.root, inputDirectory), f.output);}
+    if (mutation === 'dangling-output-link') {symlinkSync(join(f.root, 'missing'), f.output);}
     assert.throws(() => collectFrontendExecution(f.root, f.env), mutation);
-    if (mutation === 'output-file') assert.equal(readFileSync(f.output, 'utf8'), 'preserve-existing');
-    else if (!mutation.startsWith('output-')) assert.equal(existsSync(join(f.output, 'observation.json')), false);
+    if (mutation === 'output-file') {assert.equal(readFileSync(f.output, 'utf8'), 'preserve-existing');}
+    else if (!mutation.startsWith('output-')) {assert.equal(existsSync(join(f.output, 'observation.json')), false);}
   }
 });
 

@@ -18,7 +18,7 @@ app-workspace-card + app-workspace-card {
   border-top: 1px solid var(--coglatas-color-border-default);
 }
 
-@media (max-width: 520px) {
+@media (width <= 520px) {
   .workspace-list {
     grid-template-columns: minmax(0, 1fr);
     gap: 0;

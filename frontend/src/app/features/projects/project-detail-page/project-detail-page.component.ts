@@ -1,7 +1,7 @@
 import { injectProjectsI18n } from '../../../core/i18n/providers/projects-i18n';
-import { projectPriorityText, projectUiText, ProjectUiCopy } from '../projects.i18n';
+import { type ProjectUiCopy, projectPriorityText, projectUiText } from '../projects.i18n';
 import { BreakpointObserver } from '@angular/cdk/layout';
-import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, OnDestroy, computed, effect, inject, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, type ElementRef, type OnDestroy, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { distinctUntilChanged, map } from 'rxjs';
@@ -11,7 +11,7 @@ import { AppErrorBannerComponent } from '../../../shared/error/app-error-banner/
 import { AppInlineLoadingComponent } from '../../../shared/loading/app-inline-loading/app-inline-loading.component';
 import { AppPermissionDeniedComponent } from '../../../shared/permission/app-permission-denied/app-permission-denied.component';
 import { CoglatasGanttComponent, CoglatasKanbanComponent } from '../../../shared/ui/adapters/syncfusion/coglatas-adapter-shells.components';
-import {
+import type {
   CoglatasAdapterState,
   CoglatasGanttContract,
   CoglatasGanttEditIntent,
@@ -19,8 +19,8 @@ import {
   CoglatasKanbanContract,
   CoglatasKanbanMoveRequest
 } from '../../../shared/ui/contracts/coglatas-complex-adapter.contracts';
-import { ProjectGanttSnapshot } from '../project-gantt.models';
-import {
+import type { ProjectGanttSnapshot } from '../project-gantt.models';
+import type {
   ProjectKanbanCard,
   ProjectKanbanColumn,
   ProjectKanbanSnapshot,
@@ -28,16 +28,21 @@ import {
 } from '../project-kanban.models';
 import {
   ProjectDetailFacade,
-  ProjectDetailTab,
-  ProjectKanbanStatus,
-  ProjectScheduleStatus
+  type ProjectDetailTab,
+  type ProjectKanbanStatus,
+  type ProjectScheduleStatus
 } from '../project-detail.facade';
-import { TaskGridRow } from '../projects.types';
+import type { TaskGridRow } from '../projects.types';
 import { TaskTableComponent } from '../task-table/task-table.component';
 import { ProjectArtifactsPanelComponent } from '../../artifacts/project-artifacts-panel/project-artifacts-panel.component';
 
-@Component({ selector: 'app-project-detail-page', standalone: true, imports: [RouterLink, AppEmptyStateComponent, AppErrorBannerComponent, AppInlineLoadingComponent, AppPermissionDeniedComponent, CoglatasKanbanComponent, CoglatasGanttComponent, TaskTableComponent, ProjectArtifactsPanelComponent], templateUrl: './project-detail-page.component.html', styleUrl: './project-detail-page.component.scss',
+@Component({
   changeDetection: ChangeDetectionStrategy.Eager,
+  selector: 'app-project-detail-page',
+  imports: [RouterLink, AppEmptyStateComponent, AppErrorBannerComponent, AppInlineLoadingComponent, AppPermissionDeniedComponent, CoglatasKanbanComponent, CoglatasGanttComponent, TaskTableComponent, ProjectArtifactsPanelComponent],
+  standalone: true,
+  templateUrl: './project-detail-page.component.html',
+  styleUrl: './project-detail-page.component.scss'
 })
 export class ProjectDetailPageComponent implements OnDestroy {
   readonly i18n = injectProjectsI18n();
@@ -108,7 +113,7 @@ export class ProjectDetailPageComponent implements OnDestroy {
       .subscribe((result) => this.schedulePresentation.set(result.matches ? 'narrow' : 'desktop'));
     effect(() => {
       const view = this.page();
-      const status = view.activation.status;
+      const {status} = view.activation;
       const completed = ['success', 'failure', 'conflict', 'uncertain', 'permissionDenied'].includes(status);
       const wasBusy = this.previousActivationStatus === 'submitting' ||
         this.previousActivationStatus === 'reconciling';
@@ -149,7 +154,7 @@ export class ProjectDetailPageComponent implements OnDestroy {
       }
 
       const view = this.page();
-      const project = view.project;
+      const {project} = view;
       if (!project) {
         if (view.status === 'loading') {
           this.taskCreateNavigationInterrupted.set(true);
@@ -165,8 +170,8 @@ export class ProjectDetailPageComponent implements OnDestroy {
         project.canCreateTask !== true
       ) {
         // A current authoritative Project that no longer matches the pending
-        // scope or permission is a denial, not a transient reconnect. Do not
-        // resurrect the old click if authorization later changes again.
+        // Scope or permission is a denial, not a transient reconnect. Do not
+        // Resurrect the old click if authorization later changes again.
         this.clearPendingTaskCreateNavigation();
         return;
       }
@@ -190,7 +195,7 @@ export class ProjectDetailPageComponent implements OnDestroy {
   }
   ngOnDestroy(): void { this.facade.release(); }
   openCreateTask(): void {
-    const project = this.page().project;
+    const {project} = this.page();
     if (project?.isOperational === true && project.canCreateTask === true) {
       this.pendingTaskCreateProjectId.set(project.id);
       this.taskCreateNavigationInterrupted.set(false);
@@ -215,8 +220,8 @@ export class ProjectDetailPageComponent implements OnDestroy {
       }
     } catch {
       // A concurrent authorization refresh can supersede navigation. The
-      // pending opaque Project id is retried only if the live Project scope is
-      // actually interrupted and later reauthorized by the server.
+      // Pending opaque Project id is retried only if the live Project scope is
+      // Actually interrupted and later reauthorized by the server.
     } finally {
       this.taskCreateNavigationInFlight.set(false);
     }
@@ -334,7 +339,7 @@ export class ProjectDetailPageComponent implements OnDestroy {
   }
 
   gantt(snapshot: ProjectGanttSnapshot, status: ProjectScheduleStatus): CoglatasGanttContract {
-    const schedule = this.page().schedule;
+    const {schedule} = this.page();
     const compatibilityTasks = [...snapshot.scheduledItems, ...snapshot.unscheduledItems]
       .filter((item) => item.kind === 'task');
     const readOnly = !schedule.canonicalEnabled ||

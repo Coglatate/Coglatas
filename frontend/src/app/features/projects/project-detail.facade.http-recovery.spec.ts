@@ -1,14 +1,14 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
+import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angular/router';
 import { EMPTY, Subject } from 'rxjs';
 
 import { COGLATAS_AUTH_SESSION_MOCK, DEFAULT_AUTH_SESSION } from '../../core/auth/auth-session.facade';
 import { FrontendFeatureFlagsService } from '../../core/feature-flags/frontend-feature-flags.service';
 import { I18nService } from '../../core/i18n/i18n.service';
-import { COGLATAS_REALTIME_TRANSPORT, RealtimeTransportStatus } from '../../core/realtime/realtime-transport';
-import { RealtimeSubscriptionRequest } from '../../core/realtime/realtime.models';
+import { COGLATAS_REALTIME_TRANSPORT, type RealtimeTransportStatus } from '../../core/realtime/realtime-transport';
+import type { RealtimeSubscriptionRequest } from '../../core/realtime/realtime.models';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
 import { ActiveWorkspaceFacade } from '../../core/workspace/active-workspace.facade';
 import { WorkspaceSelectionFacade } from '../../core/workspace/workspace-selection.facade';
@@ -18,7 +18,7 @@ import { WorkspacesFacade } from '../workspaces/workspaces.facade';
 import { ganttSnapshotDto } from './project-detail-gantt.test-data';
 import { ProjectDetailFacade } from './project-detail.facade';
 import { snapshotDto } from './project-kanban.test-data';
-import { ProjectDto } from './projects.api';
+import type { ProjectDto } from './projects.api';
 import { ProjectDetailPageComponent } from './project-detail-page/project-detail-page.component';
 
 const draft: ProjectDto = {
@@ -148,7 +148,7 @@ describe('Project detail through real HTTP-only Workspace recovery', () => {
     selectFromHttp(); await later; await settle();
     http.expectOne('/api/projects/project-1').flush(draft);
     for (const request of http.match(request => request.url.startsWith('/api/projects/project-1/kanban') || request.url.endsWith('/gantt')))
-      request.flush(request.request.url.endsWith('/gantt') ? ganttSnapshotDto() : snapshotDto());
+      {request.flush(request.request.url.endsWith('/gantt') ? ganttSnapshotDto() : snapshotDto());}
     expect(history.touchProject).toHaveBeenCalledExactlyOnceWith('project-1', 'workspace-1');
   });
 
@@ -159,8 +159,8 @@ describe('Project detail through real HTTP-only Workspace recovery', () => {
     const recovery = workspaces.loadWorkspaces(true);
     selectFromHttp(); await recovery; await settle();
     const current = http.expectOne('/api/projects/project-1');
-    if (boundary === 'release') detail.release();
-    else TestBed.inject(ActiveWorkspaceFacade).setActiveWorkspace({ id: 'workspace-2', label: 'Replacement Workspace' });
+    if (boundary === 'release') {detail.release();}
+    else {TestBed.inject(ActiveWorkspaceFacade).setActiveWorkspace({ id: 'workspace-2', label: 'Replacement Workspace' });}
     current.flush(draft);
     expect(history.touchProject).not.toHaveBeenCalled();
     expect(detail.view().project).toBeUndefined();
@@ -182,18 +182,18 @@ describe('Project detail through real HTTP-only Workspace recovery', () => {
       const failOlderParent = () => olderParent.flush(
         { message: 'Older catch-up unavailable' }, { status: 503, statusText: 'Unavailable' },
       );
-      if (childFirst) olderSchedule.flush(ganttSnapshotDto());
-      if (failureFirst) failOlderParent();
+      if (childFirst) {olderSchedule.flush(ganttSnapshotDto());}
+      if (failureFirst) {failOlderParent();}
       currentParent.flush(active);
       http.expectOne('/api/projects/project-1/tasks').flush({ items: [] });
       http.expectOne('/api/projects/project-1/workload').flush({ members: [] });
       http.expectOne('/api/projects/project-1/members').flush({ members: [] });
-      if (!failureFirst) failOlderParent();
+      if (!failureFirst) {failOlderParent();}
       olderBoard.flush(snapshotDto());
-      if (!childFirst) olderSchedule.flush(ganttSnapshotDto());
+      if (!childFirst) {olderSchedule.flush(ganttSnapshotDto());}
       await settle();
       const followUps = http.match('/api/projects/project-1/gantt');
-      for (const read of followUps) read.flush({ ...ganttSnapshotDto(), projectVersion: 37 });
+      for (const read of followUps) {read.flush({ ...ganttSnapshotDto(), projectVersion: 37 });}
       expect(followUps).toHaveLength(1);
       expect(detail.view().status).toBe('ready');
       expect(detail.view().schedule.snapshot?.projectVersion).toBe(37);
@@ -231,7 +231,7 @@ describe('Project detail through real HTTP-only Workspace recovery', () => {
     const olderParent = http.expectOne('/api/projects/project-1');
     const olderBoard = http.expectOne(request => request.url.startsWith('/api/projects/project-1/kanban'));
     const olderSchedule = http.expectOne('/api/projects/project-1/gantt');
-    if (kind === 'active') olderParent.flush({ ...active, title: 'Older Active view' });
+    if (kind === 'active') {olderParent.flush({ ...active, title: 'Older Active view' });}
     const olderCollections = kind === 'active' ? [
       http.expectOne('/api/projects/project-1/tasks'),
       http.expectOne('/api/projects/project-1/workload'),
@@ -244,12 +244,12 @@ describe('Project detail through real HTTP-only Workspace recovery', () => {
     http.expectOne('/api/projects/project-1/workload').flush({ members: [] });
     http.expectOne('/api/projects/project-1/members').flush({ members: [] });
     http.expectOne(request => request.url.startsWith('/api/projects/project-1/kanban')).flush(snapshotDto());
-    if (kind === 'draft') olderParent.flush({ ...draft, title: 'Older Draft view' });
-    for (const collection of olderCollections) collection.flush(
+    if (kind === 'draft') {olderParent.flush({ ...draft, title: 'Older Draft view' });}
+    for (const collection of olderCollections) {collection.flush(
       collection.request.url.endsWith('/tasks') ? { items: [] } : { members: [] },
-    );
+    );}
     olderBoard.flush(snapshotDto()); olderSchedule.flush(ganttSnapshotDto()); await settle();
-    for (const read of http.match('/api/projects/project-1/gantt')) read.flush({ ...ganttSnapshotDto(), projectVersion: 37 });
+    for (const read of http.match('/api/projects/project-1/gantt')) {read.flush({ ...ganttSnapshotDto(), projectVersion: 37 });}
     expect(detail.view().project?.name).toBe('Current Active view');
     expect(detail.view().status).toBe('ready');
     expect(detail.view().kanban.snapshot).not.toBeNull();
@@ -262,7 +262,7 @@ describe('Project detail through real HTTP-only Workspace recovery', () => {
     const cold = http.expectOne('/api/projects/project-1');
     selectFromHttp(); cold.flush(draft); await settle();
     const initial = http.expectOne('/api/projects/project-1');
-    if (kind === 'active') initial.flush({ ...active, title: 'Older initial Active' });
+    if (kind === 'active') {initial.flush({ ...active, title: 'Older initial Active' });}
     const oldCollections = kind === 'active' ? {
       tasks: http.expectOne('/api/projects/project-1/tasks'),
       board: http.expectOne(request => request.url.startsWith('/api/projects/project-1/kanban')),
@@ -283,7 +283,7 @@ describe('Project detail through real HTTP-only Workspace recovery', () => {
     http.expectOne(request => request.url.startsWith('/api/projects/project-1/kanban')).flush(snapshotDto());
     http.expectOne('/api/projects/project-1/gantt').flush({ ...ganttSnapshotDto(), projectVersion: 37 });
     expect(history.touchProject).toHaveBeenCalledExactlyOnceWith('project-1', 'workspace-1');
-    if (kind === 'draft') initial.flush({ ...draft, title: 'Older initial Draft' });
+    if (kind === 'draft') {initial.flush({ ...draft, title: 'Older initial Draft' });}
     if (oldCollections) {
       oldCollections.tasks.flush({ items: [] }); oldCollections.board.flush(snapshotDto());
       oldCollections.schedule.flush(ganttSnapshotDto()); oldCollections.workload.flush({ members: [] });
@@ -350,10 +350,10 @@ describe('Project detail through real HTTP-only Workspace recovery', () => {
     http.expectOne('/api/workspaces').flush([workspace, { ...workspace, id: 'workspace-2', name: 'Other Workspace' }]);
     await settle();
     const beforeSelection = http.match('/api/projects/project-1');
-    for (const parent of beforeSelection) parent.flush(kind === 'draft' ? draft : active);
+    for (const parent of beforeSelection) {parent.flush(kind === 'draft' ? draft : active);}
     const children = http.match(request => request.url.startsWith('/api/projects/project-1/'));
-    for (const child of children) child.flush(child.request.url.endsWith('/tasks') ? { items: [] }
-      : child.request.url.endsWith('/kanban') ? snapshotDto() : child.request.url.endsWith('/gantt') ? ganttSnapshotDto() : { members: [] });
+    for (const child of children) {child.flush(child.request.url.endsWith('/tasks') ? { items: [] }
+      : child.request.url.endsWith('/kanban') ? snapshotDto() : child.request.url.endsWith('/gantt') ? ganttSnapshotDto() : { members: [] });}
     expect(beforeSelection).toHaveLength(0);
     expect(children).toHaveLength(0);
     expect(detail.view().project).toBeUndefined();
@@ -371,8 +371,8 @@ describe('Project detail through real HTTP-only Workspace recovery', () => {
     http.expectOne('/api/projects/project-1').flush({ message: 'Unscoped response' }, { status: 503, statusText: 'Unavailable' });
     http.expectOne('/api/workspaces/capabilities').flush({ data: { canCreate: false } });
     const listing = http.expectOne('/api/workspaces');
-    if (kind === 'empty') listing.flush([]);
-    else listing.flush({ message: 'Discovery unavailable' }, { status: 503, statusText: 'Unavailable' });
+    if (kind === 'empty') {listing.flush([]);}
+    else {listing.flush({ message: 'Discovery unavailable' }, { status: 503, statusText: 'Unavailable' });}
     await settle();
     expect(detail.view().status).toBe('error');
     expect(detail.view().message).toBe(TestBed.inject(I18nService).translate('topBar.workspaceUnavailable'));
@@ -383,7 +383,7 @@ describe('Project detail through real HTTP-only Workspace recovery', () => {
     // Do not assume a single parent read or suppress a fresh denial.
     const parents = http.match('/api/projects/project-1');
     expect(parents.length).toBeGreaterThan(0);
-    for (const parent of parents) parent.flush(draft);
+    for (const parent of parents) {parent.flush(draft);}
     expect(detail.view().status).toBe('ready');
     expect(history.touchProject).toHaveBeenCalledExactlyOnceWith('project-1', 'workspace-1');
   });
@@ -536,7 +536,7 @@ describe('Project detail through real HTTP-only Workspace recovery', () => {
     transportStatuses.next('reconnecting'); transportStatuses.next('reconnected'); await connected();
     expect(subscriptions).toContainEqual({ subscriptionType: 'project', resourceId: projectId });
     // A same-scope reconnect reauthorizes the Project subscription, then reads
-    // current projections. It need not reload an unchanged Workspace directory.
+    // Current projections. It need not reload an unchanged Workspace directory.
     expect(detail.view().kanban.snapshot).toBeNull(); expect(detail.view().schedule.snapshot).toBeNull();
     navigation(); operational(); await settle();
     expect(realtime.connectionState()).toBe('Connected');
@@ -580,7 +580,7 @@ describe('Project detail through real HTTP-only Workspace recovery', () => {
         const ordered = early.sort((left, right) => Number(right.request.url.endsWith(firstProjection === 'board' ? '/kanban' : '/gantt'))
           - Number(left.request.url.endsWith(firstProjection === 'board' ? '/kanban' : '/gantt')));
         const flushEarly = () => {
-          for (const read of ordered) read.flush(read.request.url.endsWith('/kanban') ? board : schedule);
+          for (const read of ordered) {read.flush(read.request.url.endsWith('/kanban') ? board : schedule);}
         };
         if (childFirst) {flushEarly();}
         const earlyBoard = detail.view().kanban.snapshot, earlySchedule = detail.view().schedule.snapshot;
@@ -591,7 +591,7 @@ describe('Project detail through real HTTP-only Workspace recovery', () => {
           expect(detail.view().kanban.snapshot).toBeNull(); expect(detail.view().schedule.snapshot).toBeNull();
           http.expectOne(`${path}/members`).flush({ members: [] });
           for (const read of http.match(request => request.url === `${path}/kanban` || request.url === `${path}/gantt`))
-            read.flush(read.request.url.endsWith('/kanban') ? board : schedule);
+            {read.flush(read.request.url.endsWith('/kanban') ? board : schedule);}
         } else {
           http.expectOne(path).flush({ message: 'Fresh parent not authorized' }, { status: parentStatus, statusText: 'Unavailable' });
         }
@@ -649,14 +649,14 @@ describe('Project detail through real HTTP-only Workspace recovery', () => {
       const parents = http.match('/api/projects/project-1');
       expect(parents).toHaveLength(1);
       const completeMove = () => move.flush({ snapshot: snapshotDto({ board: { ...snapshotDto().board!, version: 99 } }), warnings: [] });
-      if (moveFirst) completeMove();
+      if (moveFirst) {completeMove();}
       expect(detail.view().status).toBe('permissionDenied');
       expect(detail.view().kanban.snapshot).toBeNull();
       parents[0].flush(active);
       http.expectOne('/api/projects/project-1/tasks').flush({ items: [] });
       http.expectOne('/api/projects/project-1/workload').flush({ members: [] });
       http.expectOne('/api/projects/project-1/members').flush({ members: [] });
-      if (!moveFirst) completeMove();
+      if (!moveFirst) {completeMove();}
       await settle();
       expect(detail.view().status).toBe('ready');
       expect(detail.view().kanban.status).toBe('permissionDenied');
@@ -721,9 +721,9 @@ describe('Project detail through real HTTP-only Workspace recovery', () => {
       held.board.flush({ message: 'Denied' }, { status: 403, statusText: 'Denied' });
       const freshParent = http.expectOne('/api/projects/project-1');
       const selection = TestBed.inject(ActiveWorkspaceFacade);
-      if (boundary === 'clear') selection.clearWorkspace();
-      else if (boundary === 'replace') selection.setActiveWorkspace({ id: 'workspace-2', label: 'Other Workspace' });
-      else if (boundary === 'release') detail.release();
+      if (boundary === 'clear') {selection.clearWorkspace();}
+      else if (boundary === 'replace') {selection.setActiveWorkspace({ id: 'workspace-2', label: 'Other Workspace' });}
+      else if (boundary === 'release') {detail.release();}
       else {
         detail.load('project-2');
         http.expectOne('/api/projects/project-2').flush({ ...draft, id: 'project-2', title: 'Current Project' });
@@ -764,8 +764,8 @@ describe('Project detail through real HTTP-only Workspace recovery', () => {
   function finishOldInitialRead(
     held: Awaited<ReturnType<typeof holdInitialOperationalRead>>, denied: 'board' | 'schedule',
   ) {
-    if (denied === 'board') held.schedule.flush(ganttSnapshotDto());
-    else held.board.flush(snapshotDto());
+    if (denied === 'board') {held.schedule.flush(ganttSnapshotDto());}
+    else {held.board.flush(snapshotDto());}
     held.tasks.flush({ items: [] }); held.workload.flush({ members: [] }); held.members.flush({ members: [] });
   }
 
@@ -775,13 +775,13 @@ describe('Project detail through real HTTP-only Workspace recovery', () => {
       const move = http.expectOne('/api/tasks/task-1/kanban-move');
       held[projection].flush({ message: 'Initial authority denied' }, { status, statusText: 'Denied' });
       const immediateStatus = detail.view().status;
-      if (projection === 'board') held.schedule.flush(ganttSnapshotDto());
-      else held.board.flush(snapshotDto());
+      if (projection === 'board') {held.schedule.flush(ganttSnapshotDto());}
+      else {held.board.flush(snapshotDto());}
       held.tasks.flush({ items: [] }); held.workload.flush({ members: [] }); held.members.flush({ members: [] });
       move.flush({ snapshot: snapshotDto({ board: { ...snapshotDto().board!, version: 99 } }), warnings: [] });
       await settle();
-      for (const request of http.match('/api/projects/project-1/tasks')) request.flush({ items: [] });
-      for (const request of http.match((request) => request.url === '/api/projects/project-1/kanban')) request.flush(snapshotDto());
+      for (const request of http.match('/api/projects/project-1/tasks')) {request.flush({ items: [] });}
+      for (const request of http.match((request) => request.url === '/api/projects/project-1/kanban')) {request.flush(snapshotDto());}
       expect(immediateStatus).toBe('permissionDenied');
       expect(detail.view().status).toBe('permissionDenied');
       http.expectOne('/api/projects/project-1').flush(
@@ -803,8 +803,8 @@ describe('Project detail through real HTTP-only Workspace recovery', () => {
     await settle();
     const reads = http.match((request) => request.url === '/api/projects/project-1/kanban');
     const filters = reads.map((request) => request.request.params.get('includeOlderCompleted'));
-    for (const request of reads) request.flush(snapshotDto({ board: { ...snapshotDto().board!, includesOlderCompleted: true } }));
-    for (const request of http.match('/api/projects/project-1/tasks')) request.flush({ items: [] });
+    for (const request of reads) {request.flush(snapshotDto({ board: { ...snapshotDto().board!, includesOlderCompleted: true } }));}
+    for (const request of http.match('/api/projects/project-1/tasks')) {request.flush({ items: [] });}
     expect(filters).toEqual(['true']);
     expect(detail.view().kanban.snapshot?.includesOlderCompleted).toBe(true);
   });
@@ -844,7 +844,7 @@ describe('Project detail through real HTTP-only Workspace recovery', () => {
     http.expectOne((request) => request.url === '/api/projects/project-1/kanban').flush(
       snapshotDto({ board: { ...snapshotDto().board!, version: 9 } }),
     );
-    for (const request of http.match('/api/projects/project-1/tasks')) request.flush({ items: [] });
+    for (const request of http.match('/api/projects/project-1/tasks')) {request.flush({ items: [] });}
     expect(detail.view().kanban.snapshot?.boardVersion).toBe(9);
   });
 
@@ -891,12 +891,12 @@ describe('Project detail through real HTTP-only Workspace recovery', () => {
       const statusBeforeCompletion = detail.view().status;
       const busyBeforeCompletion = detail.view().kanban.busyTaskId;
       const queuedBeforeCompletion = detail.view().kanban.reconciliationQueued;
-      if (moveStatus === 200) currentMove.flush({ snapshot: snapshotDto({ board: { ...snapshotDto().board!, version: 8 } }), warnings: [] });
-      else currentMove.flush({ message: 'Current failure' }, { status: 503, statusText: 'Unavailable' });
+      if (moveStatus === 200) {currentMove.flush({ snapshot: snapshotDto({ board: { ...snapshotDto().board!, version: 8 } }), warnings: [] });}
+      else {currentMove.flush({ message: 'Current failure' }, { status: 503, statusText: 'Unavailable' });}
       await settle();
       const boards = http.match((request) => request.url === '/api/projects/project-1/kanban');
-      for (const request of boards) request.flush(snapshotDto({ board: { ...snapshotDto().board!, version: 9 } }));
-      for (const request of http.match('/api/projects/project-1/tasks')) request.flush({ items: [] });
+      for (const request of boards) {request.flush(snapshotDto({ board: { ...snapshotDto().board!, version: 9 } }));}
+      for (const request of http.match('/api/projects/project-1/tasks')) {request.flush({ items: [] });}
       expect(statusBeforeCompletion).toBe('ready');
       expect(busyBeforeCompletion).toBe('task-1');
       expect(queuedBeforeCompletion).toBe(true);
@@ -932,8 +932,8 @@ describe('Project detail through real HTTP-only Workspace recovery', () => {
     expect(detail.view().kanban.snapshot?.boardVersion).toBe(7);
     const boards = http.match((request) => request.url === '/api/projects/project-1/kanban');
     const tasks = http.match('/api/projects/project-1/tasks');
-    for (const request of boards) request.flush(snapshotDto({ board: { ...snapshotDto().board!, version: 8 } }));
-    for (const request of tasks) request.flush({ items: [] });
+    for (const request of boards) {request.flush(snapshotDto({ board: { ...snapshotDto().board!, version: 8 } }));}
+    for (const request of tasks) {request.flush({ items: [] });}
     expect(boards).toHaveLength(1);
     expect(tasks).toHaveLength(1);
     expect(detail.view().kanban.snapshot?.boardVersion).toBe(8);
@@ -981,22 +981,22 @@ describe('Project detail through real HTTP-only Workspace recovery', () => {
       oldMove.flush({ message: 'Old move denied' }, { status: 403, statusText: 'Forbidden' });
       moveFirstCard(); const currentMove = http.expectOne('/api/tasks/task-1/kanban-move');
       const completeRecovery = () => {
-        if (status === 200) recovery.flush(snapshotDto({ board: { ...snapshotDto().board!, version: 6 } }));
-        else recovery.flush({ message: 'Current board authority denied' }, { status, statusText: 'Denied' });
+        if (status === 200) {recovery.flush(snapshotDto({ board: { ...snapshotDto().board!, version: 6 } }));}
+        else {recovery.flush({ message: 'Current board authority denied' }, { status, statusText: 'Denied' });}
       };
-      if (refreshFirst) completeRecovery();
+      if (refreshFirst) {completeRecovery();}
       if (refreshFirst && status === 200) {
         expect(detail.view().kanban.snapshot?.boardVersion).toBe(7);
         expect(detail.view().kanban.busyTaskId).toBe('task-1');
       }
       currentMove.flush({ snapshot: snapshotDto({ board: { ...snapshotDto().board!, version: 8 } }), warnings: [] });
-      if (!refreshFirst) completeRecovery();
+      if (!refreshFirst) {completeRecovery();}
       await settle();
       const resultingBoard = detail.view().kanban.snapshot?.boardVersion;
       const resultingStatus = detail.view().kanban.status;
       const followups = http.match((request) => request.url === '/api/projects/project-1/kanban');
-      for (const request of followups) request.flush(snapshotDto({ board: { ...snapshotDto().board!, version: 9 } }));
-      for (const request of http.match('/api/projects/project-1/tasks')) request.flush({ items: [] });
+      for (const request of followups) {request.flush(snapshotDto({ board: { ...snapshotDto().board!, version: 9 } }));}
+      for (const request of http.match('/api/projects/project-1/tasks')) {request.flush({ items: [] });}
       if (status === 200) {
         expect(resultingBoard).toBe(8);
         expect(followups).toHaveLength(1);
@@ -1023,14 +1023,14 @@ describe('Project detail through real HTTP-only Workspace recovery', () => {
     const currentMove = http.expectOne('/api/tasks/task-1/kanban-move');
     detail.retryKanban();
     const premature = http.match((request) => request.url === '/api/projects/project-1/kanban');
-    for (const request of premature) request.flush(snapshotDto({ board: { ...snapshotDto().board!, version: 6 } }));
+    for (const request of premature) {request.flush(snapshotDto({ board: { ...snapshotDto().board!, version: 6 } }));}
     const busyBeforeCompletion = detail.view().kanban.busyTaskId;
-    if (status === 200) currentMove.flush({ snapshot: snapshotDto({ board: { ...snapshotDto().board!, version: 8 } }), warnings: [] });
-    else currentMove.flush({ message: 'Current failure' }, { status, statusText: 'Unavailable' });
+    if (status === 200) {currentMove.flush({ snapshot: snapshotDto({ board: { ...snapshotDto().board!, version: 8 } }), warnings: [] });}
+    else {currentMove.flush({ message: 'Current failure' }, { status, statusText: 'Unavailable' });}
     await settle();
     const currentReads = http.match((request) => request.url === '/api/projects/project-1/kanban');
-    for (const request of currentReads) request.flush(snapshotDto({ board: { ...snapshotDto().board!, version: 9 } }));
-    for (const request of http.match('/api/projects/project-1/tasks')) request.flush({ items: [] });
+    for (const request of currentReads) {request.flush(snapshotDto({ board: { ...snapshotDto().board!, version: 9 } }));}
+    for (const request of http.match('/api/projects/project-1/tasks')) {request.flush({ items: [] });}
     expect(premature).toHaveLength(0);
     expect(busyBeforeCompletion).toBe('task-1');
     expect(currentReads).toHaveLength(1);
@@ -1042,13 +1042,13 @@ describe('Project detail through real HTTP-only Workspace recovery', () => {
     const currentMove = http.expectOne('/api/tasks/task-1/kanban-move');
     detail.setIncludeOlderCompleted(true);
     const premature = http.match((request) => request.url === '/api/projects/project-1/kanban');
-    for (const request of premature) request.flush(snapshotDto({ board: { ...snapshotDto().board!, includesOlderCompleted: true } }));
+    for (const request of premature) {request.flush(snapshotDto({ board: { ...snapshotDto().board!, includesOlderCompleted: true } }));}
     currentMove.flush({ snapshot: snapshotDto({ board: { ...snapshotDto().board!, version: 8 } }), warnings: [] });
     await settle();
     const currentReads = http.match((request) => request.url === '/api/projects/project-1/kanban');
     const filterValues = currentReads.map((request) => request.request.params.get('includeOlderCompleted'));
-    for (const request of currentReads) request.flush(snapshotDto({ board: { ...snapshotDto().board!, includesOlderCompleted: true, version: 9 } }));
-    for (const request of http.match('/api/projects/project-1/tasks')) request.flush({ items: [] });
+    for (const request of currentReads) {request.flush(snapshotDto({ board: { ...snapshotDto().board!, includesOlderCompleted: true, version: 9 } }));}
+    for (const request of http.match('/api/projects/project-1/tasks')) {request.flush({ items: [] });}
     expect(premature).toHaveLength(0);
     expect(filterValues).toEqual(['true']);
     expect(detail.view().kanban.snapshot?.includesOlderCompleted).toBe(true);
@@ -1062,11 +1062,11 @@ describe('Project detail through real HTTP-only Workspace recovery', () => {
     currentMove.flush({ message: 'Task no longer available' }, { status: 404, statusText: 'Not Found' });
     const reads = http.match((request) => request.url === '/api/projects/project-1/kanban');
     for (const request of reads) {
-      if (status === 200) request.flush(snapshotDto({ board: { ...snapshotDto().board!, version: 9 } }));
-      else request.flush({ message: 'Board unavailable' }, { status, statusText: 'Unavailable' });
+      if (status === 200) {request.flush(snapshotDto({ board: { ...snapshotDto().board!, version: 9 } }));}
+      else {request.flush({ message: 'Board unavailable' }, { status, statusText: 'Unavailable' });}
     }
     expect(reads).toHaveLength(1);
-    if (status === 200) expect(detail.view().kanban.snapshot?.boardVersion).toBe(9);
+    if (status === 200) {expect(detail.view().kanban.snapshot?.boardVersion).toBe(9);}
     else {
       expect(detail.view().kanban.snapshot).toBeNull();
       expect(detail.view().kanban.status).toBe(status === 404 ? 'notFound' : 'permissionDenied');
@@ -1086,7 +1086,7 @@ describe('Project detail through real HTTP-only Workspace recovery', () => {
     expect(detail.view().project).toBeUndefined();
     await settle();
     http.expectOne('/api/projects/project-1').flush(kind === 'draft' ? draft : active);
-    if (kind === 'active') flushActiveCollections();
+    if (kind === 'active') {flushActiveCollections();}
     expect(detail.view().status).toBe('ready');
     expect(history.touchProject).toHaveBeenCalledExactlyOnceWith('project-1', 'workspace-1');
     expect(start).not.toHaveBeenCalled();
@@ -1197,7 +1197,7 @@ describe('Project detail through real HTTP-only Workspace recovery', () => {
     http.expectOne('/api/projects/project-1').flush(
       { message: 'Authoritative denial' }, { status: 403, statusText: 'Forbidden' },
     );
-    const message = detail.view().message;
+    const {message} = detail.view();
     const fallback = workspaces.loadWorkspaces(true);
     selectFromHttp(); await fallback; await settle();
     http.expectOne('/api/projects/project-1').flush(
@@ -1240,14 +1240,14 @@ describe('Project detail through real HTTP-only Workspace recovery', () => {
     const earlyRefreshes = http.match((request) => request.url === '/api/projects/project-1/kanban');
     move(1);
     const unexpectedMoves = http.match('/api/tasks/task-2/kanban-move');
-    for (const request of earlyRefreshes) request.flush(board);
+    for (const request of earlyRefreshes) {request.flush(board);}
     currentMove.flush({ message: 'Temporary move failure' }, { status: 503, statusText: 'Unavailable' });
     const ownedRefreshes = http.match((request) => request.url === '/api/projects/project-1/kanban');
-    for (const request of ownedRefreshes) request.flush(board);
+    for (const request of ownedRefreshes) {request.flush(board);}
     detail.release();
-    for (const request of unexpectedMoves) request.flush(
+    for (const request of unexpectedMoves) {request.flush(
       { message: 'Discarded extra request' }, { status: 503, statusText: 'Unavailable' },
-    );
+    );}
     expect(earlyRefreshes).toHaveLength(0);
     expect(unexpectedMoves).toHaveLength(0);
     expect(ownedRefreshes).toHaveLength(0);

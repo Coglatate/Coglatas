@@ -1,5 +1,5 @@
 import { DOCUMENT } from '@angular/common';
-import { inject, Injectable } from '@angular/core';
+import { Injectable, inject } from '@angular/core';
 
 const LIST_SCROLL_STORAGE_KEY = 'coglatas.messaging.list-scroll-y.v1';
 const LIST_SCROLL_PENDING_KEY = 'coglatas.messaging.list-scroll-restore-pending.v1';

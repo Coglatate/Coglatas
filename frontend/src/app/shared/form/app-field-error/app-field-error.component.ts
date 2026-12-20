@@ -6,7 +6,7 @@ import { ChangeDetectionStrategy, Component, Input } from '@angular/core';
   standalone: true,
   template: `
     @if (messages.length > 0) {
-      <div class="field-error" [attr.id]="id" role="alert">
+      <div class="field-error" role="alert" [attr.id]="id">
         <ul class="field-error__list">
           @for (message of messages; track message) {
             <li>{{ message }}</li>
@@ -15,8 +15,7 @@ import { ChangeDetectionStrategy, Component, Input } from '@angular/core';
       </div>
     }
   `,
-  styles: [
-    `
+  styles: `
       .field-error {
         color: var(--coglatas-color-danger, #b91c1c);
         font-size: 0.875rem;
@@ -29,8 +28,7 @@ import { ChangeDetectionStrategy, Component, Input } from '@angular/core';
         padding: 0;
         list-style: none;
       }
-    `
-  ],
+    `,
 })
 export class AppFieldErrorComponent {
   @Input() id: string | null = null;

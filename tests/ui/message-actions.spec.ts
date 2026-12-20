@@ -1,4 +1,4 @@
-import { expect, test, type Page, type TestInfo } from '@playwright/test';
+import { type Page, type TestInfo, expect, test } from '@playwright/test';
 
 import { expectNoAccessibilityViolations } from './a11y';
 
@@ -128,7 +128,7 @@ test.describe('Issue #343 primary and overflow Message actions', () => {
     const deleteDialog = page.getByRole('dialog', { name: 'Delete message?' });
     await expect(deleteDialog).toBeVisible();
     // Observe the completed mocked response, not only the request event: the
-    // latter can fire before Playwright runs the route handler on mobile.
+    // Latter can fire before Playwright runs the route handler on mobile.
     const deletePromise = page.waitForResponse(
       (response) => response.request().method() === 'DELETE' &&
         response.url().endsWith(`/api/messages/${ownMessageId}`)
@@ -215,8 +215,8 @@ async function installMessageActionApi(page: Page): Promise<MessageActionApiStat
   await page.route('**/api/messages/**', async (route) => {
     const request = route.request();
     const url = new URL(request.url());
-    const threadMatch = url.pathname.match(/^\/api\/messages\/([^/]+)\/thread$/);
-    const messageMatch = url.pathname.match(/^\/api\/messages\/([^/]+)(\/report)?$/);
+    const threadMatch = /^\/api\/messages\/([^/]+)\/thread$/.exec(url.pathname);
+    const messageMatch = /^\/api\/messages\/([^/]+)(\/report)?$/.exec(url.pathname);
     if (request.method() === 'GET' && threadMatch?.[1] === ownMessageId) {
       await route.fulfill({
         status: 200,
@@ -279,8 +279,8 @@ async function installMessageActionApi(page: Page): Promise<MessageActionApiStat
     const request = route.request();
     const url = new URL(request.url());
     const path = url.pathname;
-    const conversationMatch = path.match(/^\/api\/conversations\/([^/]+)$/);
-    const messagesMatch = path.match(/^\/api\/conversations\/([^/]+)\/messages$/);
+    const conversationMatch = /^\/api\/conversations\/([^/]+)$/.exec(path);
+    const messagesMatch = /^\/api\/conversations\/([^/]+)\/messages$/.exec(path);
 
     if (path === '/api/conversations' && request.method() === 'GET') {
       await route.fulfill({

@@ -1,6 +1,6 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 
 import { I18nService } from '../../../core/i18n/i18n.service';
@@ -10,7 +10,7 @@ import { AttachmentPickerDialogComponent } from '../attachment-picker-dialog/att
 import { FileRowComponent } from '../file-row/file-row.component';
 import { COGLATAS_FILES_PAGE_MOCK, FilesFacade } from '../files.facade';
 import { DEFAULT_FILES, FILES_PAGE_SCENARIOS } from '../files.mock';
-import { FilesPageViewModel } from '../files.types';
+import type { FilesPageViewModel } from '../files.types';
 import { FilesPageComponent } from './files-page.component';
 
 const WORKSPACE_ID = '11111111-1111-4111-8111-111111111111';
@@ -56,8 +56,8 @@ const renderLiveFilesPage = async (
       provideHttpClient(),
       provideHttpClientTesting(),
       // Files HTTP fallback requires a valid session. The default mock is
-      // anonymous, which correctly represents a session boundary rather than
-      // a disabled realtime transport.
+      // Anonymous, which correctly represents a session boundary rather than
+      // A disabled realtime transport.
       { provide: COGLATAS_AUTH_SESSION_MOCK, useValue: DEFAULT_AUTH_SESSION },
       { provide: COGLATAS_ACTIVE_WORKSPACE_MOCK, useValue: { id: WORKSPACE_ID, label: 'Workspace' } },
     ],

@@ -1,8 +1,8 @@
 import { spawn } from 'node:child_process';
-import { readFile, mkdir, unlink, access } from 'node:fs/promises';
+import { access, mkdir, readFile, unlink } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readPilotConfiguration, validateCheckpoint, validateRestartRecord, validateExerciseReceipt, validatePhaseReceipt } from './student-council-pilot-helpers.mjs';
+import { readPilotConfiguration, validateCheckpoint, validateExerciseReceipt, validatePhaseReceipt, validateRestartRecord } from './student-council-pilot-helpers.mjs';
 
 class PilotReadError extends Error {}
 
@@ -11,13 +11,13 @@ process.exitCode = await main();
 async function main() {
   try {
     const args = process.argv.slice(2);
-    if (args.length > 1 || (args.length === 1 && args[0] !== '--validate-only')) throw new Error('Only --validate-only is accepted; test selection and artifact settings cannot be overridden.');
+    if (args.length > 1 || (args.length === 1 && args[0] !== '--validate-only')) {throw new Error('Only --validate-only is accepted; test selection and artifact settings cannot be overridden.');}
     const fixturePath = process.env.COGLATAS_STUDENT_PILOT_FIXTURE;
-    if (!fixturePath || !isAbsolute(fixturePath)) throw new Error('Pilot FIXTURE must be an absolute path to a private JSON inventory.');
+    if (!fixturePath || !isAbsolute(fixturePath)) {throw new Error('Pilot FIXTURE must be an absolute path to a private JSON inventory.');}
     const fixture = await readJson(fixturePath);
     const config = readPilotConfiguration(process.env, fixture);
     const evidence = process.env.COGLATAS_STUDENT_PILOT_EVIDENCE_DIR;
-    if (!evidence || !isAbsolute(evidence)) throw new Error('Pilot EVIDENCE_DIR must be an absolute private output directory.');
+    if (!evidence || !isAbsolute(evidence)) {throw new Error('Pilot EVIDENCE_DIR must be an absolute private output directory.');}
     if (config.phase === 'verify-restart') {
       const checkpoint = validateCheckpoint(await readJson(join(evidence, 'checkpoint.json')), config);
       validateExerciseReceipt(await readJson(join(evidence, 'exercise-receipt.json')), checkpoint);
@@ -32,10 +32,10 @@ async function main() {
     // Preserve previous outcomes; each exercise requires a fresh evidence directory.
     for (const path of [receiptPath, ...(config.phase === 'exercise' ? [join(evidence, 'checkpoint.json')] : [])]) {
       try { await access(path); throw new PilotReadError('Pilot output already exists; use a fresh private phase output.'); }
-      catch (error) { if (error.code !== 'ENOENT') throw error; }
+      catch (error) { if (error.code !== 'ENOENT') {throw error;} }
     }
     const env = { ...process.env };
-    for (const key of ['DEBUG', 'PWDEBUG', 'NODE_OPTIONS', 'PLAYWRIGHT_JSON_OUTPUT_NAME', 'PLAYWRIGHT_JUNIT_OUTPUT_NAME']) delete env[key];
+    for (const key of ['DEBUG', 'PWDEBUG', 'NODE_OPTIONS', 'PLAYWRIGHT_JSON_OUTPUT_NAME', 'PLAYWRIGHT_JUNIT_OUTPUT_NAME']) {delete env[key];}
     const cli = fileURLToPath(new URL('../../node_modules/@playwright/test/cli.js', import.meta.url));
     const code = await new Promise((resolve) => {
       const child = spawn(process.execPath, [cli, 'test', '--config', fileURLToPath(new URL('./student-council-pilot.config.ts', import.meta.url)), '--workers=1', '--retries=0'], {
@@ -46,7 +46,7 @@ async function main() {
       child.once('error', () => resolve(1));
       child.once('close', (result) => resolve(result === 0 ? 0 : 1));
     });
-    if (code !== 0) await unlink(receiptPath).catch(() => {});
+    if (code !== 0) {await unlink(receiptPath).catch(() => {});}
     if (code === 0) {
       const receipt = await readJson(receiptPath);
       validatePhaseReceipt(receipt, config);

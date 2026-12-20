@@ -36,7 +36,7 @@ await test('the checked-in Node 26 LTS toolchain guard executes and reports ever
     console.log = (...args) => output.push(args.map(String).join(' '));
     console.error = (...args) => output.push(args.map(String).join(' '));
     // Import the actual policy guard into this test process to measure
-    // executable source under native V8 coverage, not subprocess-only claims.
+    // Executable source under native V8 coverage, not subprocess-only claims.
     await import('./verify-node-toolchain.mjs');
   } finally {
     console.log = originalLog;

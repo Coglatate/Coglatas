@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { expect, type Page, type TestInfo } from '@playwright/test';
+import { type Page, type TestInfo, expect } from '@playwright/test';
 
 /**
  * Browser-only, synthetic-P0, bounded diagnostic. Exports no channel names,
@@ -7,9 +7,9 @@ import { expect, type Page, type TestInfo } from '@playwright/test';
  */
 export function installChannelDialogObservation(): void {
   type Kind = 'initial' | 'structure' | 'click';
-  type ObservationEvent = { readonly atMs: number; readonly kind: Kind;
+  interface ObservationEvent { readonly atMs: number; readonly kind: Kind;
     readonly directoryPresent: boolean; readonly createPresent: boolean;
-    readonly createEnabled: boolean; readonly dialogPresent: boolean };
+    readonly createEnabled: boolean; readonly dialogPresent: boolean }
   const limit = 48;
   const events: ObservationEvent[] = [];
   let truncated = 0;
@@ -19,17 +19,17 @@ export function installChannelDialogObservation(): void {
     const directory = document.querySelector('[data-testid="workspace-channel-directory"]');
     const create = document.querySelector<HTMLButtonElement>('[data-testid="channel-create-open"]');
     const dialog = document.querySelector('[data-testid="channel-create-dialog"]');
-    const snapshot = { directoryPresent: !!directory, createPresent: !!create,
-      createEnabled: !!create && !create.disabled, dialogPresent: !!dialog };
+    const snapshot = { directoryPresent: Boolean(directory), createPresent: Boolean(create),
+      createEnabled: Boolean(create) && !create.disabled, dialogPresent: Boolean(dialog) };
     const signature = JSON.stringify(snapshot);
-    if (kind === 'structure' && signature === previous) return;
+    if (kind === 'structure' && signature === previous) {return;}
     previous = signature;
     events.push({ atMs: Math.max(0, Math.floor(performance.now() - origin)), kind, ...snapshot });
     if (events.length > limit) { events.shift(); truncated = Math.min(truncated + 1, 1_000_000); }
   };
   document.addEventListener('click', (event) => {
     if (event.target instanceof Element &&
-        event.target.closest('[data-testid="channel-create-open"]')) record('click');
+        event.target.closest('[data-testid="channel-create-open"]')) {record('click');}
   }, true);
   const start = (): void => {
     record('initial');
@@ -51,7 +51,7 @@ export function installChannelDialogObservation(): void {
 
 /** Reject any unrecognized field or private value before publishing diagnostics. */
 export function serializeChannelDialogObservation(raw: unknown): string | null {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {return null;}
   const source = raw as Record<string, unknown>;
   const exactKeys = (value: Record<string, unknown>, keys: readonly string[]): boolean => {
     const actual = Object.keys(value).sort(compareCodeUnits);
@@ -63,11 +63,11 @@ export function serializeChannelDialogObservation(raw: unknown): string | null {
       source.events.length < 1 || source.events.length > 48 ||
       typeof source.eventsTruncated !== 'number' ||
       !Number.isSafeInteger(source.eventsTruncated) ||
-      source.eventsTruncated < 0 || source.eventsTruncated > 1_000_000) return null;
+      source.eventsTruncated < 0 || source.eventsTruncated > 1_000_000) {return null;}
 
   const normalized = [];
   for (const item of source.events) {
-    if (!item || typeof item !== 'object' || Array.isArray(item)) return null;
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {return null;}
     const event = item as Record<string, unknown>;
     if (!exactKeys(event, ['atMs', 'kind', 'directoryPresent', 'createPresent',
       'createEnabled', 'dialogPresent']) ||
@@ -76,7 +76,7 @@ export function serializeChannelDialogObservation(raw: unknown): string | null {
         typeof event.kind !== 'string' ||
         !['initial', 'structure', 'click'].includes(event.kind) ||
         ['directoryPresent', 'createPresent', 'createEnabled', 'dialogPresent']
-          .some((key) => typeof event[key] !== 'boolean')) return null;
+          .some((key) => typeof event[key] !== 'boolean')) {return null;}
     normalized.push({
       atMs: event.atMs, kind: event.kind, directoryPresent: event.directoryPresent,
       createPresent: event.createPresent, createEnabled: event.createEnabled,
@@ -89,7 +89,7 @@ export function serializeChannelDialogObservation(raw: unknown): string | null {
 
 /** Optional diagnostic must never change the assertion's outcome. */
 async function attachChannelDialogObservation(page: Page, testInfo: TestInfo | undefined): Promise<void> {
-  if (!testInfo) return;
+  if (!testInfo) {return;}
   try {
     const snapshot = await page.evaluate(() => {
       const read = (window as Window & {
@@ -120,7 +120,7 @@ export async function exerciseNamedWorkspaceChannel(
   const name = `Synthetic council channel ${randomUUID().slice(0, 8)}`;
 
   // Register before navigation; never delay the guarded create click to install a probe.
-  if (diagnosticTestInfo) await page.addInitScript(installChannelDialogObservation);
+  if (diagnosticTestInfo) {await page.addInitScript(installChannelDialogObservation);}
   await page.goto('/app/teams');
   const directory = page.getByTestId('workspace-channel-directory');
   await expect(directory).toBeVisible();
@@ -135,7 +135,7 @@ export async function exerciseNamedWorkspaceChannel(
     await expect(dialog).toBeVisible();
   } finally {
     // Capture the failing first attempt before outer test cleanup; also retain a
-    // bounded positive control for genuine first-attempt successes.
+    // Bounded positive control for genuine first-attempt successes.
     await attachChannelDialogObservation(page, diagnosticTestInfo);
   }
   await expect(dialog).toHaveAttribute('role', 'dialog');
@@ -155,7 +155,7 @@ export async function exerciseNamedWorkspaceChannel(
   expect(created.request().postDataJSON()).toEqual({ name, visibility: 'Private' });
 
   const payload = await created.json() as Record<string, unknown>;
-  const channelId = payload['id'];
+  const channelId = payload.id;
   expect(channelId).toMatch(/^[0-9a-f-]{36}$/iu);
   expect(payload).toMatchObject({
     workspaceId, name, visibility: 'Private',
@@ -182,6 +182,6 @@ export async function exerciseNamedWorkspaceChannel(
 
 // Both call sites supply strings; preserve default UTF-16 code-unit ordering.
 function compareCodeUnits(left: string, right: string): number {
-  if (left === right) return 0;
+  if (left === right) {return 0;}
   return left < right ? -1 : 1;
 }

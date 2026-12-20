@@ -3,8 +3,8 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 
 import {
-  COGLATAS_AUTH_SESSION_MOCK,
   AuthSessionFacade,
+  COGLATAS_AUTH_SESSION_MOCK,
   DEFAULT_AUTH_SESSION,
 } from '../../../core/auth/auth-session.facade';
 import { RealtimeFacade } from '../../../core/realtime/realtime.facade';
@@ -17,7 +17,7 @@ const ENDPOINT = '/api/me/workspaces/workspace-1/task-notification-preferences';
 describe('TaskNotificationPreferencesFacade', () => {
   let facade: TaskNotificationPreferencesFacade;
   let httpMock: HttpTestingController;
-  let clearers: Array<() => void>;
+  let clearers: (() => void)[];
   let auth: AuthSessionFacade;
 
   beforeEach(() => {

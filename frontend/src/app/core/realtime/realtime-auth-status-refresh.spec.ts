@@ -1,14 +1,14 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { firstValueFrom, Subject } from 'rxjs';
+import { Subject, firstValueFrom } from 'rxjs';
 
-import { COGLATAS_AUTH_SESSION_MOCK, AuthSessionFacade, DEFAULT_AUTH_SESSION } from '../auth/auth-session.facade';
+import { AuthSessionFacade, COGLATAS_AUTH_SESSION_MOCK, DEFAULT_AUTH_SESSION } from '../auth/auth-session.facade';
 import { FrontendFeatureFlagsService } from '../feature-flags/frontend-feature-flags.service';
 import { ActiveWorkspaceFacade } from '../workspace/active-workspace.facade';
-import { COGLATAS_REALTIME_TRANSPORT, RealtimeTransport } from './realtime-transport';
+import { COGLATAS_REALTIME_TRANSPORT, type RealtimeTransport } from './realtime-transport';
 import { RealtimeFacade } from './realtime.facade';
-import { DurableRealtimeEvent } from './realtime.models';
+import type { DurableRealtimeEvent } from './realtime.models';
 
 const tenantId = '11111111-1111-1111-1111-111111111111';
 const actorA = '55555555-5555-4555-8555-555555555555';
@@ -34,7 +34,7 @@ describe('Realtime lifecycle through authoritative Auth status refresh', () => {
       start: async () => {
         starts++;
         statuses.next('connecting');
-        if (!allowStart) throw new Error('Synthetic Hub unavailability');
+        if (!allowStart) {throw new Error('Synthetic Hub unavailability');}
       },
       stop: async () => undefined,
       subscribe: async () => ({ allowed: true, code: 'Subscribed' }),
@@ -55,7 +55,7 @@ describe('Realtime lifecycle through authoritative Auth status refresh', () => {
 
   afterEach(() => {
     // Settle any erroneous extra probe without causing another successful-user refresh loop.
-    for (const request of http.match('/api/auth/status')) request.flush({}, { status: 503, statusText: 'Unavailable' });
+    for (const request of http.match('/api/auth/status')) {request.flush({}, { status: 503, statusText: 'Unavailable' });}
     http.verify();
     TestBed.resetTestingModule();
   });

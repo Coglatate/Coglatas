@@ -3,16 +3,16 @@ import {
   Component,
   EventEmitter,
   Input,
-  OnChanges,
+  type OnChanges,
   Output,
-  SimpleChanges,
+  type SimpleChanges,
   computed,
   signal,
 } from '@angular/core';
 
 import { CoglatasDialogComponent } from '../../../shared/ui/coglatas-dialog/coglatas-dialog.component';
 import { AnnouncementEditorComponent } from '../announcement-editor/announcement-editor.component';
-import {
+import type {
   AnnouncementAudienceOption,
   AnnouncementEditorDraft,
   AnnouncementEditorSubmission,
@@ -21,10 +21,10 @@ import {
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-announcement-multi-audience-editor',
-  standalone: true,
   imports: [AnnouncementEditorComponent, CoglatasDialogComponent],
+  standalone: true,
   templateUrl: './announcement-multi-audience-editor.component.html',
-  styleUrl: './announcement-multi-audience-editor.component.scss',
+  styleUrl: './announcement-multi-audience-editor.component.scss'
 })
 export class AnnouncementMultiAudienceEditorComponent implements OnChanges {
   @Input({ required: true }) draft!: AnnouncementEditorDraft;

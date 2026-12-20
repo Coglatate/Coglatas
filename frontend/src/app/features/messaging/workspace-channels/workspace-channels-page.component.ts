@@ -9,14 +9,14 @@ import { WorkspaceChannelsFacade } from './workspace-channels.facade';
 import { WORKSPACE_CHANNELS_EN, WORKSPACE_CHANNELS_JA } from './workspace-channels.messages';
 
 @Component({
-  selector: 'app-workspace-channels-page',
-  standalone: true,
   changeDetection: ChangeDetectionStrategy.Eager,
+  selector: 'app-workspace-channels-page',
   imports: [A11yModule, FormsModule, RouterLink, LucideHash, LucideLock, LucidePlus, LucideSearch,
     WorkspaceChannelInviteComponent],
-  providers: [WorkspaceChannelsFacade],
+  standalone: true,
   templateUrl: './workspace-channels-page.component.html',
-  styleUrl: './workspace-channels-page.component.scss'
+  styleUrl: './workspace-channels-page.component.scss',
+  providers: [WorkspaceChannelsFacade]
 })
 export class WorkspaceChannelsPageComponent {
   readonly facade = inject(WorkspaceChannelsFacade);
@@ -27,18 +27,18 @@ export class WorkspaceChannelsPageComponent {
   setComposing(value: boolean): void { this.composing = value; }
 
   guardEnter(event: KeyboardEvent): void {
-    if (event.isComposing || this.composing || event.keyCode === 229) event.preventDefault();
+    if (event.isComposing || this.composing || event.keyCode === 229) {event.preventDefault();}
   }
 
   submitCreate(): void {
-    if (!this.composing) this.facade.create();
+    if (!this.composing) {this.facade.create();}
   }
 
   submitSearch(): void {
-    if (!this.composing) void this.facade.refresh();
+    if (!this.composing) {void this.facade.refresh();}
   }
 
   closeCreate(event?: KeyboardEvent): void {
-    if (!this.composing && !event?.isComposing && event?.keyCode !== 229) this.facade.closeCreate();
+    if (!this.composing && !event?.isComposing && event?.keyCode !== 229) {this.facade.closeCreate();}
   }
 }

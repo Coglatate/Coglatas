@@ -1,11 +1,11 @@
-import { readdir, readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const outputRoot = fileURLToPath(new URL('../dist/coglatas-web/', import.meta.url));
 const index = await readFile(join(outputRoot, 'index.html'), 'utf8');
 // Same-origin runtime configuration is an HTTP endpoint, not a generated
-// bundle file. Keep it out of filesystem inspection while retaining every
+// Bundle file. Keep it out of filesystem inspection while retaining every
 // Angular script emitted into index.html.
 const initialScripts = [...index.matchAll(/src="([^"?]+\.js)"/gu)]
   .map((match) => match[1])

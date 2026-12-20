@@ -1,12 +1,12 @@
 import {
+  PROJECT_VISIBILITY_MEMBERS_ONLY,
+  PROJECT_VISIBILITY_RESTRICTED,
+  PROJECT_VISIBILITY_WORKSPACE_VISIBLE,
+  type ProjectCreateRequestDto,
   canonicalizeProjectCreateInput,
   mapCreatedProjectConfirmation,
   mapProjectCreateOptions,
   mapProjectCreateSuccess,
-  PROJECT_VISIBILITY_MEMBERS_ONLY,
-  PROJECT_VISIBILITY_RESTRICTED,
-  PROJECT_VISIBILITY_WORKSPACE_VISIBLE,
-  ProjectCreateRequestDto,
 } from './project-create.api';
 
 const workspaceId = '11111111-1111-4111-8111-111111111111';

@@ -3,14 +3,14 @@ import {
   ChangeDetectionStrategy,
   Component,
   Input,
-  OnChanges,
-  OnDestroy,
-  SimpleChanges,
+  type OnChanges,
+  type OnDestroy,
+  type SimpleChanges,
+  computed,
   inject,
   signal,
-  computed,
 } from '@angular/core';
-import { Subscription } from 'rxjs';
+import type { Subscription } from 'rxjs';
 
 import type { PROJECT_EXECUTION_ENGLISH_MESSAGES } from '../../../core/i18n/messages/project-execution.messages';
 import { injectProjectsI18n } from '../../../core/i18n/providers/projects-i18n';
@@ -145,7 +145,7 @@ export class TaskExecutionResultComponent implements OnChanges, OnDestroy {
 
   startExecution(): void {
     const taskId = this.taskId.trim();
-    const http = this.http;
+    const {http} = this;
     if (!this.allowExecutionStart || !taskId || !http || typeof http.post !== 'function' || this.starting() || this.intervening()) {
       return;
     }
@@ -268,7 +268,7 @@ export class TaskExecutionResultComponent implements OnChanges, OnDestroy {
 
   private submitIntervention(action: InterventionAction, runId: string): void {
     const taskId = this.taskId.trim();
-    const http = this.http;
+    const {http} = this;
     if (!taskId || !runId || !http || typeof http.post !== 'function' || this.intervening()) {return;}
 
     this.commandGeneration++;
@@ -351,7 +351,7 @@ export class TaskExecutionResultComponent implements OnChanges, OnDestroy {
 
   private load(generation: number): void {
     const taskId = this.taskId.trim();
-    const http = this.http;
+    const {http} = this;
     if (!taskId || !http || typeof http.get !== 'function') {
       this.loading.set(false);
       return;

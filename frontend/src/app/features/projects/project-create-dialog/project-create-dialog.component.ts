@@ -1,25 +1,25 @@
 import { injectProjectsI18n } from '../../../core/i18n/providers/projects-i18n';
-import { projectUiText, ProjectUiCopy } from '../projects.i18n';
+import { type ProjectUiCopy, projectUiText } from '../projects.i18n';
 import {
   ChangeDetectionStrategy,
   Component,
-  ElementRef,
+  type ElementRef,
   EventEmitter,
   Injector,
   Input,
-  OnChanges,
+  type OnChanges,
   Output,
-  SimpleChanges,
+  type SimpleChanges,
   ViewChild,
   afterNextRender,
   inject,
 } from '@angular/core';
 import {
-  AbstractControl,
+  type AbstractControl,
   FormControl,
   FormGroup,
   ReactiveFormsModule,
-  ValidationErrors,
+  type ValidationErrors,
   Validators,
 } from '@angular/forms';
 
@@ -27,28 +27,28 @@ import { AppRequestIdComponent } from '../../../shared/error/app-request-id/app-
 import { AppFieldErrorComponent } from '../../../shared/form/app-field-error/app-field-error.component';
 import { CoglatasDialogComponent } from '../../../shared/ui/coglatas-dialog/coglatas-dialog.component';
 import {
-  ProjectCreateGroupOption,
-  ProjectCreateInput,
-  ProjectCreateOptions,
-  ProjectVisibility,
   PROJECT_VISIBILITY_MEMBERS_ONLY,
+  type ProjectCreateGroupOption,
+  type ProjectCreateInput,
+  type ProjectCreateOptions,
+  type ProjectVisibility,
 } from '../project-create.api';
 import {
   EMPTY_PROJECT_CREATE_OPTIONS,
   EMPTY_PROJECT_CREATE_STATE,
-  ProjectCreateField,
-  ProjectCreateFieldError,
-  ProjectCreateOptionsViewModel,
-  ProjectCreateViewModel,
+  type ProjectCreateField,
+  type ProjectCreateFieldError,
+  type ProjectCreateOptionsViewModel,
+  type ProjectCreateViewModel,
 } from '../project-create.facade';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-project-create-dialog',
-  standalone: true,
   imports: [ReactiveFormsModule, CoglatasDialogComponent, AppFieldErrorComponent, AppRequestIdComponent],
+  standalone: true,
   templateUrl: './project-create-dialog.component.html',
-  styleUrl: './project-create-dialog.component.scss',
+  styleUrl: './project-create-dialog.component.scss'
 })
 export class ProjectCreateDialogComponent implements OnChanges {
   readonly i18n = injectProjectsI18n();
@@ -63,9 +63,9 @@ export class ProjectCreateDialogComponent implements OnChanges {
   @Output() readonly navigationRetried = new EventEmitter<void>();
   @Output() readonly cancelled = new EventEmitter<void>();
 
-  @ViewChild('errorSummary') private errorSummary?: ElementRef<HTMLElement>;
-  @ViewChild('titleInput') private titleInput?: ElementRef<HTMLInputElement>;
-  @ViewChild('optionsRetry') private optionsRetry?: ElementRef<HTMLButtonElement>;
+  @ViewChild('errorSummary') private readonly errorSummary?: ElementRef<HTMLElement>;
+  @ViewChild('titleInput') private readonly titleInput?: ElementRef<HTMLInputElement>;
+  @ViewChild('optionsRetry') private readonly optionsRetry?: ElementRef<HTMLButtonElement>;
 
   private readonly injector = inject(Injector);
   private invalidSubmission = false;
@@ -274,7 +274,7 @@ export class ProjectCreateDialogComponent implements OnChanges {
 
   private localErrors(): ProjectCreateFieldError[] {
     const errors: ProjectCreateFieldError[] = [];
-    const controls = this.form.controls;
+    const {controls} = this.form;
     if (controls.title.hasError('required') || controls.title.hasError('whitespace')) {
       errors.push({ field: 'title', message: this.t('Enter a Project name.') });
     }

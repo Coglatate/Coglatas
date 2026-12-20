@@ -1,9 +1,9 @@
 import { DOCUMENT } from '@angular/common';
-import { AfterViewChecked, ChangeDetectionStrategy, Component, ElementRef, EventEmitter, Input, Output, ViewChild, inject } from '@angular/core';
+import { type AfterViewChecked, ChangeDetectionStrategy, Component, type ElementRef, EventEmitter, Input, Output, ViewChild, inject } from '@angular/core';
 import { injectMessagingI18n } from '../../../core/i18n/providers/messaging-i18n';
 import {
-  LucideEllipsis,
   LucideBookmarkPlus,
+  LucideEllipsis,
   LucideFlag,
   LucideMessageSquare,
   LucidePencil,
@@ -11,13 +11,13 @@ import {
 } from '@lucide/angular';
 
 import { CoglatasDialogComponent } from '../../../shared/ui/coglatas-dialog/coglatas-dialog.component';
-import { MessagingMessageActionState, MessagingMessageViewModel, MessagingRouteKind } from '../messaging.types';
+import type { MessagingMessageActionState, MessagingMessageViewModel, MessagingRouteKind } from '../messaging.types';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-message-item',
-  standalone: true,
   imports: [CoglatasDialogComponent, LucideBookmarkPlus, LucideEllipsis, LucideFlag, LucideMessageSquare, LucidePencil, LucideTrash],
+  standalone: true,
   template: `
     <article
       #messageArticle
@@ -61,7 +61,7 @@ import { MessagingMessageActionState, MessagingMessageViewModel, MessagingRouteK
             </div>
           </form>
         } @else {
-          <p class="message__body" data-testid="message-body">@if (publicAqLink; as href) {<a [href]="href" target="_blank" rel="noopener noreferrer">{{ href }}</a>} @else {{{ message.body }}}</p>
+          <p class="message__body" data-testid="message-body">@if (publicAqLink; as href) {<a target="_blank" rel="noopener noreferrer" [href]="href">{{ href }}</a>} @else {{{ message.body }}}</p>
         }
       } @else {
         <p class="message__tombstone" data-testid="message-tombstone">{{ i18n.translate('messaging.deleted') }}</p>
@@ -111,7 +111,7 @@ import { MessagingMessageActionState, MessagingMessageViewModel, MessagingRouteK
                   <span>{{ i18n.translate('messaging.actions.more') }}</span>
                 </button>
                 @if (overflowOpen && !hasActiveAction) {
-                  <div class="message__overflow-panel" [attr.id]="overflowPanelId" data-testid="message-action-overflow">
+                  <div class="message__overflow-panel" data-testid="message-action-overflow" [attr.id]="overflowPanelId">
                     @if (canEditMessage) {
                       <button
                         type="button"
@@ -199,13 +199,13 @@ import { MessagingMessageActionState, MessagingMessageViewModel, MessagingRouteK
       }
     </app-coglatas-dialog>
   `,
-  styleUrl: './message-item.component.scss',
+  styleUrl: './message-item.component.scss'
 })
 export class MessageItemComponent implements AfterViewChecked {
   readonly i18n = injectMessagingI18n();
   private readonly document = inject(DOCUMENT);
-  @ViewChild('messageArticle') private messageArticle?: ElementRef<HTMLElement>;
-  @ViewChild('editInput') private editInput?: ElementRef<HTMLTextAreaElement>;
+  @ViewChild('messageArticle') private readonly messageArticle?: ElementRef<HTMLElement>;
+  @ViewChild('editInput') private readonly editInput?: ElementRef<HTMLTextAreaElement>;
   @Input() routeKind: MessagingRouteKind = 'channel';
   @Input({ required: true }) message!: MessagingMessageViewModel;
   @Input({ required: true }) messageAction!: MessagingMessageActionState;
@@ -215,8 +215,8 @@ export class MessageItemComponent implements AfterViewChecked {
   @Input() focusTarget = false;
 
   protected get publicAqLink(): string | null {
-    const origin = this.document.location.origin;
-    const body = this.message.body;
+    const {origin} = this.document.location;
+    const {body} = this.message;
     return this.message.deliveryState === 'confirmed' && body === body.trim() && body.startsWith(origin) &&
       /^\/app\/aq\/(?:events|surveys)\/[0-9a-f]{64}$/u.test(body.slice(origin.length)) ? body : null;
   }

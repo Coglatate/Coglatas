@@ -1,15 +1,15 @@
 import { injectProjectsI18n } from '../../../core/i18n/providers/projects-i18n';
-import { projectUiText, projectPriorityText, ProjectUiCopy } from '../projects.i18n';
-import { ChangeDetectionStrategy, Component, OnDestroy, Signal, computed, effect, inject, signal } from '@angular/core';
+import { type ProjectUiCopy, projectPriorityText, projectUiText } from '../projects.i18n';
+import { ChangeDetectionStrategy, Component, type OnDestroy, type Signal, computed, effect, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
-import { Subscription } from 'rxjs';
+import type { Subscription } from 'rxjs';
 
 import { AppEmptyStateComponent } from '../../../shared/empty-state/app-empty-state/app-empty-state.component';
 import { AppInlineLoadingComponent } from '../../../shared/loading/app-inline-loading/app-inline-loading.component';
 import { AppPermissionDeniedComponent } from '../../../shared/permission/app-permission-denied/app-permission-denied.component';
 import { ProjectsFacade } from '../projects.facade';
-import { TASK_LABEL_DESCRIPTION_MAX_LENGTH, TASK_LABEL_NAME_MAX_LENGTH, TaskActivityLogType, TaskDetailSection, TaskDetailSectionState, TaskEditorSaveRequest, TaskStageCategory, TaskStatus } from '../projects.types';
+import { TASK_LABEL_DESCRIPTION_MAX_LENGTH, TASK_LABEL_NAME_MAX_LENGTH, type TaskActivityLogType, type TaskDetailSection, type TaskDetailSectionState, type TaskEditorSaveRequest, type TaskStageCategory, type TaskStatus } from '../projects.types';
 import { TaskDependenciesReadonlyComponent } from '../task-dependencies-readonly/task-dependencies-readonly.component';
 import { TaskEditorComponent } from '../task-editor/task-editor.component';
 import { TaskExecutionScopeComponent } from '../task-execution-scope/task-execution-scope.component';
@@ -22,7 +22,6 @@ import { AttachmentPickerDialogComponent } from '../../files/attachment-picker-d
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-task-detail-page',
-  standalone: true,
   imports: [
     RouterLink,
     FormsModule,
@@ -37,8 +36,9 @@ import { AttachmentPickerDialogComponent } from '../../files/attachment-picker-d
     AppMentionInputComponent,
     AttachmentPickerDialogComponent
   ],
+  standalone: true,
   templateUrl: './task-detail-page.component.html',
-  styleUrl: './task-detail-page.component.scss',
+  styleUrl: './task-detail-page.component.scss'
 })
 export class TaskDetailPageComponent implements OnDestroy {
   readonly i18n = injectProjectsI18n();
@@ -47,7 +47,7 @@ export class TaskDetailPageComponent implements OnDestroy {
   private readonly facade = inject(ProjectsFacade);
   private readonly route = inject(ActivatedRoute);
   private readonly files = inject(FilesFacade);
-  private routeSubscription: Subscription | null = null;
+  private readonly routeSubscription: Subscription | null = null;
   private readonly projectId = signal<string | undefined>(undefined);
   private readonly taskId = signal<string | undefined>(undefined);
   private readonly activityRequested = signal(false);
@@ -118,11 +118,11 @@ export class TaskDetailPageComponent implements OnDestroy {
   constructor() {
     effect(() => this.facade.setDetailEditing(this.detailEditing()));
     // Test/story doubles from before the Task-body/subresource split may not expose
-    // this additive facade method yet.
+    // This additive facade method yet.
     effect(() => (this.facade as unknown as { setTaskBodyEditing?: (editing: boolean) => void }).setTaskBodyEditing?.(this.taskEditorDirty()));
     // Authorization loss intentionally clears all protected Task projections and
-    // invalidates in-flight Activity responses. Preserve only the local fact that
-    // this mounted route requested Activity, then re-read page one after the same
+    // Invalidates in-flight Activity responses. Preserve only the local fact that
+    // This mounted route requested Activity, then re-read page one after the same
     // Task is authoritatively rehydrated under the new authorization generation.
     effect(() => {
       const requested = this.activityRequested();
@@ -228,7 +228,7 @@ export class TaskDetailPageComponent implements OnDestroy {
   saveLabel(label: { id: string; version: string }): void { const vm = this.page(); const sortKey = Number(this.editingLabelSortKey()); if (vm.task && this.editingLabelName().trim() && this.editingLabelName().trim().length <= TASK_LABEL_NAME_MAX_LENGTH && this.editingLabelDescription().trim().length <= TASK_LABEL_DESCRIPTION_MAX_LENGTH && Number.isSafeInteger(sortKey) && sortKey >= 0) {this.facade.updateProjectLabel(vm.task.id, vm.task.projectId, label.id, this.editingLabelName(), this.editingLabelDescription(), this.editingLabelSortKey(), label.version, () => this.cancelEditLabel());} }
   setLabelArchived(label: { id: string; version: string }, archived: boolean): void { const vm = this.page(); if (vm.task) {this.facade.setProjectLabelArchived(vm.task.id, vm.task.projectId, label.id, label.version, archived);} }
   checklistCompletedCount(): number { return this.page().detail?.checklist.filter((item) => item.isCompleted).length ?? 0; }
-  isAppliedLabel(): boolean { const detail = this.page().detail; return !!detail?.labels.some((label) => label.id === this.selectedLabelId()); }
+  isAppliedLabel(): boolean { const {detail} = this.page(); return Boolean(detail?.labels.some((label) => label.id === this.selectedLabelId())); }
   removeFile(associationId: string): void { const vm = this.page(); if (vm.task && vm.detail) {this.facade.removeFile(vm.task.id, associationId, vm.detail.taskVersion);} }
   setSelectedAttachment(id: string | null): void { this.selectedAttachmentId.set(id ?? ''); }
   associateSelectedFile(): void { const vm = this.page(); const attachmentId = this.selectedAttachmentId(); if (vm.task && vm.detail && attachmentId) {this.facade.associateFile(vm.task.id, attachmentId, vm.detail.taskVersion, () => this.selectedAttachmentId.set(''));} }

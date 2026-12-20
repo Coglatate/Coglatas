@@ -29,7 +29,7 @@
 }
 
 
-@media (max-width: 720px) {
+@media (width <= 720px) {
   .projects-page {
     padding: 1rem;
   }

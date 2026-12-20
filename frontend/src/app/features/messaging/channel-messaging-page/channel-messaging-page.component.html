@@ -29,8 +29,8 @@
     id="messages-mobile-back-link"
     class="messaging-page__back"
     routerLink="/messages"
-    [replaceUrl]="true"
     data-testid="messages-back-link"
+    [replaceUrl]="true"
     [attr.aria-label]="i18n.translate('messaging.backAria')"
   >
     {{ i18n.translate('messaging.backList') }}
@@ -48,10 +48,10 @@
 
     <main
       class="messaging-page__main"
+      data-testid="conversation-context"
       [class.messaging-page__main--thread-open]="threadOpen()"
       [class.messaging-page__main--thread-workspace]="facade.threadWorkspaceExpanded()"
       [class.messaging-page__main--participants]="channelParticipants().length > 0 && !threadOpen()"
-      data-testid="conversation-context"
     >
       <section class="messaging-page__conversation" data-testid="conversation-surface">
         <header class="messaging-page__header">

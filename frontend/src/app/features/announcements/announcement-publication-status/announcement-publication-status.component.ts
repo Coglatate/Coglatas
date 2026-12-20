@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, Input } from '@angular/core';
 
 import {
   ANNOUNCEMENT_PUBLICATION_STATE_LABELS,
-  AnnouncementPublicationState
+  type AnnouncementPublicationState
 } from '../announcements.types';
 
 @Component({

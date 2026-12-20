@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { expect, test, type APIRequestContext, type BrowserContext, type Frame, type Page } from '@playwright/test';
+import { type APIRequestContext, type BrowserContext, type Frame, type Page, expect, test } from '@playwright/test';
 import { finishRosterQualification } from './readonly-roster-qualification.mjs';
 
-type Member = { userId: string; role: number; canRead: boolean; canPost: boolean; canManageMembers: boolean;
-  canCreateThread: boolean; leftAt: string | null; removedAt: string | null };
-type Message = { id: string; authorUserId: string; body: string };
+interface Member { userId: string; role: number; canRead: boolean; canPost: boolean; canManageMembers: boolean;
+  canCreateThread: boolean; leftAt: string | null; removedAt: string | null }
+interface Message { id: string; authorUserId: string; body: string }
 const prefix = 'COGLATAS_UI07_ROSTER_';
 
 function fixture() {
@@ -100,9 +100,9 @@ async function captureFailureGeometry(page: Page) {
   });
 }
 
-type LifecycleEvent = { kind: string; atMs: number; status: number | null };
-type LifecycleReceipt = { version: 2; equalTimestampOrder: 'INDETERMINATE'; observed: boolean; panelPresent: boolean | null;
-  truncated: boolean; events: LifecycleEvent[] };
+interface LifecycleEvent { kind: string; atMs: number; status: number | null }
+interface LifecycleReceipt { version: 2; equalTimestampOrder: 'INDETERMINATE'; observed: boolean; panelPresent: boolean | null;
+  truncated: boolean; events: LifecycleEvent[] }
 // Owner-action timestamps are finite, structural and separate from assertions.
 // Neither DOM/actor identity nor a scroll coordinate is retained in the receipt.
 type MobileScrollEvent =
@@ -128,7 +128,7 @@ async function withinMs<T>(work: Promise<T>, fallback: T, timeoutMs = 1000): Pro
 
 async function observeRosterLifecycle(page: Page, conversationPath: string): Promise<LifecycleFreeze> {
   // Test-only bounded metadata. Neither the real actor/conversation identity nor
-  // the native Request, URL, DOM nodes, body, cookie or error text is retained.
+  // The native Request, URL, DOM nodes, body, cookie or error text is retained.
   const openedAt = Date.now(), networkEvents: LifecycleEvent[] = [];
   const initialPage = new URL(page.url());
   let networkTruncated = false;
@@ -163,8 +163,8 @@ async function observeRosterLifecycle(page: Page, conversationPath: string): Pro
   };
   // A replaced document must not turn supplementary diagnostics into an owner failure.
   const observed = await withinMs(page.evaluate(() => {
-    type DiagnosticState = { events: { kind: string; atMs: number; status: null }[];
-      truncated: boolean; present: boolean; everPresent: boolean; observer: MutationObserver };
+    interface DiagnosticState { events: { kind: string; atMs: number; status: null }[];
+      truncated: boolean; present: boolean; everPresent: boolean; observer: MutationObserver }
     const key = '__coglatasRosterLifecycleDiagnostic';
     const scope = window as typeof window & { [key]?: DiagnosticState };
     const present = () => document.querySelector('[data-testid="group-members-panel"]') !== null;
@@ -208,7 +208,7 @@ async function observeRosterLifecycle(page: Page, conversationPath: string): Pro
       let snapshotTimer: ReturnType<typeof setTimeout> | undefined;
       try {
         // Instrumentation cannot lengthen the mandatory 120s browser owner or
-        // conceal its primary error after a deleted document/context.
+        // Conceal its primary error after a deleted document/context.
         dom = await Promise.race([
           page.evaluate(() => {
             const key = '__coglatasRosterLifecycleDiagnostic';
@@ -233,7 +233,7 @@ async function observeRosterLifecycle(page: Page, conversationPath: string): Pro
     // Node owner/network and browser DOM clocks have millisecond resolution.
     // Stable array order for ties is serialization only, never causal order.
     frozen = { version: 2, equalTimestampOrder: 'INDETERMINATE', observed: observed && dom !== null,
-      panelPresent: dom?.present ?? null, truncated: networkTruncated || !!dom?.truncated || combined.length > 32,
+      panelPresent: dom?.present ?? null, truncated: networkTruncated || Boolean(dom?.truncated) || combined.length > 32,
       events: combined.slice(0, 32) };
     return frozen;
   };
@@ -347,11 +347,11 @@ test('real ReadOnly overflowing Group roster preserves keyboard boundaries and s
     const summary = panel.locator('summary');
     if (testInfo.project.name === 'readonly-roster-mobile') {
       // The details panel follows a tall conversation in a separate outer mobile
-      // scrollport. Position it before starting the keyboard sequence; focusing
-      // an entirely offscreen target can race ancestor scrolling in Chromium.
+      // Scrollport. Position it before starting the keyboard sequence; focusing
+      // An entirely offscreen target can race ancestor scrolling in Chromium.
       // This never sets the roster's scrollTop or bypasses its End/Home handler.
       // Closed phase labels expose which actual native precondition failed,
-      // never a private DOM string or a substitute for a required assertion.
+      // Never a private DOM string or a substitute for a required assertion.
       evidence.phase = 'MOBILE_SUMMARY_SCROLL';
       freezeLifecycle?.markOwnerAction('MOBILE_SUMMARY_SCROLL_BEGIN');
       await summary.scrollIntoViewIfNeeded();
@@ -383,8 +383,8 @@ test('real ReadOnly overflowing Group roster preserves keyboard boundaries and s
     expect(end.max).toBeGreaterThan(0); expect(Math.abs(end.top - end.max), 'End completes without a delayed scroll animation').toBeLessThanOrEqual(1);
     // At 320x420, the roster lives in an ancestor document scroller. The next
     // Tab moves the viewport to Leave, so inspect the last row's own scrollport
-    // while its keyboard target is still the list. Desktop keeps the original
-    // full-viewport checks after leaving the list.
+    // While its keyboard target is still the list. Desktop keeps the original
+    // Full-viewport checks after leaving the list.
     if (testInfo.project.name === 'readonly-roster-mobile') {
       for (const selector of ['strong', 'small'] as const) {
         evidence.phase = selector === 'strong' ? 'END_LAST_NAME_VISIBILITY' : 'END_LAST_STATUS_VISIBILITY';

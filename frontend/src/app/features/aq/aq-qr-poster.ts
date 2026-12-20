@@ -22,13 +22,13 @@ function readFile(blob: Blob, mode: 'bytes' | 'url'): Promise<ArrayBuffer | stri
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => {
-      if (reader.result === null) reject(new Error('Invalid logo'));
-      else resolve(reader.result);
+      if (reader.result === null) {reject(new Error('Invalid logo'));}
+      else {resolve(reader.result);}
     };
     reader.onerror = () => reject(new Error('Logo read failed'));
     reader.onabort = () => reject(new Error('Logo read aborted'));
-    if (mode === 'bytes') reader.readAsArrayBuffer(blob);
-    else reader.readAsDataURL(blob);
+    if (mode === 'bytes') {reader.readAsArrayBuffer(blob);}
+    else {reader.readAsDataURL(blob);}
   });
 }
 
@@ -52,7 +52,7 @@ export async function aqReadLogo(file: File): Promise<string> {
   canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
   canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
   const context = canvas.getContext('2d');
-  if (!context) throw new Error('Canvas unavailable');
+  if (!context) {throw new Error('Canvas unavailable');}
   context.drawImage(image, 0, 0, canvas.width, canvas.height);
   return canvas.toDataURL('image/png');
 }
@@ -110,18 +110,18 @@ function wrapLines(context: CanvasRenderingContext2D, text: string, maxWidth: nu
     }
     line += character;
   }
-  if (line) lines.push(line);
+  if (line) {lines.push(line);}
   return lines;
 }
 
 export async function aqCreatePoster(title: string, qrSrc: string, logoSrc: string, publicUrl: string): Promise<Blob> {
   const [qr, logo] = await Promise.all([aqReadImage(qrSrc), logoSrc ? aqReadImage(logoSrc) : Promise.resolve(null)]);
-  if (!qr.naturalWidth || qr.naturalWidth !== qr.naturalHeight || qr.naturalWidth > 1150) throw new Error('Invalid QR image');
+  if (!qr.naturalWidth || qr.naturalWidth !== qr.naturalHeight || qr.naturalWidth > 1150) {throw new Error('Invalid QR image');}
   const canvas = document.createElement('canvas');
   canvas.width = AQ_POSTER_WIDTH;
   canvas.height = AQ_POSTER_HEIGHT;
   const context = canvas.getContext('2d', { willReadFrequently: true });
-  if (!context) throw new Error('Canvas unavailable');
+  if (!context) {throw new Error('Canvas unavailable');}
 
   const center = canvas.width / 2;
   context.fillStyle = '#ffffff';
@@ -148,7 +148,7 @@ export async function aqCreatePoster(title: string, qrSrc: string, logoSrc: stri
   if (lines.length > 5) {
     lines = lines.slice(0, 5);
     let last = lines[4];
-    while (last && context.measureText(last + '…').width > maxTextWidth) last = Array.from(last).slice(0, -1).join('');
+    while (last && context.measureText(last + '…').width > maxTextWidth) {last = Array.from(last).slice(0, -1).join('');}
     lines[4] = last + '…';
   }
   lines.forEach((line, index) => context.fillText(line, center, 520 + (index - (lines.length - 1) / 2) * fontSize * 1.2));
@@ -161,7 +161,7 @@ export async function aqCreatePoster(title: string, qrSrc: string, logoSrc: stri
   context.fillText('QRコードを読み取って回答ページを開いてください', center, 2070);
   context.font = '32px monospace';
   const urlLines = wrapLines(context, publicUrl, maxTextWidth);
-  if (urlLines.length > 6) throw new Error('Public URL does not fit on the poster');
+  if (urlLines.length > 6) {throw new Error('Public URL does not fit on the poster');}
   urlLines.forEach((line, index) => context.fillText(line, center, 2130 + index * 34));
 
   // Preserve the server's black/white QR modules; do not introduce JPEG artifacts.

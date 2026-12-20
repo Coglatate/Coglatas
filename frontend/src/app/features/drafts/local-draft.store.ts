@@ -1,12 +1,12 @@
-import { computed, DestroyRef, effect, inject, Injectable } from '@angular/core';
+import { DestroyRef, Injectable, computed, effect, inject } from '@angular/core';
 import { ComponentStore } from '@ngrx/component-store';
-import { defer, finalize, Subscription, take, throwIfEmpty } from 'rxjs';
+import { type Subscription, defer, finalize, take, throwIfEmpty } from 'rxjs';
 
 import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
 import { ActiveWorkspaceFacade } from '../../core/workspace/active-workspace.facade';
 import { DEMO_LINK_TARGETS, LOCAL_DRAFT_REPOSITORY, REMOTE_DRAFT_ADAPTER } from './local-draft.adapters';
-import { copyDraft, EMPTY_LOCAL_DRAFT, LocalDraftCheckpoint, LocalDraftContent, sameDraft } from './local-draft.models';
+import { EMPTY_LOCAL_DRAFT, type LocalDraftCheckpoint, type LocalDraftContent, copyDraft, sameDraft } from './local-draft.models';
 
 export type LocalDraftStatus = 'editing' | 'saving' | 'checkpoint' | 'error' | 'conflict' | 'unavailable' | 'denied';
 
@@ -45,8 +45,8 @@ export class LocalDraftStore extends ComponentStore<LocalDraftState> {
   });
   readonly changed = computed(() => !sameDraft(this.view().content, this.view().checkpoint.content));
   readonly hasContent = computed(() => {
-    const content = this.view().content;
-    return !!(content.title || content.body || content.links.length);
+    const {content} = this.view();
+    return Boolean(content.title || content.body || content.links.length);
   });
   readonly targets = computed(() => {
     const state = this.view();
@@ -116,7 +116,7 @@ export class LocalDraftStore extends ComponentStore<LocalDraftState> {
     if (!this.ensureCurrentScope()) { return; }
     const state = this.get();
     if (!state.scope || this.busy || (!retry && state.status === 'conflict')) { return; }
-    let version = state.checkpoint.version;
+    let {version} = state.checkpoint;
     try { if (retry) { version = this.repository.read(state.scope).version; } }
     catch { this.checkpointReadFailed(); return; }
     const generation = this.begin();
@@ -184,7 +184,7 @@ export class LocalDraftStore extends ComponentStore<LocalDraftState> {
 
   discard(): void {
     if (!this.ensureCurrentScope() || this.busy) { return; }
-    const scope = this.get().scope;
+    const {scope} = this.get();
     this.clearProtectedState();
     this.patchState({ scope, message: 'Local draft and preview links discarded.' });
   }

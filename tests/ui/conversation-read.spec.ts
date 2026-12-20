@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { type Page, expect, test } from '@playwright/test';
 import { expectNoAccessibilityViolations } from './a11y';
 
 const conversationId = '77777777-7777-4777-8777-777777777777';

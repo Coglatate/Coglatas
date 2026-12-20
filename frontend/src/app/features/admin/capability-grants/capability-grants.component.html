@@ -5,7 +5,7 @@
   @if (!scope()) {
     <p role="status">{{ copy().denied }}</p>
   } @else {
-    <button type="button" (click)="reload()" [disabled]="pending()">{{ copy().refresh }}</button>
+    <button type="button" [disabled]="pending()" (click)="reload()">{{ copy().refresh }}</button>
     @let current = view();
     @if (!current || current.status === 'loading') {
       <p role="status">{{ copy().loading }}</p>
@@ -21,7 +21,7 @@
             <p>{{ copy().scope }} · {{ scopeName(grant) }}</p>
             <p>{{ copy()[status(grant)] }} · {{ (grant.expiresAt | date:'medium') ?? copy().forever }}</p>
             @if (!grant.revokedAt) {
-              <button type="button" (click)="reviewRevoke(grant)" [disabled]="pending()">
+              <button type="button" [disabled]="pending()" (click)="reviewRevoke(grant)">
                 {{ copy().revoke }}
               </button>
             }
@@ -34,7 +34,7 @@
           <p>{{ slot.capabilityKey }} · {{ subjectName(slot.subjectUserId) }} · {{ scopeName(slot) }}</p>
           <p>{{ (slot.expiresAt | date:'medium') ?? copy().forever }}</p>
           @if (command.kind === 'grant' && existingSlot(slot)) { <p>{{ copy().existing }}</p> }
-          <button type="button" (click)="confirm()" [disabled]="pending()">
+          <button type="button" [disabled]="pending()" (click)="confirm()">
             {{ command.kind === 'grant' ? copy().confirm : copy().confirmRevoke }}
           </button>
           <button type="button" (click)="cancel()">{{ copy().cancel }}</button>

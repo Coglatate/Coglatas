@@ -1,16 +1,16 @@
-import { Component, EnvironmentProviders, EventEmitter, Input, Output, Provider } from '@angular/core';
+import { Component, type EnvironmentProviders, EventEmitter, Input, Output, type Provider } from '@angular/core';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
 import { BehaviorSubject } from 'rxjs';
 
 import { COGLATAS_AUTH_SESSION_MOCK, DEFAULT_AUTH_SESSION } from '../../core/auth/auth-session.facade';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
 import {
-  AppDataGridActionEvent,
-  AppDataGridColumnDef,
-  AppDataGridRowActivationEvent,
+  type AppDataGridActionEvent,
+  type AppDataGridColumnDef,
+  type AppDataGridRowActivationEvent,
   clampAppDataGridPageSize
 } from '../../shared/grid/app-data-grid/app-data-grid.types';
 import { AppDataGridComponent } from '../../shared/grid/app-data-grid/app-data-grid.component';
@@ -22,7 +22,7 @@ import {
   AUDIT_RAW_METADATA_PROBE,
   EXPORT_DIAGNOSTICS_SCENARIOS
 } from './admin.mock';
-import { AuditGridRow, AuditLogScenario, ExportJobGridRow } from './admin.types';
+import type { AuditGridRow, AuditLogScenario, ExportJobGridRow } from './admin.types';
 import { AuditLogPageComponent } from './audit-log-page/audit-log-page.component';
 import { ExportDiagnosticsPageComponent } from './export-diagnostics-page/export-diagnostics-page.component';
 
@@ -58,8 +58,8 @@ class StubAuditDataGridComponent {
   @Input() stickyHeader = false;
   @Input() rowIdField = 'id';
   @Input() ariaLabel = '';
-  @Output() actionInvoked = new EventEmitter<AppDataGridActionEvent<AuditGridRow>>();
-  @Output() rowActivated = new EventEmitter<AppDataGridRowActivationEvent<AuditGridRow>>();
+  @Output() readonly actionInvoked = new EventEmitter<AppDataGridActionEvent<AuditGridRow>>();
+  @Output() readonly rowActivated = new EventEmitter<AppDataGridRowActivationEvent<AuditGridRow>>();
 
   valueFor(row: AuditGridRow, field: (keyof AuditGridRow & string) | undefined): unknown {
     return field ? row[field] : '';
@@ -101,7 +101,7 @@ class StubExportDataGridComponent {
   @Input() maximumPageSize = 0;
   @Input() rowIdField = 'id';
   @Input() ariaLabel = '';
-  @Output() actionInvoked = new EventEmitter<AppDataGridActionEvent<ExportJobGridRow>>();
+  @Output() readonly actionInvoked = new EventEmitter<AppDataGridActionEvent<ExportJobGridRow>>();
 
   valueFor(row: ExportJobGridRow, field: (keyof ExportJobGridRow & string) | undefined): unknown {
     return field ? row[field] : '';
@@ -116,7 +116,7 @@ const angularCmpKey = '\u0275cmp';
 
 const dependencyNames = (component: unknown): string[] => {
   const cmp = (component as Record<string, { dependencies?: unknown[] }>)[angularCmpKey];
-  const dependencies = (cmp?.dependencies ?? []) as Array<{ name?: string; type?: { name?: string } }>;
+  const dependencies = (cmp?.dependencies ?? []) as { name?: string; type?: { name?: string } }[];
   return dependencies.map((dependency) => dependency.type?.name ?? dependency.name ?? '');
 };
 
@@ -183,7 +183,7 @@ const renderAudit = async (
 };
 
 const renderLiveAudit = async (routeHarness?: AuditRouteHarness) => {
-  const providers: Array<Provider | EnvironmentProviders> = [provideHttpClient(), provideHttpClientTesting()];
+  const providers: (Provider | EnvironmentProviders)[] = [provideHttpClient(), provideHttpClientTesting()];
   if (routeHarness) {
     providers.push(
       {
@@ -598,7 +598,7 @@ describe('Admin audit and export mock UI', () => {
       totalCount: 12,
     });
 
-    const rows = facade.getAuditLog().rows;
+    const {rows} = facade.getAuditLog();
 
     expect(rows.map((row) => row.result)).toEqual(['success', 'denied', 'failed']);
     expect(rows.map((row) => row.severity)).toEqual(['info', 'warning', 'critical']);

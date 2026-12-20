@@ -1,10 +1,10 @@
 import { A11yModule } from '@angular/cdk/a11y';
 import {
-  AfterViewChecked,
+  type AfterViewChecked,
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
-  ElementRef,
+  type ElementRef,
   HostListener,
   computed,
   inject,
@@ -19,7 +19,7 @@ import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { RealtimeConnectionIndicatorComponent } from '../../core/realtime/realtime-connection-indicator.component';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
-import { NavigationMoveRequest } from '../../shared/navigation/navigation.models';
+import type { NavigationMoveRequest } from '../../shared/navigation/navigation.models';
 import { RightPanelComponent } from '../../shared/right-panel/right-panel/right-panel.component';
 import { FeatureMenuComponent } from '../feature-menu/feature-menu.component';
 import { MobileHeaderComponent } from '../mobile-header/mobile-header.component';
@@ -29,7 +29,6 @@ import { AppShellFacade } from './app-shell.facade';
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-shell',
-  standalone: true,
   imports: [
     A11yModule,
     FeatureMenuComponent,
@@ -39,8 +38,9 @@ import { AppShellFacade } from './app-shell.facade';
     RouterOutlet,
     TopBarComponent
   ],
+  standalone: true,
   templateUrl: './app-shell.component.html',
-  styleUrl: './app-shell.component.scss',
+  styleUrl: './app-shell.component.scss'
 })
 export class AppShellComponent implements AfterViewChecked {
   private readonly destroyRef = inject(DestroyRef);
@@ -145,7 +145,7 @@ export class AppShellComponent implements AfterViewChecked {
   }
 
   openMobileDrawer(): void {
-    const activeElement = document.activeElement;
+    const {activeElement} = document;
     this.mobileDrawerReturnFocus = activeElement instanceof HTMLElement ? activeElement : null;
     this.mobileDrawerFocused = false;
     this.mobileDrawerOpen.set(true);

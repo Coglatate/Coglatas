@@ -9,8 +9,7 @@ import { ChangeDetectionStrategy, Component, Input } from '@angular/core';
       <ng-content />
     </div>
   `,
-  styles: [
-    `
+  styles: `
       .form-actions {
         display: flex;
         flex-wrap: wrap;
@@ -21,8 +20,7 @@ import { ChangeDetectionStrategy, Component, Input } from '@angular/core';
       .form-actions--end {
         justify-content: flex-end;
       }
-    `
-  ],
+    `,
 })
 export class AppFormActionsComponent {
   @Input() align: 'start' | 'end' = 'end';

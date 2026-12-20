@@ -11,11 +11,11 @@ import {
   LucideTriangleAlert
 } from '@lucide/angular';
 
-import { WorkStatus } from './work-status';
+import type { WorkStatus } from './work-status';
 
 @Component({
+  changeDetection: ChangeDetectionStrategy.OnPush,
   selector: 'app-work-status-badge',
-  standalone: true,
   imports: [
     LucideArchive,
     LucideCircle,
@@ -26,6 +26,7 @@ import { WorkStatus } from './work-status';
     LucidePlay,
     LucideTriangleAlert
   ],
+  standalone: true,
   template: `
     <span
       class="work-status"
@@ -64,8 +65,7 @@ import { WorkStatus } from './work-status';
       <span>{{ label }}</span>
     </span>
   `,
-  styles: [
-    `
+  styles: `
       :host {
         display: inline-flex;
       }
@@ -104,8 +104,6 @@ import { WorkStatus } from './work-status';
       .work-status[data-work-status='completed'] { color: var(--coglatas-color-success); }
       .work-status[data-work-status='cancelled'] { color: var(--coglatas-color-danger); }
     `
-  ],
-  changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class WorkStatusBadgeComponent {
   readonly i18n = inject(I18nService);

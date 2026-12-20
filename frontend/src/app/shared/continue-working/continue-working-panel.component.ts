@@ -1,5 +1,5 @@
 import { I18nService } from '../../core/i18n/i18n.service';
-import { ChangeDetectionStrategy, Component, Input, OnChanges, OnDestroy, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, Input, type OnChanges, type OnDestroy, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { LucideDownload, LucideFile, LucideFolderKanban } from '@lucide/angular';
 
@@ -8,8 +8,8 @@ import { WorkStatusBadgeComponent } from '../ui/work-status/work-status-badge.co
 import { ContinueWorkingFacade } from './continue-working.facade';
 
 @Component({
+  changeDetection: ChangeDetectionStrategy.OnPush,
   selector: 'app-continue-working-panel',
-  standalone: true,
   imports: [
     RouterLink,
     LucideDownload,
@@ -18,9 +18,9 @@ import { ContinueWorkingFacade } from './continue-working.facade';
     AppInlineLoadingComponent,
     WorkStatusBadgeComponent,
   ],
+  standalone: true,
   templateUrl: './continue-working-panel.component.html',
-  styleUrl: './continue-working-panel.component.scss',
-  changeDetection: ChangeDetectionStrategy.OnPush,
+  styleUrl: './continue-working-panel.component.scss'
 })
 export class ContinueWorkingPanelComponent implements OnChanges, OnDestroy {
   readonly i18n = inject(I18nService);

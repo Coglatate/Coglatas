@@ -3,26 +3,26 @@ import { RouterLink } from '@angular/router';
 
 import { injectMessagingI18n } from '../../../core/i18n/providers/messaging-i18n';
 import { MessageNavigationStateService } from '../message-navigation-state.service';
-import { MessagingConversationListItem } from '../messaging.types';
+import type { MessagingConversationListItem } from '../messaging.types';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-conversation-list',
-  standalone: true,
   imports: [RouterLink],
+  standalone: true,
   template: `
-    <nav class="conversation-list" [class.conversation-list--compact]="compact" [attr.aria-label]="ariaLabel ?? i18n.translate('messaging.conversations')" data-testid="conversation-list">
+    <nav class="conversation-list" data-testid="conversation-list" [class.conversation-list--compact]="compact" [attr.aria-label]="ariaLabel ?? i18n.translate('messaging.conversations')">
       @for (conversation of conversations; track conversation.id) {
         <div class="conversation-list__row">
           <a
             class="conversation-list__item"
+            data-testid="conversation-list-item"
             [class.conversation-list__item--selected]="isSelected(conversation)"
             [class.conversation-list__item--unread]="isUnread(conversation)"
             [class.conversation-list__item--mention]="conversation.hasMention === true"
             [attr.aria-current]="isSelected(conversation) ? 'page' : null"
             [attr.data-conversation-id]="conversation.id"
             [routerLink]="conversation.route"
-            data-testid="conversation-list-item"
             (click)="rememberListScrollBeforeNavigate(conversation.id)"
           >
             <span class="conversation-list__title">
@@ -85,7 +85,7 @@ import { MessagingConversationListItem } from '../messaging.types';
       }
     </nav>
   `,
-  styleUrl: './conversation-list.component.scss',
+  styleUrl: './conversation-list.component.scss'
 })
 export class ConversationListComponent {
   readonly i18n = injectMessagingI18n();

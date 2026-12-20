@@ -1,21 +1,21 @@
-import {
+import type {
   ConversationDetailDto,
   ConversationDto,
   MessageDto,
   MessageThreadDto,
   MessageThreadSummaryDto
 } from './messaging.api';
-import {
+import type {
   MessagingCapability,
-  MessagingTextKey,
   MessagingConversationListItem,
-  MessagingMentionCandidate,
-  MessagingParticipant,
   MessagingGroupMember,
+  MessagingMentionCandidate,
   MessagingMessageViewModel,
   MessagingPageStatus,
   MessagingPageViewModel,
+  MessagingParticipant,
   MessagingRouteKind,
+  MessagingTextKey,
   MessagingThreadSummaryViewModel,
   MessagingThreadViewModel
 } from './messaging.types';
@@ -42,7 +42,7 @@ export function mapConversationPage(
   const viewerWasRemoved = viewer?.removedAt !== null && viewer?.removedAt !== undefined;
   const viewerLeft = viewer?.leftAt !== null && viewer?.leftAt !== undefined;
   const viewerIsParticipant = viewer !== undefined && !viewerWasRemoved && !viewerLeft;
-  const groupShape = !!workspaceId && conversation.projectId == null && conversation.parentConversationId == null && conversation.rootConversationId == null;
+  const groupShape = Boolean(workspaceId) && conversation.projectId == null && conversation.parentConversationId == null && conversation.rootConversationId == null;
   const canRead = viewerIsParticipant && viewer?.canRead === true && (!isGroup || groupShape);
   const groupPostingRole = viewer?.role === 0 || viewer?.role === 'Admin' || viewer?.role === 1 || viewer?.role === 'Member';
   const canPost = canRead && (!isGroup || groupPostingRole) && viewer?.canPost === true && conversation.isLocked !== true && conversation.isArchived !== true;

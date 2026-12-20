@@ -1,8 +1,8 @@
-import { inject, Injectable, signal } from '@angular/core';
+import { Injectable, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 
 import { RealtimeFacade } from '../realtime/realtime.facade';
-import { ActiveWorkspaceFacade, WorkspaceSummary } from './active-workspace.facade';
+import { ActiveWorkspaceFacade, type WorkspaceSummary } from './active-workspace.facade';
 import { WorkspacePreferenceService } from './workspace-preference.service';
 
 export type WorkspaceSelectionStatus =
@@ -68,9 +68,9 @@ export class WorkspaceSelectionFacade {
     this.selectionOperationGeneration++;
     this.authorizedWorkspaces.clear();
     // RealtimeFacade already cleared every protected projection before
-    // advancing its authorization revision. Hide the header scope without
-    // invoking a Workspace boundary that would destroy route subscription
-    // intent needed by the following reauthorization/catch-up.
+    // Advancing its authorization revision. Hide the header scope without
+    // Invoking a Workspace boundary that would destroy route subscription
+    // Intent needed by the following reauthorization/catch-up.
     this.activeWorkspace.clearWorkspace();
     this.selectionState.set({ status: 'loading', workspaceId: null, source: null });
   }
@@ -90,9 +90,9 @@ export class WorkspaceSelectionFacade {
       }
 
       // An explicit Workspace route is authoritative. If that Workspace is no
-      // longer in the current server-authorized list, do not silently fall
-      // through to a preference or sole remaining Workspace while the old
-      // scoped component is still mounted.
+      // Longer in the current server-authorized list, do not silently fall
+      // Through to a preference or sole remaining Workspace while the old
+      // Scoped component is still mounted.
       if (this.identity) {
         const preferredWorkspaceId = this.preferences.read(
           this.identity.tenantId,
@@ -157,8 +157,8 @@ export class WorkspaceSelectionFacade {
     this.authorizedWorkspaces.clear();
     this.selectionOperationGeneration++;
     // A network/5xx/schema failure is not proof that the mounted scope was
-    // revoked. Disable new selection until retry without destroying already
-    // server-authorized route intent or protected projections.
+    // Revoked. Disable new selection until retry without destroying already
+    // Server-authorized route intent or protected projections.
     this.selectionState.set({ status: 'unavailable', workspaceId: null, source: null });
   }
 
@@ -167,7 +167,7 @@ export class WorkspaceSelectionFacade {
     isOperationCurrent: () => boolean = () => true,
   ): Promise<boolean> {
     const workspace = this.authorizedWorkspaces.get(workspaceId);
-    const identity = this.identity;
+    const {identity} = this;
     if (!workspace || !identity || !canCommitSelection(isOperationCurrent)) {
       return false;
     }
@@ -202,7 +202,7 @@ export class WorkspaceSelectionFacade {
     }
 
     // Navigation can await guards while an authorization refresh replaces the
-    // dashboard projection. Activate only the latest still-authorized card.
+    // Dashboard projection. Activate only the latest still-authorized card.
     this.activate(currentWorkspace, 'explicit');
     return true;
   }
@@ -226,8 +226,8 @@ export class WorkspaceSelectionFacade {
     }
     this.selectedWorkspaceId = workspace.id;
     // Refreshing the authorized card may change its display label without
-    // changing the opaque ID. ActiveWorkspace must still receive that newer
-    // backend projection.
+    // Changing the opaque ID. ActiveWorkspace must still receive that newer
+    // Backend projection.
     this.activeWorkspace.setActiveWorkspace(workspace);
 
     if (this.identity) {
@@ -242,8 +242,8 @@ export class WorkspaceSelectionFacade {
     this.selectionState.set(next);
     if (switchedWorkspace) {
       // The replacement scope is now committed. Rehydrate protected feature
-      // projections from their own server-authorized HTTP reads, rather than
-      // retaining the scope that was cleared above. This also covers the
+      // Projections from their own server-authorized HTTP reads, rather than
+      // Retaining the scope that was cleared above. This also covers the
       // HTTP-only rollout where no SignalR reconnect will run catch-ups.
       void this.realtime.runAuthoritativeHttpCatchUps();
     }
@@ -268,8 +268,8 @@ export class WorkspaceSelectionFacade {
       this.selectionOperationGeneration++;
       this.transitionRevisionState.update((revision) => revision + 1);
       // Realtime owns the production-wide clear registry, but selection also
-      // owns this canonical pointer and must not rely on a test/alternate
-      // transport implementation to clear it as a side effect.
+      // Owns this canonical pointer and must not rely on a test/alternate
+      // Transport implementation to clear it as a side effect.
       this.activeWorkspace.clearWorkspace();
     } else if (hasActiveWorkspace) {
       this.activeWorkspace.clearWorkspace();

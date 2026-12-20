@@ -6,8 +6,8 @@ import { FormsModule } from '@angular/forms';
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-audit-reason-dialog',
-  standalone: true,
   imports: [A11yModule, FormsModule],
+  standalone: true,
   template: `
     @if (open) {
       <div class="dialog-backdrop" role="presentation">
@@ -34,8 +34,7 @@ import { FormsModule } from '@angular/forms';
       </div>
     }
   `,
-  styles: [
-    `
+  styles: `
       .dialog-backdrop {
         position: fixed;
         inset: 0;
@@ -107,7 +106,6 @@ import { FormsModule } from '@angular/forms';
         opacity: 0.55;
       }
     `
-  ],
 })
 export class AppAuditReasonDialogComponent {
   readonly i18n = inject(I18nService);
@@ -115,8 +113,8 @@ export class AppAuditReasonDialogComponent {
   @Input() title = '';
   @Input() titleId = 'app-audit-reason-dialog-title';
   @Input() hintId = 'app-audit-reason-dialog-hint';
-  @Output() reasonSubmit = new EventEmitter<string>();
-  @Output() cancel = new EventEmitter<void>();
+  @Output() readonly reasonSubmit = new EventEmitter<string>();
+  @Output() readonly cancel = new EventEmitter<void>();
 
   reason = '';
 

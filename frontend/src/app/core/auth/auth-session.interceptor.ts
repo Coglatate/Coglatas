@@ -1,13 +1,13 @@
 import {
   HttpContextToken,
-  HttpEvent,
   HttpErrorResponse,
-  HttpHandlerFn,
-  HttpInterceptorFn,
-  HttpRequest,
+  type HttpEvent,
+  type HttpHandlerFn,
+  type HttpInterceptorFn,
+  type HttpRequest,
 } from '@angular/common/http';
 import { inject } from '@angular/core';
-import { catchError, map, Observable, switchMap, throwError } from 'rxjs';
+import { Observable, catchError, map, switchMap, throwError } from 'rxjs';
 
 import { normalizeApiError } from '../api/api-error.adapter';
 import { HTTP_REQUEST_DISPATCH_SIGNAL } from '../api/http-request-dispatch.context';

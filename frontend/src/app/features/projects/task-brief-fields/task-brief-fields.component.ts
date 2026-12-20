@@ -1,15 +1,15 @@
 import { injectProjectsI18n } from '../../../core/i18n/providers/projects-i18n';
-import { projectUiText, ProjectUiCopy } from '../projects.i18n';
+import { type ProjectUiCopy, projectUiText } from '../projects.i18n';
 import { ChangeDetectionStrategy, Component, Input } from '@angular/core';
-import { FormControl, ReactiveFormsModule } from '@angular/forms';
+import { type FormControl, ReactiveFormsModule } from '@angular/forms';
 
 import { TASK_BRIEF_FIELD_MAX_LENGTH } from '../projects.types';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-task-brief-fields',
-  standalone: true,
   imports: [ReactiveFormsModule],
+  standalone: true,
   template: `
     <fieldset class="task-brief" data-testid="task-brief-fields">
       <legend>{{ t('Task brief') }}</legend>
@@ -22,18 +22,18 @@ import { TASK_BRIEF_FIELD_MAX_LENGTH } from '../projects.types';
           <span class="task-brief__label">{{ t('Goal') }} <small>{{ t('(optional)') }}</small></span>
           <span class="task-brief__source" data-testid="task-brief-goal-source">{{ sourceLabel(goalControl) }}</span>
           <textarea
+            rows="3"
+            data-testid="task-brief-goal-input"
             [id]="fieldId('goal')"
             [formControl]="goalControl"
-            rows="3"
             [maxLength]="maxLength"
             [readonly]="readonly"
             [attr.aria-invalid]="isInvalid(goalControl, goalErrors) ? 'true' : null"
             [attr.aria-describedby]="describedBy(goalControl, goalErrors, t('Goal'), 'goal')"
-            data-testid="task-brief-goal-input"
           ></textarea>
           <small [id]="limitId('goal')">{{ t('What should be true when this Task is complete. Up to {{count}} characters.', {count: i18n.formatNumber(maxLength)}) }}</small>
           @if (errorMessages(goalControl, goalErrors, 'Goal').length > 0) {
-            <strong [id]="errorId('goal')" class="task-brief__error" role="alert">
+            <strong class="task-brief__error" role="alert" [id]="errorId('goal')">
               @for (message of errorMessages(goalControl, goalErrors, 'Goal'); track message) { {{ message }} }
             </strong>
           }
@@ -43,18 +43,18 @@ import { TASK_BRIEF_FIELD_MAX_LENGTH } from '../projects.types';
           <span class="task-brief__label">{{ t('Deliverable') }} <small>{{ t('(optional)') }}</small></span>
           <span class="task-brief__source" data-testid="task-brief-deliverable-source">{{ sourceLabel(deliverableControl) }}</span>
           <textarea
+            rows="3"
+            data-testid="task-brief-deliverable-input"
             [id]="fieldId('deliverable')"
             [formControl]="deliverableControl"
-            rows="3"
             [maxLength]="maxLength"
             [readonly]="readonly"
             [attr.aria-invalid]="isInvalid(deliverableControl, deliverableErrors) ? 'true' : null"
             [attr.aria-describedby]="describedBy(deliverableControl, deliverableErrors, t('Deliverable'), 'deliverable')"
-            data-testid="task-brief-deliverable-input"
           ></textarea>
           <small [id]="limitId('deliverable')">{{ t('The concrete output to hand off or publish. Up to {{count}} characters.', {count: i18n.formatNumber(maxLength)}) }}</small>
           @if (errorMessages(deliverableControl, deliverableErrors, 'Deliverable').length > 0) {
-            <strong [id]="errorId('deliverable')" class="task-brief__error" role="alert">
+            <strong class="task-brief__error" role="alert" [id]="errorId('deliverable')">
               @for (message of errorMessages(deliverableControl, deliverableErrors, 'Deliverable'); track message) { {{ message }} }
             </strong>
           }
@@ -64,18 +64,18 @@ import { TASK_BRIEF_FIELD_MAX_LENGTH } from '../projects.types';
           <span class="task-brief__label">{{ t('Constraints') }} <small>{{ t('(optional)') }}</small></span>
           <span class="task-brief__source" data-testid="task-brief-constraints-source">{{ sourceLabel(constraintsControl) }}</span>
           <textarea
+            rows="3"
+            data-testid="task-brief-constraints-input"
             [id]="fieldId('constraints')"
             [formControl]="constraintsControl"
-            rows="3"
             [maxLength]="maxLength"
             [readonly]="readonly"
             [attr.aria-invalid]="isInvalid(constraintsControl, constraintsErrors) ? 'true' : null"
             [attr.aria-describedby]="describedBy(constraintsControl, constraintsErrors, t('Constraints'), 'constraints')"
-            data-testid="task-brief-constraints-input"
           ></textarea>
           <small [id]="limitId('constraints')">{{ t('Boundaries, requirements, or conditions to preserve. Up to {{count}} characters.', {count: i18n.formatNumber(maxLength)}) }}</small>
           @if (errorMessages(constraintsControl, constraintsErrors, 'Constraints').length > 0) {
-            <strong [id]="errorId('constraints')" class="task-brief__error" role="alert">
+            <strong class="task-brief__error" role="alert" [id]="errorId('constraints')">
               @for (message of errorMessages(constraintsControl, constraintsErrors, 'Constraints'); track message) { {{ message }} }
             </strong>
           }
@@ -92,7 +92,7 @@ import { TASK_BRIEF_FIELD_MAX_LENGTH } from '../projects.types';
       </section>
     </fieldset>
   `,
-  styles: [`
+  styles: `
     :host { display: block; min-width: 0; }
     .task-brief { min-width: 0; margin: 0; padding: 1rem; border: 1px solid var(--coglatas-color-border-default); border-radius: .75rem; }
     .task-brief legend { padding: 0 .35rem; font-size: 1.05rem; font-weight: 750; }
@@ -113,7 +113,7 @@ import { TASK_BRIEF_FIELD_MAX_LENGTH } from '../projects.types';
     .task-brief__review dt { font-weight: 700; }
     .task-brief__review dd { margin: .35rem 0 0; color: var(--coglatas-color-text-secondary); overflow-wrap: anywhere; white-space: pre-wrap; }
     @media (max-width: 720px) { .task-brief__review dl { grid-template-columns: 1fr; } }
-  `],
+  `
 })
 export class TaskBriefFieldsComponent {
   readonly i18n = injectProjectsI18n();

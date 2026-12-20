@@ -3,13 +3,13 @@ import { ChangeDetectionStrategy, Component, Input, inject } from '@angular/core
 
 import { AppPermissionDeniedComponent } from '../../permission/app-permission-denied/app-permission-denied.component';
 import { MemberListItemComponent } from '../member-list-item/member-list-item.component';
-import { RightPanelMember, RightPanelPermission } from '../right-panel.types';
+import type { RightPanelMember, RightPanelPermission } from '../right-panel.types';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-members-tab',
-  standalone: true,
   imports: [AppPermissionDeniedComponent, MemberListItemComponent],
+  standalone: true,
   template: `
     <section class="members-tab" [attr.aria-label]="i18n.translate('panel.members')">
       @if (permission === 'denied') {
@@ -28,7 +28,7 @@ import { RightPanelMember, RightPanelPermission } from '../right-panel.types';
       }
     </section>
   `,
-  styleUrl: './members-tab.component.scss',
+  styleUrl: './members-tab.component.scss'
 })
 export class MembersTabComponent {
   readonly i18n = inject(I18nService);

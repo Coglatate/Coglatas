@@ -3,15 +3,15 @@ import { ChangeDetectionStrategy, Component, EventEmitter, Input, Output } from 
 import { injectFilesI18n } from '../../../core/i18n/providers/files-i18n';
 import { displayFileName } from '../files-presentation';
 import { FileScanStatusBadgeComponent } from '../file-scan-status-badge/file-scan-status-badge.component';
-import { FileViewModel } from '../files.types';
+import type { FileViewModel } from '../files.types';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-attachment-picker-dialog',
-  standalone: true,
   imports: [FileScanStatusBadgeComponent],
+  standalone: true,
   templateUrl: './attachment-picker-dialog.component.html',
-  styleUrl: './attachment-picker-dialog.component.scss',
+  styleUrl: './attachment-picker-dialog.component.scss'
 })
 export class AttachmentPickerDialogComponent {
   readonly i18n = injectFilesI18n();

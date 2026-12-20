@@ -1,4 +1,4 @@
-import { applicationConfig, type Meta, type StoryObj } from '@storybook/angular';
+import { type Meta, type StoryObj, applicationConfig } from '@storybook/angular';
 
 import { COGLATAS_EXPORT_DIAGNOSTICS_MOCK } from '../admin.facade';
 import { EXPORT_DIAGNOSTICS_SCENARIOS } from '../admin.mock';

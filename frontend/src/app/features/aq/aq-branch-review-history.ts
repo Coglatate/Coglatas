@@ -4,7 +4,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { forkJoin, map } from 'rxjs';
 import { normalizeApiError } from '../../core/api/api-error.adapter';
 import { I18nService } from '../../core/i18n/i18n.service';
-import { AnswerValue, AqApi, Page, SurveyField, aqSegment } from './aq-api';
+import { type AnswerValue, AqApi, type Page, type SurveyField, aqSegment } from './aq-api';
 import { AqSurveyQuestion } from './aq-survey-question';
 import { hasSurveyAnswer, surveyPages } from './aq-survey-pages';
 
@@ -224,7 +224,7 @@ export class AqBranchReviewHistory {
   protected readonly result = signal<SnapshotPreview | null>(null);
   protected readonly skippedSampleKey = computed(() => {
     const outcome = this.result();
-    if (outcome?.error !== 'outsidePath') return null;
+    if (outcome?.error !== 'outsidePath') {return null;}
 
     const answers = this.answers();
     const reached = new Set(outcome.reachedFields);
@@ -234,11 +234,11 @@ export class AqBranchReviewHistory {
   protected readonly message = signal<'unavailable' | 'stale' | 'failed' | 'targetStale' | 'targetConflict' | 'graphBound' | 'graphUnavailable' | null>(null);
 
   protected loadWhenOpened(event: Event): void {
-    if (event.target instanceof HTMLDetailsElement && event.target.open && !this.attempted()) this.load();
+    if (event.target instanceof HTMLDetailsElement && event.target.open && !this.attempted()) {this.load();}
   }
 
   protected load(cursor?: string): void {
-    if (this.pending()) return;
+    if (this.pending()) {return;}
     this.attempted.set(true);
     this.pending.set(true);
     this.message.set(null);
@@ -257,7 +257,7 @@ export class AqBranchReviewHistory {
         this.binding.set(binding);
         const previous = cursor ? this.page()?.items ?? [] : [];
         const items = new Map(previous.map(item => [item.id, item]));
-        for (const item of page.items) items.set(item.id, item);
+        for (const item of page.items) {items.set(item.id, item);}
         this.page.set({ ...page, items: [...items.values()] });
         this.pending.set(false);
       },
@@ -266,7 +266,7 @@ export class AqBranchReviewHistory {
   }
 
   protected freeze(revision: number): void {
-    if (this.targetId() || this.pending() || this.page()?.canFreeze !== true || this.freezeRevision() !== revision) return;
+    if (this.targetId() || this.pending() || this.page()?.canFreeze !== true || this.freezeRevision() !== revision) {return;}
     this.pending.set(true);
     this.message.set(null);
     this.api.command<SnapshotSummary>('POST', this.path(), { expectedDraftRevision: revision })
@@ -278,13 +278,13 @@ export class AqBranchReviewHistory {
             return;
           }
           this.page.update(page => page && { ...page, items: [summary, ...page.items.filter(item => item.id !== summary.id)] });
-          if (this.freezeRevision() === revision) this.open(summary);
+          if (this.freezeRevision() === revision) {this.open(summary);}
         },
         error: error => {
           if (error instanceof HttpErrorResponse && error.status === 409) {
             this.pending.set(false);
-            if (this.freezeRevision() === revision) this.message.set('stale');
-          } else this.fail(error);
+            if (this.freezeRevision() === revision) {this.message.set('stale');}
+          } else {this.fail(error);}
         },
       });
   }
@@ -295,7 +295,7 @@ export class AqBranchReviewHistory {
   }
 
   protected bindGraph(detail: SnapshotDetail, version: CommonGraphBinding): void {
-    if (this.pending() || this.detail() !== detail || this.bindableCommonVersion(detail) !== version) return;
+    if (this.pending() || this.detail() !== detail || this.bindableCommonVersion(detail) !== version) {return;}
     this.pending.set(true);
     this.message.set(null);
     const { id, digest, sourceDraftRevision } = detail.snapshot;
@@ -312,14 +312,14 @@ export class AqBranchReviewHistory {
         if (error instanceof HttpErrorResponse && error.status === 409) {
           this.pending.set(false);
           this.message.set(normalizeApiError(error).code === 'RowVersionConflict' ? 'stale' : 'targetConflict');
-        } else this.fail(error);
+        } else {this.fail(error);}
       },
     });
   }
 
   protected loadGraphs(cursor?: string): void {
     const binding = this.binding();
-    if (this.pending() || !this.targetId() || !binding) return;
+    if (this.pending() || !this.targetId() || !binding) {return;}
     this.pending.set(true);
     this.message.set(null);
     this.api.read<Page<GraphVersion>>(this.graphPath(binding.commonVersionId), cursor ? { cursor } : {})
@@ -327,13 +327,13 @@ export class AqBranchReviewHistory {
         next: page => {
           this.pending.set(false);
           const items = new Map((cursor ? this.graphs()?.items ?? [] : []).map(graph => [graph.id, graph]));
-          for (const graph of page.items) if (graph.commonVersionId === binding.commonVersionId) items.set(graph.id, graph);
+          for (const graph of page.items) {if (graph.commonVersionId === binding.commonVersionId) {items.set(graph.id, graph);}}
           this.graphs.set({ ...page, items: [...items.values()] });
         },
         error: error => {
           this.graphs.set(null);
           const status = error instanceof HttpErrorResponse ? error.status : 0;
-          if ([401, 403, 404].includes(status)) this.fail(error);
+          if ([401, 403, 404].includes(status)) {this.fail(error);}
           else {
             this.pending.set(false);
             this.message.set('graphUnavailable');
@@ -344,7 +344,7 @@ export class AqBranchReviewHistory {
 
   protected openGraph(graph: GraphVersion): void {
     if (this.binding()?.commonVersionId !== graph.commonVersionId ||
-        !this.graphs()?.items.some(item => item.id === graph.id)) return;
+        !this.graphs()?.items.some(item => item.id === graph.id)) {return;}
     this.openReview({ id: graph.snapshotId, digest: graph.snapshotDigest }, graph);
   }
 
@@ -354,7 +354,7 @@ export class AqBranchReviewHistory {
 
   private openReview(summary: Pick<SnapshotSummary, 'id' | 'digest'> & Partial<Pick<SnapshotSummary, 'sourceDraftRevision'>>,
     graph?: GraphVersion): void {
-    if (this.pending()) return;
+    if (this.pending()) {return;}
     this.closeSnapshot();
     this.pending.set(true);
     const targetPath = this.targetPath();
@@ -377,12 +377,12 @@ export class AqBranchReviewHistory {
             (summary.sourceDraftRevision === undefined || detail.snapshot.sourceDraftRevision === summary.sourceDraftRevision) &&
             (!supplemental || supplemental.id === binding?.supplementalVersionId)) {
           const fields = supplemental ? [...detail.fields, ...supplemental.fields] : detail.fields;
-          if (new Set(fields.map(field => field.fieldKey)).size !== fields.length) this.message.set('targetConflict');
+          if (new Set(fields.map(field => field.fieldKey)).size !== fields.length) {this.message.set('targetConflict');}
           else {
             this.selectedGraph.set(graph ?? null);
             this.detail.set({ ...detail, fields });
           }
-        } else this.message.set('failed');
+        } else {this.message.set('failed');}
         this.pending.set(false);
       },
       error: error => this.fail(error),
@@ -398,16 +398,16 @@ export class AqBranchReviewHistory {
   }
 
   protected answer(key: string, value: AnswerValue): void {
-    if (this.pending()) return;
+    if (this.pending()) {return;}
     const answers = new Map(this.answers());
-    if (hasSurveyAnswer(value)) answers.set(key, value);
-    else answers.delete(key);
+    if (hasSurveyAnswer(value)) {answers.set(key, value);}
+    else {answers.delete(key);}
     this.answers.set(answers);
     this.result.set(null);
   }
 
   protected clearSkippedSample(key: string): void {
-    if (this.pending() || this.skippedSampleKey() !== key) return;
+    if (this.pending() || this.skippedSampleKey() !== key) {return;}
 
     const answers = new Map(this.answers());
     answers.delete(key);
@@ -416,7 +416,7 @@ export class AqBranchReviewHistory {
   }
 
   protected preview(detail: SnapshotDetail): void {
-    if (this.pending() || this.detail() !== detail) return;
+    if (this.pending() || this.detail() !== detail) {return;}
     this.pending.set(true);
     this.message.set(null);
     this.result.set(null);
@@ -436,7 +436,7 @@ export class AqBranchReviewHistory {
       .pipe(takeUntilDestroyed(this.destroy)).subscribe({
         next: result => {
           if (result.snapshotId === detail.snapshot.id && result.graphVersionId === graph?.id &&
-              this.matchesPreview(result, detail.snapshot, binding)) this.result.set(result);
+              this.matchesPreview(result, detail.snapshot, binding)) {this.result.set(result);}
           else {
             this.closeSnapshot();
             this.message.set('failed');
@@ -444,7 +444,7 @@ export class AqBranchReviewHistory {
           this.pending.set(false);
         },
         error: error => {
-          if (error instanceof HttpErrorResponse && [404, 409].includes(error.status)) this.closeSnapshot();
+          if (error instanceof HttpErrorResponse && [404, 409].includes(error.status)) {this.closeSnapshot();}
           this.fail(error);
         },
       });
@@ -461,9 +461,9 @@ export class AqBranchReviewHistory {
   }
 
   private matchesPreview(result: SnapshotPreview, snapshot: SnapshotSummary, binding: TargetBinding | null): boolean {
-    if (!binding) return result.digest === snapshot.digest;
+    if (!binding) {return result.digest === snapshot.digest;}
 
-    return result.snapshotDigest === snapshot.digest && !!result.candidateSchemaDigest &&
+    return result.snapshotDigest === snapshot.digest && Boolean(result.candidateSchemaDigest) &&
       result.binding?.targetVersionNo === binding.targetVersionNo && result.binding.publicationId === binding.publicationId &&
       result.binding.commonVersionId === binding.commonVersionId && result.binding.supplementalVersionId === binding.supplementalVersionId;
   }
@@ -492,7 +492,7 @@ export class AqBranchReviewHistory {
         this.graphs.set(null);
         this.page.set(null);
         this.message.set('targetStale');
-      } else this.message.set('targetConflict');
-    } else this.message.set('failed');
+      } else {this.message.set('targetConflict');}
+    } else {this.message.set('failed');}
   }
 }

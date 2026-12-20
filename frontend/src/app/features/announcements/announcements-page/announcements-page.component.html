@@ -2,8 +2,8 @@
 
 <section
   class="announcements-page"
-  [class.announcements-page--detail-route]="detailRouteActive()"
   data-testid="announcements-page"
+  [class.announcements-page--detail-route]="detailRouteActive()"
 >
   <header class="announcements-page__header">
     <div>
@@ -15,8 +15,8 @@
       <button
         type="button"
         class="announcements-page__create"
-        (click)="showCreateEditor()"
         data-testid="create-announcement-action"
+        (click)="showCreateEditor()"
       >
         新しいお知らせ
       </button>
@@ -65,11 +65,11 @@
       <span>このページ内を検索</span>
       <input
         type="search"
-        [ngModel]="searchValue()"
-        (ngModelChange)="updateSearch($event)"
         placeholder="表示中のお知らせを絞り込み"
         autocomplete="off"
         data-testid="announcement-local-search"
+        [ngModel]="searchValue()"
+        (ngModelChange)="updateSearch($event)"
       />
     </label>
 

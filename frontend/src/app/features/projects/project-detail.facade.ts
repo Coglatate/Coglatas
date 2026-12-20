@@ -1,20 +1,20 @@
 import { injectProjectsI18n } from '../../core/i18n/providers/projects-i18n';
-import { projectFeedbackField, projectFeedbackText, projectFeedbackValue, projectFeedbackView, ProjectFeedbackString, projectFeedbackError, normalizeProjectFeedbackError, projectPriorityFeedback } from './project-feedback';
+import { type ProjectFeedbackString, normalizeProjectFeedbackError, projectFeedbackError, projectFeedbackField, projectFeedbackText, projectFeedbackValue, projectFeedbackView, projectPriorityFeedback } from './project-feedback';
 import { HttpClient, HttpParams } from '@angular/common/http';
-import { effect, inject, Injectable, signal, untracked } from '@angular/core';
-import { catchError, EMPTY, finalize, forkJoin, map, Observable, of, ReplaySubject, switchMap, take } from 'rxjs';
+import { Injectable, effect, inject, signal, untracked } from '@angular/core';
+import { EMPTY, type Observable, ReplaySubject, catchError, finalize, forkJoin, map, of, switchMap, take } from 'rxjs';
 
-import { FrontendApiError } from '../../core/api/api-error.model';
+import type { FrontendApiError } from '../../core/api/api-error.model';
 import { FrontendFeatureFlagsService } from '../../core/feature-flags/frontend-feature-flags.service';
 import { ContinueWorkingHistoryService } from '../../shared/continue-working/continue-working-history.service';
 import {
-  ProtectedStateClearReason,
+  type ProtectedStateClearReason,
   RealtimeFacade,
 } from '../../core/realtime/realtime.facade';
-import { DurableRealtimeEvent } from '../../core/realtime/realtime.models';
+import type { DurableRealtimeEvent } from '../../core/realtime/realtime.models';
 import { ActiveWorkspaceFacade } from '../../core/workspace/active-workspace.facade';
 import { WorkspaceSelectionFacade } from '../../core/workspace/workspace-selection.facade';
-import {
+import type {
   CoglatasGanttDependency,
   CoglatasGanttEditIntent,
   CoglatasGanttItem,
@@ -22,40 +22,40 @@ import {
   CoglatasKanbanMoveRequest
 } from '../../shared/ui/contracts/coglatas-complex-adapter.contracts';
 import {
-  ProjectGanttCommandResult,
-  ProjectGanttSnapshot,
+  type ProjectGanttCommandResult,
+  type ProjectGanttSnapshot,
   mapProjectGanttCommandResponse,
   mapProjectGanttSnapshot
 } from './project-gantt.models';
 import {
-  ProjectKanbanCard,
-  ProjectKanbanColumn,
-  ProjectKanbanSnapshot,
-  ProjectKanbanSwimlane,
+  type ProjectKanbanCard,
+  type ProjectKanbanColumn,
+  type ProjectKanbanSnapshot,
+  type ProjectKanbanSwimlane,
   mapProjectKanbanCommand,
   mapProjectKanbanSnapshot,
   swimlaneApiValue
 } from './project-kanban.models';
 import {
-  MoveTaskOnKanbanRequestDto,
-  AddTaskDependencyRequestDto,
-  PagedResponseDto,
+  type AddTaskDependencyRequestDto,
+  type MoveTaskOnKanbanRequestDto,
+  type PagedResponseDto,
   ProjectActivationResponseError,
-  ProjectDto,
-  ProjectGanttCommandResponseDto,
-  ProjectGanttSnapshotDto,
-  ProjectKanbanCommandResponseDto,
-  ProjectKanbanSnapshotDto,
-  RemoveTaskDependencyResponseDto,
-  TaskDto,
-  TaskDependencyCommandResponseDto,
-  UpdateTaskProgressRequestDto,
-  UpdateTaskScheduleRequestDto,
-  UpdateProjectKanbanConfigRequestDto,
+  type ProjectDto,
+  type ProjectGanttCommandResponseDto,
+  type ProjectGanttSnapshotDto,
+  type ProjectKanbanCommandResponseDto,
+  type ProjectKanbanSnapshotDto,
+  type RemoveTaskDependencyResponseDto,
+  type TaskDependencyCommandResponseDto,
+  type TaskDto,
+  type UpdateProjectKanbanConfigRequestDto,
+  type UpdateTaskProgressRequestDto,
+  type UpdateTaskScheduleRequestDto,
   mapProjectActivationSuccess
 } from './projects.api';
 import { mapProjectDtoToRecord, mapTaskDtoToRecord } from './projects.mapper';
-import { ProjectSummaryViewModel, ProjectsPageStatus, TaskGridRow, TaskMockRecord } from './projects.types';
+import type { ProjectSummaryViewModel, ProjectsPageStatus, TaskGridRow, TaskMockRecord } from './projects.types';
 
 export type ProjectDetailTab = 'overview' | 'tasks' | 'list' | 'schedule' | 'workload' | 'members';
 export type ProjectKanbanStatus = 'disabled' | 'loading' | 'ready' | 'empty' | 'permissionDenied' | 'notFound' | 'error' | 'conflict' | 'rollback';
@@ -192,9 +192,9 @@ export class ProjectDetailFacade {
   constructor() {
     effect(() => {
       const workspaceId = this.activeWorkspace.activeWorkspace()?.id ?? null;
-      const projectId = this.projectId;
+      const {projectId} = this;
       // A direct route can start before initial Workspace hydration. Reauthorize
-      // its intent with a fresh request once the first selection is available.
+      // Its intent with a fresh request once the first selection is available.
       if (workspaceId && projectId && this.initialLoadWorkspaceId === null)
         {untracked(() => this.load(projectId));}
     });
@@ -213,7 +213,7 @@ export class ProjectDetailFacade {
     if (this.projectId && this.initialLoadWorkspaceId === null && !this.activeWorkspace.activeWorkspace() &&
         selection.status !== 'loading') {
       // A null-scope response cannot authorize the route. End the spinner when
-      // discovery settles, retaining mounted intent for a later real selection.
+      // Discovery settles, retaining mounted intent for a later real selection.
       return { ...this.loading(), status: 'error', message: this.i18n.translate(
         selection.status === 'selectionRequired' ? 'topBar.selectWorkspace' : 'topBar.workspaceUnavailable') };
     }
@@ -244,7 +244,7 @@ export class ProjectDetailFacade {
     this.activationInFlight = false;
     this.scheduleCommandGeneration++;
     this.scheduleCommandInFlight = false;
-    const authorizationGeneration = this.authorizationGeneration;
+    const {authorizationGeneration} = this;
     const workspaceId = this.activeWorkspace.activeWorkspace()?.id ?? null;
     this.initialLoadWorkspaceId = workspaceId;
     this.projectVisitPending = true;
@@ -319,7 +319,7 @@ export class ProjectDetailFacade {
         this.projectOperational = view.project?.isOperational === true;
 
         // A later request that failed must not make a valid initial response
-        // disappear. Only a later successfully applied Task snapshot wins.
+        // Disappear. Only a later successfully applied Task snapshot wins.
         const applyInitialTasks = initialTaskListRequestGeneration >= this.taskListAppliedGeneration;
         if (applyInitialTasks)
           {this.taskListAppliedGeneration = initialTaskListRequestGeneration;}
@@ -359,7 +359,7 @@ export class ProjectDetailFacade {
 
   activate(): void {
     const current = this.state();
-    const project = current.project;
+    const {project} = current;
     if (
       this.projectId !== project?.id ||
       project.canActivate !== true ||
@@ -372,8 +372,8 @@ export class ProjectDetailFacade {
     const projectId = project.id;
     const expectedVersion = project.versionNo!;
     const generation = ++this.activationGeneration;
-    const loadGeneration = this.loadGeneration;
-    const authorizationGeneration = this.authorizationGeneration;
+    const {loadGeneration} = this;
+    const {authorizationGeneration} = this;
     this.activationInFlight = true;
     this.activationNotice = { projectId, generation, outcome: 'pending' };
     this.state.set({
@@ -532,7 +532,7 @@ export class ProjectDetailFacade {
   }
 
   applyGanttEdit(intent: CoglatasGanttEditIntent): void {
-    const schedule = this.state().schedule;
+    const {schedule} = this.state();
     if (!schedule.canonicalEnabled || !schedule.snapshot || this.scheduleCommandInFlight)
       {return;}
 
@@ -575,7 +575,7 @@ export class ProjectDetailFacade {
 
   retryPreservedScheduleIntent(): void {
     const current = this.state();
-    const snapshot = current.schedule.snapshot;
+    const {snapshot} = current.schedule;
     const preserved = current.schedule.preservedIntent;
     if (!snapshot || !preserved || this.scheduleCommandInFlight)
       {return;}
@@ -596,7 +596,7 @@ export class ProjectDetailFacade {
 
   private updateSchedule(intent: Extract<CoglatasGanttEditIntent, { readonly kind: 'schedule' }>): void {
     const current = this.state();
-    const snapshot = current.schedule.snapshot;
+    const {snapshot} = current.schedule;
     const item = snapshot ? scheduleItem(snapshot, intent.taskId) : undefined;
     if (!snapshot || !item || !canEditSchedule(snapshot, item, intent) || item.version !== intent.expectedVersion)
       {return;}
@@ -621,8 +621,8 @@ export class ProjectDetailFacade {
       milestoneDate: intent.milestoneDate,
       expectedVersion: intent.expectedVersion
     };
-    const projectId = this.projectId;
-    const authorizationGeneration = this.authorizationGeneration;
+    const {projectId} = this;
+    const {authorizationGeneration} = this;
     this.http.patch<ProjectGanttCommandResponseDto>(
       `/api/tasks/${item.taskId}/schedule`,
       request,
@@ -644,7 +644,7 @@ export class ProjectDetailFacade {
 
   private updateProgress(intent: Extract<CoglatasGanttEditIntent, { readonly kind: 'progress' }>): void {
     const current = this.state();
-    const snapshot = current.schedule.snapshot;
+    const {snapshot} = current.schedule;
     const item = snapshot ? scheduleItem(snapshot, intent.taskId) : undefined;
     if (!snapshot || !item || !canEditProgress(snapshot, item, intent.progressPercent) || item.version !== intent.expectedVersion)
       {return;}
@@ -665,8 +665,8 @@ export class ProjectDetailFacade {
       progressPercent: intent.progressPercent,
       expectedVersion: intent.expectedVersion
     };
-    const projectId = this.projectId;
-    const authorizationGeneration = this.authorizationGeneration;
+    const {projectId} = this;
+    const {authorizationGeneration} = this;
     this.http.patch<ProjectGanttCommandResponseDto>(
       `/api/tasks/${item.taskId}/progress`,
       request,
@@ -688,7 +688,7 @@ export class ProjectDetailFacade {
 
   private addDependency(intent: Extract<CoglatasGanttEditIntent, { readonly kind: 'addDependency' }>): void {
     const current = this.state();
-    const snapshot = current.schedule.snapshot;
+    const {snapshot} = current.schedule;
     const successor = snapshot ? scheduleItem(snapshot, intent.successorTaskId) : undefined;
     const predecessor = snapshot ? scheduleItem(snapshot, intent.predecessorTaskId) : undefined;
     if (!snapshot || !successor || !predecessor ||
@@ -726,8 +726,8 @@ export class ProjectDetailFacade {
       dependencyType: 'FinishToStart',
       expectedVersion: intent.expectedVersion
     };
-    const projectId = this.projectId;
-    const authorizationGeneration = this.authorizationGeneration;
+    const {projectId} = this;
+    const {authorizationGeneration} = this;
     this.http.post<TaskDependencyCommandResponseDto>(
       `/api/tasks/${successor.taskId}/dependencies`,
       request,
@@ -765,7 +765,7 @@ export class ProjectDetailFacade {
 
   private removeDependency(intent: Extract<CoglatasGanttEditIntent, { readonly kind: 'removeDependency' }>): void {
     const current = this.state();
-    const snapshot = current.schedule.snapshot;
+    const {snapshot} = current.schedule;
     const dependency = snapshot?.dependencies.find((item) => item.dependencyId === intent.dependencyId);
     const successor = snapshot ? scheduleItem(snapshot, intent.successorTaskId) : undefined;
     if (!snapshot || !dependency || !successor || !dependency.editable ||
@@ -785,8 +785,8 @@ export class ProjectDetailFacade {
       successor.taskId,
       `Removing dependency for ${successor.title}...`
     );
-    const projectId = this.projectId;
-    const authorizationGeneration = this.authorizationGeneration;
+    const {projectId} = this;
+    const {authorizationGeneration} = this;
     const params = new HttpParams().set('expectedVersion', String(intent.expectedVersion));
     this.http.delete<RemoveTaskDependencyResponseDto>(
       `/api/tasks/${successor.taskId}/dependencies/${dependency.dependencyId}`,
@@ -857,7 +857,7 @@ export class ProjectDetailFacade {
 
     this.scheduleCommandInFlight = false;
     const latest = this.state();
-    const snapshot = latest.schedule.snapshot;
+    const {snapshot} = latest.schedule;
     const item = snapshot ? scheduleItem(snapshot, intent.taskId) : undefined;
     const validNoOpProgress =
       item !== undefined &&
@@ -1042,7 +1042,7 @@ export class ProjectDetailFacade {
 
   moveTask(intent: CoglatasKanbanMoveRequest<ProjectKanbanCard>): void {
     const current = this.state();
-    const snapshot = current.kanban.snapshot;
+    const {snapshot} = current.kanban;
     const authoritativeCard = snapshot?.cards.find((card) => card.taskId === intent.item.taskId);
     if (!snapshot || !authoritativeCard || !authoritativeCard.canMove || this.moveInFlight)
       {return;}
@@ -1051,9 +1051,9 @@ export class ProjectDetailFacade {
     const operationalGeneration = this.operationalProjectionGeneration;
     const refreshWasInFlight = this.kanbanRefreshGeneration === this.kanbanRequestGeneration;
     this.kanbanRequestGeneration++;
-    const projectId = this.projectId;
-    const loadGeneration = this.loadGeneration;
-    const authorizationGeneration = this.authorizationGeneration;
+    const {projectId} = this;
+    const {loadGeneration} = this;
+    const {authorizationGeneration} = this;
     const rollbackSnapshot = snapshot;
     const optimistic = this.optimisticMove(snapshot, authoritativeCard, intent.targetStatus, intent.targetBeforeItemId, intent.targetAfterItemId);
     this.state.set({
@@ -1173,18 +1173,18 @@ export class ProjectDetailFacade {
     }
     if (!this.projectOperational || this.state().status !== 'ready') {return;}
     // The old response cannot own this mount. Reconcile its committed effect
-    // through current HTTP authority, queuing the board read behind a new move.
+    // Through current HTTP authority, queuing the board read behind a new move.
     this.refreshKanban(false);
     this.queueTaskListRefresh();
   }
 
   updateKanbanConfig(defaultSwimlane: ProjectKanbanSwimlane, columns: readonly ProjectKanbanColumn[]): void {
     const current = this.state();
-    const snapshot = current.kanban.snapshot;
+    const {snapshot} = current.kanban;
     if (!snapshot?.canConfigure || current.kanban.busyTaskId) {return;}
-    const projectId = this.projectId;
-    const loadGeneration = this.loadGeneration;
-    const authorizationGeneration = this.authorizationGeneration;
+    const {projectId} = this;
+    const {loadGeneration} = this;
+    const {authorizationGeneration} = this;
     const workspaceId = this.activeWorkspace.activeWorkspace()?.id ?? null;
     const operationalGeneration = this.operationalProjectionGeneration;
     const request: UpdateProjectKanbanConfigRequestDto = {
@@ -1559,7 +1559,7 @@ export class ProjectDetailFacade {
     this.clearProtectedProjectionsForDeniedSubscription();
     if (reason !== 'authorization') {
       // A genuine Workspace/session/Tenant boundary invalidates the mounted
-      // route intent itself. Authorization rechecks preserve it so either the
+      // Route intent itself. Authorization rechecks preserve it so either the
       // SignalR catch-up or the degraded HTTP fallback can revalidate it.
       this.release();
     }
@@ -1598,7 +1598,7 @@ export class ProjectDetailFacade {
     if (!isCurrent()) {return;}
     const failure = this.failure(error);
     if (failure.status !== 'permissionDenied') {return;}
-    const projectId = this.projectId;
+    const {projectId} = this;
     const workspaceId = this.activeWorkspace.activeWorkspace()?.id ?? null;
     this.clearProtectedProjectionsForDeniedSubscription();
     this.state.set({
@@ -1607,8 +1607,8 @@ export class ProjectDetailFacade {
       schedule: this.scheduleFailure(error, null)
     });
     if (!projectId) {return;}
-    const loadGeneration = this.loadGeneration;
-    const authorizationGeneration = this.authorizationGeneration;
+    const {loadGeneration} = this;
+    const {authorizationGeneration} = this;
     // Recover navigation only through fresh parent and collection authority.
     // The denied operational projections remain redacted without retry loops.
     this.refreshProjectProjections(projectId, authorizationGeneration, false, undefined, () =>
@@ -1617,7 +1617,7 @@ export class ProjectDetailFacade {
   }
 
   private refreshSchedule(force = false, feedback?: ProjectFeedbackString, allowDuringRevalidation = false, parentAuthorization: Observable<boolean> | undefined = this.initialProjectionAuthorization ?? undefined): void {
-    const projectId = this.projectId;
+    const {projectId} = this;
     if (!projectId || !this.activeWorkspace.activeWorkspace() || (!this.projectOperational && !allowDuringRevalidation)) {return;}
     if (this.scheduleInteractionActive || this.scheduleCommandInFlight) {
       const current = this.state();
@@ -1648,8 +1648,8 @@ export class ProjectDetailFacade {
     }
 
     const requestGeneration = ++this.scheduleRequestGeneration;
-    const authorizationGeneration = this.authorizationGeneration;
-    const loadGeneration = this.loadGeneration;
+    const {authorizationGeneration} = this;
+    const {loadGeneration} = this;
     const workspaceId = this.activeWorkspace.activeWorkspace()?.id ?? null;
     this.scheduleRefreshInFlight = true;
     this.scheduleRefreshOwner = requestGeneration;
@@ -1692,7 +1692,7 @@ export class ProjectDetailFacade {
         return;
       }
       // Definitive current authority wins over interaction buffering and
-      // refresh order, just as it does for the Board reader.
+      // Refresh order, just as it does for the Board reader.
       if (result.kind === 'error') {
         const failure = this.failure(result.error);
         if (failure.status === 'permissionDenied') {
@@ -1758,8 +1758,8 @@ export class ProjectDetailFacade {
     const feedback = this.scheduleRefreshAfterFlightFeedback;
     this.scheduleRefreshAfterFlight = false;
     this.scheduleRefreshAfterFlightFeedback = undefined;
-    const loadGeneration = this.loadGeneration;
-    const authorizationGeneration = this.authorizationGeneration;
+    const {loadGeneration} = this;
+    const {authorizationGeneration} = this;
     const workspaceId = this.activeWorkspace.activeWorkspace()?.id ?? null;
     const operationalGeneration = this.operationalProjectionGeneration;
     queueMicrotask(() => {
@@ -1772,10 +1772,10 @@ export class ProjectDetailFacade {
   }
 
   private queueTaskListRefresh(): void {
-    const projectId = this.projectId;
+    const {projectId} = this;
     const workspaceId = this.activeWorkspace.activeWorkspace()?.id ?? null;
-    const loadGeneration = this.loadGeneration;
-    const authorizationGeneration = this.authorizationGeneration;
+    const {loadGeneration} = this;
+    const {authorizationGeneration} = this;
     const operationalGeneration = this.operationalProjectionGeneration;
     if (this.taskListRefreshPending || !projectId || !workspaceId || !this.projectOperational)
       {return;}
@@ -1790,7 +1790,7 @@ export class ProjectDetailFacade {
   }
 
   private refreshTaskList(): void {
-    const projectId = this.projectId;
+    const {projectId} = this;
     const workspaceId = this.activeWorkspace.activeWorkspace()?.id ?? null;
     if (!projectId || !workspaceId || !this.projectOperational)
       {return;}
@@ -1802,8 +1802,8 @@ export class ProjectDetailFacade {
     const requestGeneration = ++this.taskListRequestGeneration;
     const flightGeneration = ++this.taskListRefreshFlightGeneration;
     const operationalGeneration = this.operationalProjectionGeneration;
-    const loadGeneration = this.loadGeneration;
-    const authorizationGeneration = this.authorizationGeneration;
+    const {loadGeneration} = this;
+    const {authorizationGeneration} = this;
     const parentAuthorization = this.initialProjectionAuthorization;
     this.taskListRefreshInFlight = true;
     this.http.get<PagedResponseDto<TaskDto>>(
@@ -1858,7 +1858,7 @@ export class ProjectDetailFacade {
       }
 
       // A response superseded by another Task-list request cannot establish
-      // an authorization decision or replace a newer successful snapshot.
+      // An authorization decision or replace a newer successful snapshot.
       if (requestGeneration !== this.taskListRequestGeneration ||
           requestGeneration < this.taskListAppliedGeneration) {
         this.taskListFollowUpRefresh(projectId);
@@ -1910,7 +1910,7 @@ export class ProjectDetailFacade {
   private invalidateOperationalProjections(): void {
     // Draft ends the operational lifetime without replacing current authority.
     // Reader denials still revalidate authority, but old data and command
-    // rollbacks cannot populate this Draft or a later Active projection.
+    // Rollbacks cannot populate this Draft or a later Active projection.
     this.projectOperational = false;
     this.operationalProjectionGeneration++;
     this.kanbanRequestGeneration++;
@@ -1931,7 +1931,7 @@ export class ProjectDetailFacade {
   }
 
   private refreshKanban(force = false, feedback?: ProjectFeedbackString, allowDuringRevalidation = false, parentAuthorization: Observable<boolean> | undefined = this.initialProjectionAuthorization ?? undefined): void {
-    const projectId = this.projectId;
+    const {projectId} = this;
     if (!projectId || !this.activeWorkspace.activeWorkspace() || (!this.projectOperational && !allowDuringRevalidation)) {return;}
     if (!this.flags.kanbanV1Enabled()) {
       const current = this.state();
@@ -1953,8 +1953,8 @@ export class ProjectDetailFacade {
 
     const generation = ++this.kanbanRequestGeneration;
     this.kanbanRefreshGeneration = generation;
-    const authorizationGeneration = this.authorizationGeneration;
-    const loadGeneration = this.loadGeneration;
+    const {authorizationGeneration} = this;
+    const {loadGeneration} = this;
     const workspaceId = this.activeWorkspace.activeWorkspace()?.id ?? null;
     const current = this.state();
     this.state.set({
@@ -2051,7 +2051,7 @@ export class ProjectDetailFacade {
       this.scheduleRefreshAfterFlightFeedback = undefined;
       this.resetTaskListRefreshState();
       const restartInitialLoad = this.state().status === 'loading';
-      const authorizationGeneration = this.authorizationGeneration;
+      const {authorizationGeneration} = this;
       this.state.set({
         ...this.loading(),
         ...projectFeedbackField("message", projectFeedbackText("projectFeedback.projectDetail.authorizationChangedProtectedProjectDataWasClearedBeforeRevalidation")),
@@ -2064,7 +2064,7 @@ export class ProjectDetailFacade {
           ...projectFeedbackField("feedback", projectFeedbackText("projectFeedback.projectDetail.authorizationChangedProtectedScheduleDataWasClearedBeforeRevalidation"))
         }
       });
-      const projectId = this.projectId;
+      const {projectId} = this;
       queueMicrotask(() => {
         if (!projectId ||
             this.projectId !== projectId ||
@@ -2117,7 +2117,7 @@ export class ProjectDetailFacade {
       if (item && eventVersion > 0 && eventVersion <= item.version)
         {refreshSchedule = false;}
     } else if (event.eventType === 'Projects.ProjectChanged.v1') {
-      const snapshot = this.state().schedule.snapshot;
+      const {snapshot} = this.state().schedule;
       const projectVersion = number(event.payload['projectVersion']);
       const workflowVersion = number(event.payload['workflowVersion']);
       if (snapshot &&
@@ -2127,9 +2127,9 @@ export class ProjectDetailFacade {
         {refreshSchedule = false;}
     }
 
-    const projectId = this.projectId;
-    const loadGeneration = this.loadGeneration;
-    const authorizationGeneration = this.authorizationGeneration;
+    const {projectId} = this;
+    const {loadGeneration} = this;
+    const {authorizationGeneration} = this;
     const workspaceId = this.activeWorkspace.activeWorkspace()?.id ?? null;
     const ordinaryRefreshIsCurrent = () => this.projectRequestIsCurrent(projectId, loadGeneration, authorizationGeneration) &&
       (this.activeWorkspace.activeWorkspace()?.id ?? null) === workspaceId && this.state().status !== 'permissionDenied';
@@ -2171,7 +2171,7 @@ export class ProjectDetailFacade {
 
   private recordProjectVisit(): void {
     const current = this.state();
-    const project = current.project;
+    const {project} = current;
     if (!this.projectVisitPending || current.status !== 'ready' || !project || project.id !== this.projectId ||
         !this.projectVisitWorkspaceId || this.activeWorkspace.activeWorkspace()?.id !== this.projectVisitWorkspaceId ||
         (project.workspaceId && project.workspaceId !== this.projectVisitWorkspaceId)) {return;}
@@ -2201,10 +2201,10 @@ export class ProjectDetailFacade {
     isCurrent?: () => boolean,
     onAuthorized?: () => void
   ): void {
-    const loadGeneration = this.loadGeneration;
+    const {loadGeneration} = this;
     const workspaceId = this.activeWorkspace.activeWorkspace()?.id ?? null;
     // Catch-ups and Project events must obey the same live scope boundary as
-    // the initial route, including before dispatch and after each HTTP stage.
+    // The initial route, including before dispatch and after each HTTP stage.
     const requestIsCurrent = () => workspaceId !== null &&
       this.projectRequestIsCurrent(projectId, loadGeneration, authorizationGeneration) &&
       (this.activeWorkspace.activeWorkspace()?.id ?? null) === workspaceId && (isCurrent?.() ?? true);
@@ -2247,11 +2247,11 @@ export class ProjectDetailFacade {
 
       if (result.kind === 'error') {
         // A denied realtime reauthorization has already cleared every
-        // protected projection and established the safe presentation state.
+        // Protected projection and established the safe presentation state.
         // The current Project endpoint deliberately returns a uniform safe
-        // denial that can be a 400/404 rather than a credential 401/403; do
-        // not let that response replace the security state with a generic
-        // loading error after the clear.
+        // Denial that can be a 400/404 rather than a credential 401/403; do
+        // Not let that response replace the security state with a generic
+        // Loading error after the clear.
         const failure = this.failure(result.error);
         if (failure.status === 'permissionDenied')
           {this.clearProtectedProjectionsForDeniedSubscription();}
@@ -2318,12 +2318,12 @@ export class ProjectDetailFacade {
   }
 
   private refreshDraftProjectAfterChange(): void {
-    const projectId = this.projectId;
+    const {projectId} = this;
     if (!projectId || this.draftProjectRefreshInFlight)
       {return;}
 
-    const loadGeneration = this.loadGeneration;
-    const authorizationGeneration = this.authorizationGeneration;
+    const {loadGeneration} = this;
+    const {authorizationGeneration} = this;
     this.draftProjectRefreshInFlight = true;
     this.refreshProjectProjections(projectId, authorizationGeneration, true, () => {
       if (this.projectRequestIsCurrent(projectId, loadGeneration, authorizationGeneration))

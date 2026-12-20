@@ -1,8 +1,8 @@
 import { HttpClient } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, DestroyRef, Input, OnChanges, OnDestroy, SimpleChanges, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, Input, type OnChanges, type OnDestroy, type SimpleChanges, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
-import { Subscription } from 'rxjs';
+import type { Subscription } from 'rxjs';
 
 import { injectProjectsI18n } from '../../../core/i18n/providers/projects-i18n';
 
@@ -23,8 +23,8 @@ const ARTIFACT_STATUSES = ['Draft', 'Submitted', 'Reviewed', 'Approved', 'Archiv
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-project-artifacts-panel',
-  standalone: true,
   imports: [RouterLink],
+  standalone: true,
   template: `
     <section class="project-artifacts" data-testid="project-artifacts-panel"
       [attr.aria-label]="i18n.translate('projects.artifacts.title')">
@@ -33,8 +33,8 @@ const ARTIFACT_STATUSES = ['Draft', 'Submitted', 'Reviewed', 'Approved', 'Archiv
           <h3>{{ i18n.translate('projects.artifacts.title') }}</h3>
           <p>{{ i18n.translate('projects.artifacts.description') }}</p>
         </div>
-        <button type="button" (click)="refresh()" [disabled]="status() === 'loading'"
-          data-testid="project-artifacts-refresh">
+        <button type="button" data-testid="project-artifacts-refresh" [disabled]="status() === 'loading'"
+          (click)="refresh()">
           {{ i18n.translate('projects.artifacts.refresh') }}
         </button>
       </header>
@@ -71,7 +71,7 @@ const ARTIFACT_STATUSES = ['Draft', 'Submitted', 'Reviewed', 'Approved', 'Archiv
       }
     </section>
   `,
-  styles: [`
+  styles: `
     .project-artifacts { display: grid; gap: var(--coglatas-space-3); min-width: 0; padding: var(--coglatas-space-4); background: var(--coglatas-color-bg-surface); color: var(--coglatas-color-text-primary); border: 1px solid var(--coglatas-color-border-default); border-radius: var(--coglatas-radius-lg); }
     header { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: var(--coglatas-space-3); }
     header > div { display: grid; gap: var(--coglatas-space-1); }
@@ -84,7 +84,7 @@ const ARTIFACT_STATUSES = ['Draft', 'Submitted', 'Reviewed', 'Approved', 'Archiv
     li a { overflow-wrap: anywhere; color: var(--coglatas-color-action-primary); font-weight: 700; }
     li span { font-size: .875rem; }
     button:focus-visible, a:focus-visible { outline: 2px solid var(--coglatas-color-focus); outline-offset: 2px; }
-  `],
+  `
 })
 export class ProjectArtifactsPanelComponent implements OnChanges, OnDestroy {
   @Input({ required: true }) projectId = '';
@@ -111,7 +111,7 @@ export class ProjectArtifactsPanelComponent implements OnChanges, OnDestroy {
     this.request?.unsubscribe();
     this.request = null;
     const generation = ++this.generation;
-    const projectId = this.projectId;
+    const {projectId} = this;
     this.artifacts.set([]);
     this.status.set(projectId ? 'loading' : 'unavailable');
     if (!projectId) {
@@ -176,7 +176,7 @@ function mapProjectArtifacts(response: unknown, projectId: string): readonly Pro
         typeof record['id'] !== 'string' || !record['id'].trim() ||
         typeof record['title'] !== 'string' || !record['title'].trim()) {
       // Reject the entire response: never display another Project's metadata,
-      // even if the first items happened to be valid.
+      // Even if the first items happened to be valid.
       return null;
     }
     mapped.push({

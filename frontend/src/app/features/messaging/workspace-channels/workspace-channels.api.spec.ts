@@ -26,11 +26,11 @@ describe('Workspace channel directory wire boundary', () => {
   it('rejects forged capability representations and invalid default-channel participation', () => {
     for (const patch of [
       { canCreate: 'true' }, { page: 2 }, { pageSize: 100 }, { totalCount: -1 }, { totalCount: 1.2 }, { totalCount: 0 }
-    ]) expect(() => readChannelDirectory({ ...directory(), ...patch }, workspaceId, 1)).toThrow();
+    ]) {expect(() => readChannelDirectory({ ...directory(), ...patch }, workspaceId, 1)).toThrow();}
     for (const patch of [
       { isMember: 'false' }, { canJoin: 1 }, { canManage: true }, { visibility: 0 },
       { visibility: 'Private' }, { isDefault: true }, { id: '../another-scope' }
-    ]) expect(() => readChannelItem({ ...item, ...patch }, workspaceId)).toThrow();
+    ]) {expect(() => readChannelItem({ ...item, ...patch }, workspaceId)).toThrow();}
   });
 
   it('keeps existing private participation without granting discoverability or management', () => {

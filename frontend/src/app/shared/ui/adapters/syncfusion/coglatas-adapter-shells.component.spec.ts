@@ -3,7 +3,7 @@ import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { vi } from 'vitest';
 
-import {
+import type {
   CoglatasGanttContract,
   CoglatasGanttEditIntent,
   CoglatasGanttItem,
@@ -13,9 +13,9 @@ import {
 import { CoglatasDataGridComponent, CoglatasGanttComponent, CoglatasKanbanComponent } from './coglatas-adapter-shells.components';
 
 @Component({
-  standalone: true,
   imports: [CoglatasDataGridComponent],
-  template: '<coglatas-data-grid [contract]="contract" presentation="narrow" state="degraded" />'
+  standalone: true,
+  template: '<coglatas-data-grid presentation="narrow" state="degraded" [contract]="contract" />'
 })
 class AdapterShellHostComponent {
   readonly contract = {
@@ -148,8 +148,12 @@ describe('Coglatas complex adapter shells', () => {
     fixture.componentInstance.contract = kanbanContract();
     let move: CoglatasKanbanMoveRequest<object> | undefined;
     let opened: object | undefined;
-    fixture.componentInstance.moveRequested.subscribe((value) => move = value);
-    fixture.componentInstance.itemActivated.subscribe((value) => opened = value);
+    fixture.componentInstance.moveRequested.subscribe((value) => {
+      move = value;
+    });
+    fixture.componentInstance.itemActivated.subscribe((value) => {
+      opened = value;
+    });
     fixture.detectChanges();
 
     const buttons = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll<HTMLButtonElement>('button'));
@@ -277,7 +281,9 @@ describe('Coglatas complex adapter shells', () => {
     const fixture = TestBed.createComponent(CoglatasKanbanComponent);
     fixture.componentInstance.contract = kanbanContract();
     let move: CoglatasKanbanMoveRequest<object> | undefined;
-    fixture.componentInstance.moveRequested.subscribe((value) => move = value);
+    fixture.componentInstance.moveRequested.subscribe((value) => {
+      move = value;
+    });
     fixture.detectChanges();
 
     const moving = fixture.componentInstance.contract.items[0];
@@ -451,7 +457,9 @@ describe('Coglatas complex adapter shells', () => {
     fixture.componentInstance.presentation = 'narrow';
     fixture.componentInstance.contract = ganttContract();
     let opened: CoglatasGanttItem | undefined;
-    fixture.componentInstance.itemActivated.subscribe((item) => opened = item);
+    fixture.componentInstance.itemActivated.subscribe((item) => {
+      opened = item;
+    });
     fixture.detectChanges();
 
     const host = fixture.nativeElement as HTMLElement;

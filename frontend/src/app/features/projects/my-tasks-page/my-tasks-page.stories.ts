@@ -1,4 +1,4 @@
-import { applicationConfig, type Meta, type StoryObj } from '@storybook/angular';
+import { type Meta, type StoryObj, applicationConfig } from '@storybook/angular';
 import { signal } from '@angular/core';
 import { provideRouter, withDisabledInitialNavigation } from '@angular/router';
 import { EMPTY } from 'rxjs';
@@ -7,8 +7,8 @@ import { COGLATAS_AUTH_SESSION_MOCK, DEFAULT_AUTH_SESSION } from '../../../core/
 import { RealtimeFacade } from '../../../core/realtime/realtime.facade';
 import { COGLATAS_MY_TASKS_MOCK } from '../my-tasks.facade';
 import { PROJECTS_SCENARIOS } from '../projects.mock';
-import { ProjectsScenario } from '../projects.types';
-import { COGLATAS_WORK_VIEW_PREFERENCE_STORAGE, WorkViewPreferenceStorage } from '../work-view-preference.service';
+import type { ProjectsScenario } from '../projects.types';
+import { COGLATAS_WORK_VIEW_PREFERENCE_STORAGE, type WorkViewPreferenceStorage } from '../work-view-preference.service';
 import { MyTasksPageComponent } from './my-tasks-page.component';
 
 // Fixtures must not inherit a real session boundary, transport, or saved filters.

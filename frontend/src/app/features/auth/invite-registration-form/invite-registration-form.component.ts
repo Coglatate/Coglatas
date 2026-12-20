@@ -1,17 +1,17 @@
 import { I18nService } from '../../../core/i18n/i18n.service';
 import { ChangeDetectionStrategy, Component, EventEmitter, Input, Output, inject } from '@angular/core';
-import { AbstractControl, FormBuilder, ReactiveFormsModule, ValidationErrors, ValidatorFn, Validators } from '@angular/forms';
+import { type AbstractControl, FormBuilder, ReactiveFormsModule, type ValidationErrors, type ValidatorFn, Validators } from '@angular/forms';
 
 import { AppFieldErrorComponent } from '../../../shared/form/app-field-error/app-field-error.component';
-import { InviteRegistrationFormSubmit } from '../invite-registration.types';
+import type { InviteRegistrationFormSubmit } from '../invite-registration.types';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-invite-registration-form',
-  standalone: true,
   imports: [ReactiveFormsModule, AppFieldErrorComponent],
+  standalone: true,
   templateUrl: './invite-registration-form.component.html',
-  styleUrl: './invite-registration-form.component.scss',
+  styleUrl: './invite-registration-form.component.scss'
 })
 export class InviteRegistrationFormComponent {
   readonly i18n = inject(I18nService);

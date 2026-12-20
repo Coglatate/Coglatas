@@ -171,9 +171,9 @@ describe('Group roster boundary across a same-scope authorized remount', () => {
       expect(summary.getBoundingClientRect().top).toBeGreaterThanOrEqual(0);
     } finally {
       next.fixture.destroy(); outer.remove();
-      if (rootDescriptor) Object.defineProperty(document, 'scrollingElement', rootDescriptor);
-      else Reflect.deleteProperty(document, 'scrollingElement');
-      if (viewportDescriptor) Object.defineProperty(window, 'innerHeight', viewportDescriptor);
+      if (rootDescriptor) {Object.defineProperty(document, 'scrollingElement', rootDescriptor);}
+      else {Reflect.deleteProperty(document, 'scrollingElement');}
+      if (viewportDescriptor) {Object.defineProperty(window, 'innerHeight', viewportDescriptor);}
     }
   });
 
@@ -220,8 +220,8 @@ describe('Group roster boundary across a same-scope authorized remount', () => {
 
 
 @Component({
-  standalone: true,
   imports: [GroupMemberPanelComponent],
+  standalone: true,
   template: `
     <button type="button" data-testid="outside-roster">Outside</button>
     @if (mounted()) {

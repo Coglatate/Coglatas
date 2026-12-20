@@ -32,7 +32,7 @@
   font-size: 12px;
 }
 
-@media (min-width: 861px) {
+@media (width >= 861px) {
   :host(.theme-toggle-host--inline) .theme-toggle {
     min-height: 36px;
     padding-inline: 10px;
@@ -49,7 +49,7 @@
   line-height: 1;
 }
 
-@media (max-width: 480px) {
+@media (width <= 480px) {
   :host {
     right: max(10px, env(safe-area-inset-right));
     bottom: max(10px, env(safe-area-inset-bottom));

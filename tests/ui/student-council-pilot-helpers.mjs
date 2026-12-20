@@ -32,7 +32,7 @@ export function readPilotConfiguration(environment, fixture) {
 
 export function pilotOrigin(value) {
   // Reuse the #481 contract without changing it; tighten reserved/private forms
-  // here, including bracketed and IPv4-mapped IPv6 hosts.
+  // Here, including bracketed and IPv4-mapped IPv6 hosts.
   const origin = publicHttpsOrigin(value);
   const hostname = new URL(origin).hostname.toLowerCase().replace(/^\[|\]$/gu, '');
   if (isIP(hostname) || !hostname.includes('.') || /\.(?:test|invalid|localhost|local|internal|home|lan|example)$/u.test(hostname)) {

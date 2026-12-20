@@ -2,14 +2,14 @@ import { ChangeDetectionStrategy, Component, Input } from '@angular/core';
 
 import { injectProjectsI18n } from '../../../core/i18n/providers/projects-i18n';
 
-import { TaskDependencyViewModel } from '../projects.types';
+import type { TaskDependencyViewModel } from '../projects.types';
 import { TaskStatusBadgeComponent } from '../task-status-badge/task-status-badge.component';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-task-dependencies-readonly',
-  standalone: true,
   imports: [TaskStatusBadgeComponent],
+  standalone: true,
   template: `
     <section class="task-dependencies" data-testid="task-dependencies-readonly">
       <header>
@@ -31,8 +31,7 @@ import { TaskStatusBadgeComponent } from '../task-status-badge/task-status-badge
       }
     </section>
   `,
-  styles: [
-    `
+  styles: `
       .task-dependencies {
         display: grid;
         gap: 0.75rem;
@@ -78,7 +77,6 @@ import { TaskStatusBadgeComponent } from '../task-status-badge/task-status-badge
         border-radius: 0.5rem;
       }
     `
-  ],
 })
 export class TaskDependenciesReadonlyComponent {
   readonly i18n = injectProjectsI18n();

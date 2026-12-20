@@ -4,11 +4,11 @@ import { provideRouter } from '@angular/router';
 
 import { routes } from '../../app.routes';
 import { I18nService } from '../../core/i18n/i18n.service';
-import { WorkspaceSelectionFacade, WorkspaceSelectionSnapshot } from '../../core/workspace/workspace-selection.facade';
+import { WorkspaceSelectionFacade, type WorkspaceSelectionSnapshot } from '../../core/workspace/workspace-selection.facade';
 import { AppShellFacade, DEFAULT_NAVIGATION_ITEMS } from '../../layout/app-shell/app-shell.facade';
 import { WorkspacesFacade } from '../workspaces/workspaces.facade';
 import { MEMBER_WORKSPACE, OWNER_WORKSPACE } from '../workspaces/workspaces.mock';
-import { WorkspaceDashboardViewModel } from '../workspaces/workspaces.types';
+import type { WorkspaceDashboardViewModel } from '../workspaces/workspaces.types';
 import { HomePageComponent } from './home-page.component';
 
 describe('HomePageComponent pilot entry', () => {

@@ -4,8 +4,8 @@
       @if (hasCapability('createProject')) {
         <a
           class="workspace-actions__primary"
-          [routerLink]="['/workspaces', workspaceId, 'research', 'new']"
           data-testid="start-research-action"
+          [routerLink]="['/workspaces', workspaceId, 'research', 'new']"
         >
           {{ i18n.translate('workspace.newResearch') }}
         </a>
@@ -14,9 +14,9 @@
       @if (hasCapability('openProjectCreate')) {
         <a
           class="workspace-actions__secondary"
+          data-testid="open-project-create-action"
           [routerLink]="['/workspaces', workspaceId, 'projects']"
           [queryParams]="{ create: '1' }"
-          data-testid="open-project-create-action"
         >
           {{ i18n.translate('workspace.setupProject') }}
         </a>
@@ -25,9 +25,9 @@
       @if (hasCapability('addFiles')) {
         <a
           class="workspace-actions__secondary"
-          [routerLink]="['/workspaces', workspaceId, 'files']"
           fragment="upload"
           data-testid="add-files-action"
+          [routerLink]="['/workspaces', workspaceId, 'files']"
         >
           {{ i18n.translate('workspace.addFiles') }}
         </a>
@@ -39,8 +39,8 @@
     <div class="workspace-actions__navigation" role="group" [attr.aria-label]="i18n.translate('workspace.navigation')">
       @if (hasCapability('openProjects')) {
         <a
-          [routerLink]="['/workspaces', workspaceId, 'projects']"
           data-testid="open-projects-action"
+          [routerLink]="['/workspaces', workspaceId, 'projects']"
         >
           {{ i18n.translate('workspace.projects') }}
         </a>
@@ -48,8 +48,8 @@
 
       @if (hasCapability('openMembers')) {
         <a
-          [routerLink]="['/workspaces', workspaceId, 'members']"
           data-testid="open-members-action"
+          [routerLink]="['/workspaces', workspaceId, 'members']"
         >
           {{ i18n.translate('panel.members') }}
         </a>

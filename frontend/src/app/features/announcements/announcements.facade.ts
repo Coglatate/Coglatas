@@ -1,15 +1,15 @@
 import { HttpClient, HttpHeaders } from '@angular/common/http';
-import { inject, Injectable, InjectionToken, signal } from '@angular/core';
-import { firstValueFrom, Subscription } from 'rxjs';
+import { Injectable, InjectionToken, inject, signal } from '@angular/core';
+import { type Subscription, firstValueFrom } from 'rxjs';
 import { normalizeApiError } from '../../core/api/api-error.adapter';
 import {
-  ProtectedStateClearReason,
+  type ProtectedStateClearReason,
   RealtimeFacade,
 } from '../../core/realtime/realtime.facade';
-import { DurableRealtimeEvent } from '../../core/realtime/realtime.models';
+import type { DurableRealtimeEvent } from '../../core/realtime/realtime.models';
 import { createCryptographicUuid } from '../../core/security/client-id';
 
-import {
+import type {
   AnnouncementAudienceOption,
   AnnouncementCapability,
   AnnouncementEditorDraft,
@@ -18,22 +18,22 @@ import {
   AnnouncementsPageViewModel,
 } from './announcements.types';
 import {
-  AnnouncementAudienceOptionDto,
-  AnnouncementDraftResponseDto,
-  AnnouncementDetailDto,
-  AnnouncementListItemDto,
+  type AnnouncementAudienceOptionDto,
+  type AnnouncementDetailDto,
+  type AnnouncementDraftResponseDto,
+  type AnnouncementListItemDto,
+  type PagedResponseDto,
   mapAnnouncementAudienceOption,
-  mapAnnouncementDraft,
   mapAnnouncementDetail,
+  mapAnnouncementDraft,
   mapAnnouncementListItem,
   markAnnouncementDetailLoading,
   markAnnouncementDetailUnavailable,
   markAnnouncementReadConfirmed,
   markAnnouncementReadFailed,
   markAnnouncementReadPending,
-  PagedResponseDto,
-  toCreateAnnouncementRequest,
   toCreateAnnouncementDraftRequest,
+  toCreateAnnouncementRequest,
   toPublishAnnouncementDraftRequest,
   toSaveAnnouncementDraftRequest,
   toScheduleAnnouncementDraftRequest,
@@ -102,11 +102,11 @@ export class AnnouncementsFacade {
       editorDraft: this.createDraft(this.audienceOptions, {
         ...draft,
         // Keep a create replay key only while its exact initial payload is
-        // unchanged. Any edit gets a distinct accepted-create identity.
+        // Unchanged. Any edit gets a distinct accepted-create identity.
         createIdempotencyKey:
           draft.id || !contentChanged ? draft.createIdempotencyKey : undefined,
         // A changed draft must never replay an earlier publish/schedule
-        // transition under its previous idempotency key.
+        // Transition under its previous idempotency key.
         transitionIdempotencyKey: contentChanged ? undefined : draft.transitionIdempotencyKey,
       }),
     }));
@@ -132,9 +132,9 @@ export class AnnouncementsFacade {
 
   createAnnouncement(submission: AnnouncementEditorSubmission): void {
     // The production editor always supplies a delivery mode and therefore
-    // uses the durable #378 workflow below. Retaining the old no-mode path
-    // temporarily keeps older, already-shipped test fixtures compatible while
-    // their callers migrate; it is not selected by the current UI.
+    // Uses the durable #378 workflow below. Retaining the old no-mode path
+    // Temporarily keeps older, already-shipped test fixtures compatible while
+    // Their callers migrate; it is not selected by the current UI.
     if (submission.deliveryMode !== undefined) {
       void this.publishAnnouncementDraft(submission);
       return;
@@ -306,9 +306,9 @@ export class AnnouncementsFacade {
     this.setWorkflowBusy(true);
     const generation = this.protectedStateGeneration;
     // Once the draft has been saved, retain its exact transition identity in
-    // the editor before sending the command. If the browser loses that
-    // response, a retry must replay the same server-owned transition rather
-    // than create another request (or try to edit a now-Scheduled draft).
+    // The editor before sending the command. If the browser loses that
+    // Response, a retry must replay the same server-owned transition rather
+    // Than create another request (or try to edit a now-Scheduled draft).
     let recoverySubmission = authorizedSubmission;
     try {
       if (
@@ -357,7 +357,7 @@ export class AnnouncementsFacade {
 
       // The returned draft is authoritative proof that the existing
       // Announcement was created. Refresh the visible read surface from the
-      // normal authorized API; never synthesize a browser-only announcement.
+      // Normal authorized API; never synthesize a browser-only announcement.
       this.publicationInFlight = false;
       this.editorActive = false;
       this.pageState.update((page) => ({
@@ -439,7 +439,7 @@ export class AnnouncementsFacade {
   private async transitionAnnouncementDraftAsync(
     submission: AnnouncementEditorSubmission,
   ): Promise<AnnouncementEditorDraft> {
-    const draftId = submission.draftId;
+    const {draftId} = submission;
     const expectedVersion = submission.draftVersion;
     if (!draftId || expectedVersion === undefined) {
       throw new Error('Announcement draft is not ready for delivery.');
@@ -609,8 +609,8 @@ export class AnnouncementsFacade {
             return;
           }
           // A refresh can have started immediately before the user opened the
-          // editor. Its authoritative list data is still safe to apply, but
-          // it must never replace that local, unsubmitted create draft.
+          // Editor. Its authoritative list data is still safe to apply, but
+          // It must never replace that local, unsubmitted create draft.
           const activeDraft = this.editorActive ? this.pageState().editorDraft : undefined;
           const activeEditorError = activeDraft ? this.pageState().editorError : undefined;
           const isPublishing = activeDraft ? this.pageState().isPublishing : false;
@@ -741,9 +741,9 @@ export class AnnouncementsFacade {
       }
 
       // The event may have arrived just before a user opened the editor. Do
-      // not let the deferred list response replace that new, local draft.
+      // Not let the deferred list response replace that new, local draft.
       // The editor is already told that it needs a fresh review before the
-      // one immediate publication command is sent.
+      // One immediate publication command is sent.
       if (this.editorActive) {
         this.pageState.update((page) => ({
           ...page,
@@ -1067,7 +1067,7 @@ export class AnnouncementsFacade {
 
   private clearProtectedState(_reason: ProtectedStateClearReason): void {
     // A boundary may race list, detail, audience, or mutation callbacks. Ignore
-    // all prior responses before clearing their protected projections.
+    // All prior responses before clearing their protected projections.
     this.protectedStateGeneration += 1;
     this.cancelProtectedRequests();
     if (this.refreshTimer !== null) {

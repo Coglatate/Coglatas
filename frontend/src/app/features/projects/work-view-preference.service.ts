@@ -2,7 +2,7 @@ import { Injectable, InjectionToken, inject } from '@angular/core';
 
 import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
 import { createLocalOpaqueId } from '../../core/security/client-id';
-import {
+import type {
   MyTasksBlockedFilter,
   MyTasksPriorityFilter,
   MyTasksSavedFilter,
@@ -64,7 +64,7 @@ export class WorkViewPreferenceService {
     if (!identity) {return 'list';}
     const value = this.readRaw(this.projectionKey(identity));
     // PR04 owns a cross-Project List only. A stale pre-canonical Kanban value
-    // must never select an unsupported projection or block /tasks.
+    // Must never select an unsupported projection or block /tasks.
     if (value === 'kanban') {this.writeRaw(this.projectionKey(identity), 'list');}
     return 'list';
   }

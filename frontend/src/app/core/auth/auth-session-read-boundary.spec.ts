@@ -1,7 +1,7 @@
 import { HttpClient, provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter, Router } from '@angular/router';
+import { Router, provideRouter } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 
 import { ActiveWorkspaceFacade } from '../workspace/active-workspace.facade';
@@ -67,7 +67,7 @@ describe('Auth session read boundary ordering', () => {
       : kind === 'currentUser' ? auth.refreshCurrentUser() : auth.refreshSessionContext());
     const read = http.expectOne(kind === 'sessionContext' ? '/api/auth/status' : '/api/auth/me');
     activeWorkspace.setActiveWorkspace({ id: 'old-workspace', label: 'Old Workspace' });
-    if (boundary === 'terminal401') auth.handleTerminal401(); else auth.logoutLocally();
+    if (boundary === 'terminal401') {auth.handleTerminal401();} else {auth.logoutLocally();}
 
     read.flush(kind === 'sessionContext' ? { isAuthenticated: true, user: user('old-user') } : user('old-user'));
     // Consume any erroneous follow-up so both implementations settle normally.
@@ -112,8 +112,8 @@ describe('Auth session read boundary ordering', () => {
     auth.logoutLocally();
     await freshLogin();
 
-    if (outcome === 'success') oldRead.flush(tenant('old-tenant'));
-    else oldRead.flush({ error: 'Old admission no longer valid' }, { status: Number(outcome), statusText: 'Denied' });
+    if (outcome === 'success') {oldRead.flush(tenant('old-tenant'));}
+    else {oldRead.flush({ error: 'Old admission no longer valid' }, { status: Number(outcome), statusText: 'Denied' });}
 
     expect.soft(await oldResult).toBeNull();
     expectFreshSession();

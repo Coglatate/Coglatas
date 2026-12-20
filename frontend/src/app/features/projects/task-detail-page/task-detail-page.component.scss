@@ -268,7 +268,7 @@
   background: var(--coglatas-color-warning-subtle);
 }
 
-@media (max-width: 720px) {
+@media (width <= 720px) {
   .task-detail-page {
     padding: var(--coglatas-space-3);
     gap: var(--coglatas-space-4);

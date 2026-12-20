@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, Input } from '@angular/core';
 
-import { AnnouncementReadStateViewModel } from '../announcements.types';
+import type { AnnouncementReadStateViewModel } from '../announcements.types';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,

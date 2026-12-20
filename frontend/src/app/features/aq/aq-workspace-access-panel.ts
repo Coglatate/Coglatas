@@ -66,7 +66,6 @@ const copy = {
 @Component({
   selector: 'app-aq-workspace-access-panel',
   imports: [RouterLink],
-  styleUrl: './aq-page.css',
   template: `
     <section class="aq-panel" [attr.lang]="i18n.localeTag()">
       <h2>{{ labels().title }}</h2>
@@ -123,6 +122,7 @@ const copy = {
       }
     </section>
   `,
+  styleUrl: './aq-page.css'
 })
 export class AqWorkspaceAccessPanel {
   readonly workspaceId = input<string | null>(null);
@@ -207,8 +207,8 @@ export class AqWorkspaceAccessPanel {
         view.existing.includes(capability) || this.pending() || this.grantFailed() ||
         !setupCapabilities.includes(capability)) return;
     // No automatic grants, arbitrary subject input, or reactivation of known
-    // revoked/expired slots. The authenticated server command owns authorization,
-    // auditing, and invalidation; the next read owns UI access.
+    // Revoked/expired slots. The authenticated server command owns authorization,
+    // Auditing, and invalidation; the next read owns UI access.
     this.pending.set(true);
     this.http.post(grantEndpoint, {
       subjectUserId: scope.userId, capabilityKey: capability,

@@ -14,9 +14,9 @@
     <button
       type="button"
       class="task-execution-scope__context-summary task-execution-scope__major-state"
+      data-testid="task-context-summary"
       [attr.aria-controls]="detailsId"
       (click)="focusScopeDetails()"
-      data-testid="task-context-summary"
     >
       <span class="task-execution-scope__eyebrow">{{ i18n.translate('projectExecution.scope.context') }}</span>
       <strong data-testid="task-context-summary-count">{{ i18n.translate('projectExecution.scope.count', { count: i18n.formatNumber(eligibleSourceKindCount()) }) }}</strong>
@@ -32,10 +32,10 @@
     <section
       #scopeDetails
       class="task-execution-scope__details task-execution-scope__snapshot"
-      [id]="detailsId"
       tabindex="-1"
-      [attr.aria-label]="i18n.translate('projectExecution.scope.detailsAria')"
       data-testid="task-context-details"
+      [id]="detailsId"
+      [attr.aria-label]="i18n.translate('projectExecution.scope.detailsAria')"
     >
       <dl class="task-execution-scope__summary" data-testid="task-execution-scope-summary">
         <div>
@@ -96,7 +96,7 @@
           [allowExecutionStart]="true"
           [loadExistingResult]="current.task.latestRun !== null"
           [interventionCanManage]="current.task.canManage"
-        ></app-task-execution-result>
+        />
       }
 
       @if (current.task.latestRun; as latestRun) {
@@ -117,7 +117,7 @@
           <app-task-execution-result
             [taskId]="taskId"
             [interventionCanManage]="current.task.canManage"
-          ></app-task-execution-result>
+          />
         }
       }
     </section>
@@ -152,7 +152,7 @@
                 @for (kind of sourceKinds; track kind) {
                   <label class="task-execution-scope__state-field">
                     <span><strong>{{ sourceKindLabel(kind) }}</strong><small>{{ stateMeaning(kindState('project', kind)) }}</small></span>
-                    <select (change)="setKindState('project', kind, $event)" [attr.aria-label]="i18n.translate('projectExecution.scope.projectPolicyAria', { kind: sourceKindLabel(kind) })">
+                    <select [attr.aria-label]="i18n.translate('projectExecution.scope.projectPolicyAria', { kind: sourceKindLabel(kind) })" (change)="setKindState('project', kind, $event)">
                       @for (state of sourceStates; track state) { <option [value]="state" [selected]="state === kindState('project', kind)">{{ sourceStateLabel(state) }}</option> }
                     </select>
                   </label>
@@ -171,7 +171,7 @@
                   @if (row.kind !== 'Web') {
                     <div class="task-execution-scope__rule-row">
                       <span><strong>{{ i18n.translate('projectExecution.scope.source', { label: row.label }) }}</strong><small>{{ sourceKindLabel(row.kind) }} · {{ row.sourceId }}</small></span>
-                      <select (change)="setItemState('project', row.kind, row.sourceId, $event)" [attr.aria-label]="i18n.translate('projectExecution.scope.projectRuleAria', { label: row.label })">
+                      <select [attr.aria-label]="i18n.translate('projectExecution.scope.projectRuleAria', { label: row.label })" (change)="setItemState('project', row.kind, row.sourceId, $event)">
                         @for (state of sourceStates; track state) { <option [value]="state" [selected]="state === itemState('project', row.kind, row.sourceId)">{{ sourceStateLabel(state) }}</option> }
                       </select>
                       @if (row.configured) { <button type="button" (click)="removeItemRule('project', row.kind, row.sourceId)">{{ i18n.translate('projectExecution.scope.useDefault') }}</button> }
@@ -204,7 +204,7 @@
                     @for (kind of sourceKinds; track kind) {
                       <label class="task-execution-scope__state-field">
                         <span><strong>{{ sourceKindLabel(kind) }}</strong><small>{{ stateMeaning(kindState('task', kind)) }}</small></span>
-                        <select (change)="setKindState('task', kind, $event)" [attr.aria-label]="i18n.translate('projectExecution.scope.taskPolicyAria', { kind: sourceKindLabel(kind) })">
+                        <select [attr.aria-label]="i18n.translate('projectExecution.scope.taskPolicyAria', { kind: sourceKindLabel(kind) })" (change)="setKindState('task', kind, $event)">
                           @for (state of sourceStates; track state) { <option [value]="state" [selected]="state === kindState('task', kind)">{{ sourceStateLabel(state) }}</option> }
                         </select>
                       </label>
@@ -222,7 +222,7 @@
                       @if (row.kind !== 'Web') {
                         <div class="task-execution-scope__rule-row">
                           <span><strong>{{ i18n.translate('projectExecution.scope.source', { label: row.label }) }}</strong><small>{{ sourceKindLabel(row.kind) }} · {{ row.sourceId }}</small></span>
-                          <select (change)="setItemState('task', row.kind, row.sourceId, $event)" [attr.aria-label]="i18n.translate('projectExecution.scope.taskRuleAria', { label: row.label })">
+                          <select [attr.aria-label]="i18n.translate('projectExecution.scope.taskRuleAria', { label: row.label })" (change)="setItemState('task', row.kind, row.sourceId, $event)">
                             @for (state of sourceStates; track state) { <option [value]="state" [selected]="state === itemState('task', row.kind, row.sourceId)">{{ sourceStateLabel(state) }}</option> }
                           </select>
                           @if (row.configured) { <button type="button" (click)="removeItemRule('task', row.kind, row.sourceId)">{{ i18n.translate('projectExecution.scope.useDefault') }}</button> }

@@ -1,4 +1,4 @@
-<section class="app-data-grid" [attr.aria-label]="ariaLabel" data-testid="app-data-grid">
+<section class="app-data-grid" data-testid="app-data-grid" [attr.aria-label]="ariaLabel">
   @if (syncfusionRequested()) {
     @if (syncfusionLoadError()) {
       <p class="app-data-grid__adapter-error" role="alert" data-testid="app-data-grid-adapter-error">{{ i18n.translate('grid.loadError') }}</p>

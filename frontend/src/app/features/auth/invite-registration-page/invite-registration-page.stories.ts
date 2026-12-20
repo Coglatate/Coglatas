@@ -1,9 +1,9 @@
 import { ActivatedRoute, convertToParamMap } from '@angular/router';
-import { applicationConfig, type Meta, type StoryObj } from '@storybook/angular';
+import { type Meta, type StoryObj, applicationConfig } from '@storybook/angular';
 
 import { COGLATAS_INVITE_REGISTRATION_SCENARIO } from '../invite-registration.facade';
 import { INVITE_REGISTRATION_SCENARIOS } from '../invite-registration.mock';
-import { InviteRegistrationScenario } from '../invite-registration.types';
+import type { InviteRegistrationScenario } from '../invite-registration.types';
 import { InviteRegistrationPageComponent } from './invite-registration-page.component';
 
 const mockRoute = (token: string | null) => ({

@@ -1,4 +1,4 @@
-import { applicationConfig, type Meta, type StoryObj } from '@storybook/angular';
+import { type Meta, type StoryObj, applicationConfig } from '@storybook/angular';
 
 import type { WorkspaceSummary } from '../../core/workspace/active-workspace.facade';
 import { RightPanelComponent } from './right-panel/right-panel.component';
@@ -9,7 +9,7 @@ import {
   RIGHT_PANEL_MEMBERS,
   RIGHT_PANEL_NOTIFICATIONS
 } from './right-panel.mock';
-import { RightPanelNotification } from './right-panel.types';
+import type { RightPanelNotification } from './right-panel.types';
 
 const unsupportedNotification = RIGHT_PANEL_NOTIFICATIONS.find(
   (notification) => notification.id === 'notification-unsupported'

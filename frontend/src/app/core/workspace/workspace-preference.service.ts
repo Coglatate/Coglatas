@@ -1,4 +1,4 @@
-import { inject, Injectable, InjectionToken } from '@angular/core';
+import { Injectable, InjectionToken, inject } from '@angular/core';
 
 export interface WorkspacePreferenceStorage {
   getItem(key: string): string | null;

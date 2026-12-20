@@ -1,16 +1,16 @@
 import { injectProjectsI18n } from '../../../core/i18n/providers/projects-i18n';
-import { projectUiText, projectPriorityText, ProjectUiCopy } from '../projects.i18n';
-import { ChangeDetectionStrategy, Component, ElementRef, ViewChild, computed, inject } from '@angular/core';
+import { type ProjectUiCopy, projectPriorityText, projectUiText } from '../projects.i18n';
+import { ChangeDetectionStrategy, Component, type ElementRef, ViewChild, computed, inject } from '@angular/core';
 import { Router } from '@angular/router';
 
-import { AppDataGridActionEvent } from '../../../shared/grid/app-data-grid/app-data-grid.types';
+import type { AppDataGridActionEvent } from '../../../shared/grid/app-data-grid/app-data-grid.types';
 import { AppEmptyStateComponent } from '../../../shared/empty-state/app-empty-state/app-empty-state.component';
 import { AppErrorBannerComponent } from '../../../shared/error/app-error-banner/app-error-banner.component';
 import { AppInlineLoadingComponent } from '../../../shared/loading/app-inline-loading/app-inline-loading.component';
 import { AppPermissionDeniedComponent } from '../../../shared/permission/app-permission-denied/app-permission-denied.component';
 import { FrontendFeatureFlagsService } from '../../../core/feature-flags/frontend-feature-flags.service';
-import { MyTasksBuiltinFilter, MyTasksFacade } from '../my-tasks.facade';
-import {
+import { type MyTasksBuiltinFilter, MyTasksFacade } from '../my-tasks.facade';
+import type {
   MyTasksBlockedFilter,
   MyTasksPriorityFilter,
   MyTasksScope,
@@ -24,15 +24,17 @@ import { TaskTableComponent } from '../task-table/task-table.component';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
-  selector: 'app-my-tasks-page', standalone: true,
+  selector: 'app-my-tasks-page',
   imports: [AppEmptyStateComponent, AppErrorBannerComponent, AppInlineLoadingComponent, AppPermissionDeniedComponent, TaskTableComponent],
-  templateUrl: './my-tasks-page.component.html', styleUrl: './my-tasks-page.component.scss',
+  standalone: true,
+  templateUrl: './my-tasks-page.component.html',
+  styleUrl: './my-tasks-page.component.scss'
 })
 export class MyTasksPageComponent {
   readonly i18n = injectProjectsI18n();
   readonly t = (text: ProjectUiCopy, parameters: Readonly<Record<string, string | number>> = {}): string => projectUiText(this.i18n, text, parameters);
   readonly priorityLabel = (priority: 'low' | 'medium' | 'high' | 'urgent' | 'critical'): string => projectPriorityText(this.i18n, priority);
-  @ViewChild('savedFilterNameInput') private savedFilterNameInput?: ElementRef<HTMLInputElement>;
+  @ViewChild('savedFilterNameInput') private readonly savedFilterNameInput?: ElementRef<HTMLInputElement>;
   private readonly facade = inject(MyTasksFacade);
   private readonly router = inject(Router);
   private readonly flags = inject(FrontendFeatureFlagsService);

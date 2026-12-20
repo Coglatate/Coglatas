@@ -376,7 +376,7 @@ test.describe('FCI-06 collaboration owner journeys', () => {
               if (interleavingCaptureOpen) { probe.initial!.preActionDeniedDom = dom; }
             }).catch(() => { /* Absent snapshot is explicitly unknown. */ });
           });
-          let failed = false, actionFailure = 'NONE';
+          let actionFailure = 'NONE', failed = false;
           let failureTarget: ThreadTarget | null = null;
           const readTarget = async (): Promise<ThreadTarget> => {
             const target = await retainedTab.evaluateAll((elements) => {

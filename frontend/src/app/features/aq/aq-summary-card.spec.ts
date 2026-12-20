@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { I18nService } from '../../core/i18n/i18n.service';
-import { AqQuestionSummaryCard, QuestionSummary } from './aq-summary-card';
+import { AqQuestionSummaryCard, type QuestionSummary } from './aq-summary-card';
 
 describe('AqQuestionSummaryCard', () => {
   let initialLocale: ReturnType<I18nService['locale']>;

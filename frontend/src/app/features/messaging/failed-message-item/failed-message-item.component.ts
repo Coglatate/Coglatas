@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, EventEmitter, Input, Output } from '@angular/core';
 
 import { injectMessagingI18n } from '../../../core/i18n/providers/messaging-i18n';
-import { MessagingMessageViewModel } from '../messaging.types';
+import type { MessagingMessageViewModel } from '../messaging.types';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,

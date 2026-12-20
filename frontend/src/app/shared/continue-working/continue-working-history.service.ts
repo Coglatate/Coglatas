@@ -1,4 +1,4 @@
-import { inject, Injectable, InjectionToken } from '@angular/core';
+import { Injectable, InjectionToken, inject } from '@angular/core';
 
 import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
 import { ActiveWorkspaceFacade } from '../../core/workspace/active-workspace.facade';

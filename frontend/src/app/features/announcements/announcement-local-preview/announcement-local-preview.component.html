@@ -1,24 +1,24 @@
 <section
   class="announcement-local-preview"
-  [class.announcement-local-preview--mobile]="viewport() === 'mobile'"
   aria-labelledby="announcement-local-preview-heading"
   data-testid="announcement-local-preview"
+  [class.announcement-local-preview--mobile]="viewport() === 'mobile'"
 >
   <div class="announcement-local-preview__viewport" role="group" aria-label="Preview viewport">
     <span>Preview width</span>
     <button
       type="button"
+      data-testid="announcement-preview-desktop"
       [attr.aria-pressed]="viewport() === 'desktop'"
       (click)="setViewport('desktop')"
-      data-testid="announcement-preview-desktop"
     >
       Desktop
     </button>
     <button
       type="button"
+      data-testid="announcement-preview-mobile"
       [attr.aria-pressed]="viewport() === 'mobile'"
       (click)="setViewport('mobile')"
-      data-testid="announcement-preview-mobile"
     >
       Mobile
     </button>

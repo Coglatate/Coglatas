@@ -13,7 +13,7 @@
         <p class="login-page__description">{{ i18n.translate('login.returnToWork') }}</p>
       </header>
 
-      <form class="login-page__form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
+      <form class="login-page__form" novalidate [formGroup]="form" (ngSubmit)="submit()">
         <label class="login-page__field">
           <span>{{ i18n.translate('login.email') }}</span>
           <input

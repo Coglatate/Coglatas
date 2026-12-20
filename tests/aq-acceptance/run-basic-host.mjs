@@ -36,7 +36,7 @@ try {
     'artifacts/ci/frontend-build-sha'], { encoding: 'utf8' }).trim(), source);
   assert.equal(read(join(root, 'runtime-image-name')), 'coglatas-pr-functional:' + source);
   if (process.env.GITHUB_EVENT_NAME === 'pull_request')
-    assert.deepEqual(git(['show', '-s', '--format=%P', 'HEAD']).split(' ').slice(1), [head]);
+    {assert.deepEqual(git(['show', '-s', '--format=%P', 'HEAD']).split(' ').slice(1), [head]);}
   else {
     assert.equal(process.env.GITHUB_EVENT_NAME, 'merge_group');
     assert.equal(source, head);
@@ -45,17 +45,17 @@ try {
   assert.match(process.env.COGLATAS_REUSE_PREBUILT_APP_ENGINE_ID, image);
 
   const control = mkdtempSync(join(resolve(process.env.RUNNER_TEMP), 'aq-basic-browser-'));
-  for (const name of ['home', 'tmp', 'diagnostics']) mkdirSync(join(control, name), { mode: 0o700 });
+  for (const name of ['home', 'tmp', 'diagnostics']) {mkdirSync(join(control, name), { mode: 0o700 });}
   const password = 'AqBrowser!' + randomBytes(24).toString('hex');
   const adminPassword = 'AqOwner!' + randomBytes(24).toString('hex');
   const securityPassword = 'AqSecurity!' + randomBytes(24).toString('hex');
-  for (const value of [password, password + ':recipient', adminPassword, securityPassword]) console.log('::add-mask::' + value);
+  for (const value of [password, password + ':recipient', adminPassword, securityPassword]) {console.log('::add-mask::' + value);}
   const composeFiles = ['infra/compose/test/real-backend-smoke.yml'];
   if (profile === 'cross-tenant') {
     composeFiles.push('infra/compose/security/security.yml', 'infra/compose/test/aq-cross-tenant-browser.yml');
   } else {
     composeFiles.push('infra/compose/test/aq-basic-browser.yml');
-    if (profile === 'workspace-survey') composeFiles.push('infra/compose/test/aq-workspace-survey-browser.yml');
+    if (profile === 'workspace-survey') {composeFiles.push('infra/compose/test/aq-workspace-survey-browser.yml');}
   }
   const env = { ...process.env,
     AQ_BASIC_UID: String(process.getuid()), AQ_BASIC_GID: String(process.getgid()),
@@ -69,7 +69,7 @@ try {
     COGLATAS_FUNCTIONAL_TOOL_SHA: source, FUNCTIONAL_DIAGNOSTIC_DIR: join(control, 'diagnostics'),
   };
   for (const key of ['COGLATAS_REAL_BACKEND_MOBILE', 'COGLATAS_FUNCTIONAL_DOMAIN', 'COGLATAS_REAL_BACKEND_P0_SETUP'])
-    delete env[key];
+    {delete env[key];}
   phase = 'HARNESS';
   fd = openSync(join(control, 'harness.private.log'), 'wx', 0o600);
   const child = spawn('bash', ['scripts/ci/functional-compose-harness.sh'], { env, stdio: ['ignore', fd, fd] });
@@ -96,14 +96,14 @@ try {
     assert.ok(stat.isFile() && !stat.isSymbolicLink() && stat.size <= 65536 && stat.uid === process.getuid());
     browser = JSON.parse(read(browserPath));
     const allowed = /^(ADMISSION|FIXTURE_(LOGIN|SCOPE|TENANT|WORKSPACE|PROJECT|GRANTS|EVENTS|PUBLIC|FEEDBACK|POSITIVE_CONTROL|AUTHORIZATION_SETTLE)|BROWSER_(AUTHORING|PUBLIC|PROTECTED|CROSS-TENANT|WORKSPACE-SURVEY))$/;
-    if (allowed.test(browser.phase)) receipt.browserPhase = browser.phase;
+    if (allowed.test(browser.phase)) {receipt.browserPhase = browser.phase;}
     if (browser.qualification === 'INCOMPLETE') {
       const failure = validatedBrowserFailureSummary(browser.browserFailure, profile);
-      if (failure) receipt.browserFailure = failure;
+      if (failure) {receipt.browserFailure = failure;}
     }
     const status = browser.httpStatus;
     if (status && [status.expected, status.observed].every(value => Number.isInteger(value) && value >= 100 && value <= 599))
-      receipt.httpStatus = { expected: status.expected, observed: status.observed };
+      {receipt.httpStatus = { expected: status.expected, observed: status.observed };}
   } catch { /* A missing private result never supplies acceptance evidence. */ }
   phase = 'RECEIPT';
   assert.equal(outcome.signal, null);
@@ -129,16 +129,16 @@ try {
   receipt.phase = phase;
   process.exitCode = 1;
 } finally {
-  if (fd !== undefined) closeSync(fd);
+  if (fd !== undefined) {closeSync(fd);}
   writeFileSync(output, JSON.stringify(receipt, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
   console.log('AQ basic browser: ' + receipt.qualification + (receipt.browserPhase ? '; browser phase: ' + receipt.browserPhase : '')
     + (receipt.httpStatus ? '; fixture HTTP expected/observed: ' + receipt.httpStatus.expected + '/' + receipt.httpStatus.observed : ''));
   if (receipt.browserFailure) {
     console.log('AQ browser failure: ' + receipt.browserFailure.suite + '; ' + receipt.browserFailure.reason);
     for (const item of receipt.browserFailure.failures)
-      console.log('AQ failed case: ' + item.project + '; ' + item.title + '; ' + item.status
+      {console.log('AQ failed case: ' + item.project + '; ' + item.title + '; ' + item.status
         + (item.line === undefined ? '' : '; test source line: ' + item.line)
         + (item.checkpoint === undefined ? '' : '; checkpoint: ' + item.checkpoint)
-        + (item.httpStatus === undefined ? '' : '; workspace draft HTTP: ' + item.httpStatus));
+        + (item.httpStatus === undefined ? '' : '; workspace draft HTTP: ' + item.httpStatus));}
   }
 }

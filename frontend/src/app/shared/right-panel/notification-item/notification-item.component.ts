@@ -1,13 +1,13 @@
 import { I18nService } from '../../../core/i18n/i18n.service';
 import { ChangeDetectionStrategy, Component, EventEmitter, Input, Output, inject } from '@angular/core';
-import { RightPanelNotification } from '../right-panel.types';
+import type { RightPanelNotification } from '../right-panel.types';
 import { isSupportedNotificationTarget, requiresAuthorizedServerOpen } from '../right-panel.facade';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-notification-item',
-  standalone: true,
   imports: [],
+  standalone: true,
   template: `
     <article class="notification" [class.notification--read]="notification.read">
       <div class="notification__header">
@@ -23,8 +23,8 @@ import { isSupportedNotificationTarget, requiresAuthorizedServerOpen } from '../
             type="button"
             class="notification__link"
             data-testid="notification-target-link"
-            (click)="targetSelected.emit(notification.id)"
             [attr.aria-label]="i18n.translate('panel.openTargetFor', { title: notification.title })"
+            (click)="targetSelected.emit(notification.id)"
           >
             {{ i18n.translate('panel.openTarget') }}
           </button>
@@ -47,7 +47,7 @@ import { isSupportedNotificationTarget, requiresAuthorizedServerOpen } from '../
       </div>
     </article>
   `,
-  styleUrl: './notification-item.component.scss',
+  styleUrl: './notification-item.component.scss'
 })
 export class NotificationItemComponent {
   readonly i18n = inject(I18nService);
@@ -60,9 +60,9 @@ export class NotificationItemComponent {
   }
 
   canOpenTarget(): boolean {
-    return !!this.notification.id && (
+    return Boolean(this.notification.id) && (
       requiresAuthorizedServerOpen(this.notification.target.type) ||
-      (isSupportedNotificationTarget(this.notification.target.type) && !!this.notification.target.route)
+      (isSupportedNotificationTarget(this.notification.target.type) && Boolean(this.notification.target.route))
     );
   }
 }

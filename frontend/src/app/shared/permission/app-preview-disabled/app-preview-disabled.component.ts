@@ -11,8 +11,7 @@ import { ChangeDetectionStrategy, Component, Input, inject } from '@angular/core
       <span>{{ message || i18n.translate('shared.previewMessage') }}</span>
     </section>
   `,
-  styles: [
-    `
+  styles: `
       .preview-disabled {
         display: grid;
         gap: 0.35rem;
@@ -26,8 +25,7 @@ import { ChangeDetectionStrategy, Component, Input, inject } from '@angular/core
       strong {
         color: #334155;
       }
-    `
-  ],
+    `,
 })
 export class AppPreviewDisabledComponent {
   readonly i18n = inject(I18nService);

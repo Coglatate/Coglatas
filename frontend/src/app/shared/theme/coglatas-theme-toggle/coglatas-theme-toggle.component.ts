@@ -7,7 +7,6 @@ import { CoglatasThemeService } from '../../../core/theme/coglatas-theme.service
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-coglatas-theme-toggle',
   standalone: true,
-  host: { '[class.theme-toggle-host--inline]': 'inline' },
   template: `
     <button
       type="button"
@@ -31,6 +30,7 @@ import { CoglatasThemeService } from '../../../core/theme/coglatas-theme.service
     </button>
   `,
   styleUrl: './coglatas-theme-toggle.component.scss',
+  host: { '[class.theme-toggle-host--inline]': 'inline' }
 })
 export class CoglatasThemeToggleComponent {
   @Input() inline = false;

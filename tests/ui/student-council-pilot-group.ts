@@ -1,19 +1,19 @@
 import { randomUUID } from 'node:crypto';
-import { expect, type Page, type Response } from '@playwright/test';
+import { type Page, type Response, expect } from '@playwright/test';
 import { isUuid } from './public-https-golden-path-helpers.mjs';
-import { isGroupContractDenial, pilotMessageUtcTicks, validateGroupCheckpoint, type PilotConfiguration } from './student-council-pilot-helpers.mjs';
+import { type PilotConfiguration, isGroupContractDenial, pilotMessageUtcTicks, validateGroupCheckpoint } from './student-council-pilot-helpers.mjs';
 
-type Result = { status: number; text: string };
-type Access = {
+interface Result { status: number; text: string }
+interface Access {
   configuration: PilotConfiguration;
   api(page: Page, path: string, method?: string, body?: unknown): Promise<Result>;
   navigate(page: Page, path: string): Promise<unknown>;
   send(page: Page, id: string, kind: 'dm', body: string): Promise<Record<string, any>>;
-};
-type Member = { userId: string; displayName: string; status: number };
+}
+interface Member { userId: string; displayName: string; status: number }
 
 // Reuses only existing public routes and Angular controls. It does not provision
-// accounts or Workspaces, wait for Outbox, intercept responses, or grant access.
+// Accounts or Workspaces, wait for Outbox, intercept responses, or grant access.
 export async function selectPilotWorkspace(page: Page, access: Access) {
   await access.navigate(page, '/app/workspaces');
   await expect(page.getByTestId('workspace-dashboard')).toBeVisible();
@@ -25,7 +25,7 @@ export async function assertGroupFixtures(manager: Page, receiver: Page, observe
   const { fixture } = access.configuration;
   const expected = [fixture.memberUserId, fixture.operatorUserId, fixture.revocation.userId];
   // Discovery is not admission authority. The subsequent server create/add
-  // commands must independently accept these exact persisted memberships.
+  // Commands must independently accept these exact persisted memberships.
   for (const actor of [manager, receiver, observer]) {
     const result = await access.api(actor, `/api/workspaces/${fixture.allowed.workspaceId}/members`);
     assert(result.status === 200, 'ordinary Workspace member discovery');
@@ -47,7 +47,7 @@ export async function assertGroupFixtures(manager: Page, receiver: Page, observe
   assert(known.status === 200 && items(parse(known)).filter(row => row.id === same.messageId && row.body === same.body &&
     row.conversationId === same.conversationId && row.threadRootMessageId === null && row.isDeleted === false).length === 1,
     'authorized existing same-Tenant Group body control');
-  for (const scope of Object.values(fixture.groups!)) await deniedGroup(manager, scope, access);
+  for (const scope of Object.values(fixture.groups!)) {await deniedGroup(manager, scope, access);}
 }
 
 export async function exercisePilotGroup(manager: Page, receiver: Page, observer: Page, runId: string, access: Access) {
@@ -63,7 +63,7 @@ export async function exercisePilotGroup(manager: Page, receiver: Page, observer
   await dialog.getByTestId('group-create-mode').check();
   const title = `Synthetic pilot ${runId} Group`;
   await dialog.getByTestId('group-title').fill(title);
-  for (const name of names.slice(1)) await dialog.getByTestId('group-recipient-option').filter({ hasText: exactText(name) }).click();
+  for (const name of names.slice(1)) {await dialog.getByTestId('group-recipient-option').filter({ hasText: exactText(name) }).click();}
   const pending = response(manager, baseURL, 'POST', '/api/conversations');
   await dialog.getByTestId('create-conversation-submit').click();
   const created = await pending;
@@ -75,7 +75,7 @@ export async function exercisePilotGroup(manager: Page, receiver: Page, observer
   let observerReadCommands = 0;
   observer.on('request', request => {
     const url = new URL(request.url());
-    if (url.origin === baseURL && url.pathname === `/api/conversations/${id}/read` && request.method() === 'POST') observerReadCommands++;
+    if (url.origin === baseURL && url.pathname === `/api/conversations/${id}/read` && request.method() === 'POST') {observerReadCommands++;}
   });
   assert(Array.isArray(group.members) && group.members.length === 3 && ids.every(userId =>
     group.members.some((member: any) => member.userId === userId && member.canRead === true && member.canCreateThread === false)),
@@ -106,7 +106,7 @@ export async function exercisePilotGroup(manager: Page, receiver: Page, observer
   await expect(row).toHaveCount(1);
   await expect(row.getByTestId('conversation-unread-badge')).toHaveText('Unread 2');
   await row.click();
-  for (const message of [first, second]) await expect(observer.getByTestId('confirmed-message').filter({ hasText: message.body })).toHaveCount(1);
+  for (const message of [first, second]) {await expect(observer.getByTestId('confirmed-message').filter({ hasText: message.body })).toHaveCount(1);}
   const onOpen = await ownState(observer, id, ids[2], access);
   assert(onOpen.unreadCount === 2 && onOpen.lastReadMessageId === null, 'opening does not substitute for explicit read');
   expect(observerReadCommands, 'no read command before explicit user action').toBe(0);
@@ -176,7 +176,7 @@ export async function verifyPilotGroup(manager: Page, checkpoint: Record<string,
   const detail = await access.api(manager, `/api/conversations/${group.conversationId}`);
   assert(detail.status === 200 && parse(detail).type === 'Group' &&
     parse(detail).workspaceId === access.configuration.fixture.allowed.workspaceId, 'retained authorized Group detail');
-  const members = parse(detail).members;
+  const {members} = parse(detail);
   assert(Array.isArray(members) && members.some((member: any) => member.userId === access.configuration.fixture.memberUserId &&
     member.role === 0 && member.canRead === true && member.leftAt === null && member.removedAt === null) &&
     members.some((member: any) => member.userId === access.configuration.fixture.revocation.userId && member.leftAt !== null),
@@ -190,8 +190,8 @@ export async function verifyPilotGroup(manager: Page, checkpoint: Record<string,
   }
   await access.navigate(manager, `/app/dm/${group.conversationId}`);
   await manager.reload();
-  for (const suffix of ['first', 'second']) await expect(manager.getByTestId('confirmed-message').filter({
-    hasText: `Synthetic pilot ${checkpoint.runId} Group ${suffix}` })).toHaveCount(1);
+  for (const suffix of ['first', 'second']) {await expect(manager.getByTestId('confirmed-message').filter({
+    hasText: `Synthetic pilot ${checkpoint.runId} Group ${suffix}` })).toHaveCount(1);}
 }
 
 async function deniedGroup(page: Page, group: { conversationId: string; messageId: string; body: string }, access: Access) {
@@ -216,15 +216,15 @@ function response(page: Page, origin: string, method: string, path: string) {
 async function command(result: Response, expected: Record<string, unknown> | null) {
   assert(result.status() === 200, 'confirmed Angular Group command');
   const actual = result.request().postDataJSON();
-  if (expected === null) expect(actual).toBeNull();
+  if (expected === null) {expect(actual).toBeNull();}
   else if (expected.memberUserIds) {
     expect(actual.memberUserIds.slice().sort((left: string, right: string) => left.localeCompare(right, 'en')))
       .toEqual((expected.memberUserIds as string[]).slice().sort((left, right) => left.localeCompare(right, 'en')));
     expect({ ...actual, memberUserIds: undefined }).toEqual({ ...expected, memberUserIds: undefined });
-  } else expect(actual).toEqual(expected);
+  } else {expect(actual).toEqual(expected);}
   assert(Boolean((await result.request().allHeaders())['x-csrf-token']), 'actual Angular CSRF header presence');
 }
 function items(value: any): Record<string, any>[] { return Array.isArray(value?.items) ? value.items : []; }
 function exactText(value: string) { return new RegExp(`^${value.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}$`, 'u'); }
 function parse(result: Result): any { try { return JSON.parse(result.text); } catch { throw new Error('Pilot Group response was not the required JSON contract.'); } }
-function assert(value: unknown, label: string): asserts value { if (!value) throw new Error(`Pilot check failed: ${label}.`); }
+function assert(value: unknown, label: string): asserts value { if (!value) {throw new Error(`Pilot check failed: ${label}.`);} }

@@ -57,7 +57,6 @@ const copy = {
 @Component({
   selector: 'app-aq-event-create-panel',
   imports: [RouterLink],
-  styleUrl: './aq-page.css',
   template: `
     <section class="aq-page aq-panel" [attr.lang]="i18n.localeTag()">
       <h2>{{ labels().heading }}</h2>
@@ -127,6 +126,7 @@ const copy = {
       }
     </section>
   `,
+  styleUrl: './aq-page.css'
 })
 export class AqEventCreatePanel {
   protected readonly i18n = inject(I18nService);
@@ -146,9 +146,9 @@ export class AqEventCreatePanel {
     const tenant = session.currentTenant;
     const user = session.currentUser;
     const selected = this.selection.selection();
-    const workspaceId = selected.workspaceId;
+    const {workspaceId} = selected;
     if (!session.isAuthenticated || !user || !tenant?.isAvailable || tenant.isPlatformScope ||
-        selected.status !== 'selected' || !workspaceId) return null;
+        selected.status !== 'selected' || !workspaceId) {return null;}
     return { workspaceId, key: JSON.stringify([tenant.tenantId, user.userId, workspaceId,
       this.selection.transitionRevision(), this.realtime.authorizationRevision(), this.revision()]) };
   }, { equal: (previous, next) => previous?.key === next?.key });
@@ -162,7 +162,7 @@ export class AqEventCreatePanel {
   });
   private readonly projectState = toSignal(toObservable(this.query).pipe(
     switchMap(query => {
-      if (!query) return of(null);
+      if (!query) {return of(null);}
       return this.http.get<unknown>('/api/projects', { params: {
         workspaceId: query.workspaceId, page: query.page, pageSize,
       } }).pipe(
@@ -205,29 +205,29 @@ export class AqEventCreatePanel {
   });
 
   protected refresh(): void {
-    if (this.pending()) return;
+    if (this.pending()) {return;}
     this.choice.set(null);
     this.revision.update(value => value + 1);
   }
 
   protected setPage(page: number): void {
-    if (this.pending()) return;
+    if (this.pending()) {return;}
     this.choice.set(null);
     this.page.set(page);
   }
 
   protected choose(event: Event): void {
     const query = this.query();
-    if (this.pending() || !query) return;
+    if (this.pending() || !query) {return;}
     const id = (event.target as HTMLSelectElement).value;
-    if (this.projects()?.items.some(item => item.id === id)) this.choice.set({ id, key: query.key });
+    if (this.projects()?.items.some(item => item.id === id)) {this.choice.set({ id, key: query.key });}
   }
 
   protected create(event: Event, rawTitle: string, rawStart: string, rawEnd: string): void {
     event.preventDefault();
     const query = this.chosen();
     if (!query || this.pending() || this.access()?.allowed !== true ||
-        this.result()?.state === 'created' || this.result()?.state === 'uncertain') return;
+        this.result()?.state === 'created' || this.result()?.state === 'uncertain') {return;}
     const title = rawTitle.trim();
     const start = new Date(rawStart);
     const end = new Date(rawEnd);
@@ -239,7 +239,7 @@ export class AqEventCreatePanel {
     this.pending.set(true);
     this.outcome.set(null);
     // Legacy event creation is not idempotent. Never replay an ambiguous
-    // command automatically. Existing server authorization and CSRF own writes.
+    // Command automatically. Existing server authorization and CSRF own writes.
     this.http.post<unknown>('/api/events', {
       projectId: query.projectId, title, startsAt: start.toISOString(), endsAt: end.toISOString(), status: 0,
     }).pipe(
@@ -249,10 +249,10 @@ export class AqEventCreatePanel {
     ).subscribe({
       next: eventId => {
         if (this.chosen()?.key === query.key)
-          this.outcome.set({ key: query.key, state: 'created', eventId });
+          {this.outcome.set({ key: query.key, state: 'created', eventId });}
       },
       error: () => {
-        if (this.chosen()?.key === query.key) this.outcome.set({ key: query.key, state: 'uncertain' });
+        if (this.chosen()?.key === query.key) {this.outcome.set({ key: query.key, state: 'uncertain' });}
       },
     });
   }
@@ -267,13 +267,13 @@ function readProjectPage(value: unknown, workspaceId: string, key: string): Proj
   const page = record(value);
   if (!page || !Array.isArray(page['items']) || page['items'].length > pageSize ||
       typeof page['totalCount'] !== 'number' || !Number.isSafeInteger(page['totalCount']) ||
-      page['totalCount'] < page['items'].length) throw new Error('Invalid project page');
+      page['totalCount'] < page['items'].length) {throw new Error('Invalid project page');}
   const items: ProjectChoice[] = [];
   for (const value of page['items']) {
     const row = record(value);
     if (!row || row['workspaceId'] !== workspaceId || typeof row['id'] !== 'string' ||
         !uuid.test(row['id']) || typeof row['title'] !== 'string' ||
-        items.some(item => item.id === row['id'])) throw new Error('Invalid scoped project');
+        items.some(item => item.id === row['id'])) {throw new Error('Invalid scoped project');}
     items.push({ id: row['id'], title: row['title'] });
   }
   return { key, items, totalCount: page['totalCount'], state: 'ready' };
@@ -284,6 +284,6 @@ function readCreatedEvent(value: unknown, projectId: string): string {
   if (!row || row['projectId'] !== projectId || row['workspaceId'] != null || row['groupId'] != null ||
       typeof row['id'] !== 'string' || !uuid.test(row['id']) ||
       (row['status'] !== 0 && row['status'] !== 'Draft'))
-    throw new Error('Invalid draft event receipt');
+    {throw new Error('Invalid draft event receipt');}
   return row['id'];
 }

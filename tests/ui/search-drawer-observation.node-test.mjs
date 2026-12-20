@@ -8,8 +8,8 @@ import test from 'node:test';
 import * as yaml from 'js-yaml';
 import { compareCodeUnits } from './test-support/code-unit-order.mjs';
 import { collectSearchDrawerObservations } from '../../scripts/ci/collect-search-drawer-observations.mjs';
-import { searchDrawerByteLimit, searchDrawerFilename, searchDrawerInputDirectory, searchDrawerOutputDirectory,
-  observeSearchDrawerCase, validateSearchDrawerObservation, withSearchDrawerObservation } from './helpers/search-drawer-observation.mjs';
+import { observeSearchDrawerCase, searchDrawerByteLimit, searchDrawerFilename, searchDrawerInputDirectory,
+  searchDrawerOutputDirectory, validateSearchDrawerObservation, withSearchDrawerObservation } from './helpers/search-drawer-observation.mjs';
 
 const event = () => ({ kind: 'KEYDOWN', key: 'ENTER', target: 'OPENER', targetNode: 4096,
   targetConnected: true, active: 'OPENER', activeNode: 4096, documentFocused: true,
@@ -197,7 +197,7 @@ void test('collector refuses a linked artifacts parent before publication', () =
 
 void test('CI retains only validated finite lifecycle files after retry-success without expanding general browser publication', () => {
   const workflow = yaml.load(readFileSync('.github/workflows/ci.yml', 'utf8'));
-  const steps = workflow.jobs['frontend-test'].steps;
+  const {steps} = workflow.jobs['frontend-test'];
   const collect = steps.find((step) => step.id === 'collect-search-drawer-observations');
   const upload = steps.find((step) => step.with?.name === 'search-drawer-observations');
   assert.equal(collect.if, "always() && needs.frontend-build.outputs.frontend_playwright == 'true'");

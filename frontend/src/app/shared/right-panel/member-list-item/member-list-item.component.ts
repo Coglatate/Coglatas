@@ -1,7 +1,7 @@
 import { I18nService } from '../../../core/i18n/i18n.service';
 import { ChangeDetectionStrategy, Component, Input, inject } from '@angular/core';
 
-import { RightPanelMember } from '../right-panel.types';
+import type { RightPanelMember } from '../right-panel.types';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,

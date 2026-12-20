@@ -1,7 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 
 import { createLocalOpaqueId } from '../security/client-id';
-import { ApiErrorDisplayModel, FrontendApiError, FrontendApiErrorDetail } from './api-error.model';
+import type { ApiErrorDisplayModel, FrontendApiError, FrontendApiErrorDetail } from './api-error.model';
 
 interface ErrorEnvelope {
   readonly code?: unknown;

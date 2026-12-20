@@ -1,12 +1,12 @@
 import { DatePipe } from '@angular/common';
 import { Component, DestroyRef, type OnInit, computed, inject, input, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { forkJoin, Observable, of, throwIfEmpty } from 'rxjs';
+import { type Observable, forkJoin, of, throwIfEmpty } from 'rxjs';
 import { normalizeApiError } from '../../core/api/api-error.adapter';
 import { I18nService } from '../../core/i18n/i18n.service';
-import { AnswerValue, AqApi, Page, aqSegment } from './aq-api';
+import { type AnswerValue, AqApi, type Page, aqSegment } from './aq-api';
 import { AqQrShare } from './aq-qr-share';
-import { AqQuestionSummaryCard, QuestionSummary } from './aq-summary-card';
+import { AqQuestionSummaryCard, type QuestionSummary } from './aq-summary-card';
 import { AqWorkspaceSurveyExport } from './aq-workspace-survey-export';
 
 interface Publication { formVersionId?: string | null; versionNo: number; receptionOpen: boolean }

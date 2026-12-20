@@ -1,19 +1,19 @@
 import {
-  AfterViewChecked,
+  type AfterViewChecked,
   ChangeDetectionStrategy,
   Component,
-  ElementRef,
+  type ElementRef,
   EventEmitter,
   Input,
-  OnChanges,
+  type OnChanges,
   Output,
-  SimpleChanges,
+  type SimpleChanges,
   ViewChild,
 } from '@angular/core';
 import { injectMessagingI18n } from '../../../core/i18n/providers/messaging-i18n';
 import { LucideArrowLeft, LucideX } from '@lucide/angular';
 
-import {
+import type {
   MessagingMentionCandidate,
   MessagingThreadViewModel
 } from '../messaging.types';
@@ -21,8 +21,8 @@ import {
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-thread-preview',
-  standalone: true,
   imports: [LucideArrowLeft, LucideX],
+  standalone: true,
   template: `
     <aside
       #panel
@@ -161,14 +161,14 @@ import {
       }
     </aside>
   `,
-  styleUrl: './thread-preview.component.scss',
+  styleUrl: './thread-preview.component.scss'
 })
 export class ThreadPreviewComponent implements AfterViewChecked, OnChanges {
   readonly i18n = injectMessagingI18n();
-  @ViewChild('panel') private panel?: ElementRef<HTMLElement>;
-  @ViewChild('backControl') private backControl?: ElementRef<HTMLButtonElement>;
-  @ViewChild('closeControl') private closeControl?: ElementRef<HTMLButtonElement>;
-  @ViewChild('replyDraft') private replyDraft?: ElementRef<HTMLTextAreaElement>;
+  @ViewChild('panel') private readonly panel?: ElementRef<HTMLElement>;
+  @ViewChild('backControl') private readonly backControl?: ElementRef<HTMLButtonElement>;
+  @ViewChild('closeControl') private readonly closeControl?: ElementRef<HTMLButtonElement>;
+  @ViewChild('replyDraft') private readonly replyDraft?: ElementRef<HTMLTextAreaElement>;
   @Input({ required: true }) thread!: MessagingThreadViewModel;
   @Input() canPost = false;
   @Input() canCreateThread = false;
@@ -252,7 +252,7 @@ export class ThreadPreviewComponent implements AfterViewChecked, OnChanges {
       return;
     }
     // Keep explicit header focus through the loading -> ready template update:
-    // jsdom 31 and browsers may otherwise hand it back to the panel.
+    // Jsdom 31 and browsers may otherwise hand it back to the panel.
     if (previous.status === 'loading' && current.status === 'ready') {
       if (document.activeElement === this.backControl?.nativeElement) {
         this.restoreHeaderFocus = 'back';
@@ -266,8 +266,8 @@ export class ThreadPreviewComponent implements AfterViewChecked, OnChanges {
       this.replyDraft?.nativeElement === document.activeElement
     ) {
       // Restore focus after change detection updates the disabled state.
-      // jsdom 31 can retain a newly disabled textarea as the active element,
-      // so focusing the header before Angular applies [disabled] is too early.
+      // Jsdom 31 can retain a newly disabled textarea as the active element,
+      // So focusing the header before Angular applies [disabled] is too early.
       this.restoreHeaderFocus = 'back';
     }
   }
@@ -283,7 +283,7 @@ export class ThreadPreviewComponent implements AfterViewChecked, OnChanges {
         control.focus();
       }
       // The Back action is hidden on wide screens. Browsers and jsdom 31
-      // cannot focus a display:none button, so use the visible Close action.
+      // Cannot focus a display:none button, so use the visible Close action.
       if (requested === 'back' && document.activeElement !== control) {
         const close = this.closeControl?.nativeElement;
         if (close?.isConnected && document.activeElement !== close) {
@@ -294,13 +294,13 @@ export class ThreadPreviewComponent implements AfterViewChecked, OnChanges {
     const key = this.thread.status === 'closed'
       ? null
       : this.thread.rootMessageId ?? 'unknown';
-    const shouldFocusPanel = !!key && key !== this.focusedKey;
+    const shouldFocusPanel = Boolean(key) && key !== this.focusedKey;
     if (!key) {
       this.focusedKey = null;
     } else if (shouldFocusPanel) {
       this.focusedKey = key;
     }
-    const shouldFocusMessage = !!this.focusMessageId &&
+    const shouldFocusMessage = Boolean(this.focusMessageId) &&
       this.focusMessageId !== this.focusedMessageId &&
       this.thread.status === 'ready';
     if (shouldFocusMessage) {
@@ -314,7 +314,7 @@ export class ThreadPreviewComponent implements AfterViewChecked, OnChanges {
         }
         const active = document.activeElement;
         // The initial panel autofocus is deferred. Do not override a user's
-        // focus on a back/close button or reply field in the meantime.
+        // Focus on a back/close button or reply field in the meantime.
         if (active && panel.contains(active) && active !== panel) {
           return;
         }

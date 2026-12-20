@@ -171,7 +171,9 @@ it('previews bounded crop, placement and accessible text without saving, then di
 
 it('drops a normalization result after closing the parent preview', async () => {
   let complete!: (value: string) => void;
-  normalizeImage.mockImplementation(() => new Promise(resolve => complete = resolve));
+  normalizeImage.mockImplementation(() => new Promise(resolve => {
+    complete = resolve;
+  }));
   const { fixture, http, root, toggle, select, open } = render();
   open();
   select(1, 'older');

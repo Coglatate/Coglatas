@@ -1,17 +1,17 @@
-import { ChangeDetectionStrategy, Component, EventEmitter, Input, OnChanges, Output, SimpleChanges, inject } from '@angular/core';
-import { AbstractControl, FormBuilder, ReactiveFormsModule, ValidationErrors, ValidatorFn, Validators } from '@angular/forms';
+import { ChangeDetectionStrategy, Component, EventEmitter, Input, type OnChanges, Output, type SimpleChanges, inject } from '@angular/core';
+import { type AbstractControl, FormBuilder, ReactiveFormsModule, type ValidationErrors, type ValidatorFn, Validators } from '@angular/forms';
 
 import { I18nService } from '../../../core/i18n/i18n.service';
 import { AppFieldErrorComponent } from '../../../shared/form/app-field-error/app-field-error.component';
-import { PasswordChangeResult, PasswordChangeSubmit } from '../account.types';
+import type { PasswordChangeResult, PasswordChangeSubmit } from '../account.types';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-password-panel',
-  standalone: true,
   imports: [ReactiveFormsModule, AppFieldErrorComponent],
+  standalone: true,
   templateUrl: './password-panel.component.html',
-  styleUrl: './password-panel.component.scss',
+  styleUrl: './password-panel.component.scss'
 })
 export class PasswordPanelComponent implements OnChanges {
   readonly i18n = inject(I18nService);

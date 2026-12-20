@@ -209,6 +209,6 @@ svg {
   border-top: 1px solid var(--coglatas-color-border-default);
 }
 
-@media (max-width: 860px) { .channels__layout { grid-template-columns: minmax(0, 1fr); } .channels__navigator, .channels__content { padding: 12px; } }
+@media (width <= 860px) { .channels__layout { grid-template-columns: minmax(0, 1fr); } .channels__navigator, .channels__content { padding: 12px; } }
 
-@media (max-width: 390px) { .channels__actions, .channels__pagination { gap: 8px; } .channels__dialog header, .channels__dialog footer { padding: 12px; } }
+@media (width <= 390px) { .channels__actions, .channels__pagination { gap: 8px; } .channels__dialog header, .channels__dialog footer { padding: 12px; } }

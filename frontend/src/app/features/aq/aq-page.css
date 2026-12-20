@@ -197,7 +197,7 @@
   padding: 1rem;
 }
 
-@media (min-width: 64rem) { .aq-management { max-inline-size: 70rem; } }
+@media (width >= 64rem) { .aq-management { max-inline-size: 70rem; } }
 
 .aq-program-filters {
   display: flex;

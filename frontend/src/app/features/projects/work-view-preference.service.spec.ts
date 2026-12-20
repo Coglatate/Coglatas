@@ -1,11 +1,11 @@
 import { TestBed } from '@angular/core/testing';
 
-import { COGLATAS_AUTH_SESSION_MOCK, AuthSessionSnapshot } from '../../core/auth/auth-session.facade';
-import { MyTasksSavedFilterSnapshot } from './projects.types';
+import { type AuthSessionSnapshot, COGLATAS_AUTH_SESSION_MOCK } from '../../core/auth/auth-session.facade';
+import type { MyTasksSavedFilterSnapshot } from './projects.types';
 import {
   COGLATAS_WORK_VIEW_PREFERENCE_STORAGE,
   WorkViewPreferenceService,
-  WorkViewPreferenceStorage
+  type WorkViewPreferenceStorage
 } from './work-view-preference.service';
 
 const projectId = '11111111-1111-4111-8111-111111111111';

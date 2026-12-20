@@ -334,12 +334,12 @@
   color: var(--coglatas-color-text-secondary);
 }
 
-@media (min-width: 75rem) {
+@media (width >= 75rem) {
   .my-tasks-page__workspace { grid-template-columns: 254px minmax(0, 1fr); }
   .my-tasks-page__saved-filters { min-height: 659px; }
 }
 
-@media (max-width: 720px) {
+@media (width <= 720px) {
   .my-tasks-page__save-filter { align-items: stretch; }
 
   .my-tasks-page__save-filter label,

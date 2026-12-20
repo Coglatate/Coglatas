@@ -19,7 +19,6 @@ import { ThreadWorkspaceComponent } from '../thread-workspace/thread-workspace.c
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-channel-messaging-page',
-  standalone: true,
   imports: [
     ConversationListComponent,
     ConversationSettingsPanelComponent,
@@ -30,8 +29,9 @@ import { ThreadWorkspaceComponent } from '../thread-workspace/thread-workspace.c
     RouterLink,
     ThreadWorkspaceComponent,
   ],
+  standalone: true,
   templateUrl: './channel-messaging-page.component.html',
-  styleUrl: './channel-messaging-page.component.scss',
+  styleUrl: './channel-messaging-page.component.scss'
 })
 export class ChannelMessagingPageComponent {
   readonly i18n = injectMessagingI18n();
@@ -63,7 +63,7 @@ export class ChannelMessagingPageComponent {
   readonly focusMessageId = computed(() => this.routeContext().focusMessageId);
   readonly channelParticipants = computed(() => {
     const page = this.page();
-    const conversation = page.conversation;
+    const {conversation} = page;
     const workspaceId = this.activeWorkspace.activeWorkspace()?.id;
     const context = this.routeContext();
     if (!workspaceId || (context.workspaceId && context.workspaceId !== workspaceId) ||
@@ -130,8 +130,8 @@ export class ChannelMessagingPageComponent {
 
     // During B -> A navigation, Angular may construct the A component before
     // NavigationEnd commits A. Do not start A requests under B. A first deep
-    // link from null is safe because the guard already validated the route
-    // and null -> A is deliberately non-destructive.
+    // Link from null is safe because the guard already validated the route
+    // And null -> A is deliberately non-destructive.
     if (
       (activeWorkspaceId && context.workspaceId && activeWorkspaceId !== context.workspaceId) ||
       (!activeWorkspaceId && this.hasObservedActiveWorkspace)

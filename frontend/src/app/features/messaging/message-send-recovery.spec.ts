@@ -1,15 +1,15 @@
-import { HttpInterceptorFn, provideHttpClient, withInterceptors } from '@angular/common/http';
+import { type HttpInterceptorFn, provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { Subject, tap } from 'rxjs';
 
-import { FrontendApiError } from '../../core/api/api-error.model';
+import type { FrontendApiError } from '../../core/api/api-error.model';
 import { AuthSessionFacade, COGLATAS_AUTH_SESSION_MOCK, DEFAULT_AUTH_SESSION } from '../../core/auth/auth-session.facade';
 import { authSessionInterceptor } from '../../core/auth/auth-session.interceptor';
 import { CsrfTokenService } from '../../core/auth/csrf-token.service';
 import { FrontendFeatureFlagsService } from '../../core/feature-flags/frontend-feature-flags.service';
-import { ProtectedStateClearReason, RealtimeFacade } from '../../core/realtime/realtime.facade';
-import { DurableRealtimeEvent } from '../../core/realtime/realtime.models';
+import { type ProtectedStateClearReason, RealtimeFacade } from '../../core/realtime/realtime.facade';
+import type { DurableRealtimeEvent } from '../../core/realtime/realtime.models';
 import { MessagingFacade } from './messaging.facade';
 import { DraftStorageService } from './draft-storage.service';
 
@@ -438,7 +438,7 @@ describe('Message send recovery', () => {
     'clears persisted draft and retry identity after normalized $status at $stage revalidation',
     async ({ status, stage }) => {
       await configure(true, true);
-      const conversation = facade.page().conversation;
+      const {conversation} = facade.page();
       const scope = { tenantId: conversation.tenantId, userId: currentUserId,
         workspaceId: conversation.workspaceId, conversationId: conversation.id };
       const storage = TestBed.inject(DraftStorageService);
@@ -475,7 +475,7 @@ describe('Message send recovery', () => {
 
   it.each(revalidationStages)('retains draft and retry identity after a normalized transient %s revalidation failure', async (stage) => {
     await configure(false, true);
-    const conversation = facade.page().conversation;
+    const {conversation} = facade.page();
     const scope = { tenantId: conversation.tenantId, userId: currentUserId,
       workspaceId: conversation.workspaceId, conversationId: conversation.id };
     facade.setDraft('Transient interrupted draft');
@@ -513,7 +513,7 @@ describe('Message send recovery', () => {
     [401, 403, 404].map((status) => ({ normalizeErrors, status })),
   ))('clears a failed-row retry after HTTP $status with normalization $normalizeErrors', async ({ normalizeErrors, status }) => {
     await configure(true, normalizeErrors);
-    const conversation = facade.page().conversation;
+    const {conversation} = facade.page();
     const scope = { tenantId: conversation.tenantId, userId: currentUserId,
       workspaceId: conversation.workspaceId, conversationId: conversation.id };
     const storage = TestBed.inject(DraftStorageService);
@@ -529,7 +529,7 @@ describe('Message send recovery', () => {
     retry.flush({ error: 'Private diagnostic' }, { status, statusText: 'Denied' });
     if (normalizeErrors && status === 401) {
       // The real interceptor resolves current session authority before passing
-      // a resource-level 401 to the owner. Do not substitute an immediate error.
+      // A resource-level 401 to the owner. Do not substitute an immediate error.
       expect(facade.page().sending).toBe(true);
       http.expectOne('/api/auth/me').flush(DEFAULT_AUTH_SESSION.currentUser);
     }
