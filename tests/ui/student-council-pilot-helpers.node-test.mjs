@@ -52,8 +52,8 @@ void test('full scope requires complete version 2 known-body Group controls and 
   assert.ok(receipt.missingMatrixControls.includes('all-prohibited-file-mutations'));
   validatePhaseReceipt(receipt, config);
   for (const mutate of [f => delete f.groups, f => delete f.groups.deniedSameTenant.messageId,
-    f => f.groups.deniedCrossTenant.body = '', f => f.groups.deniedSameTenant.conversationId = f.allowed.workspaceId,
-    f => f.groups.deniedCrossTenant.messageId = f.groups.deniedSameTenant.messageId]) {
+    f => { f.groups.deniedCrossTenant.body = ''; }, f => { f.groups.deniedSameTenant.conversationId = f.allowed.workspaceId; },
+    f => { f.groups.deniedCrossTenant.messageId = f.groups.deniedSameTenant.messageId; }]) {
     const invalid = fullFixture(); mutate(invalid); assert.throws(() => readPilotConfiguration(env, invalid));
   }
   assert.equal(validateCheckpoint(cp, config), cp);
@@ -72,7 +72,7 @@ void test('full scope requires complete version 2 known-body Group controls and 
 void test('requires every marker, exact commit, phase, synthetic distinct account and existing fixture ID', () => {
   for (const key of Object.keys(environment())) {assert.throws(() => readPilotConfiguration({ ...environment(), [key]: '' }, fixture()));}
   for (const overrides of [ { COGLATAS_STUDENT_PILOT_PHASE: 'skip' }, { COGLATAS_STUDENT_PILOT_COMMIT: 'main' }, { COGLATAS_STUDENT_PILOT_MEMBER_EMAIL: 'person@school.edu' }, { COGLATAS_STUDENT_PILOT_OPERATOR_EMAIL: 'member@example.test' } ]) {assert.throws(() => readPilotConfiguration(environment(overrides), fixture()));}
-  for (const mutate of [ (f) => f.syntheticOnly = false, (f) => f.existingIdsVerified = false, (f) => f.allowed.channelId = 'random', (f) => f.deniedSameTenant.workspaceId = f.allowed.workspaceId, (f) => f.allowed.fileSha256 = '', (f) => f.allowed.fileSizeBytes = 1048577 ]) {
+  for (const mutate of [ (f) => { f.syntheticOnly = false; }, (f) => { f.existingIdsVerified = false; }, (f) => { f.allowed.channelId = 'random'; }, (f) => { f.deniedSameTenant.workspaceId = f.allowed.workspaceId; }, (f) => { f.allowed.fileSha256 = ''; }, (f) => { f.allowed.fileSizeBytes = 1048577; } ]) {
     const value = fixture(); mutate(value); assert.throws(() => readPilotConfiguration(environment(), value));
   }
 });
