@@ -214,7 +214,7 @@ public sealed class ProjectScenarioRuntimePostgreSqlTests
                 CREATE FUNCTION projectide_development.test_rewrite_scenario_overlay()
                 RETURNS trigger LANGUAGE plpgsql AS $test$
                 BEGIN
-                    NEW."CanonicalOverlay" := '{}';
+                    NEW."CanonicalOverlay" := json_build_object()::text;
                     RETURN NEW;
                 END;
                 $test$;
@@ -257,7 +257,8 @@ public sealed class ProjectScenarioRuntimePostgreSqlTests
                 model, input.InputDigest, [change], "overlay-replay", default));
             var original = Assert.IsType<SourceJson>(await runtime.ReadAssumptionsAsync(input, saved.Id, default));
 
-            foreach (var substitute in new string?[] { null, "{}", original.CanonicalText + " " })
+            string?[] substitutes = [null, "{}", original.CanonicalText + " "];
+            foreach (var substitute in substitutes)
             {
                 var responseStore = new OverlayResponseStore(new ProjectScenarioStore(db), substitute);
                 var replay = fixture.Runtime(db, responseStore);
