@@ -67,6 +67,7 @@ public sealed partial class FormServiceTests
     [InlineData("")]
     [InlineData("A")]
     [InlineData("AB")]
+    [InlineData("|AB")]
     [InlineData("AB|B||ABC")]
     [InlineData("B|AC|AC|ABC|A")]
     public Task MultipleChoiceSummaryCountsRespondentMembershipRegardlessOfOrder(string submissions) =>
