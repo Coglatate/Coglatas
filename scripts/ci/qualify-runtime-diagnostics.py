@@ -67,8 +67,12 @@ print(f"Gauge samples: {len(samples)}", flush=True)
 trace = results / "synthetic.nettrace"
 attach("dotnet-trace", "collect", "--providers", "CoglatasSyntheticEvents", "--buffersize", "8",
        "--duration", "00:00:03", "-o", trace)
-contents = trace.read_bytes()
-print("Trace provider marker:", any("CoglatasSyntheticEvents".encode(encoding) in contents for encoding in ("utf-8", "utf-16-le")))
+trace_reader = repo / "tests/ci/read-diagnostics-pilot-trace.cs"
+trace_result = subprocess.run(
+    [str(dotnet), "run", "--file", str(trace_reader), "--", str(trace)],
+    cwd=repo, env={**os.environ, "DOTNET_CLI_TELEMETRY_OPTOUT": "1"}, timeout=90, check=False,
+)
+print("Trace verdict:", "observed" if trace_result.returncode == 0 else "inconclusive", flush=True)
 
 dump = results / "synthetic.dmp"
 attach("dotnet-dump", "collect", "--type", "Triage", "-o", dump)

@@ -1,3 +1,4 @@
+#:property PublishAot=false
 #:package OpenTelemetry.Exporter.InMemory@1.22.0
 
 using System.Diagnostics;
