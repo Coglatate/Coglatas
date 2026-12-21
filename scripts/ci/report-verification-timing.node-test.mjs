@@ -36,6 +36,31 @@ test('rejects duplicate run membership and mixed budgets', () => {
   assert.throws(() => summarizeVerificationTiming([cohort, { ...cohort, tier: 'nightly' }]), /independently/);
 });
 
+test('reports slow workflow admission even when another workflow starts immediately', () => {
+  const runs = cohort.runs.map(run => ({ ...run, createdAt: cohort.triggeredAt }));
+  runs.push({ id: 3, createdAt: cohort.triggeredAt, completedAt: '2026-12-20T00:00:03Z' });
+  const fast = {
+    id: 100, runId: 1, attempt: 1, createdAt: '2026-12-20T00:00:01Z',
+    startedAt: '2026-12-20T00:00:02Z', completedAt: '2026-12-20T00:01:00Z',
+  };
+  const slow = {
+    ...fast, id: 101, runId: 2, createdAt: '2026-12-20T00:13:38Z',
+    startedAt: '2026-12-20T00:13:40Z', completedAt: '2026-12-20T00:29:00Z',
+  };
+  const jobs = [fast, slow];
+  const usage = reportVerificationTiming({ ...cohort, runs, jobs }).runnerUsage;
+  assert.equal(usage.triggerToFirstRunnerJobCreationSeconds, 1);
+  assert.equal(usage.jobCreationToStartSeconds, 3);
+  assert.deepEqual(usage.workflowAdmission, {
+    workflowsWithoutCapturedJobs: 1,
+    seconds: { count: 2, p50: 1, p95: 818 },
+    longest: { runId: 2, workflowCreationToFirstJobCreationSeconds: 818 },
+  });
+  assert.throws(() => reportVerificationTiming({
+    ...cohort, jobs, runs: [runs[0], { ...runs[1], createdAt: '2026-12-20T00:13:39Z' }],
+  }), /outside its cohort/);
+});
+
 test('Push uses the last applicable completion and includes the trigger interval', () => {
   assert.deepEqual(reportVerificationTiming(cohort), {
     tier: 'push', targetSeconds: 1800, elapsedSeconds: 1800, timing: 'within-target',

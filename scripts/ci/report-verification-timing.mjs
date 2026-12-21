@@ -12,7 +12,7 @@ function timestamp(value) {
   return parsed;
 }
 
-function reportRunnerUsage(jobs, start, end, runEnds) {
+function reportRunnerUsage(jobs, start, end, runEnds, runStarts) {
   if (!Array.isArray(jobs) || jobs.length === 0) {
     throw new Error('Expected a nonempty, complete runner job capture.');
   }
@@ -22,6 +22,7 @@ function reportRunnerUsage(jobs, start, end, runEnds) {
   let retryMilliseconds = 0;
   let provisioningMilliseconds = 0;
   let firstJobCreated = end;
+  const firstJobByRun = new Map();
   const captureTimedSteps = jobs.some(job => job.timedSteps !== undefined);
   const timedStepUsage = {
     'artifact-transfer': { count: 0, runnerMilliseconds: 0 },
@@ -36,11 +37,13 @@ function reportRunnerUsage(jobs, start, end, runEnds) {
     const created = timestamp(job.createdAt);
     const started = timestamp(job.startedAt);
     const completed = timestamp(job.completedAt);
-    if (created < start || started < created || completed < started || completed > runEnds.get(job.runId)) {
+    if (created < (runStarts.get(job.runId) ?? start) || started < created ||
+        completed < started || completed > runEnds.get(job.runId)) {
       throw new Error('Runner job timing falls outside its cohort or is out of order.');
     }
     const execution = completed - started;
     firstJobCreated = Math.min(firstJobCreated, created);
+    firstJobByRun.set(job.runId, Math.min(firstJobByRun.get(job.runId) ?? end, created));
     executionIntervals.push({ started, completed });
     runnerMilliseconds += execution;
     provisioningMilliseconds += started - created;
@@ -81,6 +84,19 @@ function reportRunnerUsage(jobs, start, end, runEnds) {
     wallClockWithRunnerExecutionSeconds: activeMilliseconds / 1000,
     wallClockWithoutRunnerExecutionSeconds: (end - start - activeMilliseconds) / 1000,
   };
+  if (runStarts.size > 0) {
+    const waits = [...firstJobByRun].map(([runId, created]) => ({
+      runId,
+      workflowCreationToFirstJobCreationSeconds: (created - runStarts.get(runId)) / 1000,
+    }));
+    const duration = wait => wait.workflowCreationToFirstJobCreationSeconds;
+    waits.sort((left, right) => duration(right) - duration(left) || left.runId - right.runId);
+    usage.workflowAdmission = {
+      workflowsWithoutCapturedJobs: runStarts.size - waits.length,
+      seconds: summarizeSeconds(waits.map(duration)),
+      longest: waits[0],
+    };
+  }
   if (captureTimedSteps) {
     usage.timedSteps = Object.fromEntries(Object.entries(timedStepUsage).map(([kind, { count, runnerMilliseconds }]) =>
       [kind, { count, runnerSeconds: runnerMilliseconds / 1000 }]));
@@ -107,16 +123,23 @@ export function reportVerificationTiming({ tier, triggeredAt, complete, runs, jo
   const start = timestamp(triggeredAt);
   const targetSeconds = elapsedTargetsSeconds[tier];
   const runEnds = new Map();
+  const runStarts = new Map();
+  const captureRunStarts = runs.some(run => run.createdAt !== undefined);
   const completions = runs.map(run => {
     if (!Number.isSafeInteger(run.id) || run.id <= 0 || runEnds.has(run.id)) {
       throw new Error('Expected unique native run IDs.');
+    }
+    if (captureRunStarts) {
+      const created = timestamp(run.createdAt);
+      if (created < start) throw new Error('A workflow was created before its trigger.');
+      runStarts.set(run.id, created);
     }
     if (run.completedAt === null) {
       runEnds.set(run.id, null);
       return null;
     }
     const end = timestamp(run.completedAt);
-    if (end < start) throw new Error('A run completed before its trigger.');
+    if (end < (runStarts.get(run.id) ?? start)) throw new Error('A run completed before its trigger or creation.');
     runEnds.set(run.id, end);
     return end;
   });
@@ -127,7 +150,7 @@ export function reportVerificationTiming({ tier, triggeredAt, complete, runs, jo
   const elapsedSeconds = (end - start) / 1000;
   const timing = targetSeconds === null ? 'observed' : elapsedSeconds <= targetSeconds ? 'within-target' : 'over-target';
   const report = { tier, targetSeconds, elapsedSeconds, timing };
-  if (jobs !== undefined) report.runnerUsage = reportRunnerUsage(jobs, start, end, runEnds);
+  if (jobs !== undefined) report.runnerUsage = reportRunnerUsage(jobs, start, end, runEnds, runStarts);
   return report;
 }
 
