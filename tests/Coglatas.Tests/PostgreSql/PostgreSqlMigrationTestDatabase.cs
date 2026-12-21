@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Coglatas.Application.Common.Tenancy;
 using Coglatas.Domain.Entities;
 using Coglatas.Infrastructure.Persistence;
@@ -38,6 +39,43 @@ internal static class PostgreSqlMigrationTestDatabase
     public static Task WithTemporarySnapshotCloneAsync(string connectionString, string snapshotConnectionString,
         Func<string, Task> scenario)
     {
+        var snapshot = RequireTemporarySnapshot(connectionString, snapshotConnectionString);
+
+        // The caller closes the fixture host and its contexts before the snapshot.
+        ClearPool(snapshotConnectionString);
+        return WithTemporaryDatabaseCoreAsync(connectionString, snapshot.Database, scenario);
+    }
+
+    public static async Task WithTemporaryLogicalRestoreAsync(string connectionString, string snapshotConnectionString,
+        string postgresBin, Func<string, Task> scenario)
+    {
+        var snapshot = RequireTemporarySnapshot(connectionString, snapshotConnectionString);
+        if (snapshot.Host != "127.0.0.1")
+            throw new InvalidOperationException("Manual logical recovery requires an isolated loopback PostgreSQL instance.");
+
+        var directory = Directory.CreateTempSubdirectory("coglatas-logical-restore-");
+        var archive = Path.Combine(directory.FullName, "database.dump");
+        try
+        {
+            ClearPool(snapshotConnectionString);
+            await RunPostgresToolAsync(postgresBin, "pg_dump", snapshot,
+                "--format=custom", "--file", archive);
+            await WithTemporaryDatabaseAsync(connectionString, async target =>
+            {
+                await RunPostgresToolAsync(postgresBin, "pg_restore", new NpgsqlConnectionStringBuilder(target),
+                    "--exit-on-error", "--single-transaction", archive);
+                await scenario(target);
+            });
+        }
+        finally
+        {
+            File.Delete(archive);
+            directory.Delete();
+        }
+    }
+
+    private static NpgsqlConnectionStringBuilder RequireTemporarySnapshot(string connectionString, string snapshotConnectionString)
+    {
         var server = new NpgsqlConnectionStringBuilder(connectionString);
         var snapshot = new NpgsqlConnectionStringBuilder(snapshotConnectionString);
         var name = snapshot.Database;
@@ -48,10 +86,45 @@ internal static class PostgreSqlMigrationTestDatabase
         {
             throw new InvalidOperationException("The restore fixture must use this harness's temporary database.");
         }
+        return snapshot;
+    }
 
-        // The caller closes the fixture host and its contexts before the snapshot.
-        ClearPool(snapshotConnectionString);
-        return WithTemporaryDatabaseCoreAsync(connectionString, name, scenario);
+    private static async Task RunPostgresToolAsync(string postgresBin, string name, NpgsqlConnectionStringBuilder database,
+        params string[] arguments)
+    {
+        var executable = Path.Combine(Path.GetFullPath(postgresBin), OperatingSystem.IsWindows() ? name + ".exe" : name);
+        var start = new ProcessStartInfo(executable)
+        {
+            UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true,
+        };
+        start.Environment["PGPASSWORD"] = database.Password ?? string.Empty;
+        foreach (var argument in new[]
+        {
+            "--host", database.Host!, "--port", database.Port.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            "--username", database.Username!, "--dbname", database.Database!, "--no-password",
+        }.Concat(arguments))
+            start.ArgumentList.Add(argument);
+
+        using var process = Process.Start(start) ?? throw new InvalidOperationException($"Could not start {name}.");
+        var stdout = process.StandardOutput.BaseStream.CopyToAsync(Stream.Null);
+        var stderr = process.StandardError.BaseStream.CopyToAsync(Stream.Null);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+        try
+        {
+            await process.WaitForExitAsync(timeout.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            if (!process.HasExited)
+                process.Kill(entireProcessTree: true);
+            await process.WaitForExitAsync();
+            throw new TimeoutException($"{name} did not complete within two minutes.");
+        }
+        finally
+        {
+            await Task.WhenAll(stdout, stderr);
+        }
+        Assert.True(process.ExitCode == 0, $"{name} failed with exit code {process.ExitCode}.");
     }
 
     /// <summary>

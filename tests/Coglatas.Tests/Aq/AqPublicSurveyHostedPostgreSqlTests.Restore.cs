@@ -21,6 +21,7 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
     public Task RestoredFixtureRequiresReconciliationBeforePreservingHideAndRevocation()
     {
         var server = PostgreSqlTestEnvironment.RequireConnectionString();
+        var logicalTools = Environment.GetEnvironmentVariable("COGLATAS_TEST_LOGICAL_RESTORE_PG_BIN");
         return PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(server, async original =>
         {
             RestoreScope scope;
@@ -46,12 +47,12 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             await AssertRestoreProjectionAsync(original, scope, restricted: false);
             await AssertRestoreStateAsync(original, scope, restricted: false);
             // The source is quiesced before PostgreSQL makes the snapshot copy.
-            await PostgreSqlMigrationTestDatabase.WithTemporarySnapshotCloneAsync(server, original, async snapshot =>
+            await CopyFixtureAsync(original, async snapshot =>
             {
                 var receipt = await MakeFixtureDecisionsAsync(original, scope);
                 await AssertRestoreProjectionAsync(original, scope, restricted: true);
 
-                await PostgreSqlMigrationTestDatabase.WithTemporarySnapshotCloneAsync(server, snapshot, async restored =>
+                await CopyFixtureAsync(snapshot, async restored =>
                 {
                     // No application host is reopened over the stale copy.
                     await AssertRestoreStateAsync(restored, scope, restricted: false);
@@ -78,6 +79,11 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
                 });
             });
         });
+
+        Task CopyFixtureAsync(string source, Func<string, Task> scenario) =>
+            string.IsNullOrWhiteSpace(logicalTools)
+                ? PostgreSqlMigrationTestDatabase.WithTemporarySnapshotCloneAsync(server, source, scenario)
+                : PostgreSqlMigrationTestDatabase.WithTemporaryLogicalRestoreAsync(server, source, logicalTools, scenario);
     }
 
     private static async Task<RestoreScope> SeedRestoreScopeAsync(string database, AdmissionHost host, Project project,
