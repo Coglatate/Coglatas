@@ -558,6 +558,32 @@ raise SystemExit(int(os.environ["SCANNER_EXIT"]))
             self.assertNotIn("continue-on-error", step)
 
 
+class CanonicalArtifactOwnershipTests(unittest.TestCase):
+    def test_canonical_artifacts_have_one_required_publisher(self) -> None:
+        expected_owners = {
+            "dotnet-release-build": "dotnet-build",
+            "security-openapi-build": "dotnet-build",
+            "frontend-build-artifacts": "frontend-build",
+            "pr-functional-runtime": "functional-runtime",
+            "sec06-zap-evidence": "security-scan",
+        }
+        uploads = {name: [] for name in expected_owners}
+        for job_id, job in workflow_jobs(CI).items():
+            for step in job.get("steps", []):
+                if not step.get("uses", "").startswith("actions/upload-artifact@"):
+                    continue
+                name = step["with"]["name"]
+                if name in uploads:
+                    uploads[name].append((job_id, step))
+
+        for name, owner in expected_owners.items():
+            with self.subTest(artifact=name):
+                self.assertEqual([owner], [job_id for job_id, _ in uploads[name]])
+                step = uploads[name][0][1]
+                self.assertEqual("error", step["with"]["if-no-files-found"])
+                self.assertIs(step.get("continue-on-error", False), False)
+
+
 class RequiredContextContractTests(unittest.TestCase):
     def test_all_six_registered_contexts_keep_unconditional_gates_and_dependency_topology(self) -> None:
         self.assertEqual([], contract.repository_errors())
