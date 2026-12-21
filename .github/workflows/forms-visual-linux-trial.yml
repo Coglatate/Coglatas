@@ -6,7 +6,7 @@ permissions:
 jobs:
   compare:
     runs-on: ubuntu-24.04
-    timeout-minutes: 65
+    timeout-minutes: 150
     services:
       postgres:
         image: postgres:19.0@sha256:f8f9045d6c44914ba11f543c384de341695e210d2af440c6b82a409de20a80c6
@@ -52,6 +52,7 @@ jobs:
           export ConnectionStrings__DefaultConnection
           reports=()
           for lane in control provider architecture remaining; do
+            lane_started=$SECONDS
             selection=()
             case "$lane" in
               provider) selection=(--filter 'FullyQualifiedName~Coglatas.Tests.PostgreSql.') ;;
@@ -69,6 +70,7 @@ jobs:
             bash scripts/ci/verify-trx-results.sh "$out/results.trx" --minimum-total 1
             mapfile -t primary < <(find "$out" -mindepth 2 -maxdepth 2 -type f -name coverage.opencover.xml)
             test "${#primary[@]}" -eq 1
+            printf "OpenCover lane %s elapsed_seconds=%s report_bytes=%s\n" "$lane" "$((SECONDS-lane_started))" "$(wc -c < "${primary[0]}")"
             sha256sum "${primary[0]}"
             reports+=("${primary[0]}")
           done
