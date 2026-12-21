@@ -178,7 +178,7 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             using (var before = await client.GetAsync("/api/security/csrf-token"))
                 Assert.Equal(HttpStatusCode.OK, before.StatusCode);
 
-            await SetEnabledAsync(false);
+            await SetEnabledAsync(api, name, listen, upstream.Authority, false);
             var interrupted = false;
             try
             {
@@ -189,21 +189,21 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
                 interrupted = true;
             }
             Assert.True(interrupted, "The disabled loopback proxy must interrupt the client request.");
-            await SetEnabledAsync(true);
+            await SetEnabledAsync(api, name, listen, upstream.Authority, true);
             await retry(client);
-
-            async Task SetEnabledAsync(bool enabled)
-            {
-                using var response = await api.PostAsJsonAsync(route, new { name, listen, definition.upstream, enabled });
-                Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-                var state = await response.Content.ReadFromJsonAsync<JsonElement>();
-                Assert.Equal(enabled, state.GetProperty("enabled").GetBoolean());
-            }
         }
         finally
         {
             using var deleted = await api.DeleteAsync(route);
             Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+        }
+
+        static async Task SetEnabledAsync(HttpClient proxyApi, string name, string? listen, string upstream, bool enabled)
+        {
+            using var response = await proxyApi.PostAsJsonAsync("/proxies/" + name, new { name, listen, upstream, enabled });
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var state = await response.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal(enabled, state.GetProperty("enabled").GetBoolean());
         }
     }
 
