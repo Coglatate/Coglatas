@@ -36,3 +36,9 @@ jobs:
           node --version
           /usr/bin/time --format='TLC pilot elapsed=%e seconds, peak RSS=%M KiB' \
             node scripts/ci/qualify-forms-multiple-choice-tlc.mjs "$jar"
+      - name: Check reception closure and replay traces
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          /usr/bin/time --format='TLC reception elapsed=%e seconds, peak RSS=%M KiB' \
+            node scripts/ci/qualify-forms-reception-tlc.mjs "$RUNNER_TEMP/tla2tools-1.8.0.jar"
