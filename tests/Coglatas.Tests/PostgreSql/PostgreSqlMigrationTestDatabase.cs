@@ -55,23 +55,39 @@ internal static class PostgreSqlMigrationTestDatabase
 
         var directory = Directory.CreateTempSubdirectory("coglatas-logical-restore-");
         var archive = Path.Combine(directory.FullName, "database.dump");
+        var sourceSchema = Path.Combine(directory.FullName, "source-schema.sql");
+        var targetSchema = Path.Combine(directory.FullName, "target-schema.sql");
+        // Keep pg_dump's generated wrapper token identical for this one comparison.
+        var restrictKey = "--restrict-key=" + Guid.NewGuid().ToString("N");
         try
         {
             ClearPool(snapshotConnectionString);
+            await DumpSchemaAsync(snapshot, sourceSchema);
             await RunPostgresToolAsync(postgresBin, "pg_dump", snapshot,
                 "--format=custom", "--file", archive);
             await WithTemporaryDatabaseAsync(connectionString, async target =>
             {
-                await RunPostgresToolAsync(postgresBin, "pg_restore", new NpgsqlConnectionStringBuilder(target),
+                var restored = new NpgsqlConnectionStringBuilder(target);
+                await RunPostgresToolAsync(postgresBin, "pg_restore", restored,
                     "--exit-on-error", "--single-transaction", archive);
+                await DumpSchemaAsync(restored, targetSchema);
+                var expected = await File.ReadAllBytesAsync(sourceSchema);
+                var actual = await File.ReadAllBytesAsync(targetSchema);
+                Assert.True(expected.AsSpan().SequenceEqual(actual),
+                    $"Logical restore schema-only dumps differ. Source bytes: {expected.Length}; restored bytes: {actual.Length}.");
                 await scenario(target);
             });
         }
         finally
         {
             File.Delete(archive);
+            File.Delete(sourceSchema);
+            File.Delete(targetSchema);
             directory.Delete();
         }
+
+        Task DumpSchemaAsync(NpgsqlConnectionStringBuilder database, string path) =>
+            RunPostgresToolAsync(postgresBin, "pg_dump", database, "--schema-only", restrictKey, "--file", path);
     }
 
     private static NpgsqlConnectionStringBuilder RequireTemporarySnapshot(string connectionString, string snapshotConnectionString)
