@@ -1,5 +1,7 @@
 using System.Text.Json;
+using Coglatas.Application.Forms;
 using Coglatas.Domain.Enums;
+using FsCheck.Xunit;
 
 namespace Coglatas.Tests.Forms;
 
@@ -11,7 +13,10 @@ public sealed partial class FormServiceTests
     [InlineData("BBBB")]
     [InlineData("AACABCCAB")]
     [InlineData("ACABBBCAACABBACC")]
-    public async Task SingleChoiceSummaryMatchesReferenceAndPreservesCountsWhenReordered(string responses)
+    public Task SingleChoiceSummaryMatchesReferenceAndPreservesCountsWhenReordered(string responses) =>
+        CheckSingleChoiceSummary(responses);
+
+    private static async Task CheckSingleChoiceSummary(string responses)
     {
         var expected = new[] { 'A', 'B', 'C' }
             .Select(option => new KeyValuePair<string, int>(option.ToString(), responses.Count(answer => answer == option)))
@@ -24,15 +29,35 @@ public sealed partial class FormServiceTests
         Assert.Equal(original, reversed);
     }
 
+    [Property(MaxTest = 60, EndSize = 16, Replay = "3239,3255")]
+    public Task GeneratedSingleChoiceSummariesMatchReference(int[] choices)
+    {
+        const string options = "ABC";
+        var responses = new string(choices.Select(choice => options[(int)((uint)choice % (uint)options.Length)]).ToArray());
+        return CheckSingleChoiceSummary(responses);
+    }
+
     [Theory]
     [InlineData("")]
+    [InlineData("A")]
     [InlineData("AB")]
     [InlineData("AB|B||ABC")]
     [InlineData("B|AC|AC|ABC|A")]
-    public async Task MultipleChoiceSummaryCountsRespondentMembershipRegardlessOfOrder(string submissions)
+    public Task MultipleChoiceSummaryCountsRespondentMembershipRegardlessOfOrder(string submissions) =>
+        CheckMultipleChoiceSummary(submissions.Length == 0 ? [] : submissions.Split('|'));
+
+    [Property(MaxTest = 60, EndSize = 16, Replay = "3254,3239")]
+    public Task GeneratedMultipleChoiceSummariesMatchReference(int[] masks)
+    {
+        const string labels = "ABCD";
+        var selections = masks.Select(mask => new string(labels
+            .Where((_, index) => (mask & (1 << index)) != 0).ToArray())).ToArray();
+        return CheckMultipleChoiceSummary(selections);
+    }
+
+    private static async Task CheckMultipleChoiceSummary(string[] selections)
     {
         string[] options = ["A", "B", "C", "D"];
-        var selections = submissions.Length == 0 ? [] : submissions.Split('|');
         var expected = options.Select(option =>
             new KeyValuePair<string, int>(option, selections.Count(selection => selection.Contains(option, StringComparison.Ordinal))))
             .ToArray();
@@ -52,26 +77,24 @@ public sealed partial class FormServiceTests
         var fixture = FormFixture.Create();
         var manager = fixture.AddUser();
         fixture.AddWorkspaceMember(manager.Id, WorkspaceRole.Admin);
-        fixture.Current.UserIdValue = manager.Id;
         var form = fixture.AddForm(FormStatus.Open);
         var question = fixture.AddQuestion(form, FormQuestionType.MultipleChoice, isRequired: false, options);
         foreach (var selection in selections)
         {
             var respondent = fixture.AddUser();
             fixture.AddWorkspaceMember(respondent.Id, WorkspaceRole.Member);
-            if (selection.Length == 0)
-            {
-                fixture.AddResponse(form, respondent.Id, []);
-                continue;
-            }
-
+            fixture.Current.UserIdValue = respondent.Id;
             var answer = JsonSerializer.Serialize(selection.Select(option => option.ToString()));
-            fixture.AddResponse(form, respondent.Id, [(question, null, answer)]);
+            var submitted = await fixture.Service.SubmitResponseAsync(form.Id, new SubmitFormResponseRequest([
+                new SubmitFormAnswerRequest(question.Id, AnswerJson: answer),
+            ]));
+            Assert.True(submitted.IsSuccess, submitted.Error);
         }
 
+        fixture.Current.UserIdValue = manager.Id;
         var result = await fixture.Service.GetSummaryAsync(form.Id);
         Assert.True(result.IsSuccess);
-        var summary = Assert.IsType<Coglatas.Application.Forms.FormSummaryResponse>(result.Value);
+        var summary = Assert.IsType<FormSummaryResponse>(result.Value);
         Assert.Equal(selections.Length, summary.TotalResponses);
         var tally = Assert.Single(summary.QuestionSummaries);
         Assert.Equal(question.Id, tally.FormQuestionId);
@@ -100,7 +123,7 @@ public sealed partial class FormServiceTests
         var result = await fixture.Service.GetSummaryAsync(form.Id);
 
         Assert.True(result.IsSuccess);
-        var summary = Assert.IsType<Coglatas.Application.Forms.FormSummaryResponse>(result.Value);
+        var summary = Assert.IsType<FormSummaryResponse>(result.Value);
         Assert.Equal(responseCount, summary.TotalResponses);
         var tally = Assert.Single(summary.QuestionSummaries);
         Assert.Equal(question.Id, tally.FormQuestionId);
