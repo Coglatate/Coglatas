@@ -235,6 +235,19 @@ applicable native run IDs and use the final result timestamp after any retry.
 Use `null` for an unfinished run's `completedAt`. Set `complete` to false
 when trigger or run applicability cannot be established. Separate new
 events for the same SHA, such as a later ready-for-review action.
+To collect the basic timing, jobs and retained artifact sizes from GitHub,
+use the read-only collector with an authenticated `gh` session.
+
+```text
+node scripts/ci/collect-verification-timing.mjs OWNER/REPO TIER SHA TRIGGERED_AT RUN_ID [RUN_ID ...]
+```
+
+First reconcile the applicable runs and UTC trigger timestamp independently.
+The collector checks the supplied SHA and completed attempts, but it cannot
+infer missing workflows or group events on the same commit. It emits JSON
+for the timing reporter and downloads no artifact contents. Classify timed
+steps or map job dependencies separately when required.
+
 To measure first-attempt workflow reliability, supply
 `firstAttemptConclusion` for every captured run from its native attempt-one
 record. One failure or timeout classifies the cohort as a first-attempt
