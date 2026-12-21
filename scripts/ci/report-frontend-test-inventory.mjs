@@ -20,9 +20,10 @@ export function reportFrontendInventory(observation) {
   const unselected = [...results.keys()].filter(key => !selected.has(key));
   const projects = Object.create(null);
   const unresolved = [];
+  const skipEvidence = [];
   for (const [key, test] of selected) {
     const project = projects[test.projectName] ??= {
-      selected: 0, missing: 0, skipped: 0, interrupted: 0, firstFailure: 0,
+      selected: 0, missing: 0, skipped: 0, runtimeOnlySkips: 0, interrupted: 0, firstFailure: 0,
       retryRecovery: 0, unexpected: 0, firstAttemptMs: 0, retryMs: 0,
     };
     project.selected++;
@@ -43,15 +44,26 @@ export function reportFrontendInventory(observation) {
     project.firstAttemptMs += first.durationMs;
     project.retryMs += attempts.slice(1).reduce((sum, attempt) => sum + attempt.durationMs, 0);
     const last = attempts.at(-1);
-    if (last.status === 'skipped') project.skipped++;
+    if (last.status === 'skipped') {
+      project.skipped++;
+      const declared = test.declaredSkipReasonSha256s;
+      const runtime = last.skipReasonSha256s ?? [];
+      if (declared.length === 0 && runtime.length > 0) project.runtimeOnlySkips++;
+      skipEvidence.push({
+        testIdSha256: test.testIdSha256, projectName: test.projectName,
+        repeatEachIndex: test.repeatEachIndex, declared, runtime,
+        expectedAtExecution: last.expectedStatus === 'skipped' && result.finalExpectedStatus === 'skipped',
+      });
+    }
     if (attempts.some(attempt => attempt.status === 'interrupted')) project.interrupted++;
     if (['failed', 'timedOut'].includes(first.status) && first.status !== first.expectedStatus) {
       project.firstFailure++;
       if (last.status === 'passed') project.retryRecovery++;
     }
     if (result.outcome === 'unexpected') project.unexpected++;
-    if (last.status === 'skipped'
-      ? test.declaredSkipReasonSha256s.length === 0
+    const skip = last.status === 'skipped' ? skipEvidence.at(-1) : null;
+    if (skip
+      ? !skip.expectedAtExecution || skip.runtime.length === 0
       : last.status !== test.declaredExpectedStatus) {
       unresolved.push(key);
     }
@@ -59,7 +71,8 @@ export function reportFrontendInventory(observation) {
   return {
     sourceSha: observation.sourceSha, runId: observation.runId, runAttempt: observation.runAttempt,
     jobKey: observation.jobKey, processExitCode: observation.execution.processExitCode,
-    zeroDiscovery: selected.size === 0, projects, unselected, unresolved,
+    globalErrorCount: observation.execution.globalErrorCount,
+    zeroDiscovery: selected.size === 0, projects, skipEvidence, unselected, unresolved,
   };
 }
 

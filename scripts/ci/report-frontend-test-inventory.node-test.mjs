@@ -53,3 +53,21 @@ test('exposes zero discovery and rejects duplicate identities', () => {
   assert.equal(report([], []).zeroDiscovery, true);
   assert.throws(() => report([selected('same'), selected('same')], []), /Duplicate/);
 });
+
+test('retains runtime skip evidence without requiring a declaration at discovery', () => {
+  const entry = selected('runtime-only');
+  const executed = {
+    ...entry, finalExpectedStatus: 'skipped',
+    attempts: [{
+      retry: 0, status: 'skipped', expectedStatus: 'skipped',
+      skipReasonSha256s: ['a'.repeat(64)], durationMs: 0,
+    }],
+  };
+  const summary = report([entry], [executed]);
+  assert.equal(summary.projects['chromium-desktop'].runtimeOnlySkips, 1);
+  assert.deepEqual(summary.skipEvidence[0].runtime, executed.attempts[0].skipReasonSha256s);
+  assert.deepEqual(summary.unresolved, []);
+
+  executed.finalExpectedStatus = 'passed';
+  assert.equal(report([entry], [executed]).unresolved.length, 1);
+});
