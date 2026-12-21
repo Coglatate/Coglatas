@@ -74,8 +74,9 @@ jobs:
                   with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as destination:
                       destination.write('run_id=' + str(producer_id) + '\n')
                   break
-              assert latest.get('status') in ('queued', 'in_progress') and latest.get('conclusion') is None, \
-                  'Latest trusted exact-candidate main producer has an invalid active state'
+              active_states = ('queued', 'in_progress', 'requested', 'waiting', 'pending')
+              assert latest.get('status') in active_states and latest.get('conclusion') is None, \
+                  f'Latest trusted exact-candidate main producer has an invalid active state (run {producer_id})'
               # Poll only the observed active prerequisite, within the existing job budget.
               remaining = deadline - time.monotonic()
               assert remaining > 0, 'Exact-candidate producer prerequisite budget expired'

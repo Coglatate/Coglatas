@@ -117,6 +117,14 @@ class FunctionalEvidenceTests(unittest.TestCase):
                 self.assertEqual(self.execute_extended_producer([self.main_producer(conclusion=conclusion)]), "run_id=100\n")
                 self.assertEqual(self.producer_sleeps, [])
 
+    def test_extended_waits_for_documented_active_states(self):
+        older = self.main_producer()
+        latest = self.main_producer(id=101, conclusion=None)
+        snapshots = [[older, dict(latest, status=state)] for state in ("requested", "waiting", "pending")]
+        snapshots.append([older, dict(latest, status="completed", conclusion="success")])
+        self.assertEqual(self.execute_extended_producer([], snapshots=snapshots), "run_id=101\n")
+        self.assertEqual(self.producer_sleeps, [1, 1, 1])
+
     def test_extended_wait_fails_closed_on_cancelled_missing_invalid_or_superseded_producer(self):
         active = self.main_producer(id=101, status="in_progress", conclusion=None)
         for replacement in ([dict(active, status="completed", conclusion="cancelled")], [],
