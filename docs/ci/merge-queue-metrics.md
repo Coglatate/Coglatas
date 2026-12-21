@@ -238,6 +238,8 @@ events for the same SHA, such as a later ready-for-review action.
 
 Push/PR has a 30-minute elapsed target, and Nightly has a six-hour elapsed
 limit. Weekly reports observed duration without a program-imposed limit.
+Use `manual`, `merge-queue`, `main`, or `release` to report each of those
+cohorts independently without applying the Push or Nightly budget.
 The report does not establish test success, change workflow timeouts, or
 replace coverage and cost accounting. CI provider timeout controls still
 apply.
@@ -256,6 +258,16 @@ array where no selected step ran. Give each selected executed step its native
 The totals sum elapsed step time across runners. Combined install and test
 steps cannot isolate dependency time, and duration alone cannot establish a
 cache hit.
+For an observed runner critical chain, supply `dependencyJobIds` on every
+captured job, including an empty array for jobs with no runner-backed
+prerequisites. Map the declared workflow dependencies to the native job IDs
+in the same run and attempt. The report starts with the last finishing runner
+job across the cohort and follows the latest finishing prerequisite at each
+fan-in. Simultaneous completions use the smaller job ID as a tie breaker.
+It reports elapsed time between the first job start and last job completion,
+execution time on the chain, and the gaps between those jobs. Cross-workflow
+waits and time outside that span still belong in total cohort elapsed time.
+Omit the dependency field when the binding is incomplete or uncertain.
 Exclude skipped jobs that never acquired a runner. If job evidence is
 incomplete, omit `jobs` and report the limitation. Job execution intervals
 are summed even when they overlap. Later-attempt seconds describe observed

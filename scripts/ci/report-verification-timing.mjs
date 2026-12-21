@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
-const elapsedTargetsSeconds = { push: 1800, nightly: 21600, weekly: null };
+const elapsedTargetsSeconds = { push: 1800, nightly: 21600, weekly: null, manual: null,
+  'merge-queue': null, main: null, release: null };
 
 function timestamp(value) {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(value)) {
@@ -10,6 +11,53 @@ function timestamp(value) {
   const parsed = Date.parse(value);
   if (!Number.isFinite(parsed)) throw new Error('Invalid UTC timestamp.');
   return parsed;
+}
+
+function observedRunnerCriticalChain(jobs) {
+  const byId = new Map(jobs.map(job => [job.id, job]));
+  const complete = new Map();
+  const visiting = new Set();
+  function trace(job) {
+    if (visiting.has(job.id)) throw new Error('Job dependencies contain a cycle.');
+    if (complete.has(job.id)) return complete.get(job.id);
+    if (!Array.isArray(job.dependencyJobIds) || new Set(job.dependencyJobIds).size !== job.dependencyJobIds.length) {
+      throw new Error('Expected unique dependency job IDs for every runner job.');
+    }
+    visiting.add(job.id);
+    const prerequisites = job.dependencyJobIds.map(id => {
+      const dependency = byId.get(id);
+      if (!dependency || dependency.runId !== job.runId || dependency.attempt !== job.attempt ||
+          dependency.completed > job.started) {
+        throw new Error('Expected each dependency to have finished in the same workflow attempt.');
+      }
+      return dependency;
+    }).sort((left, right) => right.completed - left.completed || left.id - right.id);
+    for (const dependency of prerequisites) trace(dependency);
+    const last = prerequisites[0];
+    const previous = last && complete.get(last.id);
+    const chain = {
+      jobIds: [...(previous?.jobIds ?? []), job.id],
+      started: previous?.started ?? job.started,
+      execution: (previous?.execution ?? 0) + job.completed - job.started,
+    };
+    visiting.delete(job.id);
+    complete.set(job.id, chain);
+    return chain;
+  }
+
+  for (const job of jobs) trace(job);
+  const terminal = jobs.reduce((latest, job) =>
+    job.completed > latest.completed || (job.completed === latest.completed && job.id < latest.id) ? job : latest);
+  const { jobIds, started, execution } = complete.get(terminal.id);
+  const elapsed = terminal.completed - started;
+  return {
+    runId: terminal.runId,
+    attempt: terminal.attempt,
+    jobIds,
+    elapsedSeconds: elapsed / 1000,
+    executionSeconds: execution / 1000,
+    betweenJobsSeconds: (elapsed - execution) / 1000,
+  };
 }
 
 function reportRunnerUsage(jobs, start, end, runEnds, runStarts) {
@@ -44,7 +92,8 @@ function reportRunnerUsage(jobs, start, end, runEnds, runStarts) {
     const execution = completed - started;
     firstJobCreated = Math.min(firstJobCreated, created);
     firstJobByRun.set(job.runId, Math.min(firstJobByRun.get(job.runId) ?? end, created));
-    executionIntervals.push({ started, completed });
+    executionIntervals.push({ id: job.id, runId: job.runId, attempt: job.attempt,
+      dependencyJobIds: job.dependencyJobIds, started, completed });
     runnerMilliseconds += execution;
     provisioningMilliseconds += started - created;
     if (job.attempt > 1) retryMilliseconds += execution;
@@ -84,6 +133,9 @@ function reportRunnerUsage(jobs, start, end, runEnds, runStarts) {
     wallClockWithRunnerExecutionSeconds: activeMilliseconds / 1000,
     wallClockWithoutRunnerExecutionSeconds: (end - start - activeMilliseconds) / 1000,
   };
+  if (jobs.some(job => job.dependencyJobIds !== undefined)) {
+    usage.observedRunnerCriticalChain = observedRunnerCriticalChain(executionIntervals);
+  }
   if (runStarts.size > 0) {
     const waits = [...firstJobByRun].map(([runId, created]) => ({
       runId,

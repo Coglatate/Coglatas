@@ -210,3 +210,38 @@ test('the backend Push and ready-for-review replays use independent trigger inte
   });
   assert.equal(review.elapsedSeconds, 8);
 });
+
+test('the observed critical chain follows the last finishing prerequisite through a parallel fan-in', () => {
+  function runner(id, dependencies, start, end, runId = 1, attempt = 1) {
+    return {
+      id, runId, attempt, dependencyJobIds: dependencies,
+      createdAt: `2026-12-20T00:${start}:00Z`, startedAt: `2026-12-20T00:${start}:00Z`,
+      completedAt: `2026-12-20T00:${end}:00Z`,
+    };
+  }
+  const build = runner(100, [], '01', '04');
+  const backend = runner(101, [100], '05', '17');
+  const security = runner(102, [100], '06', '26');
+  const verdict = runner(103, [101, 102], '27', '28');
+  const unrelated = runner(104, [], '01', '25', 2);
+  const runs = [1, 2].map(id => ({ id, completedAt: '2026-12-20T00:30:00Z' }));
+  const report = jobs => reportVerificationTiming({ ...cohort, runs, jobs }).runnerUsage.observedRunnerCriticalChain;
+  assert.deepEqual(report([verdict, backend, unrelated, security, build]), {
+    runId: 1, attempt: 1, jobIds: [100, 102, 103],
+    elapsedSeconds: 1620, executionSeconds: 1440, betweenJobsSeconds: 180,
+  });
+  for (const dependencyJobIds of [undefined, [102, 102], [999], [104], [103]]) {
+    assert.throws(() => report([{ ...verdict, dependencyJobIds }, backend, unrelated, security, build]), /dependency/i);
+  }
+  assert.throws(() => report([runner(100, [101], '01', '01'), runner(101, [100], '01', '01')]), /cycle/i);
+  assert.throws(() => report([{ ...verdict, attempt: 2 }, backend, security, build]), /same workflow attempt/i);
+});
+
+test('manual, merge queue, main and release keep separate elapsed samples', () => {
+  for (const tier of ['manual', 'merge-queue', 'main', 'release']) {
+    const report = reportVerificationTiming({ ...cohort, tier });
+    assert.equal(report.tier, tier);
+    assert.equal(report.targetSeconds, null);
+    assert.equal(report.timing, 'observed');
+  }
+});
