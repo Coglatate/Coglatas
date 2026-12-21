@@ -35,6 +35,35 @@ public sealed class TaskExecutionSourcePolicyTransactionPostgreSqlTests
 
     [PostgreSqlFact]
     [Trait("Category", "PostgreSQLIntegration")]
+    public Task FailedPolicyReadsPreserveConnectionOwnership() =>
+        PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(
+            PostgreSqlTestEnvironment.RequireConnectionString(), async connectionString =>
+            {
+                var inaccessibleSchema = new NpgsqlConnectionStringBuilder(connectionString)
+                {
+                    SearchPath = "pg_catalog"
+                };
+                await using var reader = PostgreSqlMigrationTestDatabase.CreatePlatformContext(inaccessibleSchema.ConnectionString);
+                var connection = reader.Database.GetDbConnection();
+                var repository = new TaskExecutionScopeRepository(reader);
+                var ownerId = Guid.NewGuid();
+
+                var ownedError = await Assert.ThrowsAsync<PostgresException>(() =>
+                    repository.GetSourcePolicyDocumentAsync(TaskExecutionSourcePolicyOwnerType.Project, ownerId));
+                Assert.Equal(PostgresErrorCodes.UndefinedTable, ownedError.SqlState);
+                Assert.Equal(ConnectionState.Closed, connection.State);
+
+                await using var transaction = await reader.Database.BeginTransactionAsync();
+                var borrowedError = await Assert.ThrowsAsync<PostgresException>(() =>
+                    repository.GetSourcePolicyDocumentAsync(TaskExecutionSourcePolicyOwnerType.Project, ownerId));
+                Assert.Equal(PostgresErrorCodes.UndefinedTable, borrowedError.SqlState);
+                Assert.Equal(ConnectionState.Open, connection.State);
+                Assert.Same(transaction, reader.Database.CurrentTransaction);
+                await transaction.RollbackAsync();
+            });
+
+    [PostgreSqlFact]
+    [Trait("Category", "PostgreSQLIntegration")]
     public Task MutablePolicyOverlaysAndFlushesRespectCallerCommitAndRollback() =>
         PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(
             PostgreSqlTestEnvironment.RequireConnectionString(), async connectionString =>
