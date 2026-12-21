@@ -44,6 +44,7 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             }
 
             await AssertRestoreProjectionAsync(original, scope, restricted: false);
+            await AssertRestoreStateAsync(original, scope, restricted: false);
             // The source is quiesced before PostgreSQL makes the snapshot copy.
             await PostgreSqlMigrationTestDatabase.WithTemporarySnapshotCloneAsync(server, original, async snapshot =>
             {
@@ -114,10 +115,35 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
                 CapabilityKey = capability, GrantedAt = now.AddMinutes(-1), ExpiresAt = now.AddHours(1)
             });
         }
+        var file = new FileObject
+        {
+            TenantId = project.TenantId, WorkspaceId = project.WorkspaceId, UploadedByUserId = host.Actor.Id,
+            OriginalFileName = "synthetic-recovery-reference.txt",
+            StorageKey = $"synthetic/{Guid.NewGuid():N}/recovery-reference.txt",
+            ContentType = "text/plain", SizeBytes = 12, Classification = DataClassification.Private,
+        };
+        var attachment = new Attachment
+        {
+            TenantId = project.TenantId, WorkspaceId = project.WorkspaceId,
+            FileObject = file, FileObjectId = file.Id, OwnerType = AttachmentOwnerType.Workspace,
+            OwnerId = project.WorkspaceId, OwnerUserId = host.Actor.Id, UploadedByUserId = host.Actor.Id,
+            FileName = file.OriginalFileName, StoredFileName = file.Id.ToString("N"),
+            FilePath = file.StorageKey, StorageKey = file.StorageKey, StorageProvider = "Configured",
+            ContentType = file.ContentType, Extension = ".txt", SizeBytes = file.SizeBytes,
+        };
+        var audit = new AuditLog
+        {
+            TenantId = project.TenantId, WorkspaceId = project.WorkspaceId, ProjectId = project.Id,
+            ActorUserId = host.Actor.Id, EntityId = submission.Id, EntityType = nameof(FormSubmission),
+            Action = "synthetic.restore.fixture", CreatedAt = now,
+            MetadataJson = JsonSerializer.Serialize(new { attachmentId = attachment.Id }),
+        };
+        db.AddRange(attachment, audit);
         await db.SaveChangesAsync();
 
         return new RestoreScope(host.Tenant.Id, host.Actor.Id, host.Recipient.Id, survey.PresentationId,
-            survey.TargetId, submission.Id, answer.Id, toVoid.Id, voidedAnswer.Id, toVoid.VersionNo, grant.Id, grant.VersionNo);
+            survey.TargetId, submission.Id, answer.Id, toVoid.Id, voidedAnswer.Id, toVoid.VersionNo, grant.Id, grant.VersionNo,
+            attachment.Id, file.Id, file.StorageKey, audit.Id);
     }
 
     private static async Task<RestoreReceipt> MakeFixtureDecisionsAsync(string database, RestoreScope scope)
@@ -214,6 +240,21 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
         var campaign = await db.Set<SurveyCampaign>().AsNoTracking().SingleAsync(row => row.Id == target.CampaignId);
         Assert.Equal(2, target.AcceptedResponseCount);
         Assert.Equal(2, campaign.AcceptedResponseCount);
+
+        var attachment = await db.Set<Attachment>().AsNoTracking()
+            .Include(row => row.FileObject).SingleAsync(row => row.Id == scope.AttachmentId);
+        Assert.Equal(scope.FileId, attachment.FileObjectId);
+        Assert.Equal(scope.StorageKey, attachment.StorageKey);
+        Assert.NotNull(attachment.FileObject);
+        Assert.Equal(scope.StorageKey, attachment.FileObject.StorageKey);
+        Assert.Equal(scope.TenantId, attachment.FileObject.TenantId);
+        var audit = await db.Set<AuditLog>().AsNoTracking().SingleAsync(row => row.Id == scope.AuditId);
+        Assert.Equal(scope.SubmissionId, audit.EntityId);
+        Assert.Equal(scope.TenantId, audit.TenantId);
+        Assert.Equal("synthetic.restore.fixture", audit.Action);
+        Assert.NotNull(audit.MetadataJson);
+        using var metadata = JsonDocument.Parse(audit.MetadataJson);
+        Assert.Equal(scope.AttachmentId, metadata.RootElement.GetProperty("attachmentId").GetGuid());
         var saved = await db.Set<FormSubmission>().AsNoTracking().SingleAsync(row => row.Id == scope.SubmissionId);
         Assert.Equal(FormSubmissionStatus.Submitted, saved.Status);
         var value = await db.Set<FormSubmissionValue>().AsNoTracking().SingleAsync(row => row.Id == scope.AnswerId);
@@ -275,7 +316,7 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
 
     private sealed record RestoreScope(Guid TenantId, Guid ActorId, Guid RecipientId, Guid PresentationId, Guid TargetId,
         Guid SubmissionId, Guid AnswerId, Guid VoidedSubmissionId, Guid VoidedAnswerId, long OriginalVoidVersion,
-        Guid GrantId, long OriginalGrantVersion);
+        Guid GrantId, long OriginalGrantVersion, Guid AttachmentId, Guid FileId, string StorageKey, Guid AuditId);
     private sealed record RestoreReceipt(RestoreScope Scope, Guid VisibilityDecisionId, long VisibilityVersion,
         long GrantVersion, long VoidVersion, DateTimeOffset DecisionsAtUtc, Guid[] AcceptedSubmissionIds);
 }
