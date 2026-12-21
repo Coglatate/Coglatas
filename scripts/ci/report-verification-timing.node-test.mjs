@@ -91,3 +91,27 @@ test('runner wall-clock coverage handles disjoint jobs and completion after the 
   assert.equal(runnerUsage.wallClockWithoutRunnerExecutionSeconds, 840);
   assert.equal(runnerUsage.jobCreationToStartSeconds, 120);
 });
+
+test('the backend Push and ready-for-review replays use independent trigger intervals', () => {
+  const push = reportVerificationTiming({
+    tier: 'push',
+    triggeredAt: '2026-12-20T05:17:49Z',
+    complete: true,
+    runs: [
+      { id: 50585166783, completedAt: '2026-12-20T05:20:03Z' },
+      { id: 50585171580, completedAt: '2026-12-20T05:17:57Z' },
+      { id: 50585171605, completedAt: '2026-12-20T05:30:57Z' },
+    ],
+  });
+  assert.equal(push.elapsedSeconds, 788);
+  assert.equal(push.timing, 'within-target');
+
+  // The later review signal used the same head SHA after a ready-for-review event.
+  const review = reportVerificationTiming({
+    tier: 'push',
+    triggeredAt: '2026-12-20T08:11:13Z',
+    complete: true,
+    runs: [{ id: 50600339968, completedAt: '2026-12-20T08:11:21Z' }],
+  });
+  assert.equal(review.elapsedSeconds, 8);
+});
