@@ -1,3 +1,4 @@
+import { compareFrontendObservations } from '../../scripts/ci/compare-frontend-observations.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -241,4 +242,34 @@ void test('actual runner rejects a focused invocation before helpers, build, ser
     assert.equal(existsSync(join(root, 'artifacts')), false);
     assert.equal((result.stdout + result.stderr).includes('private-canary'), false);
   } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+void test('offline comparison distinguishes retries and substituted identities from worker timing', () => {
+  const baseline = observation();
+  const candidate = observation();
+  candidate.settings.workers = 2;
+  candidate.execution.tests[0].attempts[0].parallelIndex = 1;
+  candidate.execution.durationMs = 2;
+  const comparable = compareFrontendObservations(baseline, candidate);
+  assert.equal(comparable.sameSuiteSettingsExceptWorkers, true);
+  assert.equal(comparable.sameDiscovery, true);
+  assert.deepEqual(comparable.changed, []);
+  assert.equal(comparable.executionDurationDeltaMs, 1);
+
+  const retried = candidate.execution.tests[0];
+  retried.outcome = 'flaky';
+  retried.attempts[0].status = 'failed';
+  retried.attempts.push({ ...attempt(), retry: 1 });
+  const substitution = 'c'.repeat(64);
+  candidate.discovery.tests[1].testIdSha256 = substitution;
+  candidate.execution.tests[1].testIdSha256 = substitution;
+  candidate.discovery.rosterSha256 = sha256(JSON.stringify(candidate.discovery.tests));
+
+  const changed = compareFrontendObservations(baseline, candidate);
+  assert.equal(changed.sameDiscovery, false);
+  assert.equal(changed.missing.length, 1);
+  assert.equal(changed.added.length, 1);
+  assert.equal(changed.changed.length, 1);
+  assert.equal(changed.candidate.outcomes.flaky, 1);
+  assert.equal(changed.candidate.retries, 1);
 });
