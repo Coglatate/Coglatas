@@ -200,6 +200,25 @@ test('retains an Event draft HTTP status only at the matching receipt checkpoint
   assert.equal(validatedBrowserFailureSummary(summary, 'cross-tenant'), null);
 });
 
+test('distinguishes absence of an Event draft request from absence of its response', () => {
+  const r = report('cross-tenant');
+  const item = r.suites[0].specs[0];
+  item.tests[0].status = 'unexpected';
+  const checkpoint = { type: 'aq-journey-checkpoint', description: '', extra: 'PRIVATE_REQUEST' };
+  item.tests[0].results[0] = { status: 'failed', retry: 0, annotations: [checkpoint] };
+  for (const phase of ['event-draft-create-request-without-response', 'event-draft-create-request-not-observed']) {
+    checkpoint.description = phase;
+    const summary = browserFailureSummary('cross-tenant', r);
+    assert.deepEqual(summary.failures, [{ title: item.title, project: projects[0], status: 'failed', checkpoint: phase }]);
+    assert.deepEqual(validatedBrowserFailureSummary(summary, 'cross-tenant'), summary);
+
+    checkpoint.description += ' PRIVATE_REQUEST';
+    assert.equal(browserFailureSummary('cross-tenant', r).failures[0].checkpoint, undefined);
+    summary.failures[0].checkpoint = checkpoint.description;
+    assert.equal(validatedBrowserFailureSummary(summary, 'cross-tenant'), null);
+  }
+});
+
 test('reports an Event CSV checkpoint only for the first-use case', () => {
   const r = report('authoring');
   const item = r.suites[0].specs.find(spec => spec.title.startsWith('publishes an Event Survey'));

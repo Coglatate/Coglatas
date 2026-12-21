@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { inflateSync } from 'node:zlib';
-import { devices, expect, test, type APIRequestContext, type Browser, type ElementHandle, type Locator, type Page, type Response, type WebSocket } from '@playwright/test';
+import { devices, expect, test, type APIRequestContext, type Browser, type ElementHandle, type Locator, type Page, type Request, type Response, type WebSocket } from '@playwright/test';
 import { loginViaApi } from '../functional/helpers/auth';
 import { csrfAwareRequest } from '../functional/helpers/csrf';
 
@@ -350,9 +350,26 @@ test('authors and publishes a generic survey and Event common survey through the
   await expect(createEventForm).toBeFocused();
   checkpoint('event-draft-create-command');
   const eventCreate = observe(page, 'POST', formPath);
-  await createEventForm.press('Enter');
-  checkpoint('event-draft-create-await-response');
-  const eventCreated = await eventCreate;
+  let requestObserved = false;
+  const markDraftRequest = (request: Request) => {
+    if (request.method() === 'POST' && new URL(request.url()).pathname === formPath) {
+      requestObserved = true;
+    }
+  };
+  page.on('request', markDraftRequest);
+  let eventCreated: Response;
+  try {
+    await createEventForm.press('Enter');
+    checkpoint('event-draft-create-await-response');
+    eventCreated = await eventCreate.catch((error: unknown) => {
+      checkpoint(requestObserved
+        ? 'event-draft-create-request-without-response'
+        : 'event-draft-create-request-not-observed');
+      throw error;
+    });
+  } finally {
+    page.off('request', markDraftRequest);
+  }
   checkpoint('event-draft-create-receipt');
   if (eventCreated.status() !== 201) {
     testInfo.annotations.push({ type: 'aq-event-draft-http-status', description: String(eventCreated.status()) });
