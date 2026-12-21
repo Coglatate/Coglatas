@@ -126,3 +126,14 @@ test('separates a later event on the same SHA even while the first cohort is exe
   assert.throws(() => reportVerificationTiming({ ...capture, nextTriggerAt: '2026-12-21 10:01:00Z' }),
     /Expected a UTC timestamp/);
 });
+
+test('rejects a workflow creation timestamp changed on the snapshot reread', () => {
+  const responses = nativeResponses();
+  let checked = false;
+  assert.throws(() => collectVerificationTiming(inputs, key => {
+    if (key !== path) return responses.get(key);
+    if (checked) return { ...run, created_at: end };
+    checked = true;
+    return run;
+  }), /creation timestamp changed during capture/);
+});
