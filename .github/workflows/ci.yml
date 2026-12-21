@@ -1192,12 +1192,14 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  security-scan:
-    name: security-scan
-    if: ${{ always() }}
+  security-execution:
+    name: Security validation execution
+    if: ${{ !cancelled() }}
     needs: dotnet-build
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    outputs:
+      completed_sha: ${{ steps.complete.outputs.sha }}
 
     env:
       POSTGRES_DB: coglatas
@@ -1506,3 +1508,24 @@ jobs:
             artifacts/security/zap/
           if-no-files-found: warn
           retention-days: 7
+
+      - name: Record completed security validation
+        id: complete
+        run: printf 'sha=%s\n' "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+
+  security-scan:
+    name: security-scan
+    if: ${{ always() }}
+    needs: security-execution
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Require completed security validation for this candidate
+        env:
+          EXECUTION_RESULT: ${{ needs.security-execution.result }}
+          COMPLETED_SHA: ${{ needs.security-execution.outputs.completed_sha }}
+        run: |
+          if [[ "$EXECUTION_RESULT" != success || "$COMPLETED_SHA" != "$GITHUB_SHA" ]]; then
+            echo "::error::Security validation did not complete successfully for this candidate."
+            exit 1
+          fi

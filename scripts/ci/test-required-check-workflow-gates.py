@@ -40,7 +40,7 @@ GUARDS = {
         "frontend", "frontend_build", "frontend_unit", "frontend_architecture",
         "frontend_license_guard", "frontend_storybook", "frontend_playwright",
     )),
-    "security-scan": ("dotnet-build", "Require successful build producer", (
+    "security-execution": ("dotnet-build", "Require successful build producer", (
         "security", "security_dotnet", "security_compose", "security_image",
         "avmig_contract", "avmig_selftests",
     )),
@@ -134,7 +134,7 @@ class ProducerGateTests(WorkflowBashTests):
         for context, selected in {
             "backend-execution": ("backend",),
             "frontend-test": ("frontend", "frontend_build"),
-            "security-scan": ("security", "security_dotnet"),
+            "security-execution": ("security", "security_dotnet"),
         }.items():
             with self.subTest(context=context, selected=selected):
                 values = self.guard_inputs(context, "false") | {f"ROUTE_{flag.upper()}": "true" for flag in selected}
@@ -185,32 +185,41 @@ class ProducerGateTests(WorkflowBashTests):
                 self.assertEqual(set(flags), consumed)
 
 
-class BackendVerdictTests(WorkflowBashTests):
+class ExecutionVerdictTests(WorkflowBashTests):
+    lanes = (("backend-execution", "build-test", "backend"),
+             ("security-execution", "security-scan", "security"))
+
     def test_only_successful_execution_for_this_candidate_can_pass(self) -> None:
-        step = workflow_step(CI, "build-test", "Require completed backend validation for this candidate")
         observed = {"EXECUTION_RESULT": "success", "COMPLETED_SHA": SHA}
-        self.assert_exit(step, observed, success=True)
-        for result in (*INVALID_STATES, None):
-            with self.subTest(result=result):
-                self.assert_exit(step, observed | {"EXECUTION_RESULT": result}, success=False)
-        for completed_sha in ("b" * 40, "", None):
-            with self.subTest(completed_sha=completed_sha):
-                self.assert_exit(step, observed | {"COMPLETED_SHA": completed_sha}, success=False)
+        for _, gate, lane in self.lanes:
+            step = workflow_step(CI, gate, f"Require completed {lane} validation for this candidate")
+            with self.subTest(gate=gate):
+                self.assert_exit(step, observed, success=True)
+            for result in (*INVALID_STATES, None):
+                with self.subTest(gate=gate, result=result):
+                    self.assert_exit(step, observed | {"EXECUTION_RESULT": result}, success=False)
+            for completed_sha in ("b" * 40, "", None):
+                with self.subTest(gate=gate, completed_sha=completed_sha):
+                    self.assert_exit(step, observed | {"COMPLETED_SHA": completed_sha}, success=False)
 
     def test_receipt_is_emitted_after_validation_and_bound_to_the_verdict(self) -> None:
         jobs = workflow_jobs(CI)
-        execution = jobs["backend-execution"]
-        self.assertEqual("dotnet-build", execution["needs"])
-        receipt = execution["steps"][-1]
-        self.assertEqual("complete", receipt["id"])
-        self.assertNotIn("if", receipt)
-        self.assertNotIn("continue-on-error", receipt)
-        self.assert_exit(receipt, {}, success=True)
-        self.assertEqual(f"sha={SHA}\n", (self.work / "outputs").read_text())
-        self.assertEqual({"completed_sha": "${{ steps.complete.outputs.sha }}"}, execution["outputs"])
-        self.assertEqual({"EXECUTION_RESULT": "${{ needs.backend-execution.result }}",
-                          "COMPLETED_SHA": "${{ needs.backend-execution.outputs.completed_sha }}"},
-                         jobs["build-test"]["steps"][0]["env"])
+        for producer, gate, _ in self.lanes:
+            with self.subTest(producer=producer, gate=gate):
+                execution = jobs[producer]
+                self.assertEqual("dotnet-build", execution["needs"])
+                receipt = execution["steps"][-1]
+                self.assertEqual("complete", receipt["id"])
+                self.assertNotIn("if", receipt)
+                self.assertNotIn("continue-on-error", receipt)
+                output = self.work / "outputs"
+                output.unlink(missing_ok=True)
+                self.assert_exit(receipt, {}, success=True)
+                self.assertEqual(f"sha={SHA}\n", output.read_text())
+                self.assertEqual({"completed_sha": "${{ steps.complete.outputs.sha }}"}, execution["outputs"])
+                self.assertEqual({"EXECUTION_RESULT": f"${{{{ needs.{producer}.result }}}}",
+                                  "COMPLETED_SHA": f"${{{{ needs.{producer}.outputs.completed_sha }}}}"},
+                                 jobs[gate]["steps"][0]["env"])
 
 
 class FunctionalGateTests(WorkflowBashTests):
@@ -517,7 +526,7 @@ raise SystemExit(int(os.environ["SCANNER_EXIT"]))
                 "PATH": str(self.bin) + os.pathsep + os.environ["PATH"]}
 
     def scans(self):
-        for workflow, job in ((PUBLICATION, "publication-readiness"), (CI, "security-scan")):
+        for workflow, job in ((PUBLICATION, "publication-readiness"), (CI, "security-execution")):
             yield workflow_step(workflow, job, "Scan PR diff or current ref history with Gitleaks")
 
     def test_both_scanners_cover_all_group_members_and_propagate_command_outcomes(self) -> None:
