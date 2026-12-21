@@ -38,12 +38,16 @@ export function collectVerificationTiming({ repository, tier, sha, triggeredAt, 
         !Number.isSafeInteger(attemptCount) || attemptCount < 1) {
       throw new Error(`Run ${id} is unfinished or does not match the exact candidate.`);
     }
+    if (tier === 'merge-queue' && run.event !== 'merge_group') {
+      throw new Error(`Run ${id} was not triggered by a merge group.`);
+    }
     snapshots.set(path, run);
     const first = attemptCount === 1 ? run : read(`${path}/attempts/1`);
     if (first.id !== id || first.head_sha !== sha || first.status !== 'completed' || first.run_attempt !== 1) {
       throw new Error(`Run ${id} lacks its original attempt.`);
     }
-    runs.push({ id, createdAt: run.created_at, completedAt: run.updated_at, firstAttemptConclusion: first.conclusion });
+    runs.push({ id, event: run.event, workflowPath: run.path, attemptCount,
+      createdAt: run.created_at, completedAt: run.updated_at, firstAttemptConclusion: first.conclusion });
     for (let attempt = 1; attempt <= attemptCount; attempt++) {
       const rows = listFromPages(read(`${path}/attempts/${attempt}/jobs?per_page=100`, true), 'jobs');
       for (const row of rows) {
@@ -76,7 +80,7 @@ export function collectVerificationTiming({ repository, tier, sha, triggeredAt, 
       throw new Error(`Run ${run.id} changed during capture.`);
     }
   }
-  const capture = { tier, triggeredAt, complete: true, runs, artifacts };
+  const capture = { repository, sourceSha: sha, tier, triggeredAt, complete: true, runs, artifacts };
   if (jobs.length) capture.jobs = jobs;
   reportVerificationTiming(capture);
   return capture;

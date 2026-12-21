@@ -9,7 +9,7 @@ const end = '2026-12-21T10:02:00Z';
 const inputs = { repository: 'owner/repo', tier: 'push', sha, triggeredAt: start, runIds: [7] };
 const path = 'repos/owner/repo/actions/runs/7';
 const run = { id: 7, head_sha: sha, status: 'completed', run_attempt: 2,
-  created_at: start, updated_at: end, conclusion: 'success' };
+  created_at: start, updated_at: end, conclusion: 'success', event: 'pull_request', path: '.github/workflows/ci.yml' };
 const row = { id: 13, run_id: 7, run_attempt: 1, runner_id: 14, status: 'completed',
   conclusion: 'failure', created_at: start, started_at: start, completed_at: end };
 const firstPath = `${path}/attempts/1/jobs?per_page=100`;
@@ -36,9 +36,24 @@ test('collects all attempts and pages without counting skipped jobs or expired a
   const capture = collectVerificationTiming(inputs, key => responses.get(key));
   const report = reportVerificationTiming(capture);
   assert.equal(report.firstWorkflowAttempt, 'failure');
+  assert.equal(capture.repository, inputs.repository);
+  assert.equal(capture.sourceSha, sha);
+  assert.equal(capture.runs[0].attemptCount, 2);
+  assert.equal(capture.runs[0].event, 'pull_request');
+  assert.equal(capture.runs[0].workflowPath, '.github/workflows/ci.yml');
   assert.equal(report.runnerUsage.laterAttemptRunnerSeconds, 120);
   assert.deepEqual(capture.jobs.map(job => job.id), [13, 16]);
   assert.deepEqual(report.retainedArtifacts, { count: 1, bytes: 40 });
+});
+
+test('a merge queue capture requires a native merge_group event', () => {
+  const responses = nativeResponses();
+  const request = { ...inputs, tier: 'merge-queue' };
+  assert.throws(() => collectVerificationTiming(request, key => responses.get(key)), /not triggered by a merge group/);
+  responses.set(path, { ...run, event: 'merge_group' });
+  const capture = collectVerificationTiming(request, key => responses.get(key));
+  assert.equal(capture.runs[0].event, 'merge_group');
+  assert.equal(reportVerificationTiming(capture).targetSeconds, null);
 });
 
 test('rejects wrong SHA, incomplete pages, wrong attempts and changes during capture', () => {
