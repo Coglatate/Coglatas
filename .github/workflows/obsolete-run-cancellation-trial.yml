@@ -1,0 +1,63 @@
+name: Obsolete Run Cancellation Trial
+
+on:
+  pull_request:
+    types: [labeled]
+    paths:
+      - '.github/workflows/obsolete-run-cancellation-trial.yml'
+      - 'scripts/ci/check-obsolete-run-trial-verdict.sh'
+  workflow_dispatch:
+
+# Deliberately separate from all required workflow concurrency groups.
+concurrency:
+  group: obsolete-run-cancellation-trial-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  producer:
+    name: Synthetic cancellable producer
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || (github.event.label.name == 'ci' && github.event.pull_request.head.repo.full_name == github.repository)) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      receipt: ${{ steps.work.outputs.receipt }}
+    steps:
+      - name: Hold synthetic work open for supersession
+        id: work
+        shell: bash
+        run: |
+          sleep 120
+          echo 'receipt=complete' >> "$GITHUB_OUTPUT"
+
+  verdict:
+    name: Synthetic fail-closed verdict
+    needs: producer
+    if: ${{ always() && (github.event_name == 'workflow_dispatch' || (github.event.label.name == 'ci' && github.event.pull_request.head.repo.full_name == github.repository)) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Reject every non-successful or missing producer result
+        shell: bash
+        run: |
+          for result in failure cancelled skipped ''; do
+            if bash scripts/ci/check-obsolete-run-trial-verdict.sh "$result" complete; then
+              echo "::error::A synthetic producer failure was accepted."
+              exit 1
+            fi
+          done
+          if bash scripts/ci/check-obsolete-run-trial-verdict.sh success ''; then
+            echo "::error::A missing synthetic receipt was accepted."
+            exit 1
+          fi
+      - name: Check the observed synthetic producer result and receipt
+        shell: bash
+        env:
+          PRODUCER_RESULT: ${{ needs.producer.result }}
+          PRODUCER_RECEIPT: ${{ needs.producer.outputs.receipt }}
+        run: bash scripts/ci/check-obsolete-run-trial-verdict.sh "$PRODUCER_RESULT" "$PRODUCER_RECEIPT"
