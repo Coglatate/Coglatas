@@ -16,11 +16,16 @@ from ci_safe_xml import parse_xml_file
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def _production_file_ids(module: ET.Element, root: Path) -> dict[str, str]:
+def _production_file_ids(module: ET.Element, root: Path, report_root: str | None = None) -> dict[str, str]:
     """Map actual production source IDs without crediting tests or generated files."""
     files = {}
     for item in module.findall("./Files/File"):
         original = item.attrib["fullPath"]
+        if report_root is not None and not original.startswith("/_/"):
+            prefix = report_root + "/"
+            if not original.startswith(prefix):
+                raise ValueError("Coverage path is outside the recorded checkout root")
+            original = "/_/" + original[len(prefix):]
         if original.startswith("/_/"):
             # The deterministic PDB prefix is a source identity, not a host
             # directory. Bind it to this checkout without changing report bytes.
@@ -69,8 +74,15 @@ def verify_report(report: Path, root: Path) -> dict:
     }
 
 
-def native_production_points(report: Path, root: Path, tracked: set[str]) -> dict[tuple, bool]:
+def native_production_points(
+    report: Path, root: Path, tracked: set[str], *, report_root: str | None = None
+) -> dict[tuple, bool]:
     """Read original sequence and branch identities without modifying report bytes."""
+    if report_root is not None and (
+        not report_root.startswith("/") or "\\" in report_root or ":" in report_root
+        or any(part in ("", ".", "..") for part in report_root[1:].split("/"))
+    ):
+        raise ValueError("Expected an absolute Linux checkout root without a trailing slash")
     document = parse_xml_file(report)
     if document.tag != "CoverageSession":
         raise ValueError("Expected OpenCover CoverageSession")
@@ -81,7 +93,7 @@ def native_production_points(report: Path, root: Path, tracked: set[str]) -> dic
         known_ids = set(identifiers)
         if len(identifiers) != len(known_ids):
             raise ValueError("Duplicate OpenCover file identity")
-        files = _production_file_ids(module, root)
+        files = _production_file_ids(module, root, report_root)
         if set(files.values()) - tracked:
             raise ValueError("Untracked production coverage source")
         for cls in module.findall("./Classes/Class"):
@@ -111,13 +123,15 @@ def native_production_points(report: Path, root: Path, tracked: set[str]) -> dic
     return points
 
 
-def compare_coverage_shards(control: Path, shards: list[Path], root: Path, tracked: set[str]) -> dict:
+def compare_coverage_shards(
+    control: Path, shards: list[Path], root: Path, tracked: set[str], *, report_root: str | None = None
+) -> dict:
     if len(shards) < 2 or len({path.resolve() for path in [control, *shards]}) != len(shards) + 1:
         raise ValueError("Supply distinct reports for the control and at least two shards")
-    expected = native_production_points(control, root, tracked)
+    expected = native_production_points(control, root, tracked, report_root=report_root)
     observed = {}
     for report in shards:
-        for key, hit in native_production_points(report, root, tracked).items():
+        for key, hit in native_production_points(report, root, tracked, report_root=report_root).items():
             observed[key] = observed.get(key, False) or hit
 
     if expected != observed:
@@ -185,7 +199,11 @@ def cli() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--compare-shards", type=Path, nargs="+", metavar="REPORT",
                         help="Offline comparison of one OpenCover control and at least two shard reports")
+    parser.add_argument("--report-root", metavar="LINUX_CHECKOUT",
+                        help="Original absolute Linux checkout root shared by the offline reports")
     args = parser.parse_args()
+    if args.report_root is not None and not args.compare_shards:
+        parser.error("--report-root requires --compare-shards")
     if not args.compare_shards:
         main()
         return
@@ -193,7 +211,8 @@ def cli() -> None:
     tracked = set(subprocess.check_output(
         ["git", "ls-files", "-z", "--", "src"], cwd=ROOT, encoding="utf-8").split("\0"))
     control, *shards = args.compare_shards
-    print(json.dumps(compare_coverage_shards(control, shards, ROOT, tracked), sort_keys=True))
+    result = compare_coverage_shards(control, shards, ROOT, tracked, report_root=args.report_root)
+    print(json.dumps(result, sort_keys=True))
 
 
 if __name__ == "__main__":

@@ -98,6 +98,23 @@ class CoverageTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Untracked production coverage source"):
             MODULE.compare_coverage_shards(control, [first, second], self.root, set())
 
+    def test_native_coverage_maps_only_the_recorded_linux_checkout(self):
+        report = self.write_points("native", sequence=(1,), branches=(0,))
+        original = report.read_bytes()
+        prefix = "/home/runner/work/Coglatas/Coglatas"
+        native = original.replace(b"/_/", prefix.encode() + b"/")
+        report.write_bytes(native)
+        tracked = {"src/App/Logic.cs"}
+
+        observed = MODULE.native_production_points(report, self.root, tracked, report_root=prefix)
+        self.assertEqual(len(observed), 2)
+        self.assertEqual(report.read_bytes(), native)
+
+        for path in (prefix + "-other/src/App/Logic.cs", prefix + "/../src/App/Logic.cs"):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                report.write_bytes(original.replace(b"/_/src/App/Logic.cs", path.encode()))
+                MODULE.native_production_points(report, self.root, tracked, report_root=prefix)
+
     def test_visited_and_unvisited_production_points_are_retained(self) -> None:
         self.write_report()
         result = MODULE.verify_report(self.report, self.root)
