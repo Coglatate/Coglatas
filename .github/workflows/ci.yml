@@ -368,22 +368,39 @@ jobs:
       - name: Install locked browser dependencies without scripts
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Download same-run canonical PR runtime
+        id: actor-runtime-download
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        timeout-minutes: 6
+        continue-on-error: true
         with:
           name: pr-functional-runtime
           path: ${{ runner.temp }}/actor-inputs
+      - name: Retry same-run canonical PR runtime download
+        id: actor-runtime-retry
+        if: steps.actor-runtime-download.outcome == 'failure'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        timeout-minutes: 6
+        with:
+          name: pr-functional-runtime
+          path: ${{ runner.temp }}/actor-retry-inputs
+      - name: Select successful actor runtime download
+        env:
+          ACTOR_INPUT_DIRECTORY: ${{ steps.actor-runtime-download.outcome == 'success' && 'actor-inputs' || steps.actor-runtime-retry.outcome == 'success' && 'actor-retry-inputs' || '' }}
+        run: |
+          set -euo pipefail
+          test -n "$ACTOR_INPUT_DIRECTORY"
+          printf 'ACTOR_ARTIFACT_ROOT=%s/%s\n' "$RUNNER_TEMP" "$ACTOR_INPUT_DIRECTORY" >> "$GITHUB_ENV"
       - name: Download same-run frontend provenance
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: frontend-build-artifacts
-          path: ${{ runner.temp }}/actor-inputs
+          path: ${{ env.ACTOR_ARTIFACT_ROOT }}
       - name: Restore exact producer runtime without rebuilding
-        run: bash scripts/ci/restore-main-build-artifacts.sh "$RUNNER_TEMP/actor-inputs" "$GITHUB_SHA" "$GITHUB_WORKSPACE"
+        run: bash scripts/ci/restore-main-build-artifacts.sh "$ACTOR_ARTIFACT_ROOT" "$GITHUB_SHA" "$GITHUB_WORKSPACE"
       - name: Prepare immutable browser image
         run: docker pull mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
       - name: Require the fixed real-browser actor journey
         env:
-          ACTOR_ARTIFACT_ROOT: ${{ runner.temp }}/actor-inputs
           MERGE_GROUP_HEAD_REF: ${{ github.event.merge_group.head_ref }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
         run: node tests/ui/run-real-backend-actor-replacement.mjs
