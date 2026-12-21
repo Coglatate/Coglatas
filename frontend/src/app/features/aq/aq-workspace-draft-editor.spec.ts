@@ -4,6 +4,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
+import * as fc from 'fast-check';
 import { Subject, of, throwError } from 'rxjs';
 import { normalizeApiError } from '../../core/api/api-error.adapter';
 import { I18nService } from '../../core/i18n/i18n.service';
@@ -57,6 +58,56 @@ describe('Workspace survey draft editor', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it('matches the question identity model across generated insert, move and remove sequences', () => {
+    const actions = fc.array(fc.record({
+      kind: fc.constantFrom('insert', 'move', 'remove'),
+      index: fc.nat(15),
+    }), { minLength: 1, maxLength: 8 });
+
+    fc.assert(fc.property(actions, sequence => {
+      const second = { ...field, fieldKey: 'other', label: 'Other question' };
+      const fixture = render(vi.fn().mockReturnValue(of(draft(4, field, second))), vi.fn());
+      try {
+        const root: HTMLElement = fixture.nativeElement;
+        const ids = () => fixture.debugElement.queryAll(By.directive(CdkDrag))
+          .map(element => element.injector.get(CdkDrag).data as string);
+        const click = (label: string): void => {
+          const button = root.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+          expect(button?.disabled).toBe(false);
+          button!.click();
+          fixture.detectChanges();
+        };
+        const model = [field.fieldKey, second.fieldKey];
+        const issuedIds = new Set(model);
+        expect(ids()).toEqual(model);
+
+        for (const { kind, index } of sequence) {
+          if (kind === 'insert') {
+            const after = index % model.length;
+            click(`Insert question after ${after + 1}`);
+            const inserted = ids()[after + 1];
+            expect(inserted).toEqual(expect.any(String));
+            expect(issuedIds.has(inserted)).toBe(false);
+            issuedIds.add(inserted);
+            model.splice(after + 1, 0, inserted);
+          } else if (model.length > 1 && kind === 'move') {
+            const from = 1 + index % (model.length - 1);
+            click(`Question ${from + 1} Move up`);
+            [model[from - 1], model[from]] = [model[from], model[from - 1]];
+          } else if (model.length > 1 && kind === 'remove') {
+            const position = index % model.length;
+            click(`Remove question ${position + 1}`);
+            model.splice(position, 1);
+          }
+          expect(ids()).toEqual(model);
+        }
+      } finally {
+        fixture.destroy();
+        TestBed.resetTestingModule();
+      }
+    }), { seed: 3240, numRuns: 24 });
   });
 
   it('withdraws publication confirmation when reconnect discovers a new draft revision', async () => {
