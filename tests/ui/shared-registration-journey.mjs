@@ -114,10 +114,12 @@ async function saveSharedLearnerDefault(page, policy, workspaceId, mode, templat
     checkpoint('workspace-default-template-version');
     await settings.getByLabel('Published template version').selectOption(template.versionId);
   }
-  checkpoint('workspace-default-template-save');
+  checkpoint('workspace-default-template-save-enabled');
   const save = settings.getByRole('button', { name: 'Save default template', exact: true });
   await expect(save).toBeEnabled({ timeout: 15_000 });
+  checkpoint('workspace-default-template-save-actionability');
   await save.click({ trial: true });
+  checkpoint('workspace-default-template-save-command');
   const [saved] = await Promise.all([observe(page, 'PUT', policy), save.click({ timeout: 10_000 })]);
   checkpoint('workspace-default-template-receipt');
   requireStatus(saved, 200, 'workspace default-template settings');
