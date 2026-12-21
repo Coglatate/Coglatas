@@ -8,6 +8,11 @@ on:
       - 'scripts/ci/run-forms-visual-linux-trial.sh'
       - 'tests/visual/forms-editor.*'
   workflow_dispatch:
+    inputs:
+      editor_matrix:
+        description: Run the optional editor interaction matrix after the visual checks
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -43,3 +48,13 @@ jobs:
             --build-arg "PLAYWRIGHT_UID=$(id -u)" --build-arg "PLAYWRIGHT_GID=$(id -g)" .
           docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
             --volume "$PWD:/work" coglatas-forms-visual-trial bash scripts/ci/run-forms-visual-linux-trial.sh
+      - name: Check the optional Forms editor interaction matrix
+        if: github.event_name == 'workflow_dispatch' && inputs.editor_matrix
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -s frontend/storybook-static/iframe.html
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --env COGLATAS_FORMS_MATRIX_STORYBOOK=/work/frontend/storybook-static \
+            --volume "$PWD:/work:ro" coglatas-forms-visual-trial \
+            node --test tests/ci/forms-editor-combinations.node-test.mjs
