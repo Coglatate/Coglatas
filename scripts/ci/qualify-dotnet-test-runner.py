@@ -3,12 +3,14 @@
 from pathlib import Path, PureWindowsPath
 from shutil import copyfile
 from tempfile import mkdtemp
-from time import perf_counter
+from time import perf_counter, sleep
 from xml.etree import ElementTree
 from xml.sax.saxutils import quoteattr
 import argparse
 import os
+import signal
 import subprocess
+import sys
 
 
 REPO = Path(__file__).resolve().parents[2]
@@ -72,10 +74,40 @@ def create_project(directory, version):
     (directory / "RunnerControls.cs").write_text(CONTROL, encoding="utf-8")
 
 
+def interrupt_runner(command, root, env, marker):
+    command_env = {**env, "COGLATAS_RUNNER_PILOT_FAIL": "0",
+                   "COGLATAS_RUNNER_PILOT_HANG_PATH": str(marker)}
+    with subprocess.Popen(command, cwd=root, env=command_env, start_new_session=True) as runner:
+        try:
+            deadline = perf_counter() + 15
+            while not marker.is_file() or marker.read_text(encoding="utf-8") != "started":
+                if runner.poll() is not None or perf_counter() >= deadline:
+                    raise RuntimeError("The cancellation control did not reach its start marker.")
+                sleep(0.05)
+            start = perf_counter()
+            os.killpg(runner.pid, signal.SIGINT)
+            try:
+                exit_code = runner.wait(timeout=8)
+            except subprocess.TimeoutExpired:
+                print(f"{marker.stem}: did not exit within the eight-second cancellation window", flush=True)
+            else:
+                print(f"{marker.stem}: exit {exit_code}, {perf_counter() - start:.3f}s after SIGINT", flush=True)
+        finally:
+            try:
+                os.killpg(runner.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            runner.wait(timeout=5)
+    print(f"{marker.stem}: fixture marker {marker.read_text(encoding='utf-8')}", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bash", default="bash", help="Bash executable for the existing CI TRX verifier")
+    parser.add_argument("--linux-sigint", action="store_true", help="Exercise isolated Linux process-group cancellation")
     args = parser.parse_args()
+    if args.linux_sigint and sys.platform != "linux":
+        parser.error("--linux-sigint requires a Linux host")
     root = Path(mkdtemp(prefix="coglatas-runner-pilot-3237-"))
     copyfile(REPO / "global.json", root / "global.json")
     results = root / "results"
@@ -153,6 +185,25 @@ def main():
     mtp("v3-timeout", "--filter-trait", "Pilot=KnownFailure", "--timeout", "3s",
         hang_marker=root / "v3-timeout.marker")
     verifier = REPO / "scripts/ci/verify-trx-results.sh"
+    if args.linux_sigint:
+        for runner, command in (
+            ("v2", ["dotnet", "test", "v2/Pilot.csproj", "--no-build", "--filter", "Pilot=KnownFailure",
+                    "--logger", "trx;LogFileName=v2-sigint.trx", "--results-directory", str(results)]),
+            ("v3", ["dotnet", "v3/bin/Debug/net11.0/Pilot.dll", "--filter-trait", "Pilot=KnownFailure",
+                    "--report-trx", "--report-trx-filename", "v3-sigint.trx", "--results-directory", str(results)]),
+        ):
+            name = f"{runner}-sigint"
+            interrupt_runner(command, root, env, root / f"{name}.marker")
+            report = results / f"{name}.trx"
+            if not report.is_file():
+                print(f"{name}: no TRX report", flush=True)
+                continue
+            verified = subprocess.run(
+                [args.bash, verifier.as_posix(), report.as_posix(), "--minimum-total", "1",
+                 "--required-tests", manifest.as_posix()], cwd=root, timeout=15, capture_output=True, text=True)
+            print(f"{name}: TRX {report.stat().st_size} bytes, verifier exit {verified.returncode}", flush=True)
+            if verified.returncode == 0:
+                raise RuntimeError(f"The CI result verifier accepted the cancelled {runner} fixture.")
     for runner in ("v2", "v3"):
         for case, expected_exit, diagnostic in (
             ("gate-pass", 0, None),
