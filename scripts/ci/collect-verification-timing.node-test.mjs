@@ -60,3 +60,18 @@ test('rejects wrong SHA, incomplete pages, wrong attempts and changes during cap
     return run;
   }), /changed during capture/);
 });
+
+test('rechecks earlier workflows after the final workflow has been collected', () => {
+  const responses = nativeResponses();
+  const second = 'repos/owner/repo/actions/runs/8';
+  const finalPage = `${second}/artifacts?per_page=100`;
+  responses.set(second, { ...run, id: 8, run_attempt: 1 });
+  responses.set(`${second}/attempts/1/jobs?per_page=100`, [{ total_count: 0, jobs: [] }]);
+  responses.set(finalPage, [{ total_count: 0, artifacts: [] }]);
+  let finishedLastRun = false;
+  assert.throws(() => collectVerificationTiming({ ...inputs, runIds: [7, 8] }, key => {
+    if (key === finalPage) finishedLastRun = true;
+    if (key === path && finishedLastRun) return { ...run, status: 'in_progress', run_attempt: 3 };
+    return responses.get(key);
+  }), /Run 7 changed during capture/);
+});

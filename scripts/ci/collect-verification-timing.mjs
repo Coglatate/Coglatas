@@ -22,6 +22,7 @@ export function collectVerificationTiming({ repository, tier, sha, triggeredAt, 
     throw new Error('Expected repository, exact SHA and unique native run IDs.');
   }
   const runs = [], jobs = [], artifacts = [];
+  const snapshots = new Map();
   for (const id of runIds) {
     const path = `repos/${repository}/actions/runs/${id}`;
     const run = read(path);
@@ -30,6 +31,7 @@ export function collectVerificationTiming({ repository, tier, sha, triggeredAt, 
         !Number.isSafeInteger(attemptCount) || attemptCount < 1) {
       throw new Error(`Run ${id} is unfinished or does not match the exact candidate.`);
     }
+    snapshots.set(path, run);
     const first = attemptCount === 1 ? run : read(`${path}/attempts/1`);
     if (first.id !== id || first.head_sha !== sha || first.status !== 'completed' || first.run_attempt !== 1) {
       throw new Error(`Run ${id} lacks its original attempt.`);
@@ -50,10 +52,12 @@ export function collectVerificationTiming({ repository, tier, sha, triggeredAt, 
     const receipts = listFromPages(read(`${path}/artifacts?per_page=100`, true), 'artifacts');
     artifacts.push(...receipts.filter(row => row.expired === false)
       .map(row => ({ id: row.id, runId: id, sizeBytes: row.size_in_bytes })));
+  }
+  for (const [path, run] of snapshots) {
     const check = read(path);
-    if (check.status !== 'completed' || check.run_attempt !== attemptCount ||
-        check.updated_at !== run.updated_at || check.head_sha !== sha) {
-      throw new Error(`Run ${id} changed during capture.`);
+    if (check.id !== run.id || check.status !== 'completed' || check.run_attempt !== run.run_attempt ||
+        check.updated_at !== run.updated_at || check.head_sha !== sha || check.conclusion !== run.conclusion) {
+      throw new Error(`Run ${run.id} changed during capture.`);
     }
   }
   const capture = { tier, triggeredAt, complete: true, runs, artifacts };
