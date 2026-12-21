@@ -76,6 +76,31 @@ test('rejects wrong SHA, incomplete pages, wrong attempts and changes during cap
   }), /changed during capture/);
 });
 
+test('requires every supplied native commit identity to match the candidate', () => {
+  const originalAttempt = `${path}/attempts/1`;
+  const responses = nativeResponses();
+  responses.set(path, { ...run, head_commit: { id: sha, sha } });
+  responses.set(originalAttempt, { ...responses.get(originalAttempt), head_commit: { sha } });
+  const capture = collectVerificationTiming(inputs, key => responses.get(key));
+  assert.equal(capture.sourceSha, sha);
+
+  const other = 'b'.repeat(40);
+  for (const head_commit of [{ id: sha, sha: other }, { id: other, sha }, {}, []]) {
+    const contradictory = new Map(responses).set(path, { ...run, head_commit });
+    assert.throws(() => collectVerificationTiming(inputs, key => contradictory.get(key)), /exact candidate/);
+  }
+  const first = responses.get(originalAttempt);
+  responses.set(originalAttempt, { ...first, head_commit: { id: other } });
+  assert.throws(() => collectVerificationTiming(inputs, key => responses.get(key)), /original attempt/);
+  responses.set(originalAttempt, first);
+
+  let runReads = 0;
+  assert.throws(() => collectVerificationTiming(inputs, key => {
+    if (key === path && ++runReads === 2) return { ...run, head_commit: { id: other } };
+    return responses.get(key);
+  }), /changed during capture/);
+});
+
 test('rechecks earlier workflows after the final workflow has been collected', () => {
   const responses = nativeResponses();
   const second = 'repos/owner/repo/actions/runs/8';
