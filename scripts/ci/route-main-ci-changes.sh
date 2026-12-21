@@ -474,6 +474,10 @@ while IFS= read -r -d '' path; do
     scripts/ci/configure-persistent-caches.sh|scripts/ci/verify-trx-results.sh)
       mark_backend_full
       ;;
+    tests/Coglatas.Architecture.Tests/*)
+      # The architecture test project runs only in the full backend lane.
+      mark_backend_full
+      ;;
     scripts/ci/task-pr07b-required-tests.txt)
       backend=true
       backend_pr07b=true
