@@ -1,0 +1,65 @@
+name: Respawn Linux Trial
+
+on:
+  pull_request:
+    types: [labeled]
+    paths:
+      - '.github/workflows/respawn-linux-trial.yml'
+      - 'tests/ci/respawn-postgres-pilot.cs'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    name: Compare isolated resets and server cancellation on Linux
+    if: github.event_name == 'workflow_dispatch' || (github.event.label.name == 'ci' && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:19.0@sha256:f8f9045d6c44914ba11f543c384de341695e210d2af440c6b82a409de20a80c6 # Same pin as PR CI
+        env:
+          POSTGRES_USER: coglatas_pilot
+          POSTGRES_PASSWORD: disposable_respawn_password
+          POSTGRES_DB: postgres
+          POSTGRES_INITDB_ARGS: >-
+            --set=log_error_verbosity=terse
+            --set=log_min_error_statement=panic
+            --set=log_parameter_max_length=0
+            --set=log_parameter_max_length_on_error=0
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U coglatas_pilot -d postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6
+        with:
+          global-json-file: global.json
+      - name: Compare Respawn and explicit resets on the job service
+        env:
+          COGLATAS_PILOT_POSTGRES_PASSWORD: disposable_respawn_password
+          DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+          POSTGRES_HOST_PORT: ${{ job.services.postgres.ports[5432] }}
+        run: |
+          set -euo pipefail
+          ulimit -c 0
+          work="$(mktemp -d "$RUNNER_TEMP/respawn-trial.XXXXXXXX")"
+          cp tests/ci/respawn-postgres-pilot.cs global.json "$work/"
+          expected_data="$(docker exec "$POSTGRES_CONTAINER" sh -c 'printf "%s\n" "$PGDATA"')"
+          test -n "$expected_data"
+          cd "$work"
+          dotnet --version
+          dotnet run --file respawn-postgres-pilot.cs -- "$POSTGRES_HOST_PORT" "$expected_data"
+          negative_status=0
+          dotnet run --file respawn-postgres-pilot.cs -- "$POSTGRES_HOST_PORT" "$expected_data" --skip-reset > "$work/negative.log" 2>&1 || negative_status=$?
+          test "$negative_status" -ne 0
+          grep -F 'Answer survived reset.' "$work/negative.log"
