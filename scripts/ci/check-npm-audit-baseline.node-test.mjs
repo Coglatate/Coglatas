@@ -157,6 +157,7 @@ void test('critical, dependency and duplicate-via identities use exact reviewed 
   critical.metadata.vulnerabilities.high = 0;
   critical.metadata.vulnerabilities.critical = 1;
   const criticalIdentity = { report: 'frontend', package: 'example', severity: 'critical', via: ['advisory:12345'] };
+  assert.equal(run({ frontend: critical }, [{ ...criticalIdentity, severity: 'high' }]).status, 1);
   assert.equal(run({ frontend: critical }, [criticalIdentity]).status, 0);
 
   const dependency = highReport();
@@ -170,6 +171,29 @@ void test('critical, dependency and duplicate-via identities use exact reviewed 
   withLow.metadata.vulnerabilities.total = 2;
   const highIdentity = { report: 'frontend', package: 'example', severity: 'high', via: ['advisory:12345'] };
   assert.equal(run({ frontend: withLow }, [highIdentity]).status, 0);
+});
+
+void test('mixed advisory and dependency identities require both reviewed entries', () => {
+  const report = highReport();
+  report.vulnerabilities.example.via = [{ source: 12345 }, 'indirect-package', { source: 12345 }];
+  const finding = { report: 'frontend', package: 'example', severity: 'high',
+    via: ['dependency:indirect-package', 'advisory:12345'] };
+  assert.equal(run({ frontend: report }, [finding]).status, 0);
+  for (const identity of finding.via) {
+    assert.equal(run({ frontend: report }, [{ ...finding, via: [identity] }]).status, 1);
+  }
+});
+
+void test('descriptive advisory metadata stays out of evidence output', () => {
+  const report = highReport();
+  const canary = 'synthetic-advisory-metadata-canary';
+  report.vulnerabilities.example.via = [{ source: 12345, url: `https://${canary}.example.test`, title: canary }];
+  const finding = { report: 'frontend', package: 'example', severity: 'high', via: ['advisory:12345'] };
+  for (const [findings, status] of [[[finding], 0], [[], 1]]) {
+    const result = run({ frontend: report }, findings);
+    assert.equal(result.status, status);
+    assert.doesNotMatch(result.stdout + result.stderr, new RegExp(canary, 'u'));
+  }
 });
 
 void test('invalid baseline finding fields and tampered audit evidence reject every mutation', () => {
