@@ -60,6 +60,36 @@ function observedRunnerCriticalChain(jobs) {
   };
 }
 
+function observedRunnerPeak(intervals) {
+  const changes = new Map();
+  for (const { started, completed } of intervals) {
+    changes.set(started, (changes.get(started) ?? 0) + 1);
+    changes.set(completed, (changes.get(completed) ?? 0) - 1);
+  }
+  let active = 0;
+  let peak = 0;
+  for (const [, change] of [...changes].sort(([left], [right]) => left - right)) {
+    active += change;
+    peak = Math.max(peak, active);
+  }
+  return peak;
+}
+
+function reportArtifacts(artifacts, runEnds) {
+  if (!Array.isArray(artifacts)) throw new Error('Expected a complete array of retained native artifacts.');
+  const identities = new Set();
+  let bytes = 0;
+  for (const { id, runId, sizeBytes } of artifacts) {
+    if (!Number.isSafeInteger(id) || id < 1 || identities.has(id) || !runEnds.has(runId) ||
+        !Number.isSafeInteger(sizeBytes) || sizeBytes < 0 || !Number.isSafeInteger(bytes + sizeBytes)) {
+      throw new Error('Expected unique artifacts with known sizes attributed to cohort runs.');
+    }
+    identities.add(id);
+    bytes += sizeBytes;
+  }
+  return { count: identities.size, bytes };
+}
+
 function reportRunnerUsage(jobs, start, end, runEnds, runStarts) {
   if (!Array.isArray(jobs) || jobs.length === 0) {
     throw new Error('Expected a nonempty, complete runner job capture.');
@@ -132,6 +162,7 @@ function reportRunnerUsage(jobs, start, end, runEnds, runStarts) {
     lastRunnerJobCompletionToResultSeconds: (end - activeUntil) / 1000,
     wallClockWithRunnerExecutionSeconds: activeMilliseconds / 1000,
     wallClockWithoutRunnerExecutionSeconds: (end - start - activeMilliseconds) / 1000,
+    peakConcurrentRunnerJobs: observedRunnerPeak(executionIntervals),
   };
   if (jobs.some(job => job.dependencyJobIds !== undefined)) {
     usage.observedRunnerCriticalChain = observedRunnerCriticalChain(executionIntervals);
@@ -145,7 +176,7 @@ function reportRunnerUsage(jobs, start, end, runEnds, runStarts) {
     waits.sort((left, right) => duration(right) - duration(left) || left.runId - right.runId);
     usage.workflowAdmission = {
       workflowsWithoutCapturedJobs: runStarts.size - waits.length,
-      seconds: summarizeSeconds(waits.map(duration)),
+      seconds: summarizeValues(waits.map(duration)),
       longest: waits[0],
     };
   }
@@ -169,7 +200,7 @@ function reportRunnerUsage(jobs, start, end, runEnds, runStarts) {
 
 // Inputs describe one admitted trigger cohort. Callers reconcile applicable runs
 // before setting complete, including separating later ready-for-review events.
-export function reportVerificationTiming({ tier, triggeredAt, complete, runs, jobs }) {
+export function reportVerificationTiming({ tier, triggeredAt, complete, runs, jobs, artifacts }) {
   if (!Object.hasOwn(elapsedTargetsSeconds, tier)) throw new Error('Unknown verification tier.');
   if (typeof complete !== 'boolean' || !Array.isArray(runs)) throw new Error('Invalid cohort.');
   const start = timestamp(triggeredAt);
@@ -203,10 +234,11 @@ export function reportVerificationTiming({ tier, triggeredAt, complete, runs, jo
   const timing = targetSeconds === null ? 'observed' : elapsedSeconds <= targetSeconds ? 'within-target' : 'over-target';
   const report = { tier, targetSeconds, elapsedSeconds, timing };
   if (jobs !== undefined) report.runnerUsage = reportRunnerUsage(jobs, start, end, runEnds, runStarts);
+  if (artifacts !== undefined) report.retainedArtifacts = reportArtifacts(artifacts, runEnds);
   return report;
 }
 
-function summarizeSeconds(values) {
+function summarizeValues(values) {
   values.sort((left, right) => left - right);
   const percentile = fraction => values[Math.ceil(values.length * fraction) - 1] ?? null;
   return { count: values.length, p50: percentile(0.5), p95: percentile(0.95) };
@@ -235,9 +267,11 @@ export function summarizeVerificationTiming(cohorts) {
     cohortCount: cohorts.length,
     inconclusiveCount: reports.length - measured.length,
     overTargetCount: measured.filter(report => report.timing === 'over-target').length,
-    elapsedSeconds: summarizeSeconds(measured.map(report => report.elapsedSeconds)),
-    runnerSeconds: summarizeSeconds(usage.map(item => item.runnerSeconds)),
-    jobCreationToStartSeconds: summarizeSeconds(usage.map(item => item.jobCreationToStartSeconds)),
+    elapsedSeconds: summarizeValues(measured.map(report => report.elapsedSeconds)),
+    runnerSeconds: summarizeValues(usage.map(item => item.runnerSeconds)),
+    jobCreationToStartSeconds: summarizeValues(usage.map(item => item.jobCreationToStartSeconds)),
+    peakConcurrentRunnerJobs: summarizeValues(usage.map(item => item.peakConcurrentRunnerJobs)),
+    retainedArtifactBytes: summarizeValues(measured.flatMap(item => item.retainedArtifacts ? [item.retainedArtifacts.bytes] : [])),
     firstAttempt: {
       cohortCount: firstAttempts.length,
       completed,

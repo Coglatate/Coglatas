@@ -154,6 +154,7 @@ test('parallel runner cost and later attempts are independent of wall-clock comp
     count: 2, runnerSeconds: 2370, laterAttemptRunnerSeconds: 1180, jobCreationToStartSeconds: 29,
     triggerToFirstRunnerJobCreationSeconds: 1, lastRunnerJobCompletionToResultSeconds: 0,
     wallClockWithRunnerExecutionSeconds: 1790, wallClockWithoutRunnerExecutionSeconds: 10,
+    peakConcurrentRunnerJobs: 2,
   });
   assert.throws(() => reportVerificationTiming({ ...cohort, jobs: [job, job] }), /unique runner jobs/);
   assert.throws(() => reportVerificationTiming({
@@ -185,6 +186,21 @@ test('runner wall-clock coverage handles disjoint jobs and completion after the 
   assert.equal(runnerUsage.jobCreationToStartSeconds, 120);
   assert.equal(runnerUsage.triggerToFirstRunnerJobCreationSeconds, 60);
   assert.equal(runnerUsage.lastRunnerJobCompletionToResultSeconds, 360);
+  assert.equal(runnerUsage.peakConcurrentRunnerJobs, 1);
+  const boundary = { ...jobs[0], createdAt: jobs[1].completedAt, startedAt: jobs[1].completedAt };
+  assert.equal(reportVerificationTiming({ ...cohort, jobs: [jobs[1], boundary] }).runnerUsage.peakConcurrentRunnerJobs, 1);
+});
+
+test('retained artifact accounting preserves empty captures and rejects unknown or duplicate artifacts', () => {
+  const artifacts = [{ id: 101, runId: 1, sizeBytes: 1200 }, { id: 102, runId: 2, sizeBytes: 500 }];
+  const report = reportVerificationTiming({ ...cohort, artifacts });
+  assert.deepEqual(report.retainedArtifacts, { count: 2, bytes: 1700 });
+  assert.deepEqual(reportVerificationTiming({ ...cohort, artifacts: [] }).retainedArtifacts, { count: 0, bytes: 0 });
+  assert.equal(reportVerificationTiming(cohort).retainedArtifacts, undefined);
+  assert.deepEqual(summarizeVerificationTiming([{ ...cohort, artifacts }]).retainedArtifactBytes, { count: 1, p50: 1700, p95: 1700 });
+  for (const invalid of [[artifacts[0], artifacts[0]], [{ ...artifacts[0], runId: 3 }], [{ ...artifacts[0], sizeBytes: -1 }]]) {
+    assert.throws(() => reportVerificationTiming({ ...cohort, artifacts: invalid }), /unique artifacts/);
+  }
 });
 
 test('the backend Push and ready-for-review replays use independent trigger intervals', () => {
