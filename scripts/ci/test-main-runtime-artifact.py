@@ -413,6 +413,47 @@ class RuntimeArtifactTests(unittest.TestCase):
         for producer in (workflow, (ROOT / "scripts/ci/package-pr-functional-runtime.sh").read_text()):
             self.assertIn("runtime-image-id", producer)
 
+    def test_runtime_consumers_distinguish_combined_and_split_layouts(self):
+        workflows = (
+            "functional-validation", "licensed-real-backend-acceptance",
+            "performance-environment", "performance-db", "performance-db-baseline-capture",
+        )
+        layouts = (
+            ("combined", {"dotnet-release-build.tar": "archive"}, {"split=false"}),
+            ("combined with stamp", {"dotnet-release-build.tar": "archive", "dotnet-build-sha": SHA},
+             {"split=false"}),
+            ("earlier split", {"dotnet-build-sha": SHA}, {"split=true", "migration=false"}),
+            ("source-project split", {"dotnet-build-sha": SHA, "dotnet-build-scope": "source-projects-v1"},
+             {"split=true", "migration=true"}),
+            ("invalid scope", {"dotnet-release-build.tar": "archive", "dotnet-build-sha": SHA,
+                               "dotnet-build-scope": "unknown"}, None),
+            ("missing split stamp", {"dotnet-build-scope": "source-projects-v1"}, None),
+            ("missing payload", {}, None),
+        )
+        for name in workflows:
+            workflow = (ROOT / f".github/workflows/{name}.yml").read_text(encoding="utf-8")
+            step = workflow.split("      - name: Detect split runtime artifact layout\n", 1)[1]
+            run = step.split("        run: |\n", 1)[1].split("\n      - name:", 1)[0]
+            command = "\n".join(line.removeprefix("          ") for line in run.splitlines())
+            for layout, files, expected in layouts:
+                with self.subTest(workflow=name, layout=layout), tempfile.TemporaryDirectory() as directory:
+                    root = Path(directory)
+                    artifact = root / "main-build-artifacts"
+                    artifact.mkdir()
+                    for filename, value in files.items():
+                        (artifact / filename).write_text(value, encoding="utf-8")
+                    result = subprocess.run(
+                        ["bash", "-s"], input=command, cwd=root, text=True, capture_output=True,
+                        env=os.environ | {"RUNNER_TEMP": ".", "GITHUB_OUTPUT": "outputs"},
+                    )
+                    output = root / "outputs"
+                    if expected is None:
+                        self.assertNotEqual(0, result.returncode)
+                        self.assertFalse(output.exists())
+                    else:
+                        self.assertEqual(0, result.returncode, result.stderr)
+                        self.assertEqual(expected, set(output.read_text(encoding="utf-8").splitlines()))
+
     def test_reusable_aq_browser_restores_same_run_migration_outputs(self):
         workflow = (ROOT / ".github/workflows/aq-browser-validation.yml").read_text(encoding="utf-8")
         self.assertIn("name: pr-dotnet-migration", workflow)
