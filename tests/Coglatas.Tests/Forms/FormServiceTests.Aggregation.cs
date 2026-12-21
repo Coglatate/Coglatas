@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Coglatas.Domain.Enums;
 
 namespace Coglatas.Tests.Forms;
@@ -21,6 +22,62 @@ public sealed partial class FormServiceTests
 
         Assert.Equal(expected, original);
         Assert.Equal(original, reversed);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("AB")]
+    [InlineData("AB|B||ABC")]
+    [InlineData("B|AC|AC|ABC|A")]
+    public async Task MultipleChoiceSummaryCountsRespondentMembershipRegardlessOfOrder(string submissions)
+    {
+        string[] options = ["A", "B", "C", "D"];
+        var selections = submissions.Length == 0 ? [] : submissions.Split('|');
+        var expected = options.Select(option =>
+            new KeyValuePair<string, int>(option, selections.Count(selection => selection.Contains(option, StringComparison.Ordinal))))
+            .ToArray();
+
+        await AssertMultipleChoiceSummary(selections, options, expected);
+        await AssertMultipleChoiceSummary(
+            selections.Reverse().Select(selection => new string(selection.Reverse().ToArray())).ToArray(),
+            options.Reverse().ToArray(),
+            expected);
+    }
+
+    private static async Task AssertMultipleChoiceSummary(
+        string[] selections,
+        string[] options,
+        KeyValuePair<string, int>[] expected)
+    {
+        var fixture = FormFixture.Create();
+        var manager = fixture.AddUser();
+        fixture.AddWorkspaceMember(manager.Id, WorkspaceRole.Admin);
+        fixture.Current.UserIdValue = manager.Id;
+        var form = fixture.AddForm(FormStatus.Open);
+        var question = fixture.AddQuestion(form, FormQuestionType.MultipleChoice, isRequired: false, options);
+        foreach (var selection in selections)
+        {
+            var respondent = fixture.AddUser();
+            fixture.AddWorkspaceMember(respondent.Id, WorkspaceRole.Member);
+            if (selection.Length == 0)
+            {
+                fixture.AddResponse(form, respondent.Id, []);
+                continue;
+            }
+
+            var answer = JsonSerializer.Serialize(selection.Select(option => option.ToString()));
+            fixture.AddResponse(form, respondent.Id, [(question, null, answer)]);
+        }
+
+        var result = await fixture.Service.GetSummaryAsync(form.Id);
+        Assert.True(result.IsSuccess);
+        var summary = Assert.IsType<Coglatas.Application.Forms.FormSummaryResponse>(result.Value);
+        Assert.Equal(selections.Length, summary.TotalResponses);
+        var tally = Assert.Single(summary.QuestionSummaries);
+        Assert.Equal(question.Id, tally.FormQuestionId);
+        Assert.Equal(selections.Count(selection => selection.Length > 0), tally.AnsweredCount);
+        Assert.NotNull(tally.Counts);
+        Assert.Equal(expected, tally.Counts.OrderBy(entry => entry.Key, StringComparer.Ordinal));
     }
 
     private static async Task<KeyValuePair<string, int>[]> ReadChoiceSummary(IEnumerable<char> responseOrder)
