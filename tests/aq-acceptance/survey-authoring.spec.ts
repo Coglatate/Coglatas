@@ -235,6 +235,48 @@ test('authors and publishes a generic survey and Event common survey through the
   await expect(workspaceRow.nth(0).getByRole('textbox', { name: 'Question 1', exact: true })).toHaveValue('First after reorder');
   await expect(workspaceRow.nth(1).getByRole('textbox', { name: 'Question 2', exact: true })).toHaveValue('Workspace common review');
   await expect(page.getByRole('button', { name: 'Question 1 Move up', exact: true })).toBeDisabled();
+  checkpoint('workspace-shared-draft-order');
+  const draftOrder = JSON.parse(await readFile(new URL(
+    '../../frontend/src/app/features/aq/aq-draft-order.vectors.json', import.meta.url), 'utf8')) as {
+    initial: string[];
+    states: { action: string; keys: string[] }[];
+  };
+  const draftOrderRoute = `${formPath}/${workspaceForm.id}/question-draft`;
+  const aliases = new Map(beforeMove.questions.map((question, index) => [
+    question.field.fieldKey, draftOrder.initial[index],
+  ]));
+  const normalizedOrder = (saved: Awaited<ReturnType<typeof readSavedWorkspaceDraft>>) =>
+    saved.questions.map(question => aliases.get(question.field.fieldKey));
+  const [moved, inserted, removed] = draftOrder.states;
+  expect(normalizedOrder(await readSavedWorkspaceDraft(page, workspaceForm.id, false))).toEqual(moved.keys);
+
+  let lastRevision = workspaceDraft.revision;
+  const saveOrder = async (change: () => Promise<void>) => {
+    const response = observe(page, 'PUT', draftOrderRoute);
+    await change();
+    expect((await response).status()).toBe(200);
+    const saved = await readSavedWorkspaceDraft(page, workspaceForm.id, false);
+    expect(saved.revision).toBeGreaterThan(lastRevision);
+    lastRevision = saved.revision;
+    return saved;
+  };
+  const withInsertion = await saveOrder(async () => {
+    await workspaceEditor.getByRole('button', { name: inserted.action, exact: true }).click();
+    await workspaceRow.nth(1).getByRole('textbox', { name: 'Question 2', exact: true }).fill('Temporary inserted question');
+  });
+  const newKeys = withInsertion.questions.map(question => question.field.fieldKey).filter(key => !aliases.has(key));
+  expect(newKeys).toHaveLength(1);
+  aliases.set(newKeys[0], 'inserted');
+  expect(normalizedOrder(withInsertion)).toEqual(inserted.keys);
+
+  const afterRemoval = await saveOrder(() => workspaceEditor.getByRole('button', { name: removed.action, exact: true }).click());
+  expect(normalizedOrder(afterRemoval)).toEqual(removed.keys);
+
+  const restoredOrder = await csrfAwareRequest(page.request, 'PUT', draftOrderRoute, {
+    data: { expectedVersionNo: lastRevision, fields: reorderedFields },
+  });
+  expect(restoredOrder.status()).toBe(200);
+  expect(normalizedOrder(await readSavedWorkspaceDraft(page, workspaceForm.id, false))).toEqual(moved.keys);
   await page.evaluate(() => localStorage.setItem('coglatas.locale', 'ja'));
   await page.reload();
   await expect(page).toHaveURL(editorUrl);
