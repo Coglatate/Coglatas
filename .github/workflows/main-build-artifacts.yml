@@ -6,6 +6,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   main-browser-route:
@@ -29,6 +30,35 @@ jobs:
           BASE_SHA: ${{ github.event.before }}
           HEAD_SHA: ${{ github.sha }}
         run: bash scripts/ci/route-main-ci-changes.sh
+
+  queue-qualification:
+    name: Main queue qualification
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Checkout exact Main candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify queue qualification before reusing source-only checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          # The merge queue may finish publishing workflow metadata just after
+          # the Main push. Wait only for bounded authoritative evidence.
+          for attempt in {1..18}; do
+            if python3 deploy/azure/check-queue-evidence.py; then
+              exit 0
+            fi
+            if [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" != "$CANDIDATE_SHA" ]]; then
+              exit 1
+            fi
+            if [[ "$attempt" != 18 ]]; then sleep 15; fi
+          done
+          exit 1
 
   main-dotnet-build:
     name: Main .NET producer
@@ -244,8 +274,8 @@ jobs:
           name: main-frontend-build
           path: ${{ runner.temp }}/main-frontend-build
           if-no-files-found: error
-          retention-days: 7
-          compression-level: 6
+          retention-days: 1
+          compression-level: 3
 
   browser-engine-compatibility:
     name: Browser engines from Main frontend artifact
@@ -369,21 +399,57 @@ jobs:
           path: ${{ runner.temp }}/main-build-artifacts
           if-no-files-found: error
           retention-days: 7
+          compression-level: 3
+
+      - name: Upload minimal deployment artifact
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: main-runtime-delivery
+          path: |
+            ${{ runner.temp }}/main-build-artifacts/source-sha
+            ${{ runner.temp }}/main-build-artifacts/dotnet-build-sha
+            ${{ runner.temp }}/main-build-artifacts/runtime-image-name
+            ${{ runner.temp }}/main-build-artifacts/runtime-image-id
+            ${{ runner.temp }}/main-build-artifacts/runtime-image.tar.gz
+          if-no-files-found: error
+          retention-days: 7
           compression-level: 0
 
       - name: Remove per-run runtime image
         if: always()
         run: docker image rm --force "$IMAGE_NAME" || true
 
-  main-validation:
-    name: Main Test / Frontend / Security
-    needs: main-build-artifacts
+  main-backend-validation:
+    name: Main Backend validation
+    needs: main-dotnet-build
     uses: ./.github/workflows/main-validation.yml
+    with:
+      lane: backend
+
+  main-frontend-validation:
+    name: Main Frontend validation
+    needs: main-frontend-build
+    uses: ./.github/workflows/main-validation.yml
+    with:
+      lane: frontend
+
+  main-validation:
+    # Retain the SEC-14 evidence producer's established job identity.
+    name: Main Test / Frontend / Security
+    needs: main-dotnet-build
+    uses: ./.github/workflows/main-validation.yml
+    with:
+      lane: security
+
+  main-source-security:
+    name: Main Source and Dependency Security
+    needs: main-dotnet-build
+    uses: ./.github/workflows/main-source-security.yml
 
   specification-contract:
     name: specification-contract
     # Keep this non-required Advisory result outside reusable Main validation and all required aggregators.
-    needs: main-validation
+    needs: main-backend-validation
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -405,7 +471,7 @@ jobs:
 
   build-test:
     name: build-test
-    needs: [main-dotnet-build, main-build-artifacts, main-validation, performance-db]
+    needs: [main-dotnet-build, main-backend-validation, performance-db, queue-qualification]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -422,7 +488,7 @@ jobs:
 
   frontend-test:
     name: frontend-test
-    needs: [main-frontend-build, main-build-artifacts, main-validation]
+    needs: [main-frontend-build, main-frontend-validation, queue-qualification]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -439,7 +505,7 @@ jobs:
 
   security-scan:
     name: security-scan
-    needs: [main-dotnet-build, main-build-artifacts, main-validation]
+    needs: [main-dotnet-build, main-validation, main-source-security]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -506,7 +572,7 @@ jobs:
 
   qodana-community:
     name: Qodana Community from main artifacts
-    needs: main-build-artifacts
+    needs: main-dotnet-build
     uses: ./.github/workflows/qodana_trusted_gate.yml
     with:
       reuse_main_artifacts: true
@@ -516,7 +582,7 @@ jobs:
     concurrency:
       group: main-qodana-cloud-${{ github.ref }}
       cancel-in-progress: true
-    needs: main-build-artifacts
+    needs: main-dotnet-build
     runs-on: ubuntu-24.04
     environment: syncfusion-licensed-build
     timeout-minutes: 120
@@ -676,37 +742,21 @@ jobs:
       suite: all
       reuse_main_artifacts: true
 
-  functional-fast-domains:
-    name: Main Fast Functional domains
-    needs: main-build-artifacts
-    permissions:
-      contents: read
-      actions: read
-    uses: ./.github/workflows/functional-validation.yml
-    with:
-      gate: functional-fast
-      domains: '["core","files","collaboration","authz-negative"]'
-      reuse_main_artifacts: true
-      candidate_sha: ${{ github.sha }}
-      artifact_name: main-build-artifacts
-      artifact_run_id: ${{ github.run_id }}
-
   functional-fast:
     name: functional-fast
-    needs: [main-build-artifacts, functional-fast-domains]
+    needs: [functional-full, queue-qualification]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - name: Require actual exact-run Main Fast evidence
+      - name: Require full licensed-runtime validation and same-run queue qualification
         env:
-          CHECK_CONTEXT: functional-fast
-          NEEDS_JSON: ${{ toJSON(needs) }}
-        run: python3 scripts/ci/validate-main-check-results.py
+          FULL_RESULT: ${{ needs.functional-full.result }}
+          QUEUE_RESULT: ${{ needs.queue-qualification.result }}
+        run: |
+          set -euo pipefail
+          test "$FULL_RESULT" = success
+          test "$QUEUE_RESULT" = success
 
   functional-domains:
     name: Main Full Functional domains
@@ -749,7 +799,8 @@ jobs:
 
   functional-extended:
     name: Main Extended Functional domains
-    needs: [main-build-artifacts, functional-full, licensed-real-backend]
+    # Independent isolated domains consume the same immutable runtime.
+    needs: main-build-artifacts
     permissions:
       contents: read
       actions: read
@@ -759,3 +810,29 @@ jobs:
       reuse_main_artifacts: true
       candidate_sha: ${{ github.sha }}
       artifact_run_id: ${{ github.run_id }}
+
+  release-admission:
+    name: Main release admission
+    if: always()
+    needs: [main-browser-route, queue-qualification, main-dotnet-build, main-frontend-build, main-build-artifacts, main-backend-validation, main-frontend-validation, main-validation, main-source-security, build-test, frontend-test, security-scan, actor-replacement, performance-environment, performance-db, licensed-real-backend, functional-fast, functional-domains, functional-full, sbom-image-security, functional-extended, browser-engine-compatibility, mobile-browser-compatibility]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require all release-critical jobs independently of advisory Qodana
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          BROWSER_REQUIRED: ${{ needs.main-browser-route.outputs.frontend_playwright }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          needs = json.loads(os.environ["NEEDS_JSON"])
+          mandatory = ["main-browser-route","queue-qualification","main-dotnet-build","main-frontend-build","main-build-artifacts","main-backend-validation","main-frontend-validation","main-validation","main-source-security","build-test","frontend-test","security-scan","actor-replacement","performance-environment","performance-db","licensed-real-backend","functional-fast","functional-domains","functional-full","sbom-image-security","functional-extended"]
+          routed = ["browser-engine-compatibility", "mobile-browser-compatibility"]
+          assert set(needs) == set(mandatory + routed)
+          assert os.environ["BROWSER_REQUIRED"] in ("true", "false")
+          for name in mandatory:
+              assert needs[name]["result"] == "success", name
+          for name in routed:
+              expected = "success" if os.environ["BROWSER_REQUIRED"] == "true" else "skipped"
+              assert needs[name]["result"] == expected, name
+          PY

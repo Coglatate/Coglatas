@@ -5,6 +5,7 @@ for script in check-candidate.sh receive.sh deploy.sh check-tenant.sh test-contr
   bash -n "$script"
 done
 python3 -B test-candidate.py
+python3 -B test-queue-evidence.py
 python3 -B test-run-command.py
 python3 -B test-deploy-config.py
 unset AQ_TENANT_SLUG AQ_ENABLE_PUBLIC_SURVEYS AQ_ENABLE_WORKSPACE_SURVEY_EXPORTS

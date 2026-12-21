@@ -4,14 +4,30 @@ set -Eeuo pipefail
 artifact_root="${1:?artifact directory is required}"
 expected_sha="${2:?expected source SHA is required}"
 repo_root="${3:-$PWD}"
+mode="${4:-full}"
+case "$mode" in
+  full) ;;
+  --image-only)
+    [[ "${GITHUB_EVENT_NAME:-}" == push && "${GITHUB_REF:-}" == refs/heads/main ]] || {
+      echo "Image-only restore is restricted to Main push consumers." >&2
+      exit 1
+    }
+    ;;
+  --runtime-only) ;;
+  -*) echo "Unknown artifact restore mode: $mode" >&2; exit 1 ;;
+  *) [[ -d "$mode" ]] || { echo "Missing split .NET artifact directory." >&2; exit 1; } ;;
+esac
 
 source_sha_file="$artifact_root/source-sha"
 image_name_file="$artifact_root/runtime-image-name"
 image_id_file="$artifact_root/runtime-image-id"
 image_archive="$artifact_root/runtime-image.tar.gz"
-dotnet_root="${4:-$artifact_root}"
+dotnet_root="$artifact_root"
+if [[ "$mode" != full && "$mode" != --image-only && "$mode" != --runtime-only ]]; then
+  dotnet_root="$mode"
+fi
 runtime_only=false
-if [[ "$dotnet_root" == --runtime-only ]]; then
+if [[ "$mode" == --runtime-only ]]; then
   runtime_only=true
   dotnet_root="$artifact_root"
 fi
@@ -41,62 +57,66 @@ if [[ "$source_sha" != "$expected_sha" ]]; then
   exit 1
 fi
 
-dotnet_sha_file="$repo_root/artifacts/ci/dotnet-build-sha"
-if [[ -f "$split_stamp" ]]; then
-  [[ "$(tr -d '\r\n' < "$split_stamp")" == "$expected_sha" ]] || {
-    echo "Runtime producer .NET stamp does not match expected revision." >&2
-    exit 1
-  }
-  if [[ "$runtime_only" == true ]]; then
-    mkdir -p "$repo_root/artifacts/ci"
-    cp "$split_stamp" "$dotnet_sha_file"
-    restored_dotnet=false
-  else
-    [[ -f "$dotnet_root/source-sha" && "$(tr -d '\r\n' < "$dotnet_root/source-sha")" == "$expected_sha" ]] || {
-      echo "Split .NET artifact source revision does not match expected revision." >&2
+if [[ "$mode" == --image-only ]]; then
+  dotnet_sha_file="$split_stamp"
+else
+  dotnet_sha_file="$repo_root/artifacts/ci/dotnet-build-sha"
+  if [[ -f "$split_stamp" ]]; then
+    [[ "$(tr -d '\r\n' < "$split_stamp")" == "$expected_sha" ]] || {
+      echo "Runtime producer .NET stamp does not match expected revision." >&2
       exit 1
     }
-    if [[ "$migration_scope" == true ]]; then
-      [[ -f "$dotnet_root/dotnet-build-scope" && "$(cat "$dotnet_root/dotnet-build-scope")" == source-projects-v1 ]] || {
-        echo "Split migration artifact scope differs from runtime producer." >&2
+    if [[ "$runtime_only" == true ]]; then
+      mkdir -p "$repo_root/artifacts/ci"
+      cp "$split_stamp" "$dotnet_sha_file"
+      restored_dotnet=false
+    else
+      [[ -f "$dotnet_root/source-sha" && "$(tr -d '\r\n' < "$dotnet_root/source-sha")" == "$expected_sha" ]] || {
+        echo "Split .NET artifact source revision does not match expected revision." >&2
         exit 1
       }
-      dotnet_archive="$dotnet_root/dotnet-migration-build.tar"
-    else
-      dotnet_archive="$dotnet_root/dotnet-release-build.tar"
+      if [[ "$migration_scope" == true ]]; then
+        [[ -f "$dotnet_root/dotnet-build-scope" && "$(cat "$dotnet_root/dotnet-build-scope")" == source-projects-v1 ]] || {
+          echo "Split migration artifact scope differs from runtime producer." >&2
+          exit 1
+        }
+        dotnet_archive="$dotnet_root/dotnet-migration-build.tar"
+      else
+        dotnet_archive="$dotnet_root/dotnet-release-build.tar"
+      fi
     fi
   fi
-fi
-if [[ "$restored_dotnet" == true ]]; then
-  [[ -s "$dotnet_archive" ]] || {
-    echo "Main build artifact is missing: $dotnet_archive" >&2
-    exit 1
-  }
-  migration_required=(
-    src/Coglatas.Web/bin/Release/net11.0/Coglatas.Web.dll
-    src/Coglatas.Web/bin/Release/net11.0/Coglatas.Web.deps.json
-    src/Coglatas.Web/bin/Release/net11.0/Coglatas.Web.runtimeconfig.json
-    src/Coglatas.Infrastructure/bin/Release/net11.0/Coglatas.Infrastructure.dll
-    src/Coglatas.Web/obj/project.assets.json
-    src/Coglatas.Infrastructure/obj/project.assets.json
-  )
-  # Require the bundle itself to supply the migration files even in a warm checkout.
-  if [[ "$migration_scope" == true ]]; then
-    migration_members="$(tar -tf "$dotnet_archive")"
-    for required in "${migration_required[@]}"; do
-      if ! grep -Fxq -- "$required" <<< "$migration_members"; then
-        echo "Migration artifact is missing required archive members." >&2
-        exit 1
-      fi
-    done
-  fi
-  # Remove a stale stamp so an incomplete archive cannot inherit a previous restore.
-  rm -f "$dotnet_sha_file"
-  tar -xf "$dotnet_archive" -C "$repo_root"
-  if [[ "$migration_scope" == true ]]; then
-    for required in "${migration_required[@]}"; do
-      [[ -s "$repo_root/$required" ]] || { echo "Migration output is missing: $required" >&2; exit 1; }
-    done
+  if [[ "$restored_dotnet" == true ]]; then
+    [[ -s "$dotnet_archive" ]] || {
+      echo "Main build artifact is missing: $dotnet_archive" >&2
+      exit 1
+    }
+    migration_required=(
+      src/Coglatas.Web/bin/Release/net11.0/Coglatas.Web.dll
+      src/Coglatas.Web/bin/Release/net11.0/Coglatas.Web.deps.json
+      src/Coglatas.Web/bin/Release/net11.0/Coglatas.Web.runtimeconfig.json
+      src/Coglatas.Infrastructure/bin/Release/net11.0/Coglatas.Infrastructure.dll
+      src/Coglatas.Web/obj/project.assets.json
+      src/Coglatas.Infrastructure/obj/project.assets.json
+    )
+    # Require the bundle itself to supply the migration files even in a warm checkout.
+    if [[ "$migration_scope" == true ]]; then
+      migration_members="$(tar -tf "$dotnet_archive")"
+      for required in "${migration_required[@]}"; do
+        if ! grep -Fxq -- "$required" <<< "$migration_members"; then
+          echo "Migration artifact is missing required archive members." >&2
+          exit 1
+        fi
+      done
+    fi
+    # Remove a stale stamp so an incomplete archive cannot inherit a previous restore.
+    rm -f "$dotnet_sha_file"
+    tar -xf "$dotnet_archive" -C "$repo_root"
+    if [[ "$migration_scope" == true ]]; then
+      for required in "${migration_required[@]}"; do
+        [[ -s "$repo_root/$required" ]] || { echo "Migration output is missing: $required" >&2; exit 1; }
+      done
+    fi
   fi
 fi
 [[ -f "$dotnet_sha_file" ]] || {
@@ -147,8 +167,10 @@ if [[ -n "${GITHUB_ENV:-}" ]]; then
     printf 'COGLATAS_REUSE_PREBUILT_APP_IMAGE_BINDING=%s\n' "$binding_file"
     printf 'COGLATAS_REUSE_PREBUILT_APP_IMAGE_ARCHIVE=%s\n' "$image_archive"
     printf 'COGLATAS_REUSE_PREBUILT_APP_SOURCE_SHA=%s\n' "$expected_sha"
-    printf 'COGLATAS_REUSE_PREBUILT_DOTNET_STAMP=%s\n' "$(realpath "$dotnet_sha_file")"
-    printf 'COGLATAS_REUSE_PREBUILT_DOTNET_BUILD=%s\n' "$restored_dotnet"
+    if [[ "$mode" != --image-only ]]; then
+      printf 'COGLATAS_REUSE_PREBUILT_DOTNET_STAMP=%s\n' "$(realpath "$dotnet_sha_file")"
+      printf 'COGLATAS_REUSE_PREBUILT_DOTNET_BUILD=%s\n' "$restored_dotnet"
+    fi
   } >> "$GITHUB_ENV"
 else
   printf 'Loaded main runtime image: %s\n' "$image_name"

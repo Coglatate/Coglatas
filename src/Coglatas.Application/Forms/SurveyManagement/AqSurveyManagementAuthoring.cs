@@ -91,10 +91,12 @@ public sealed partial class AqSurveyManagementService
         var tenantId = currentTenant.TenantId;
         var page = await PageAsync<FormDefinition, AqFormSummary>(
             (after, take, ct) => store.PageWorkspaceFormsAsync(filter, after, take, sort, reception, now, ct),
-            workspaceId, cursor, pageSize, form => ToWorkspaceFormSummary(form, actor, canManage) with
-            {
-                CanChangeWorkspaceSharing = canAuthorOwn && IsCurrentOwnedWorkspaceSurvey(form, actor, tenantId)
-            }, token, cursorContext);
+            workspaceId, cursor, pageSize, form => !canManage && canAuthorOwn && IsCurrentOwnedWorkspaceSurvey(form, actor, tenantId)
+                ? ToOwnWorkspaceFormSummary(form, actor)
+                : ToWorkspaceFormSummary(form, actor, canManage) with
+                {
+                    CanChangeWorkspaceSharing = canAuthorOwn && IsCurrentOwnedWorkspaceSurvey(form, actor, tenantId)
+                }, token, cursorContext);
 
         if (reception is not null && (!await CanOpenWorkspaceCatalogueAsync(actor, workspaceId, token) ||
             !await HasAsync(actor, workspaceId, Manage, token)))
@@ -196,6 +198,11 @@ public sealed partial class AqSurveyManagementService
 
         var canManage = await HasAsync(actor, workspaceId, Manage, token);
         var canChangeWorkspaceSharing = await HasOwnFormAuthoringAsync(actor, form, token);
+        // Catalogue access does not imply management access. Preserve the
+        // independently authorized owner-only publication capabilities.
+        if (!canManage && canChangeWorkspaceSharing)
+            return Success(ToOwnWorkspaceFormSummary(form, actor));
+
         return Success(ToWorkspaceFormSummary(form, actor, canManage) with
         {
             CanChangeWorkspaceSharing = canChangeWorkspaceSharing
@@ -510,6 +517,8 @@ public sealed partial class AqSurveyManagementService
             var managed = await HasAsync(actor, workspaceId.Value, Manage, token) &&
                 await forms.CanCreateForm(actor, form.WorkspaceId, form.GroupId, form.ProjectId, token) &&
                 await HasAsync(actor, workspaceId.Value, EditQuestions, token);
+            if (form is { WorkspaceId: not null, GroupId: null, ProjectId: null } && form.CreatedByUserId != actor)
+                return NotFound<AqVersionSummary>();
             if (!managed && !await HasOwnFormAuthoringAsync(actor, form, token))
                 return NotFound<AqVersionSummary>();
 
@@ -991,7 +1000,7 @@ public sealed partial class AqSurveyManagementService
     public async Task<Result<FileImageCandidate>> ReadWorkspaceSurveyDesignImageCandidateAsync(
         Guid formId, Guid fileObjectId, Guid versionId, CancellationToken cancellationToken)
     {
-        var authorized = await RequireFormAsync(formId, cancellationToken);
+        var authorized = await RequireFormAsync(formId, cancellationToken, allowOwnAuthor: true);
         if (!authorized.IsSuccess)
             return Failure<FileImageCandidate>(authorized.ErrorDetail!);
         if (authorized.Value is not { WorkspaceId: { } workspaceId, Status: not FormStatus.Archived })
@@ -1002,7 +1011,7 @@ public sealed partial class AqSurveyManagementService
         if (!candidate.IsSuccess)
             return NotFound<FileImageCandidate>();
 
-        var current = await RequireFormAsync(formId, cancellationToken);
+        var current = await RequireFormAsync(formId, cancellationToken, allowOwnAuthor: true);
         return current is { IsSuccess: true, Value: { Status: not FormStatus.Archived } form } &&
             form.WorkspaceId == workspaceId
             ? candidate : NotFound<FileImageCandidate>();
@@ -1091,7 +1100,8 @@ public sealed partial class AqSurveyManagementService
                 LifecycleRevision: canManage ? FormLifecycleRevision(form) : null)
             : ToFormSummary(form) with
             {
-                CanPublishFirstVersion = canManage && form.VersionNo == 1,
+                CanPublishFirstVersion = canManage && form.CreatedByUserId == actor && form.VersionNo == 1,
+                CanManageOwnPublication = canManage && form.CreatedByUserId == actor && form.VersionNo > 1,
                 ConfirmationMessage = form.WorkspaceConfirmationMessage,
                 ContentSettings = form.ReadWorkspaceContentSettings(),
                 CanReadHistory = canManage,

@@ -235,6 +235,48 @@ test('authors and publishes a generic survey and Event common survey through the
   await expect(workspaceRow.nth(0).getByRole('textbox', { name: 'Question 1', exact: true })).toHaveValue('First after reorder');
   await expect(workspaceRow.nth(1).getByRole('textbox', { name: 'Question 2', exact: true })).toHaveValue('Workspace common review');
   await expect(page.getByRole('button', { name: 'Question 1 Move up', exact: true })).toBeDisabled();
+  checkpoint('workspace-shared-draft-order');
+  const draftOrder = JSON.parse(await readFile(new URL(
+    '../../frontend/src/app/features/aq/aq-draft-order.vectors.json', import.meta.url), 'utf8')) as {
+    initial: string[];
+    states: { action: string; keys: string[] }[];
+  };
+  const draftOrderRoute = `${formPath}/${workspaceForm.id}/question-draft`;
+  const aliases = new Map(beforeMove.questions.map((question, index) => [
+    question.field.fieldKey, draftOrder.initial[index],
+  ]));
+  const normalizedOrder = (saved: Awaited<ReturnType<typeof readSavedWorkspaceDraft>>) =>
+    saved.questions.map(question => aliases.get(question.field.fieldKey));
+  const [moved, inserted, removed] = draftOrder.states;
+  expect(normalizedOrder(await readSavedWorkspaceDraft(page, workspaceForm.id, false))).toEqual(moved.keys);
+
+  let lastRevision = workspaceDraft.revision;
+  const saveOrder = async (change: () => Promise<void>) => {
+    const response = observe(page, 'PUT', draftOrderRoute);
+    await change();
+    expect((await response).status()).toBe(200);
+    const saved = await readSavedWorkspaceDraft(page, workspaceForm.id, false);
+    expect(saved.revision).toBeGreaterThan(lastRevision);
+    lastRevision = saved.revision;
+    return saved;
+  };
+  const withInsertion = await saveOrder(async () => {
+    await workspaceEditor.getByRole('button', { name: inserted.action, exact: true }).click();
+    await workspaceRow.nth(1).getByRole('textbox', { name: 'Question 2', exact: true }).fill('Temporary inserted question');
+  });
+  const newKeys = withInsertion.questions.map(question => question.field.fieldKey).filter(key => !aliases.has(key));
+  expect(newKeys).toHaveLength(1);
+  aliases.set(newKeys[0], 'inserted');
+  expect(normalizedOrder(withInsertion)).toEqual(inserted.keys);
+
+  const afterRemoval = await saveOrder(() => workspaceEditor.getByRole('button', { name: removed.action, exact: true }).click());
+  expect(normalizedOrder(afterRemoval)).toEqual(removed.keys);
+
+  const restoredOrder = await csrfAwareRequest(page.request, 'PUT', draftOrderRoute, {
+    data: { expectedVersionNo: lastRevision, fields: reorderedFields },
+  });
+  expect(restoredOrder.status()).toBe(200);
+  expect(normalizedOrder(await readSavedWorkspaceDraft(page, workspaceForm.id, false))).toEqual(moved.keys);
   await page.evaluate(() => localStorage.setItem('coglatas.locale', 'ja'));
   await page.reload();
   await expect(page).toHaveURL(editorUrl);
@@ -301,14 +343,20 @@ test('authors and publishes a generic survey and Event common survey through the
   checkpoint('event-draft-create-ready');
   await eventFormTitle.fill(eventTitle);
   const createEventForm = page.getByRole('button', { name: '共通フォームを追加', exact: true });
+  checkpoint('event-draft-create-enabled');
   await expect(createEventForm).toBeEnabled();
+  checkpoint('event-draft-create-focus');
   await createEventForm.focus();
   await expect(createEventForm).toBeFocused();
   checkpoint('event-draft-create-command');
   const eventCreate = observe(page, 'POST', formPath);
   await createEventForm.press('Enter');
+  checkpoint('event-draft-create-await-response');
   const eventCreated = await eventCreate;
   checkpoint('event-draft-create-receipt');
+  if (eventCreated.status() !== 201) {
+    testInfo.annotations.push({ type: 'aq-event-draft-http-status', description: String(eventCreated.status()) });
+  }
   const eventForm = await readData<{ id: string }>(eventCreated, 201);
   expect(eventCreated.request().postDataJSON()).toEqual({
     owner: { scopeType: 'project', scopeId: projectId }, purpose: 'survey', title: eventTitle,

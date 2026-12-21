@@ -99,13 +99,13 @@ route_boolean_keys=(
   backend backend_ef backend_tests backend_pr07b backend_pr07c backend_pr07d
   frontend frontend_build frontend_unit frontend_architecture frontend_license_guard
   frontend_storybook frontend_playwright avmig_contract avmig_selftests security
-  security_dotnet security_compose security_migration security_image functional aq_browser shared_registration_browser
+  security_dotnet security_compose security_migration security_image functional aq_browser aq_browser_required shared_registration_browser
 )
 
 assert_output_contract() {
   local output="$1"
   if ! awk -F= \
-    -v expected="${route_boolean_keys[*]} backend_test_scope backend_test_filter frontend_unit_scope frontend_unit_features functional_reason" '
+    -v expected="${route_boolean_keys[*]} backend_test_scope backend_test_filter frontend_unit_scope frontend_unit_features functional_reason functional_domains aq_pr_profiles" '
     BEGIN {
       count = split(expected, keys, " ")
       for (i = 1; i <= count; i++) allowed[keys[i]] = 1
@@ -683,6 +683,20 @@ assert_routes "$output" "newline source path" backend_tests=true backend_test_sc
   backend_pr07b=true security_compose=true functional=true
 assert_contains "$(cat "$output.summary")" "$(printf '%q' "$unusual_path")" "escaped summary path"
 
+repo="$tmp_root/architecture-test-source"
+init_repo "$repo"
+mkdir -p "$repo/tests/Coglatas.Architecture.Tests"
+path=tests/Coglatas.Architecture.Tests/LayerDependencyTests.cs
+printf 'public class OriginalRule {}\n' > "$repo/$path"
+base="$(commit_all "$repo" base)"
+printf 'public class UpdatedRule {}\n' > "$repo/$path"
+head="$(commit_all "$repo" head)"
+for event in pull_request merge_group push; do
+  output="$(route_repo "$repo" "$base" "$head" "$event" main topic/architecture)"
+  assert_routes "$output" "architecture test source on $event" backend=true backend_tests=true \
+    backend_test_scope=full backend_test_filter=
+done
+
 # A successful name diff is not enough: content-based selectors must also fail
 # safe if an object needed for their patch is unavailable. The real Git diff
 # fails after both endpoint commits and trees have resolved successfully.
@@ -872,3 +886,49 @@ output="$(route_repo "$repo" "$owner_head" "$docs_head" pull_request integration
 assert_documentation_only "$output" "shared integration documentation only"
 
 echo "route-main-ci-changes regression tests passed ($(wc -l < "$tmp_root/router-invocations.txt") route invocations)"
+
+# Domain selection: precise PR feature changes only; mixed/unknown/queue stay full.
+repo="$tmp_root/functional-domains"
+init_repo "$repo" Files Messaging Projects
+mkdir -p "$repo/frontend/src/app/features/"{files,messaging,projects}
+base="$(commit_all "$repo" base)"
+echo change > "$repo/frontend/src/app/features/files/feature.ts"
+files_head="$(commit_all "$repo" files)"
+output="$(route_repo "$repo" "$base" "$files_head")"
+assert_eq '["core","files","authz-negative"]' "$(value_of "$output" functional_domains)" "files functional matrix"
+echo change > "$repo/frontend/src/app/features/messaging/feature.ts"
+mixed_head="$(commit_all "$repo" messaging)"
+output="$(route_repo "$repo" "$files_head" "$mixed_head")"
+assert_eq '["core","collaboration","authz-negative"]' "$(value_of "$output" functional_domains)" "messaging functional matrix"
+output="$(route_repo "$repo" "$base" "$mixed_head")"
+assert_eq '["core","files","collaboration","authz-negative"]' "$(value_of "$output" functional_domains)" "mixed functional matrix"
+output="$(route_repo "$repo" "$base" "$files_head" merge_group)"
+assert_eq '["core","files","collaboration","authz-negative"]' "$(value_of "$output" functional_domains)" "queue all functional domains"
+echo change > "$repo/unknown.txt"
+unknown_head="$(commit_all "$repo" unknown)"
+output="$(route_repo "$repo" "$base" "$unknown_head")"
+assert_eq '["core","files","collaboration","authz-negative"]' "$(value_of "$output" functional_domains)" "unknown path fallback"
+output="$(route_repo "$repo" 0000000000000000000000000000000000000000 "$files_head")"
+assert_eq '["core","files","collaboration","authz-negative"]' "$(value_of "$output" functional_domains)" "missing base fallback"
+
+# Direct AQ UI-only changes use the smallest safe profile set.
+repo="$tmp_root/aq-profile-selection"
+init_repo "$repo" Aq
+mkdir -p "$repo/frontend/src/app/features/aq"
+base="$(commit_all "$repo" base)"
+echo change > "$repo/frontend/src/app/features/aq/aq-event-overview.css"
+event_head="$(commit_all "$repo" event)"
+output="$(route_repo "$repo" "$base" "$event_head")"
+assert_eq '["basic"]' "$(value_of "$output" aq_pr_profiles)" "event CSS profile"
+echo change > "$repo/frontend/src/app/features/aq/aq-workspace-draft-editor.html"
+workspace_head="$(commit_all "$repo" workspace)"
+output="$(route_repo "$repo" "$event_head" "$workspace_head")"
+assert_eq '["basic","workspace-survey"]' "$(value_of "$output" aq_pr_profiles)" "workspace layout profiles"
+output="$(route_repo "$repo" "$base" "$workspace_head")"
+assert_eq '["basic","cross-tenant","workspace-survey"]' "$(value_of "$output" aq_pr_profiles)" "mixed AQ full profiles"
+output="$(route_repo "$repo" "$base" "$workspace_head" merge_group)"
+assert_eq '["basic","cross-tenant","workspace-survey"]' "$(value_of "$output" aq_pr_profiles)" "queue full profiles"
+echo change > "$repo/frontend/src/app/features/aq/aq-api.ts"
+api_head="$(commit_all "$repo" api)"
+output="$(route_repo "$repo" "$workspace_head" "$api_head")"
+assert_eq '["basic","cross-tenant","workspace-survey"]' "$(value_of "$output" aq_pr_profiles)" "AQ API all profiles"

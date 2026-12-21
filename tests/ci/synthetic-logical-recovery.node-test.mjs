@@ -460,7 +460,7 @@ function closedReceipt(fixture, status = 'ERROR') {
     runtimeMode: 'Test/SaaS', publicPorts: false, restoredTargetMigrations: false,
     postgresVersionNum: null, appImage: null, postgresImage: null, restoreCalls: { target: 0, fault: 0 },
     helperImage: 'node@sha256:e7add2a490bb17d97b485b8641bd88455fff7839ade0f5eba493c3508124d413',
-    migrationSdkImage: 'mcr.microsoft.com/dotnet/sdk:11.0.101@sha256:6a14ece77c00a311b43289dd63ba7ae5aec70242374648fb9c32e629a1434f7d',
+    migrationSdkImage: 'mcr.microsoft.com/dotnet/sdk:11.0.101@sha256:2a660309f71c98a08ed4f643fa97af262918c1ceb692121c05b08ad9b5e36e01',
     strictCheckpoint: 'NOT_EVALUATED', startupDelta: 'NOT_EVALUATED', api: 'NOT_EVALUATED',
     faultSourcePreserved: false, originalSourceRollback: false, cleanup: false,
     rolesAndRlsQualification: 'NOT_EVALUATED', productionHttps: 'NOT_EVALUATED',
@@ -583,6 +583,28 @@ await test('a PASS label cannot replace original restore, startup, rollback, cle
     assert.throws(() => validateRecoveryReceiptData({ ...closedReceipt(fixture, 'PASS'), ...change }));
   const failed = closedReceipt(fixture, 'PASS'); failed.strictCheckpointComparison.catalog.triggers = false;
   assert.throws(() => validateRecoveryReceiptData(failed));
+});
+
+await test('every restore and startup comparison verdict is required for a PASS receipt', () => {
+  const fixture = {
+    identity: { runId: '123', attempt: 1, sourceSha: 'a'.repeat(40) },
+    env: { COGLATAS_RECOVERY_SOURCE_TREE: 'b'.repeat(40), GITHUB_JOB: 'synthetic-recovery' },
+  };
+  const passed = closedReceipt(fixture, 'PASS');
+  assert.deepEqual(validateRecoveryReceiptData(passed), passed);
+  for (const stage of ['strictCheckpointComparison', 'startupCheckpointComparison']) {
+    for (const group of ['components', 'catalog']) {
+      for (const key of Object.keys(passed[stage][group])) {
+        const mismatch = structuredClone(passed);
+        mismatch[stage][group][key] = false;
+        assert.throws(() => validateRecoveryReceiptData(mismatch), /evidence rejected/, `${stage}.${group}.${key} mismatch`);
+
+        const missing = structuredClone(passed);
+        delete missing[stage][group][key];
+        assert.throws(() => validateRecoveryReceiptData(missing), /evidence rejected/, `${stage}.${group}.${key} missing`);
+      }
+    }
+  }
 });
 
 await test('every original fixed failure stage remains representable without leaking arbitrary errors', t => {

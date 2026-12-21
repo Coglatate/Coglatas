@@ -7,6 +7,8 @@ using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
 using Coglatas.Tests.PostgreSql;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using AdmissionHost = Coglatas.Tests.PostgreSql.ConversationAdmissionHostedHttpTests.AdmissionHost;
 
 namespace Coglatas.Tests.Aq;
@@ -101,6 +103,26 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 using (var denied = await SendAsync(host.Client, HttpMethod.Post, formsRoute,
                     request with { Owner = new("project", Guid.NewGuid()) }))
                     Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+                var theme = new AqCustomDraftTheme("#FFFFFF", "#29374C", "#143C75", "#F0F4FA",
+                    "light", "systemSerif", "large", "spacious");
+                var appearance = draftRequest with
+                {
+                    ExpectedVersionNo = draft.GetProperty("revision").GetInt64(),
+                    Appearance = new AqDraftAppearanceChange("custom", theme)
+                };
+                using (var denied = await SendAsync(host.Client, HttpMethod.Put, foreign + "/question-draft", appearance))
+                    Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+                draft = await WriteAsync(host.Client, HttpMethod.Put, own + "/question-draft", appearance);
+                Assert.Equal(theme.ActionBackground, draft.GetProperty("customTheme").GetProperty("actionBackground").GetString());
+                var reloadedDesign = await GetAsync(host.Client, own + "/question-draft");
+                Assert.Equal(theme.Font, reloadedDesign.GetProperty("customTheme").GetProperty("font").GetString());
+                Assert.Equal(draft.GetProperty("revision").GetInt64(), reloadedDesign.GetProperty("revision").GetInt64());
+                using (var staleDesign = await SendAsync(host.Client, HttpMethod.Put, own + "/question-draft", appearance))
+                    Assert.Equal(HttpStatusCode.Conflict, staleDesign.StatusCode);
+                var currentAppearance = appearance with { ExpectedVersionNo = draft.GetProperty("revision").GetInt64() };
+                using (var denied = await SendAsync(host.Client, HttpMethod.Put, own + "/question-draft",
+                    currentAppearance with { Appearance = null, Branch = new AqDraftBranchChange(null) }))
+                    Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
                 var publicationPath = own + "/workspace-publication";
                 var foreignPublicationPath = foreign + "/workspace-publication";
                 var publish = new AqPublishQuestionVersionRequest(created.GetProperty("versionNo").GetInt64(),
@@ -131,6 +153,13 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 using (var denied = await SendAsync(host.Client, HttpMethod.Post,
                     foreignPublicationPath + "/public-code/rotate", codeRequest))
                     Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+                var configuration = host.Services.GetRequiredService<IConfiguration>();
+                const string publicSwitch = "AQ:EnablePublicSurveys";
+                configuration[publicSwitch] = "false";
+                using (var disabled = await SendAsync(host.Client, HttpMethod.Post, codePath, codeRequest))
+                    Assert.Equal(HttpStatusCode.NotFound, disabled.StatusCode);
+                Assert.False((await GetAsync(host.Client, publicationPath)).GetProperty("hasActivePublicCode").GetBoolean());
+                configuration[publicSwitch] = "true";
                 var issued = await WriteAsync(host.Client, HttpMethod.Post, codePath, codeRequest);
                 var share = await GetAsync(host.Client, publicationPath + "/qr-share");
                 Assert.Equal($"/app/aq/surveys/{issued.GetProperty("entryRef").GetString()}",
@@ -143,6 +172,17 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 using var guest = AqPostgreSqlScenario.CreateGuestClient(host);
                 guest.DefaultRequestHeaders.Add("X-Tenant-Slug", host.Tenant.Slug);
                 var publicPath = "/api/v1/public/surveys/" + issued.GetProperty("entryRef").GetString();
+                configuration[publicSwitch] = "false";
+                using (var disabled = await guest.GetAsync(publicPath))
+                    Assert.Equal(HttpStatusCode.NotFound, disabled.StatusCode);
+                using (var disabled = await host.Client.GetAsync(publicationPath + "/qr-share"))
+                    Assert.Equal(HttpStatusCode.NotFound, disabled.StatusCode);
+                using (var disabled = await SendAsync(host.Client, HttpMethod.Post, codePath,
+                    new AqChangeCodeRequest(issued.GetProperty("versionNo").GetInt64(), null)))
+                    Assert.Equal(HttpStatusCode.NotFound, disabled.StatusCode);
+                configuration[publicSwitch] = "true";
+                var restoredShare = await GetAsync(host.Client, publicationPath + "/qr-share");
+                Assert.Equal(share.GetProperty("surveyUrl").GetString(), restoredShare.GetProperty("surveyUrl").GetString());
                 var publicSurvey = await GetAsync(guest, publicPath);
                 using (var submitted = await SendAsync(guest, HttpMethod.Post, publicPath + "/submissions", new
                 {
@@ -180,6 +220,8 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
 
                 grant.RevokedAt = DateTimeOffset.UtcNow;
                 await db.SaveChangesAsync();
+                using (var denied = await SendAsync(host.Client, HttpMethod.Put, own + "/question-draft", currentAppearance))
+                    Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
                 using (var denied = await host.Client.GetAsync(catalogue))
                     Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
                 using (var denied = await host.Client.GetAsync(own + "/question-draft"))
@@ -196,6 +238,8 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 grant.RevokedAt = null;
                 membership.Status = MembershipStatus.Suspended;
                 await db.SaveChangesAsync();
+                using (var denied = await SendAsync(host.Client, HttpMethod.Put, own + "/question-draft", currentAppearance))
+                    Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
                 using (var denied = await host.Client.GetAsync(catalogue))
                     Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
                 using (var denied = await host.Client.GetAsync(publicationPath + "/qr-share"))

@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -12,7 +13,7 @@ ROOT = Path(__file__).resolve().parent
 
 
 class DeploymentConfigTests(unittest.TestCase):
-    def validate(self, **overrides):
+    def validate(self, include_public_surveys=False, **overrides):
         env = {
             "AllowedHosts": "localhost;aq.example.test",
             "Tenancy__DefaultTenantSlug": "default",
@@ -22,9 +23,10 @@ class DeploymentConfigTests(unittest.TestCase):
             **overrides,
         }
         result = subprocess.run(
-            ["python3", str(ROOT / "validate-config.py")],
+            [sys.executable, str(ROOT / "validate-config.py")] +
+            (["--include-public-surveys"] if include_public_surveys else []),
             input=json.dumps({"services": {"app": {"environment": env}}}),
-            text=True, capture_output=True, check=False,
+            encoding="utf-8", capture_output=True, check=False,
         )
         self.assertNotIn("PRIVATE_SYNTHETIC_SECRET", result.stdout + result.stderr)
         return result
@@ -37,6 +39,13 @@ class DeploymentConfigTests(unittest.TestCase):
                                AQ__EnablePublicSurveys="true", AQ__EnableWorkspaceSurveyExports="true")
         self.assertEqual(result.returncode, 0)
         self.assertEqual(result.stdout.strip(), "aq.example.test restored-aq")
+
+    def test_public_survey_state_is_explicit_in_deploy_preflight(self):
+        for enabled in ("false", "true"):
+            with self.subTest(enabled=enabled):
+                result = self.validate(include_public_surveys=True, AQ__EnablePublicSurveys=enabled)
+                self.assertEqual(result.returncode, 0)
+                self.assertEqual(result.stdout.strip(), "aq.example.test default " + enabled)
 
     def test_invalid_config_is_rejected_without_dumping_values(self):
         for changes in [
@@ -67,13 +76,13 @@ else
   printf '%s\\n' "$ACTIVE"
   exit "$QUERY_STATUS"
 fi
-""", encoding="utf-8")
+""", encoding="utf-8", newline="\n")
             mock.chmod(0o700)
             return subprocess.run(
                 ["bash", str(ROOT / "check-tenant.sh"), slug, str(mock)],
                 env={**os.environ, "TABLE": table, "ACTIVE": active,
                      "QUERY_STATUS": query_status, "SLUG": slug},
-                text=True, capture_output=True, check=False,
+                encoding="utf-8", capture_output=True, check=False,
             )
 
     def test_fresh_database_requires_migration_slug(self):

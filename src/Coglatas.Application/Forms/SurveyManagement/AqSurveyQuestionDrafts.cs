@@ -74,10 +74,10 @@ public sealed partial class AqSurveyManagementService
         Guid ownerId, bool forTarget, AqReplaceQuestionDraftRequest request, CancellationToken cancellationToken) =>
         store.WriteAsync(async token =>
         {
-            // Keep advanced header, branch, and appearance commands on the
-            // existing authority path until their separate own-author review.
-            var basicOwnDraft = request.Header is null && request.Branch is null && request.Appearance is null;
-            var owner = await RequireDraftOwnerAsync(ownerId, forTarget, token, allowOwnAuthor: basicOwnDraft);
+            // Own Workspace authors can customize their own survey appearance.
+            // Branching retains its existing elevated authority requirement.
+            var allowOwnDraft = request.Branch is null;
+            var owner = await RequireDraftOwnerAsync(ownerId, forTarget, token, allowOwnAuthor: allowOwnDraft);
             if (!owner.IsSuccess)
                 return Failure<AqQuestionDraft>(owner.ErrorDetail!);
             if (request.ExpectedVersionNo is not >= 0 || request.Fields is not { } inputs)
