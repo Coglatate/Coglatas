@@ -41,6 +41,8 @@ jobs:
           python3 scripts/ci/test-required-pr-checks.py
           python3 -B scripts/ci/test-setup-main-merge-queue.py
           python3 -B scripts/ci/test-merge-queue-metrics.py
+          node --test scripts/ci/collect-verification-timing.node-test.mjs \
+            scripts/ci/report-verification-timing.node-test.mjs
           python3 scripts/ci/test-publication-readiness.py
           python3 scripts/ci/test-ubuntu-hosted-runner-pins.py
           python3 scripts/ci/test_github_action_pins.py
