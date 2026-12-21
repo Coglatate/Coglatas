@@ -1,0 +1,56 @@
+name: Independent Angular Coverage Evidence
+
+on:
+  pull_request:
+    types: [labeled]
+    paths:
+      - '.github/workflows/angular-native-coverage.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  angular:
+    name: Collect native Angular coverage without an analysis service
+    if: github.event_name == 'workflow_dispatch' || (github.event.label.name == 'ci' && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: '26'
+      - name: Install locked frontend dependencies
+        run: |
+          npm install --global npm@11.17.0 --ignore-scripts --no-audit --no-fund
+          bash scripts/ci/npm-ci-retry.sh frontend
+      - name: Collect the original Angular LCOV
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          CI=true NO_COLOR=1 npm --prefix frontend run test:coverage | tee "$RUNNER_TEMP/angular-coverage.log"
+          report=frontend/coverage/frontend/lcov.info
+          test -s "$report"
+          grep -Eq '^DA:[1-9][0-9]*,[1-9][0-9]*(,.*)?$' "$report"
+          {
+            printf 'sourceSha=%s\ntreeSha=%s\nworkflowSha=%s\nrunId=%s\nattempt=%s\n' \
+              "$SOURCE_SHA" "$(git rev-parse HEAD^{tree})" "$GITHUB_WORKFLOW_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+            printf 'node=%s\nnpm=%s\n' "$(node --version)" "$(npm --version)"
+            sha256sum -- "$report" frontend/package-lock.json
+            grep -E '^[[:space:]]*Test Files[[:space:]]+[1-9][0-9]* passed' "$RUNNER_TEMP/angular-coverage.log"
+            grep -E '^[[:space:]]*Tests[[:space:]]+[1-9][0-9]* passed' "$RUNNER_TEMP/angular-coverage.log"
+          } | tee "$RUNNER_TEMP/angular-coverage-receipt.txt"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: angular-native-coverage-${{ env.SOURCE_SHA }}-${{ github.run_attempt }}
+          path: |
+            frontend/coverage/frontend/lcov.info
+            ${{ runner.temp }}/angular-coverage-receipt.txt
+          if-no-files-found: error
+          retention-days: 7
