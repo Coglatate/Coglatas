@@ -471,7 +471,7 @@ while IFS= read -r -d '' path; do
       mark_backend_full
       backend_ef=true
       ;;
-    scripts/ci/configure-persistent-caches.sh|scripts/ci/verify-trx-results.sh)
+    scripts/ci/configure-persistent-caches.sh|scripts/ci/verify-trx-results.sh|scripts/ci/run-main-dotnet-tests.sh)
       mark_backend_full
       ;;
     scripts/ci/task-pr07b-required-tests.txt)

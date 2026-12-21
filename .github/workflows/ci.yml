@@ -710,10 +710,9 @@ jobs:
             --verbosity normal
           )
 
-          rm -rf artifacts/test-results
-          mkdir -p artifacts/test-results/backend artifacts/test-results/architecture
-
           if [[ "$BACKEND_TEST_SCOPE" == "scoped" && -n "$BACKEND_TEST_FILTER" ]]; then
+            rm -rf artifacts/test-results
+            mkdir -p artifacts/test-results/backend artifacts/test-results/architecture
             # A scoped PR07 change must also execute the PR07 suites whose
             # required-test manifests are verified in the next step.
             effective_filter="$BACKEND_TEST_FILTER"
@@ -732,18 +731,7 @@ jobs:
               --logger "trx;LogFileName=backend-tests.trx" \
               --results-directory artifacts/test-results/backend
           else
-            # Run the two test projects explicitly so each keeps its own TRX.
-            # The previous solution-level logger wrote both projects to the same
-            # backend-tests.trx and the second project overwrote the first.
-            dotnet test tests/Coglatas.Architecture.Tests/Coglatas.Architecture.Tests.csproj \
-              "${common_args[@]}" \
-              --logger "trx;LogFileName=architecture-tests.trx" \
-              --results-directory artifacts/test-results/architecture
-
-            dotnet test tests/Coglatas.Tests/Coglatas.Tests.csproj \
-              "${common_args[@]}" \
-              --logger "trx;LogFileName=backend-tests.trx" \
-              --results-directory artifacts/test-results/backend
+            bash scripts/ci/run-main-dotnet-tests.sh --no-coverage
           fi
 
       - name: Verify backend TRX evidence

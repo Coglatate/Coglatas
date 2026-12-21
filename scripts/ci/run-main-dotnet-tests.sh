@@ -1,7 +1,14 @@
 #!/usr/bin/env bash
 # The two independent test assemblies share read-only prebuilt outputs, not
-# result directories. Keep raw TRX/coverage on the trusted Main runner.
+# result directories. Main also collects coverage for its evidence producers.
 set -Eeuo pipefail
+
+coverage_args=()
+case "$#:${1:-}" in
+  0:) coverage_args=(--collect "XPlat Code Coverage") ;;
+  1:--no-coverage) ;;
+  *) echo "Usage: $0 [--no-coverage]" >&2; exit 2 ;;
+esac
 
 rm -rf artifacts/test-results
 mkdir -p artifacts/test-results/backend artifacts/test-results/architecture
@@ -12,7 +19,7 @@ common_args=(
   --disable-build-servers
   -m:1
   --verbosity normal
-  --collect "XPlat Code Coverage"
+  "${coverage_args[@]}"
 )
 
 dotnet test tests/Coglatas.Architecture.Tests/Coglatas.Architecture.Tests.csproj \
