@@ -4,6 +4,7 @@ export const profiles = Object.freeze(['chromium-desktop', 'webkit-narrow']);
 export const phases = Object.freeze(['manager', 'manager-open', 'manager-configure', 'manager-issue',
   'manager-issue-actionability', 'manager-issue-command', 'manager-issue-dispatched',
   'manager-share', 'manager-share-response', 'manager-share-url', 'manager-share-qr', 'manager-share-dismiss',
+  'manager-share-dismiss-click', 'manager-share-dismiss-url', 'manager-share-dismiss-qr',
   'separate-browser-registrations',
   'workspace-survey-authoring', 'workspace-survey-response', 'manager-settings', 'manager-settings-panel', 'manager-settings-edit',
   'manager-settings-save', 'manager-settings-revoke', 'manager-settings-metadata', 'existing-account-login', 'existing-account-reentry',

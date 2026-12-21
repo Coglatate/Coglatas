@@ -294,9 +294,11 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
       } else if (['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname)) {
         throw new Error('Approved loopback issuance lacked QR material.');
       }
-      checkpoint('manager-share-dismiss');
+      checkpoint('manager-share-dismiss-click');
       await panel.getByTestId('shared-registration-dismiss').click();
+      checkpoint('manager-share-dismiss-url');
       await expect(urlInput).toHaveCount(0);
+      checkpoint('manager-share-dismiss-qr');
       await expect(panel.getByTestId('shared-registration-qr')).toHaveCount(0);
 
       phase = 'separate-browser-registrations';
