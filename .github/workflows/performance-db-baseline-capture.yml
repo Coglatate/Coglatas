@@ -63,17 +63,16 @@ jobs:
         run: |
           set -euo pipefail
           root="$RUNNER_TEMP/main-build-artifacts"
-          if [[ -f "$root/dotnet-build-sha" ]]; then
+          if [[ -e "$root/dotnet-build-scope" ]]; then
+            [[ "$(cat "$root/dotnet-build-scope")" == source-projects-v1 && -s "$root/dotnet-build-sha" ]]
             echo "split=true" >> "$GITHUB_OUTPUT"
-            if [[ -e "$root/dotnet-build-scope" ]]; then
-              [[ "$(cat "$root/dotnet-build-scope")" == source-projects-v1 ]]
-              echo "migration=true" >> "$GITHUB_OUTPUT"
-            else
-              echo "migration=false" >> "$GITHUB_OUTPUT"
-            fi
-          else
-            test -s "$root/dotnet-release-build.tar"
+            echo "migration=true" >> "$GITHUB_OUTPUT"
+          elif [[ -s "$root/dotnet-release-build.tar" ]]; then
             echo "split=false" >> "$GITHUB_OUTPUT"
+          else
+            test -s "$root/dotnet-build-sha"
+            echo "split=true" >> "$GITHUB_OUTPUT"
+            echo "migration=false" >> "$GITHUB_OUTPUT"
           fi
       - name: Download exact-run .NET outputs for migration
         if: steps.split-runtime.outputs.split == 'true'
@@ -86,8 +85,13 @@ jobs:
       - name: Restore fixed Release runtime without rebuilding or changing toolchain
         env:
           TARGET_SHA: ${{ steps.declaration.outputs.source_sha }}
+          SPLIT_RUNTIME: ${{ steps.split-runtime.outputs.split }}
         run: |
-          bash measured-source/scripts/ci/restore-main-build-artifacts.sh "$RUNNER_TEMP/main-build-artifacts" "$TARGET_SHA" "$GITHUB_WORKSPACE/measured-source" "$RUNNER_TEMP/main-dotnet-inputs"
+          split_args=()
+          if [[ "$SPLIT_RUNTIME" == true ]]; then
+            split_args=("$RUNNER_TEMP/main-dotnet-inputs")
+          fi
+          bash measured-source/scripts/ci/restore-main-build-artifacts.sh "$RUNNER_TEMP/main-build-artifacts" "$TARGET_SHA" "$GITHUB_WORKSPACE/measured-source" "${split_args[@]}"
           echo "SYNCFUSION_LICENSE=artifact-reuse-no-build" >> "$GITHUB_ENV"
       - name: Generate synthetic fixture credential
         run: |

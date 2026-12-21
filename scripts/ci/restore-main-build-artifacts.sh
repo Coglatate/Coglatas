@@ -15,7 +15,7 @@ case "$mode" in
     ;;
   --runtime-only) ;;
   -*) echo "Unknown artifact restore mode: $mode" >&2; exit 1 ;;
-  *) [[ -d "$mode" ]] || { echo "Missing split .NET artifact directory." >&2; exit 1; } ;;
+  *) ;;
 esac
 
 source_sha_file="$artifact_root/source-sha"
@@ -61,7 +61,7 @@ if [[ "$mode" == --image-only ]]; then
   dotnet_sha_file="$split_stamp"
 else
   dotnet_sha_file="$repo_root/artifacts/ci/dotnet-build-sha"
-  if [[ -f "$split_stamp" ]]; then
+  if [[ "$migration_scope" == true || ( -f "$split_stamp" && ! -f "$dotnet_archive" ) ]]; then
     [[ "$(tr -d '\r\n' < "$split_stamp")" == "$expected_sha" ]] || {
       echo "Runtime producer .NET stamp does not match expected revision." >&2
       exit 1

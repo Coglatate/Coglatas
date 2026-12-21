@@ -199,7 +199,7 @@ class RuntimeArtifactTests(unittest.TestCase):
                 actual=IMAGE_ID, event="push", missing=None,
                 split=False, runtime_only=False, split_source=SHA, split_stamp=SHA,
                 migration=False, migration_scope="source-projects-v1", migration_missing=None,
-                stale_migration_file=None, image_only=False, ref="refs/heads/main"):
+                stale_migration_file=None, image_only=False, ref="refs/heads/main", combined_stamp=False):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             artifact, workspace, commands = (root / name for name in ("artifact", "workspace", "bin"))
@@ -243,6 +243,8 @@ class RuntimeArtifactTests(unittest.TestCase):
                             archive.addfile(entry, io.BytesIO(content))
                 if runtime_only and split:
                     (dotnet_root / ("dotnet-migration-build.tar" if migration else "dotnet-release-build.tar")).unlink()
+            if combined_stamp:
+                (artifact / "dotnet-build-sha").write_text(dotnet + "\n")
             with gzip.open(artifact / "runtime-image.tar.gz", "wb") as archive:
                 archive.write(b"unit fixture for docker load")
             docker = commands / "docker"
@@ -255,7 +257,7 @@ class RuntimeArtifactTests(unittest.TestCase):
             exported = root / "exported-env"
             result = subprocess.run(["bash", (ROOT / "scripts/ci/restore-main-build-artifacts.sh").as_posix(),
                                      "artifact", SHA, "workspace",
-                                     *(["--image-only"] if image_only else ["--runtime-only"] if runtime_only else ["dotnet"] if split else [])], cwd=root,
+                                     *(["--image-only"] if image_only else ["--runtime-only"] if runtime_only else ["dotnet"] if split or combined_stamp else [])], cwd=root,
                                     env=os.environ | {"PATH": str(commands) + os.pathsep + os.environ["PATH"],
                                                       "GITHUB_EVENT_NAME": event, "GITHUB_REF": ref,
                                                       "GITHUB_ENV": str(exported), "TEST_IMAGE_ID": actual},
@@ -311,6 +313,11 @@ class RuntimeArtifactTests(unittest.TestCase):
                 result, exported = self.restore(split=True, **change)
                 self.assertNotEqual(0, result.returncode)
                 self.assertEqual("", exported)
+
+    def test_combined_artifact_with_a_stamp_does_not_require_a_split_download(self):
+        result, exported = self.restore(combined_stamp=True)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn("COGLATAS_REUSE_PREBUILT_DOTNET_BUILD=true", exported)
 
     def test_migration_scope_accepts_main_and_pr_without_full_release_archive(self):
         for event in ("push", "pull_request", "merge_group"):

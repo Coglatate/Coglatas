@@ -144,17 +144,16 @@ jobs:
         run: |
           set -euo pipefail
           root="$RUNNER_TEMP/main-build-artifacts"
-          if [[ -f "$root/dotnet-build-sha" ]]; then
+          if [[ -e "$root/dotnet-build-scope" ]]; then
+            [[ "$(cat "$root/dotnet-build-scope")" == source-projects-v1 && -s "$root/dotnet-build-sha" ]]
             echo "split=true" >> "$GITHUB_OUTPUT"
-            if [[ -e "$root/dotnet-build-scope" ]]; then
-              [[ "$(cat "$root/dotnet-build-scope")" == source-projects-v1 ]]
-              echo "migration=true" >> "$GITHUB_OUTPUT"
-            else
-              echo "migration=false" >> "$GITHUB_OUTPUT"
-            fi
-          else
-            test -s "$root/dotnet-release-build.tar"
+            echo "migration=true" >> "$GITHUB_OUTPUT"
+          elif [[ -s "$root/dotnet-release-build.tar" ]]; then
             echo "split=false" >> "$GITHUB_OUTPUT"
+          else
+            test -s "$root/dotnet-build-sha"
+            echo "split=true" >> "$GITHUB_OUTPUT"
+            echo "migration=false" >> "$GITHUB_OUTPUT"
           fi
       - name: Download exact-run .NET outputs for migration
         if: github.event_name != 'pull_request' && steps.split-runtime.outputs.split == 'true'
