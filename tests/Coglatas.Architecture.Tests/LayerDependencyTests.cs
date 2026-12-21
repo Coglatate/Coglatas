@@ -105,15 +105,16 @@ public sealed class LayerDependencyTests
     [Fact]
     public void LayerRuleRecognizesAnActualForbiddenDependency()
     {
-        var fixtureAssembly = typeof(ForbiddenDomainDependency).Assembly;
-        var architecture = new ArchLoader().LoadAssemblies(fixtureAssembly, DomainAssembly).Build();
+        var dependency = new ForbiddenDomainDependency(new Tenant());
+        var fixtureType = dependency.GetType();
+        var architecture = new ArchLoader().LoadAssemblies(fixtureType.Assembly, DomainAssembly).Build();
         var fixture = Types().That().HaveFullNameMatching(
-            "^" + System.Text.RegularExpressions.Regex.Escape(typeof(ForbiddenDomainDependency).FullName!) + "$");
+            "^" + System.Text.RegularExpressions.Regex.Escape(fixtureType.FullName!) + "$");
 
         var error = Assert.ThrowsAny<Xunit.Sdk.XunitException>(() =>
             AssertNoDependency(fixture, DomainLayer, "Synthetic forbidden Domain dependency.", architecture));
-        Assert.Contains(nameof(ForbiddenDomainDependency), error.Message);
-        Assert.Contains(nameof(Tenant), error.Message);
+        Assert.Contains(fixtureType.Name, error.Message);
+        Assert.Contains(dependency.Tenant.GetType().Name, error.Message);
     }
 
     private static void AssertNoDependency(
@@ -135,8 +136,8 @@ public sealed class LayerDependencyTests
         rule.Check(architecture);
     }
 
-    private sealed class ForbiddenDomainDependency
+    private sealed class ForbiddenDomainDependency(Tenant tenant)
     {
-        public Tenant? Tenant { get; init; }
+        public Tenant Tenant { get; } = tenant;
     }
 }
