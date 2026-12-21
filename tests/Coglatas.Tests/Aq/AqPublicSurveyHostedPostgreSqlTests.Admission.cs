@@ -104,6 +104,55 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             Assert.Equal(1, await db.Set<SubmissionIdempotency>().CountAsync(row => row.SurveyTargetId == survey.TargetId));
         });
 
+    [PostgreSqlFact]
+    public Task RetryAfterLostCommittedReceiptReturnsOriginalWithoutNewWrites() =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
+        {
+            var survey = await SeedAsync(database, host, project, activity);
+            const string key = "synthetic-lost-committed-receipt";
+            var payload = Payload(survey);
+            var interruption = new DropCommittedReceiptHandler(new HttpClientHandler
+            {
+                CookieContainer = new CookieContainer(), AllowAutoRedirect = false,
+            });
+            using var firstGuest = new HttpClient(interruption) { BaseAddress = host.Client.BaseAddress };
+            var failure = await Assert.ThrowsAsync<HttpRequestException>(async () =>
+            {
+                using var response = await SubmitAsync(firstGuest, survey.TargetCode, key, payload);
+            });
+            Assert.Equal("Synthetic loss after committed receipt", failure.Message);
+            Assert.NotNull(interruption.DroppedReceiptId);
+            var committedState = await CaptureReplayStateAsync(database, 1, survey.TargetId);
+
+            using var replacementGuest = AqPostgreSqlScenario.CreateGuestClient(host);
+            using var retry = await SubmitAsync(replacementGuest, survey.TargetCode, key, payload);
+            Assert.Equal(interruption.DroppedReceiptId, await ReadMinimalReceiptAsync(retry));
+            Assert.Equal(committedState, await CaptureReplayStateAsync(database, 1, survey.TargetId));
+
+            using var changed = await SubmitAsync(replacementGuest, survey.TargetCode, key,
+                Payload(survey, value: "Different synthetic answer"));
+            await AssertErrorAsync(changed, HttpStatusCode.Conflict, "IdempotencyConflict");
+            Assert.Equal(committedState, await CaptureReplayStateAsync(database, 1, survey.TargetId));
+        });
+
+    private sealed class DropCommittedReceiptHandler(HttpMessageHandler inner) : DelegatingHandler(inner)
+    {
+        public string? DroppedReceiptId { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var response = await base.SendAsync(request, cancellationToken);
+            if (request.Method != HttpMethod.Post)
+                return response;
+
+            using (response)
+            {
+                DroppedReceiptId = await ReadMinimalReceiptAsync(response);
+            }
+            throw new HttpRequestException("Synthetic loss after committed receipt");
+        }
+    }
+
     private static SurveyField ChoiceField(string optionKey) =>
         new("choice", "Synthetic choice", SurveyFieldType.SingleChoice, false, [new(optionKey, "Synthetic option")]);
 }
