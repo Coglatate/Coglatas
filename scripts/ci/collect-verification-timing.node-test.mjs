@@ -75,3 +75,24 @@ test('rechecks earlier workflows after the final workflow has been collected', (
     return responses.get(key);
   }), /Run 7 changed during capture/);
 });
+
+test('classifies executed steps by exact name and retains failed transfer time', () => {
+  const responses = nativeResponses();
+  const step = { number: 1, name: 'Download build', conclusion: 'failure', started_at: start, completed_at: end };
+  responses.set(firstPath, [{ total_count: 1, jobs: [{ ...row, steps: [
+    step, { ...step, number: 2, name: 'Download build metadata', conclusion: 'success' },
+  ] }] }]);
+  const secondPath = `${path}/attempts/2/jobs?per_page=100`;
+  responses.set(secondPath, [{ total_count: 1, jobs: [{
+    ...row, id: 16, run_attempt: 2, conclusion: 'success',
+    steps: [{ ...step, conclusion: 'skipped', started_at: null, completed_at: null }],
+  }] }]);
+  const stepClasses = { 'Download build': 'artifact-transfer' };
+  const capture = collectVerificationTiming({ ...inputs, stepClasses }, key => responses.get(key));
+  assert.equal(capture.jobs[0].timedSteps.length, 1);
+  assert.deepEqual(capture.jobs[1].timedSteps, []);
+  assert.deepEqual(reportVerificationTiming(capture).runnerUsage.timedSteps['artifact-transfer'],
+    { count: 1, runnerSeconds: 120 });
+  assert.throws(() => collectVerificationTiming({ ...inputs, stepClasses: { 'Download build': 'guess' } },
+    key => responses.get(key)), /supported timing categories/);
+});

@@ -1,4 +1,6 @@
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import { reportVerificationTiming } from './report-verification-timing.mjs';
 
@@ -15,11 +17,16 @@ function listFromPages(pages, key) {
   return rows;
 }
 
-export function collectVerificationTiming({ repository, tier, sha, triggeredAt, runIds }, read) {
+export function collectVerificationTiming({ repository, tier, sha, triggeredAt, runIds, stepClasses }, read) {
   if (!/^[\w.-]+\/[\w.-]+$/.test(repository) || !/^[0-9a-f]{40}$/.test(sha) ||
       !Array.isArray(runIds) || !runIds.length || new Set(runIds).size !== runIds.length ||
       runIds.some(id => !Number.isSafeInteger(id) || id <= 0)) {
     throw new Error('Expected repository, exact SHA and unique native run IDs.');
+  }
+  if (stepClasses !== undefined && (!stepClasses || Array.isArray(stepClasses) || typeof stepClasses !== 'object' ||
+      Object.entries(stepClasses).some(([name, kind]) => !name.trim() ||
+        !['artifact-transfer', 'dependency-setup'].includes(kind)))) {
+    throw new Error('Expected exact step names mapped to supported timing categories.');
   }
   const runs = [], jobs = [], artifacts = [];
   const snapshots = new Map();
@@ -45,8 +52,17 @@ export function collectVerificationTiming({ repository, tier, sha, triggeredAt, 
         }
         if (!row.runner_id) continue;
         if (!terminalJob.has(row.conclusion)) throw new Error(`Unsupported conclusion on runner job ${row.id}.`);
-        jobs.push({ id: row.id, runId: id, attempt, conclusion: row.conclusion,
-          createdAt: row.created_at, startedAt: row.started_at, completedAt: row.completed_at });
+        const job = { id: row.id, runId: id, attempt, conclusion: row.conclusion,
+          createdAt: row.created_at, startedAt: row.started_at, completedAt: row.completed_at };
+        if (stepClasses !== undefined) {
+          if (!Array.isArray(row.steps)) throw new Error(`Missing native steps for runner job ${row.id}.`);
+          job.timedSteps = row.steps.filter(step => Object.hasOwn(stepClasses, step.name) &&
+            terminalJob.has(step.conclusion)).map(step => ({
+            number: step.number, kind: stepClasses[step.name],
+            startedAt: step.started_at, completedAt: step.completed_at,
+          }));
+        }
+        jobs.push(job);
       }
     }
     const receipts = listFromPages(read(`${path}/artifacts?per_page=100`, true), 'artifacts');
@@ -68,8 +84,11 @@ export function collectVerificationTiming({ repository, tier, sha, triggeredAt, 
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
-    const [repository, tier, sha, triggeredAt, ...ids] = process.argv.slice(2);
-    const capture = collectVerificationTiming({ repository, tier, sha, triggeredAt, runIds: ids.map(Number) },
+    const { positionals, values } = parseArgs({ options: { 'step-classes': { type: 'string' } }, allowPositionals: true });
+    const [repository, tier, sha, triggeredAt, ...ids] = positionals;
+    const stepClasses = values['step-classes'] === undefined
+      ? undefined : JSON.parse(readFileSync(values['step-classes'], 'utf8'));
+    const capture = collectVerificationTiming({ repository, tier, sha, triggeredAt, runIds: ids.map(Number), stepClasses },
       (path, paginated) => JSON.parse(execFileSync('gh', [
         'api', ...(paginated ? ['--paginate', '--slurp'] : []), path,
       ], { encoding: 'utf8', timeout: 30_000, maxBuffer: 16 * 1024 * 1024 })));

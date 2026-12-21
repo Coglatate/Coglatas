@@ -245,8 +245,11 @@ node scripts/ci/collect-verification-timing.mjs OWNER/REPO TIER SHA TRIGGERED_AT
 First reconcile the applicable runs and UTC trigger timestamp independently.
 The collector checks the supplied SHA and completed attempts, but it cannot
 infer missing workflows or group events on the same commit. It emits JSON
-for the timing reporter and downloads no artifact contents. Classify timed
-steps or map job dependencies separately when required.
+for the timing reporter and downloads no artifact contents. Optionally add
+`--step-classes FILE` with a JSON object mapping exact workflow step names to
+`artifact-transfer` or `dependency-setup`. Use the same mapping for comparison
+runs. Matching executed steps include failed attempts. Mapping job dependencies
+and classifying cache outcomes still require separate evidence.
 
 To measure first-attempt workflow reliability, supply
 `firstAttemptConclusion` for every captured run from its native attempt-one
