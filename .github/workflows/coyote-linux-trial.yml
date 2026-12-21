@@ -1,0 +1,88 @@
+name: Coyote Linux Trial
+
+on:
+  pull_request:
+    types: [labeled]
+    paths:
+      - '.github/workflows/coyote-linux-trial.yml'
+      - 'tests/ci/coyote-terminal-race.cs'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    name: Replay the synthetic terminal race on Linux
+    if: github.event_name == 'workflow_dispatch' || (github.event.label.name == 'ci' && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      COYOTE_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6
+        with:
+          global-json-file: global.json
+      - name: Compare barrier, scheduler and replay
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d "$RUNNER_TEMP/coyote-trial.XXXXXX")"
+          cp tests/ci/coyote-terminal-race.cs "$work/Program.cs"
+          cp global.json "$work/"
+          cd "$work"
+          cat > CoyotePilot.csproj <<'EOF'
+          <Project Sdk="Microsoft.NET.Sdk">
+            <PropertyGroup>
+              <OutputType>Exe</OutputType>
+              <Nullable>enable</Nullable>
+              <TargetFramework>net11.0</TargetFramework>
+              <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+            </PropertyGroup>
+            <ItemGroup>
+              <PackageReference Include="Microsoft.Coyote.Test" Version="1.8.0" />
+            </ItemGroup>
+          </Project>
+          EOF
+          dotnet --version
+          dotnet tool install Microsoft.Coyote.CLI --version 1.8.0 --framework net11.0 --tool-path "$work/tools"
+          dotnet restore
+          dotnet build --configuration Release --no-restore
+          assembly="$work/bin/Release/net11.0/CoyotePilot.dll"
+          coyote="$work/tools/coyote"
+          dotnet "$assembly"
+          "$coyote" rewrite "$assembly"
+          "$coyote" test "$assembly" --method AtomicCompletion --iterations 100 --seed 3241 --json-report --outdir "$work/positive"
+
+          negative_status=0
+          "$coyote" test "$assembly" --method DuplicateCompletion --iterations 100 --seed 3241 --json-report --outdir "$work/negative" || negative_status=$?
+          test "$negative_status" -eq 2
+          trace="$(find "$work/negative" -type f -name '*.trace' -print -quit)"
+          test -n "$trace"
+          replay_status=0
+          "$coyote" replay "$assembly" "$trace" --method DuplicateCompletion > "$work/replay.log" 2>&1 || replay_status=$?
+          test "$replay_status" -eq 2
+          grep -F 'Expected one terminal notification, observed 2.' "$work/replay.log"
+          python3 -B - <<'PY'
+          import hashlib
+          import json
+          from pathlib import Path
+
+          assembly_hash = hashlib.sha256(Path("bin/Release/net11.0/CoyotePilot.dll").read_bytes()).hexdigest()
+          for name, expected_bugs in (("positive", 0), ("negative", 1)):
+              (path,) = Path(name).rglob("*.report.json")
+              report = json.loads(path.read_text())
+              assert report["coyoteVersion"] == "1.8.0.0"
+              assert report["assembly"]["isRewritten"]
+              assert report["assembly"]["sha256"].lower() == assembly_hash
+              assert report["settings"]["seed"] == 3241
+              assert report["bugs"]["count"] == expected_bugs
+              assert not report["internalErrors"] and not report["uncontrolledInvocations"]
+              assert not report["uncontrolledConcurrencyDetected"]
+              if expected_bugs:
+                  assert report["bugs"]["reports"] == ["Expected one terminal notification, observed 2."]
+              print(f"{name}: {report['exploration']['uniquePaths']} unique paths, {expected_bugs} bugs, {path.stat().st_size} local bytes")
+          PY
