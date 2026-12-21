@@ -7,24 +7,29 @@ public sealed class SharedRegistrationReplayTests
 {
     private static readonly ReplayFixture Fixture = LoadFixture();
 
-    public static IEnumerable<object[]> SequenceNames() =>
-        Fixture.Sequences.Select(sequence => new object[] { sequence.Name });
+    public static IEnumerable<object[]> SequenceRepresentations() =>
+        from sequence in Fixture.Sequences
+        from offsetMinutes in new[] { 0, -210, 345 }
+        select new object[] { sequence.Name, offsetMinutes };
 
     [Theory]
-    [MemberData(nameof(SequenceNames))]
-    public void SharedRegistrationReplaysVersionedStateSequence(string sequenceName)
+    [MemberData(nameof(SequenceRepresentations))]
+    public void SharedRegistrationReplaysVersionedStateSequence(string sequenceName, int offsetMinutes)
     {
         var sequence = Assert.Single(Fixture.Sequences, sequence => sequence.Name == sequenceName);
+        var inputOffset = TimeSpan.FromMinutes(offsetMinutes);
+        var issuedAt = Fixture.IssuedAtUtc.ToOffset(inputOffset);
         var link = Assert.IsType<SharedRegistrationLink>(SharedRegistrationLink.Create(
             Guid.Parse("10000000-0000-4000-8000-000000000001"),
             Guid.Parse("10000000-0000-4000-8000-000000000002"),
             Guid.Parse("10000000-0000-4000-8000-000000000003"), new string('A', 64),
-            Fixture.InitialLimit, Fixture.InitialValidityDays, Fixture.IssuedAtUtc));
+            Fixture.InitialLimit, Fixture.InitialValidityDays, issuedAt));
+        Assert.True(Fixture.IssuedAtUtc.EqualsExact(link.IssuedAtUtc));
 
         for (var index = 0; index < sequence.Actions.Length; index++)
         {
             var action = sequence.Actions[index];
-            var now = Fixture.IssuedAtUtc.AddHours(action.ElapsedHours);
+            var now = issuedAt.AddHours(action.ElapsedHours);
             var accepted = action.Operation switch
             {
                 "consume" => link.TryConsume(now),
@@ -38,8 +43,12 @@ public sealed class SharedRegistrationReplayTests
                 Fixture.IssuedAtUtc.AddHours(action.ExpiryHour),
                 action.RevocationHour is { } revocationHour ? Fixture.IssuedAtUtc.AddHours(revocationHour) : null);
 
+            Assert.True(expected.ExpiresAtUtc.EqualsExact(observed.ExpiresAtUtc));
+            if (expected.RevokedAtUtc is { } expectedRevocation && observed.RevokedAtUtc is { } observedRevocation)
+                Assert.True(expectedRevocation.EqualsExact(observedRevocation));
+
             Assert.True(expected == observed,
-                $"Fixture v{Fixture.Version}, {sequenceName}, action {index + 1} ({action.Operation}): expected {expected}; observed {observed}.");
+                $"Fixture v{Fixture.Version}, {sequenceName}, offset {inputOffset}, action {index + 1} ({action.Operation}): expected {expected}; observed {observed}.");
         }
     }
 
