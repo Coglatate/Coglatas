@@ -131,7 +131,50 @@ export function reportVerificationTiming({ tier, triggeredAt, complete, runs, jo
   return report;
 }
 
+function summarizeSeconds(values) {
+  values.sort((left, right) => left - right);
+  const percentile = fraction => values[Math.ceil(values.length * fraction) - 1] ?? null;
+  return { count: values.length, p50: percentile(0.5), p95: percentile(0.95) };
+}
+
+export function summarizeVerificationTiming(cohorts) {
+  if (!Array.isArray(cohorts) || cohorts.length === 0) throw new Error('Expected at least one timing cohort.');
+  const tier = cohorts[0].tier;
+  const runIds = new Set();
+  const reports = cohorts.map(cohort => {
+    const report = reportVerificationTiming(cohort);
+    if (report.tier !== tier) throw new Error('Summarize each execution tier independently.');
+    for (const { id } of cohort.runs) {
+      if (runIds.has(id)) throw new Error('A native run cannot contribute to multiple timing cohorts.');
+      runIds.add(id);
+    }
+    return report;
+  });
+  const measured = reports.filter(report => report.elapsedSeconds !== null);
+  const usage = measured.flatMap(report => report.runnerUsage ? [report.runnerUsage] : []);
+  const firstAttempts = usage.flatMap(item => item.firstAttempt ? [item.firstAttempt] : []);
+  const completed = firstAttempts.reduce((total, item) => total + item.completed, 0);
+  const failed = firstAttempts.reduce((total, item) => total + item.failed, 0);
+  return {
+    tier,
+    cohortCount: cohorts.length,
+    inconclusiveCount: reports.length - measured.length,
+    overTargetCount: measured.filter(report => report.timing === 'over-target').length,
+    elapsedSeconds: summarizeSeconds(measured.map(report => report.elapsedSeconds)),
+    runnerSeconds: summarizeSeconds(usage.map(item => item.runnerSeconds)),
+    jobCreationToStartSeconds: summarizeSeconds(usage.map(item => item.jobCreationToStartSeconds)),
+    firstAttempt: {
+      cohortCount: firstAttempts.length,
+      completed,
+      failed,
+      cancelled: firstAttempts.reduce((total, item) => total + item.cancelled, 0),
+      failureRate: completed === 0 ? null : failed / completed,
+    },
+  };
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const cohort = JSON.parse(readFileSync(process.argv[2], 'utf8'));
-  console.log(JSON.stringify(reportVerificationTiming(cohort), null, 2));
+  const report = Array.isArray(cohort) ? summarizeVerificationTiming(cohort) : reportVerificationTiming(cohort);
+  console.log(JSON.stringify(report, null, 2));
 }

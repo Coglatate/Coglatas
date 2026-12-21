@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { reportVerificationTiming } from './report-verification-timing.mjs';
+import { reportVerificationTiming, summarizeVerificationTiming } from './report-verification-timing.mjs';
 
 const cohort = {
   tier: 'push',
@@ -11,6 +11,30 @@ const cohort = {
     { id: 2, completedAt: '2026-12-20T00:30:00Z' },
   ],
 };
+
+test('summarizes complete candidates with nearest-rank percentiles and capture counts', () => {
+  const second = { ...cohort, runs: [{ id: 3, completedAt: '2026-12-20T00:42:00Z' }] };
+  const third = { ...cohort, runs: [{ id: 4, completedAt: null }] };
+  const job = {
+    id: 100, runId: 1, attempt: 1, conclusion: 'failure', createdAt: '2026-12-20T00:00:00Z',
+    startedAt: '2026-12-20T00:00:10Z', completedAt: '2026-12-20T00:01:00Z',
+  };
+  const jobs = [job, { ...job, id: 101, attempt: 2, conclusion: 'success' }];
+  const result = summarizeVerificationTiming([second, { ...cohort, jobs }, third]);
+  assert.equal(result.cohortCount, 3);
+  assert.equal(result.inconclusiveCount, 1);
+  assert.equal(result.overTargetCount, 1);
+  assert.deepEqual(result.elapsedSeconds, { count: 2, p50: 1800, p95: 2520 });
+  assert.deepEqual(result.runnerSeconds, { count: 1, p50: 100, p95: 100 });
+  assert.deepEqual(result.jobCreationToStartSeconds, { count: 1, p50: 20, p95: 20 });
+  assert.deepEqual(result.firstAttempt, { cohortCount: 1, completed: 1, failed: 1, cancelled: 0, failureRate: 1 });
+  assert.deepEqual(summarizeVerificationTiming([third]).elapsedSeconds, { count: 0, p50: null, p95: null });
+});
+
+test('rejects duplicate run membership and mixed budgets', () => {
+  assert.throws(() => summarizeVerificationTiming([cohort, { ...cohort, complete: false }]), /multiple timing cohorts/);
+  assert.throws(() => summarizeVerificationTiming([cohort, { ...cohort, tier: 'nightly' }]), /independently/);
+});
 
 test('Push uses the last applicable completion and includes the trigger interval', () => {
   assert.deepEqual(reportVerificationTiming(cohort), {
