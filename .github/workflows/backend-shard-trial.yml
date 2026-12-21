@@ -44,7 +44,7 @@ jobs:
           path: ${{ runner.temp }}/backend-trial-build.tar
           if-no-files-found: error
           retention-days: 1
-          compression-level: 0
+          compression-level: 3
 
   execute:
     name: Backend shard trial (${{ matrix.lane }})
