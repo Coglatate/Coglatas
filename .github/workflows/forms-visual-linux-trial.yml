@@ -1,0 +1,60 @@
+name: Forms Lean Linux Qualification
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    name: Verify the exact Forms tally and bucket-swap control
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Verify and extract the reviewed Lean distribution
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          archive=lean-4.37.1-linux.tar.zst
+          curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location \
+            --output "$archive" "https://github.com/leanprover/lean4/releases/download/v4.37.1/$archive"
+          printf '%s  %s\n' 'dd354d8f12414de3ca9c53290c70c38f4272bd6d6c9b659da24fd3438873bea1' "$archive" | sha256sum --check
+          tar --zstd -xf "$archive"
+          test -s lean-4.37.1-linux/LICENSE
+          test -s lean-4.37.1-linux/LICENSES
+          du -sb "$archive" lean-4.37.1-linux
+      - name: Verify positive proof and reject the bucket swap
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          lean="$RUNNER_TEMP/lean-4.37.1-linux/bin/lean"
+          "$lean" --version
+          fixture=tests/ci/forms-multiple-choice-tally.lean
+          /usr/bin/time -f 'elapsed=%es peak_rss_kib=%M' timeout 30s "$lean" -DwarningAsError=true "$fixture"
+          python3 - "$fixture" "$RUNNER_TEMP/bucket-swap.lean" <<'PY'
+          import re
+          import sys
+          from pathlib import Path
+
+          source = Path(sys.argv[1]).read_text()
+          for option in ("a", "b"):
+              assert source.count(f"previous.{option} + indicator selection.{option}") == 1
+          changed = source.replace("previous.a + indicator selection.a", "previous.a + indicator selection.b")
+          changed = changed.replace("previous.b + indicator selection.b", "previous.b + indicator selection.a")
+          changed = re.sub(r"^example : tally \[\].*?(?=^#print axioms totalSelections)", "", changed, flags=re.M | re.S)
+          Path(sys.argv[2]).write_text(changed)
+          PY
+          set +e
+          /usr/bin/time -f 'elapsed=%es peak_rss_kib=%M' timeout 30s "$lean" -DwarningAsError=true \
+            "$RUNNER_TEMP/bucket-swap.lean" > "$RUNNER_TEMP/bucket-swap.log" 2>&1
+          result=$?
+          set -e
+          cat "$RUNNER_TEMP/bucket-swap.log"
+          test "$result" = 1
+          grep -F "'FormsMultipleChoiceTally.totalSelections' depends on axioms: [propext]" "$RUNNER_TEMP/bucket-swap.log"
+          grep -F "'FormsMultipleChoiceTally.answeredResponses' depends on axioms: [propext]" "$RUNNER_TEMP/bucket-swap.log"
+          grep -F "'FormsMultipleChoiceTally.optionCount' depends on axioms: [propext, sorryAx]" "$RUNNER_TEMP/bucket-swap.log"
