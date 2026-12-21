@@ -215,6 +215,38 @@ public sealed class ScenarioElapsedScheduleImpactTests
             Assert.IsType<ElapsedRunSchedule>(expanded.Hypothesis), independentDuration);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(10_000)]
+    public void ACommonVirtualStartShiftPreservesElapsedScheduleOffsets(long shiftedStart)
+    {
+        var plan = ProjectSimulationTests.Plan();
+        var (scenario, before, after) = Pair(plan, 14);
+        var original = Compare(scenario, before, after);
+        var shifted = Compare(scenario, Run(plan, 823, shiftedStart), Run(Plan(scenario.Input), 824, shiftedStart));
+
+        Assert.Equal(ScenarioElapsedScheduleImpactState.Complete, original.State);
+        Assert.Equal(ScenarioElapsedScheduleImpactState.Complete, shifted.State);
+        Assert.Equal(original.ModeledFinishDeltaTicks, shifted.ModeledFinishDeltaTicks);
+
+        var originalBaseline = Assert.IsType<ElapsedRunSchedule>(original.Baseline);
+        var shiftedBaseline = Assert.IsType<ElapsedRunSchedule>(shifted.Baseline);
+        var originalHypothesis = Assert.IsType<ElapsedRunSchedule>(original.Hypothesis);
+        var shiftedHypothesis = Assert.IsType<ElapsedRunSchedule>(shifted.Hypothesis);
+
+        Assert.Equal(originalBaseline.FinishOffsetTicks, shiftedBaseline.FinishOffsetTicks);
+        Assert.Equal(originalHypothesis.FinishOffsetTicks, shiftedHypothesis.FinishOffsetTicks);
+        foreach (var entityId in new[] { 7, 8, 9 })
+        {
+            AssertOffsets(Task(originalBaseline, entityId), Task(shiftedBaseline, entityId));
+            AssertOffsets(Task(originalHypothesis, entityId), Task(shiftedHypothesis, entityId));
+        }
+    }
+
+    private static void AssertOffsets(ElapsedTaskSchedule expected, ElapsedTaskSchedule actual) =>
+        Assert.Equal((expected.StartOffsetTicks, expected.FinishOffsetTicks, expected.TotalFloatTicks),
+            (actual.StartOffsetTicks, actual.FinishOffsetTicks, actual.TotalFloatTicks));
+
     private static void AssertPreservedSchedule(ElapsedRunSchedule original, ElapsedRunSchedule expanded, long independentDuration)
     {
         Assert.Equal(original.FinishOffsetTicks, expanded.FinishOffsetTicks);
@@ -226,10 +258,7 @@ public sealed class ScenarioElapsedScheduleImpactTests
 
         foreach (var entityId in new[] { 7, 8, 9 })
         {
-            var expected = Task(original, entityId);
-            var actual = Task(expanded, entityId);
-            Assert.Equal((expected.StartOffsetTicks, expected.FinishOffsetTicks, expected.TotalFloatTicks),
-                (actual.StartOffsetTicks, actual.FinishOffsetTicks, actual.TotalFloatTicks));
+            AssertOffsets(Task(original, entityId), Task(expanded, entityId));
         }
     }
 
