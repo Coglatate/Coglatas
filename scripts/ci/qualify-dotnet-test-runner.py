@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Compare TRX and exit behavior without modifying the repository test runner."""
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from shutil import copyfile
 from tempfile import mkdtemp
 from time import perf_counter
@@ -28,13 +28,17 @@ public sealed class RunnerControls
 
 def create_project(directory, version):
     directory.mkdir()
-    packages = '<PackageReference Include="xunit" Version="2.9.3" />'
+    packages = (
+        '<PackageReference Include="xunit" Version="2.9.3" />'
+        '<PackageReference Include="coverlet.collector" Version="10.1.1" />'
+    )
     mode = ""
     if version == "v3":
         mode = "<OutputType>Exe</OutputType><UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>"
         packages = (
             '<PackageReference Include="xunit.v3" Version="4.0.4" />'
             '<PackageReference Include="Microsoft.Testing.Extensions.TrxReport" Version="2.5.3" />'
+            '<PackageReference Include="coverlet.MTP" Version="10.1.1" />'
         )
     domain = REPO / "src/Coglatas.Domain/Coglatas.Domain.csproj"
     fixture = REPO / "tests/Coglatas.Tests/Auth/SharedRegistrationLinkTests.cs"
@@ -79,9 +83,9 @@ def main():
         create_project(root / version, version)
         dotnet("build", f"{version}/Pilot.csproj", "--nologo", "-v:q")
 
-    def v2(name, *selection, **expected):
+    def v2(name, *selection, directory=results, **expected):
         dotnet("test", "v2/Pilot.csproj", "--no-build", "--logger", f"trx;LogFileName={name}.trx",
-               "--results-directory", results, *selection, **expected)
+               "--results-directory", directory, *selection, **expected)
 
     def mtp(name, *selection, **expected):
         dotnet("v3/bin/Debug/net11.0/Pilot.dll", "--report-trx", "--report-trx-filename", f"{name}.trx",
@@ -96,8 +100,8 @@ def main():
     v2("v2-zero", "--filter", "FullyQualifiedName=Qualification.Absent")
     mtp("v3-zero", "--filter-method", "Qualification.Absent", expect=8)
 
-    def outcomes(name):
-        report = ElementTree.parse(results / f"{name}.trx")
+    def outcomes(name, directory=results):
+        report = ElementTree.parse(directory / f"{name}.trx")
         return sorted((node.attrib["testName"], node.attrib["outcome"])
                       for node in report.findall(".//{*}UnitTestResult"))
 
@@ -112,6 +116,66 @@ def main():
             raise RuntimeError(f"{name} did not retain the controlled failure.")
     if outcomes("v2-zero") or outcomes("v3-zero"):
         raise RuntimeError("An empty selection produced unexpected test outcomes.")
+    coverage_filter = "[Coglatas.Domain]Coglatas.Domain.Entities.SharedRegistrationLink"
+    v2("v2-coverage", "--collect", "XPlat Code Coverage", "--",
+       f"DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Include={coverage_filter}")
+    mtp("v3-coverage", "--coverlet", "--coverlet-include", coverage_filter,
+        "--coverlet-output-format", "cobertura", "--coverlet-file-prefix", "mtp")
+    if outcomes("v2-coverage") != expected or outcomes("v3-coverage") != expected:
+        raise RuntimeError("Coverage instrumentation changed the observed test outcomes.")
+
+    def read_coverage(directory, pattern):
+        reports = list(directory.glob(pattern))
+        if len(reports) != 1:
+            raise RuntimeError(f"Expected one coverage report for {pattern}, got {len(reports)}")
+        report = ElementTree.parse(reports[0])
+        classes = report.findall(".//classes/class")
+        if len(classes) != 1 or classes[0].attrib["name"] != "Coglatas.Domain.Entities.SharedRegistrationLink":
+            raise RuntimeError(f"Unexpected coverage selection in {reports[0].name}")
+        source = PureWindowsPath(classes[0].attrib["filename"]).as_posix()
+        if not source.endswith("/Entities/SharedRegistrationLink.cs"):
+            raise RuntimeError(f"Unexpected source mapping in {reports[0].name}")
+        lines = {
+            (line.attrib["number"], int(line.attrib["hits"]) > 0, line.get("condition-coverage"))
+            for line in classes[0].findall("./lines/line")
+        }
+        if not lines or not any(covered for _, covered, _ in lines):
+            raise RuntimeError(f"Missing exercised source lines in {reports[0].name}")
+        totals = tuple(report.getroot().attrib[key]
+                       for key in ("lines-covered", "lines-valid", "branches-covered", "branches-valid"))
+        return lines, totals
+
+    incumbent_coverage = read_coverage(results, "*/coverage.cobertura.xml")
+    mtp_coverage = read_coverage(results, "mtp.coverage.cobertura.*.xml")
+    # This is a comparison pilot. Keep disagreement visible without discarding the reports.
+    print(f"Incumbent covered/valid lines and branches: {incumbent_coverage[1]}")
+    print(f"MTP covered/valid lines and branches: {mtp_coverage[1]}")
+    if incumbent_coverage == mtp_coverage:
+        print("Coverage comparison: matched on the selected source.")
+    else:
+        print("Coverage comparison: disagreement on the selected source.")
+        for label, left, right in (
+            ("Incumbent only", incumbent_coverage[0], mtp_coverage[0]),
+            ("MTP only", mtp_coverage[0], incumbent_coverage[0]),
+        ):
+            print(f"{label} coverage records: {sorted(left - right, key=lambda line: int(line[0]))}")
+
+    aligned = root / "coverage-without-auto-properties"
+    v2("v2-no-autoprops", "--collect", "XPlat Code Coverage", "--",
+       f"DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Include={coverage_filter}",
+       "DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.SkipAutoProps=true",
+       directory=aligned)
+    if outcomes("v2-no-autoprops", aligned) != expected:
+        raise RuntimeError("The automatic-property comparison changed the test outcomes.")
+    aligned_coverage = read_coverage(aligned, "*/coverage.cobertura.xml")
+    print(f"Incumbent without automatic properties: {aligned_coverage[1]}")
+    if aligned_coverage == mtp_coverage:
+        print("The coverage reports match after excluding automatic properties on the incumbent.")
+    else:
+        print("Coverage disagreement persists with automatic properties excluded on the incumbent.")
+        print(f"Aligned incumbent-only records: {sorted(aligned_coverage[0] - mtp_coverage[0])}")
+        print(f"Aligned MTP-only records: {sorted(mtp_coverage[0] - aligned_coverage[0])}")
+
     print(f"Matched {len(expected)} named outcomes. Local reports and lock files: {root}")
 
 
