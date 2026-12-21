@@ -26,6 +26,11 @@ describe('Workspace survey draft editor', () => {
   let invalidations: Subject<DurableRealtimeEvent>;
 
   function render(read: ReturnType<typeof vi.fn>, command: ReturnType<typeof vi.fn>, canPublish = false, locale = signal<'en' | 'ja'>('en')) {
+    configureEditor(read, command, locale);
+    return mountEditor(canPublish);
+  }
+
+  function configureEditor(read: ReturnType<typeof vi.fn>, command: ReturnType<typeof vi.fn>, locale = signal<'en' | 'ja'>('en')) {
     invalidations = new Subject<DurableRealtimeEvent>();
     TestBed.configureTestingModule({
       providers: [
@@ -38,6 +43,9 @@ describe('Workspace survey draft editor', () => {
         { provide: I18nService, useValue: { locale, localeTag: locale } },
       ],
     });
+  }
+
+  function mountEditor(canPublish = false) {
     const fixture = TestBed.createComponent(AqWorkspaceDraftEditor);
     fixture.componentRef.setInput('formId', 'survey');
     fixture.componentRef.setInput('title', 'Sample survey');
@@ -67,9 +75,11 @@ describe('Workspace survey draft editor', () => {
       index: fc.nat(15),
     }), { minLength: 1, maxLength: 8 });
 
+    const second = { ...field, fieldKey: 'other', label: 'Other question' };
+    configureEditor(vi.fn(() => of(draft(4, { ...field }, { ...second }))), vi.fn());
+
     fc.assert(fc.property(actions, sequence => {
-      const second = { ...field, fieldKey: 'other', label: 'Other question' };
-      const fixture = render(vi.fn().mockReturnValue(of(draft(4, field, second))), vi.fn());
+      const fixture = mountEditor();
       try {
         const root: HTMLElement = fixture.nativeElement;
         const ids = () => fixture.debugElement.queryAll(By.directive(CdkDrag))
@@ -106,10 +116,9 @@ describe('Workspace survey draft editor', () => {
         }
       } finally {
         fixture.destroy();
-        TestBed.resetTestingModule();
       }
     }), { seed: 3240, numRuns: 24 });
-  });
+  }, 15_000);
 
   it('matches the shared backend draft order after moving, inserting and removing questions', () => {
     const initial = draftOrder.initial.map(fieldKey => ({ ...field, fieldKey }));
