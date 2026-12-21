@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
 using Coglatas.Domain.ProjectIde;
+using FsCheck.Xunit;
 using static Coglatas.Tests.ProjectIde.CompilerContractFixtures;
 
 namespace Coglatas.Tests.ProjectIde;
@@ -160,6 +161,20 @@ public sealed class ScenarioElapsedScheduleImpactTests
     [InlineData(1, 2, 1, 1, 0, 3)]
     [InlineData(3, 1, 2, 0, 1, 0)]
     public void ElapsedJoinMatchesExhaustiveFeasibleSchedules(
+        int first, int second, int last, int firstLag, int secondLag, int changedFirst) =>
+        CheckElapsedJoin(first, second, last, firstLag, secondLag, changedFirst);
+
+    [Property(MaxTest = 40, EndSize = 16, Replay = "3254,3255")]
+    public void GeneratedElapsedJoinsMatchExhaustiveFeasibleSchedules(
+        uint firstTicks, uint secondTicks, uint lastTicks, uint firstLagTicks, uint secondLagTicks, uint change)
+    {
+        var first = (int)(firstTicks % 4);
+        var changedFirst = (first + 1 + (int)(change % 3)) % 4;
+        CheckElapsedJoin(first, (int)(secondTicks % 4), (int)(lastTicks % 4),
+            (int)(firstLagTicks % 3), (int)(secondLagTicks % 3), changedFirst);
+    }
+
+    private static void CheckElapsedJoin(
         int first, int second, int last, int firstLag, int secondLag, int changedFirst)
     {
         var (scenario, before, after) = Pair(ProjectSimulationTests.Plan(first, second, last, firstLag, secondLag), changedFirst);
