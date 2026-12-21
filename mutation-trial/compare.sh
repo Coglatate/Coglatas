@@ -3,7 +3,7 @@ export DOTNET_CLI_TELEMETRY_OPTOUT=1
 export DOTNET_NOLOGO=true
 dotnet --version
 dotnet --list-runtimes
-git rev-parse HEAD HEAD^
+git rev-parse HEAD "$(git merge-base HEAD origin/main)"
 for source in FeedbackHistoricalLabels FeedbackNumericStatistics SurveyFeedbackAggregation SurveyFeedbackContracts; do
     cp "src/Coglatas.Application/SurveyFeedback/$source.cs" "mutation-trial/Source/$source.cs"
 done
