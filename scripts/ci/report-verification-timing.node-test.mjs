@@ -41,3 +41,31 @@ test('unknown or unfinished evidence cannot establish timing compliance', () => 
     ...cohort, runs: [{ id: 1, completedAt: '2026-12-19T23:59:59Z' }],
   }), /before its trigger/);
 });
+
+test('parallel runner cost and later attempts are independent of wall-clock compliance', () => {
+  const job = {
+    id: 100, runId: 1, attempt: 1,
+    createdAt: '2026-12-20T00:00:01Z',
+    startedAt: '2026-12-20T00:00:10Z',
+    completedAt: '2026-12-20T00:20:00Z',
+  };
+  const retry = {
+    ...job, id: 200, runId: 2, attempt: 2,
+    createdAt: '2026-12-20T00:10:00Z',
+    startedAt: '2026-12-20T00:10:20Z',
+    completedAt: '2026-12-20T00:30:00Z',
+  };
+  const result = reportVerificationTiming({ ...cohort, jobs: [job, retry] });
+  assert.equal(result.timing, 'within-target');
+  assert.equal(result.elapsedSeconds, 1800);
+  assert.deepEqual(result.runnerUsage, {
+    count: 2, runnerSeconds: 2370, laterAttemptRunnerSeconds: 1180, jobCreationToStartSeconds: 29,
+  });
+  assert.throws(() => reportVerificationTiming({ ...cohort, jobs: [job, job] }), /unique runner jobs/);
+  assert.throws(() => reportVerificationTiming({
+    ...cohort, jobs: [{ ...job, runId: 99 }],
+  }), /cohort run/);
+  assert.throws(() => reportVerificationTiming({
+    ...cohort, jobs: [{ ...job, startedAt: '2026-12-20T00:00:00Z' }],
+  }), /out of order/);
+});

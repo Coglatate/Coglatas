@@ -241,3 +241,12 @@ limit. Weekly reports observed duration without a program-imposed limit.
 The report does not establish test success, change workflow timeouts, or
 replace coverage and cost accounting. CI provider timeout controls still
 apply.
+
+An optional `jobs` array adds runner accounting for a completed cohort.
+Supply the complete paginated set of runner-backed jobs across all attempts
+with `id`, `runId`, `attempt`, `createdAt`, `startedAt`, and `completedAt`.
+Exclude skipped jobs that never acquired a runner. If job evidence is
+incomplete, omit `jobs` and report the limitation. Job execution intervals
+are summed even when they overlap. Later-attempt seconds describe observed
+rerun consumption. The summed job creation-to-start interval does not measure
+the trigger-to-job delay or isolate runner provisioning from scheduling.

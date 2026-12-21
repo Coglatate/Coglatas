@@ -12,30 +12,69 @@ function timestamp(value) {
   return parsed;
 }
 
+function reportRunnerUsage(jobs, start, runEnds) {
+  if (!Array.isArray(jobs) || jobs.length === 0) {
+    throw new Error('Expected a nonempty, complete runner job capture.');
+  }
+  const identities = new Set();
+  let runnerMilliseconds = 0;
+  let retryMilliseconds = 0;
+  let provisioningMilliseconds = 0;
+  for (const job of jobs) {
+    if (!Number.isSafeInteger(job.id) || job.id <= 0 || identities.has(job.id) ||
+        !runEnds.has(job.runId) || !Number.isSafeInteger(job.attempt) || job.attempt < 1) {
+      throw new Error('Expected unique runner jobs attributed to a cohort run and attempt.');
+    }
+    identities.add(job.id);
+    const created = timestamp(job.createdAt);
+    const started = timestamp(job.startedAt);
+    const completed = timestamp(job.completedAt);
+    if (created < start || started < created || completed < started || completed > runEnds.get(job.runId)) {
+      throw new Error('Runner job timing falls outside its cohort or is out of order.');
+    }
+    const execution = completed - started;
+    runnerMilliseconds += execution;
+    provisioningMilliseconds += started - created;
+    if (job.attempt > 1) retryMilliseconds += execution;
+  }
+  return {
+    count: identities.size,
+    runnerSeconds: runnerMilliseconds / 1000,
+    laterAttemptRunnerSeconds: retryMilliseconds / 1000,
+    jobCreationToStartSeconds: provisioningMilliseconds / 1000,
+  };
+}
+
 // Inputs describe one admitted trigger cohort. Callers reconcile applicable runs
 // before setting complete, including separating later ready-for-review events.
-export function reportVerificationTiming({ tier, triggeredAt, complete, runs }) {
+export function reportVerificationTiming({ tier, triggeredAt, complete, runs, jobs }) {
   if (!Object.hasOwn(elapsedTargetsSeconds, tier)) throw new Error('Unknown verification tier.');
   if (typeof complete !== 'boolean' || !Array.isArray(runs)) throw new Error('Invalid cohort.');
   const start = timestamp(triggeredAt);
   const targetSeconds = elapsedTargetsSeconds[tier];
-  const identities = new Set();
+  const runEnds = new Map();
   const completions = runs.map(run => {
-    if (!Number.isSafeInteger(run.id) || run.id <= 0 || identities.has(run.id)) {
+    if (!Number.isSafeInteger(run.id) || run.id <= 0 || runEnds.has(run.id)) {
       throw new Error('Expected unique native run IDs.');
     }
-    identities.add(run.id);
-    if (run.completedAt === null) return null;
+    if (run.completedAt === null) {
+      runEnds.set(run.id, null);
+      return null;
+    }
     const end = timestamp(run.completedAt);
     if (end < start) throw new Error('A run completed before its trigger.');
+    runEnds.set(run.id, end);
     return end;
   });
   if (!complete || completions.length === 0 || completions.includes(null)) {
     return { tier, targetSeconds, elapsedSeconds: null, timing: 'inconclusive' };
   }
-  const elapsedSeconds = (completions.reduce((last, end) => Math.max(last, end), start) - start) / 1000;
+  const end = completions.reduce((last, completed) => Math.max(last, completed), start);
+  const elapsedSeconds = (end - start) / 1000;
   const timing = targetSeconds === null ? 'observed' : elapsedSeconds <= targetSeconds ? 'within-target' : 'over-target';
-  return { tier, targetSeconds, elapsedSeconds, timing };
+  const report = { tier, targetSeconds, elapsedSeconds, timing };
+  if (jobs !== undefined) report.runnerUsage = reportRunnerUsage(jobs, start, runEnds);
+  return report;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
