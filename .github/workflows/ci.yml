@@ -992,12 +992,14 @@ jobs:
           retention-days: 1
           compression-level: 3
 
-  frontend-test:
-    name: frontend-test
-    if: ${{ always() }}
+  frontend-execution:
+    name: Frontend validation execution
+    if: ${{ !cancelled() }}
     needs: frontend-build
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    outputs:
+      completed_sha: ${{ steps.complete.outputs.sha }}
 
     steps:
       - name: Require successful frontend producer
@@ -1191,6 +1193,27 @@ jobs:
           path: artifacts/search-drawer-observation-validated/*.json
           if-no-files-found: ignore
           retention-days: 7
+
+      - name: Record completed frontend validation
+        id: complete
+        run: printf 'sha=%s\n' "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+
+  frontend-test:
+    name: frontend-test
+    if: ${{ always() }}
+    needs: frontend-execution
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Require completed frontend validation for this candidate
+        env:
+          EXECUTION_RESULT: ${{ needs.frontend-execution.result }}
+          COMPLETED_SHA: ${{ needs.frontend-execution.outputs.completed_sha }}
+        run: |
+          if [[ "$EXECUTION_RESULT" != success || "$COMPLETED_SHA" != "$GITHUB_SHA" ]]; then
+            echo "::error::Frontend validation did not complete successfully for this candidate."
+            exit 1
+          fi
 
   security-execution:
     name: Security validation execution

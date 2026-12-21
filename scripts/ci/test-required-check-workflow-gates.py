@@ -36,7 +36,7 @@ GUARDS = {
         "backend", "backend_ef", "backend_tests",
         "backend_pr07b", "backend_pr07c", "backend_pr07d",
     )),
-    "frontend-test": ("frontend-build", "Require successful frontend producer", (
+    "frontend-execution": ("frontend-build", "Require successful frontend producer", (
         "frontend", "frontend_build", "frontend_unit", "frontend_architecture",
         "frontend_license_guard", "frontend_storybook", "frontend_playwright",
     )),
@@ -133,7 +133,7 @@ class ProducerGateTests(WorkflowBashTests):
         # need one security lane without the live scanner/contract lanes.
         for context, selected in {
             "backend-execution": ("backend",),
-            "frontend-test": ("frontend", "frontend_build"),
+            "frontend-execution": ("frontend", "frontend_build"),
             "security-execution": ("security", "security_dotnet"),
         }.items():
             with self.subTest(context=context, selected=selected):
@@ -187,6 +187,7 @@ class ProducerGateTests(WorkflowBashTests):
 
 class ExecutionVerdictTests(WorkflowBashTests):
     lanes = (("backend-execution", "build-test", "backend"),
+             ("frontend-execution", "frontend-test", "frontend"),
              ("security-execution", "security-scan", "security"))
 
     def test_only_successful_execution_for_this_candidate_can_pass(self) -> None:
@@ -207,7 +208,7 @@ class ExecutionVerdictTests(WorkflowBashTests):
         for producer, gate, _ in self.lanes:
             with self.subTest(producer=producer, gate=gate):
                 execution = jobs[producer]
-                self.assertEqual("dotnet-build", execution["needs"])
+                self.assertEqual(GUARDS[producer][0], execution["needs"])
                 receipt = execution["steps"][-1]
                 self.assertEqual("complete", receipt["id"])
                 self.assertNotIn("if", receipt)
