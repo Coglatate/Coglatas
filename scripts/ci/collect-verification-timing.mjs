@@ -76,8 +76,11 @@ export function collectVerificationTiming({ repository, tier, sha, triggeredAt, 
   for (const [path, run] of snapshots) {
     const check = read(path);
     if (check.id !== run.id || check.status !== 'completed' || check.run_attempt !== run.run_attempt ||
-        check.created_at !== run.created_at || check.updated_at !== run.updated_at || check.head_sha !== sha || check.conclusion !== run.conclusion) {
+        check.updated_at !== run.updated_at || check.head_sha !== sha || check.conclusion !== run.conclusion) {
       throw new Error(`Run ${run.id} changed during capture.`);
+    }
+    if (check.created_at !== run.created_at) {
+      throw new Error(`Run ${run.id} creation timestamp changed during capture.`);
     }
   }
   const capture = { repository, sourceSha: sha, tier, triggeredAt, complete: true, runs, artifacts };
