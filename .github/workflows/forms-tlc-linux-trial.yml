@@ -1,0 +1,37 @@
+name: Forms TLC Linux Trial
+
+on:
+  pull_request:
+    types: [labeled]
+    paths:
+      - '.github/workflows/forms-tlc-linux-trial.yml'
+      - 'scripts/ci/qualify-forms-multiple-choice-tlc.mjs'
+      - 'tests/ci/FormsMultipleChoiceTally*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    name: Check the bounded Forms tally on Linux
+    if: github.event_name == 'workflow_dispatch' || (github.event.label.name == 'ci' && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: '26'
+      - name: Check bounds and replay the dropped-choice control
+        run: |
+          set -euo pipefail
+          jar="$RUNNER_TEMP/tla2tools-1.8.0.jar"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 60 \
+            https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar --output "$jar"
+          java -version
+          node --version
+          /usr/bin/time --format='TLC pilot elapsed=%e seconds, peak RSS=%M KiB' \
+            node scripts/ci/qualify-forms-multiple-choice-tlc.mjs "$jar"
