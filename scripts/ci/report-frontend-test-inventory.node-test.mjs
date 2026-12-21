@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { reportFrontendInventory } from './report-frontend-test-inventory.mjs';
+import { compareFrontendInventories, reportFrontendInventory } from './report-frontend-test-inventory.mjs';
 
 function selected(id) {
   return {
@@ -70,4 +70,31 @@ test('retains runtime skip evidence without requiring a declaration at discovery
 
   executed.finalExpectedStatus = 'passed';
   assert.equal(report([entry], [executed]).unresolved.length, 1);
+});
+
+test('comparison catches equal-count substitution, extra retries and skip reason drift', () => {
+  const before = ['removed', 'retried', 'skipped'].map(selected);
+  const after = ['added', 'retried', 'skipped'].map(selected);
+  const attempt = { retry: 0, status: 'passed', expectedStatus: 'passed', durationMs: 10 };
+  function results(entries, reason) {
+    return [
+      { ...entries[0], attempts: [attempt] },
+      { ...entries[1], attempts: [attempt] },
+      {
+        ...entries[2], finalExpectedStatus: 'skipped',
+        attempts: [{ ...attempt, status: 'skipped', expectedStatus: 'skipped', skipReasonSha256s: [reason] }],
+      },
+    ];
+  }
+  const candidateResults = results(after, 'b'.repeat(64));
+  candidateResults[1].attempts = [{ ...attempt, status: 'failed' }, { ...attempt, retry: 1 }];
+  const reference = { ...report(before, results(before, 'a'.repeat(64))), sourceSha: 'first' };
+  const candidate = { ...report(after, candidateResults), sourceSha: 'second' };
+  const delta = compareFrontendInventories(reference, candidate);
+  for (const [field, id] of [['missing', 'removed'], ['added', 'added'],
+    ['changedAttempts', 'retried'], ['changedSkipReasons', 'skipped']]) {
+    assert.deepEqual(delta[field].map(key => JSON.parse(key)[1]), [id]);
+  }
+  assert.equal(delta.sameSource, false);
+  assert.deepEqual(compareFrontendInventories(reference, reference).changedAttempts, []);
 });

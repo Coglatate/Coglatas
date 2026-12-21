@@ -21,6 +21,7 @@ export function reportFrontendInventory(observation) {
   const projects = Object.create(null);
   const unresolved = [];
   const skipEvidence = [];
+  const observations = [];
   for (const [key, test] of selected) {
     const project = projects[test.projectName] ??= {
       selected: 0, missing: 0, skipped: 0, runtimeOnlySkips: 0, interrupted: 0, firstFailure: 0,
@@ -32,6 +33,7 @@ export function reportFrontendInventory(observation) {
     if (attempts.length === 0) {
       project.missing++;
       unresolved.push(key);
+      observations.push({ key, statuses: [], expected: [] });
       continue;
     }
     const first = attempts[0];
@@ -44,6 +46,11 @@ export function reportFrontendInventory(observation) {
     project.firstAttemptMs += first.durationMs;
     project.retryMs += attempts.slice(1).reduce((sum, attempt) => sum + attempt.durationMs, 0);
     const last = attempts.at(-1);
+    observations.push({
+      key,
+      statuses: attempts.map(attempt => attempt.status),
+      expected: attempts.map(attempt => attempt.expectedStatus),
+    });
     if (last.status === 'skipped') {
       project.skipped++;
       const declared = test.declaredSkipReasonSha256s;
@@ -72,11 +79,47 @@ export function reportFrontendInventory(observation) {
     sourceSha: observation.sourceSha, runId: observation.runId, runAttempt: observation.runAttempt,
     jobKey: observation.jobKey, processExitCode: observation.execution.processExitCode,
     globalErrorCount: observation.execution.globalErrorCount,
+    suiteFilesSha256: observation.settings?.suiteFilesSha256,
     zeroDiscovery: selected.size === 0, projects, skipEvidence, unselected, unresolved,
+    observations,
+  };
+}
+
+export function compareFrontendInventories(reference, candidate) {
+  const before = new Map(reference.observations.map(test => [test.key, test]));
+  const after = new Map(candidate.observations.map(test => [test.key, test]));
+  const missing = [...before.keys()].filter(key => !after.has(key));
+  const added = [...after.keys()].filter(key => !before.has(key));
+  const changedAttempts = [...before].filter(([key, test]) =>
+    after.has(key) && JSON.stringify(test) !== JSON.stringify(after.get(key))).map(([key]) => key);
+  const skipDigestIndex = report => new Map(
+    report.skipEvidence.map(({ testIdSha256, projectName, repeatEachIndex, declared, runtime }) => [
+      JSON.stringify([projectName, testIdSha256, repeatEachIndex]),
+      JSON.stringify([[...declared].sort(), [...runtime].sort()]),
+    ]),
+  );
+  const beforeSkips = skipDigestIndex(reference);
+  const afterSkips = skipDigestIndex(candidate);
+  const changedSkipReasons = [...new Set([...beforeSkips.keys(), ...afterSkips.keys()])]
+    .filter(key => beforeSkips.get(key) !== afterSkips.get(key));
+  const runSummary = report => ({
+    runId: report.runId, runAttempt: report.runAttempt, sourceSha: report.sourceSha,
+    processExitCode: report.processExitCode, globalErrorCount: report.globalErrorCount,
+    zeroDiscovery: report.zeroDiscovery, unselected: report.unselected, unresolved: report.unresolved,
+  });
+  return {
+    sameSource: Boolean(reference.sourceSha) && reference.sourceSha === candidate.sourceSha,
+    sameSuiteFiles: Boolean(reference.suiteFilesSha256) && reference.suiteFilesSha256 === candidate.suiteFilesSha256,
+    reference: runSummary(reference), candidate: runSummary(candidate),
+    missing, added, changedAttempts, changedSkipReasons,
   };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const observation = JSON.parse(readFileSync(process.argv[2], 'utf8'));
-  console.log(JSON.stringify(reportFrontendInventory(observation), null, 2));
+  const paths = process.argv.slice(2);
+  if (paths.length < 1 || paths.length > 2) {
+    throw new Error('Expected one observation path or reference and candidate paths');
+  }
+  const [reference, candidate] = paths.map(path => reportFrontendInventory(JSON.parse(readFileSync(path, 'utf8'))));
+  console.log(JSON.stringify(candidate ? compareFrontendInventories(reference, candidate) : reference, null, 2));
 }
