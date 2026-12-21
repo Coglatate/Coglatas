@@ -129,6 +129,22 @@ public sealed class AqFeedbackLifecycleTests
         Assert.DoesNotContain(result.Questions, row => row.FieldKey == "changed");
     }
 
+    [Fact]
+    public void AggregationKeepsNullAnswersOutOfTheQuestionDenominator()
+    {
+        var result = SurveyFeedbackAggregation.Summarize(new FeedbackSummaryInput(3,
+        [
+            Value("color", "SingleChoice", "choices-v1", "null"),
+            Value("color", "SingleChoice", "choices-v1", "\"blue\""),
+            Value("color", "SingleChoice", "choices-v1", "\"blue\"")
+        ]));
+
+        Assert.Equal(3, result.Responses);
+        var question = Assert.Single(result.Questions);
+        Assert.Equal(2, question.Denominator);
+        Assert.Equal([new FeedbackOptionCount("blue", 2)], question.Distribution);
+    }
+
     private static FeedbackValueSnapshot Value(string fieldKey, string fieldType, string compatibility, string json) =>
         new(Guid.NewGuid(), fieldKey, fieldType, compatibility, json, false);
 
