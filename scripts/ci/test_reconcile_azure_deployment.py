@@ -9,7 +9,8 @@ SCRIPT = Path(__file__).with_name("reconcile-azure-deployment.py")
 SHA = "a" * 40
 DIGEST = "b" * 64
 IMAGE = "sha256:" + "c" * 64
-ACK = {"sha": SHA, "bundleDigest": DIGEST, "observedAt": "2026-12-20T12:01:00Z"}
+ACK = {"sha": SHA, "bundleDigest": DIGEST, "observedAt": "2026-12-20T12:01:00Z",
+       "runId": 101, "attempt": 2}
 
 
 def capture(**changes):
@@ -17,6 +18,7 @@ def capture(**changes):
         "sha": SHA, "bundleDigest": DIGEST, "imageId": IMAGE, "request": "recorded",
         "observedRevision": SHA, "observedImageId": IMAGE, "readiness": "pass", "restore": "pass",
         "asOf": "2026-12-20T12:04:00Z", "acknowledgementDeadline": "2026-12-20T12:02:00Z",
+        "runId": 101, "attempt": 2, "requestedAt": "2026-12-20T12:00:00Z",
         "acknowledgements": [ACK],
         **changes,
     }
@@ -32,6 +34,20 @@ class DeploymentEvidenceTests(unittest.TestCase):
 
     def test_complete_synthetic_evidence(self):
         self.assertTrue(self.report()["evidenceComplete"])
+
+    def test_identical_candidate_receipt_cannot_substitute_for_this_attempt(self):
+        for changes, expected in [
+            ({"acknowledgements": [{**ACK, "attempt": 1}]}, "attempt-mismatch"),
+            ({"acknowledgements": [{**ACK, "runId": 100}]}, "attempt-mismatch"),
+            ({"acknowledgements": [{**ACK, "observedAt": "2026-12-20T11:59:59Z"}]}, "stale"),
+            ({"runId": None, "attempt": None, "requestedAt": None}, "unattributed"),
+            ({"requestedAt": None}, "unattributed"),
+        ]:
+            with self.subTest(changes=changes):
+                report = self.report(**changes)
+                self.assertEqual(report["acknowledgement"], expected)
+                self.assertFalse(report["evidenceComplete"])
+                self.assertTrue(report["readOnlyReconciliationRequired"])
 
     def test_fake_delivery_observations(self):
         for acknowledgements, expected in [
@@ -54,19 +70,19 @@ class DeploymentEvidenceTests(unittest.TestCase):
             ({"observedImageId": None}, "observedRevision", "unknown"),
             ({"observedImageId": "sha256:" + "e" * 64}, "observedRevision", "mismatch"),
             ({"restore": "fail"}, "restore", "fail"),
-            ({"request": "unknown"}, "request", "unknown"),
+            ({"request": "unknown", "requestedAt": None}, "request", "unknown"),
         ]:
             with self.subTest(changes=changes):
                 report = self.report(**changes)
-                self.assertEqual(report["acknowledgement"], "matched")
+                self.assertEqual(report["acknowledgement"], "unattributed" if field == "request" else "matched")
                 self.assertEqual(report[field], expected)
                 self.assertFalse(report["evidenceComplete"])
 
     def test_no_deployment_request_after_gate_failure(self):
-        report = self.report(request="not-sent", acknowledgements=[], observedRevision=None)
+        report = self.report(request="not-sent", requestedAt=None, acknowledgements=[], observedRevision=None)
         self.assertFalse(report["evidenceComplete"])
         self.assertFalse(report["readOnlyReconciliationRequired"])
-        self.assertTrue(self.report(request="not-sent")["readOnlyReconciliationRequired"])
+        self.assertTrue(self.report(request="not-sent", requestedAt=None)["readOnlyReconciliationRequired"])
 
 
 if __name__ == "__main__":

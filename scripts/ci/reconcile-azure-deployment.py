@@ -12,6 +12,15 @@ def utc(value):
     return datetime.fromisoformat(value[:-1] + "+00:00")
 
 
+def attempt_identity(record):
+    run_id, attempt = record.get("runId"), record.get("attempt")
+    if run_id is None and attempt is None:
+        return None
+    if type(run_id) is not int or run_id < 1 or type(attempt) is not int or attempt < 1:
+        raise ValueError("Invalid native run or attempt")
+    return run_id, attempt
+
+
 def reconcile(capture):
     sha = capture["sha"]
     digest = capture["bundleDigest"]
@@ -23,9 +32,13 @@ def reconcile(capture):
     observed_at = utc(capture["asOf"])
     deadline = utc(capture["acknowledgementDeadline"])
     request = capture["request"]
+    expected_attempt = attempt_identity(capture)
+    requested_at = utc(capture["requestedAt"]) if capture.get("requestedAt") is not None else None
     acknowledgements = capture["acknowledgements"]
     if request not in ("recorded", "not-sent", "unknown"):
         raise ValueError("Invalid deployment request status")
+    if requested_at is not None and (request != "recorded" or requested_at > min(deadline, observed_at)):
+        raise ValueError("Request timing is inconsistent with the capture")
 
     received = []
     for item in acknowledgements:
@@ -40,6 +53,12 @@ def reconcile(capture):
         timestamp, item = received[0]
         if item["sha"] != sha or item["bundleDigest"] != digest:
             acknowledgement = "identity-mismatch"
+        elif (received_attempt := attempt_identity(item)) is None or expected_attempt is None or requested_at is None:
+            acknowledgement = "unattributed"
+        elif received_attempt != expected_attempt:
+            acknowledgement = "attempt-mismatch"
+        elif timestamp < requested_at:
+            acknowledgement = "stale"
         else:
             acknowledgement = "late" if timestamp > deadline else "matched"
 

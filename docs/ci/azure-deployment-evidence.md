@@ -8,11 +8,15 @@ Docker `imageId` with its `sha256:` prefix. Use `asOf` and
 `acknowledgementDeadline` as UTC timestamps ending in `Z`.
 
 - Set `request` to `recorded`, `not-sent`, or `unknown` based on delivery
-  evidence. A failed gate with a skipped deployment job is `not-sent`.
+  evidence. A failed gate with a skipped deployment job is `not-sent`. For a
+  recorded delivery, transcribe the native `runId` and `attempt` as positive
+  integers and provide the UTC `requestedAt` timestamp.
 - Put verified acknowledgement observations in `acknowledgements`. Each
-  observation has `observedAt`, `sha`, and `bundleDigest`. Preserve duplicate
-  observations for the same deployment attempt. Use the existing AQ verifier
-  to validate raw Azure response evidence before transcription.
+  observation has `observedAt`, `sha`, and `bundleDigest`, plus the `runId`
+  and `attempt` that produced the evidence. Take the run and attempt from
+  the native evidence record. Preserve duplicate observations. Use the existing
+  AQ verifier to validate raw Azure response evidence before transcription.
+  Older captures without run, attempt or request time remain unattributed.
 - Set `observedRevision` and `observedImageId` from an independent VM inspection.
   Use null for either field when unavailable. Record `readiness` and `restore`
   separately as `pass`, `fail`, or `unknown`. A restore pass requires relevant
