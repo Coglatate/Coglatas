@@ -12,6 +12,29 @@ public sealed class TaskExecutionSourcePolicyTransactionPostgreSqlTests
 {
     [PostgreSqlFact]
     [Trait("Category", "PostgreSQLIntegration")]
+    public Task MissingPolicyReadsPreserveConnectionOwnership() =>
+        PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(
+            PostgreSqlTestEnvironment.RequireConnectionString(), async connectionString =>
+            {
+                await using var reader = PostgreSqlMigrationTestDatabase.CreatePlatformContext(connectionString);
+                var connection = reader.Database.GetDbConnection();
+                var repository = new TaskExecutionScopeRepository(reader);
+                var ownerId = Guid.NewGuid();
+
+                Assert.Equal(ConnectionState.Closed, connection.State);
+                Assert.Null(await repository.GetSourcePolicyDocumentAsync(TaskExecutionSourcePolicyOwnerType.Project, ownerId));
+                Assert.Equal(ConnectionState.Closed, connection.State);
+
+                await using var transaction = await reader.Database.BeginTransactionAsync();
+                Assert.Equal(ConnectionState.Open, connection.State);
+                Assert.Null(await repository.GetSourcePolicyDocumentAsync(TaskExecutionSourcePolicyOwnerType.Project, ownerId));
+                Assert.Equal(ConnectionState.Open, connection.State);
+                Assert.Same(transaction, reader.Database.CurrentTransaction);
+                await transaction.RollbackAsync();
+            });
+
+    [PostgreSqlFact]
+    [Trait("Category", "PostgreSQLIntegration")]
     public Task MutablePolicyOverlaysAndFlushesRespectCallerCommitAndRollback() =>
         PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(
             PostgreSqlTestEnvironment.RequireConnectionString(), async connectionString =>
