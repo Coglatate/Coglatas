@@ -60,6 +60,7 @@ test('parallel runner cost and later attempts are independent of wall-clock comp
   assert.equal(result.elapsedSeconds, 1800);
   assert.deepEqual(result.runnerUsage, {
     count: 2, runnerSeconds: 2370, laterAttemptRunnerSeconds: 1180, jobCreationToStartSeconds: 29,
+    wallClockWithRunnerExecutionSeconds: 1790, wallClockWithoutRunnerExecutionSeconds: 10,
   });
   assert.throws(() => reportVerificationTiming({ ...cohort, jobs: [job, job] }), /unique runner jobs/);
   assert.throws(() => reportVerificationTiming({
@@ -68,4 +69,25 @@ test('parallel runner cost and later attempts are independent of wall-clock comp
   assert.throws(() => reportVerificationTiming({
     ...cohort, jobs: [{ ...job, startedAt: '2026-12-20T00:00:00Z' }],
   }), /out of order/);
+});
+
+test('runner wall-clock coverage handles disjoint jobs and completion after the last job', () => {
+  const jobs = [
+    {
+      id: 200, runId: 2, attempt: 1,
+      createdAt: '2026-12-20T00:15:00Z',
+      startedAt: '2026-12-20T00:16:00Z',
+      completedAt: '2026-12-20T00:24:00Z',
+    },
+    {
+      id: 100, runId: 1, attempt: 1,
+      createdAt: '2026-12-20T00:01:00Z',
+      startedAt: '2026-12-20T00:02:00Z',
+      completedAt: '2026-12-20T00:10:00Z',
+    },
+  ];
+  const { runnerUsage } = reportVerificationTiming({ ...cohort, jobs });
+  assert.equal(runnerUsage.wallClockWithRunnerExecutionSeconds, 960);
+  assert.equal(runnerUsage.wallClockWithoutRunnerExecutionSeconds, 840);
+  assert.equal(runnerUsage.jobCreationToStartSeconds, 120);
 });

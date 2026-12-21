@@ -12,11 +12,12 @@ function timestamp(value) {
   return parsed;
 }
 
-function reportRunnerUsage(jobs, start, runEnds) {
+function reportRunnerUsage(jobs, start, end, runEnds) {
   if (!Array.isArray(jobs) || jobs.length === 0) {
     throw new Error('Expected a nonempty, complete runner job capture.');
   }
   const identities = new Set();
+  const executionIntervals = [];
   let runnerMilliseconds = 0;
   let retryMilliseconds = 0;
   let provisioningMilliseconds = 0;
@@ -33,15 +34,25 @@ function reportRunnerUsage(jobs, start, runEnds) {
       throw new Error('Runner job timing falls outside its cohort or is out of order.');
     }
     const execution = completed - started;
+    executionIntervals.push({ started, completed });
     runnerMilliseconds += execution;
     provisioningMilliseconds += started - created;
     if (job.attempt > 1) retryMilliseconds += execution;
+  }
+  executionIntervals.sort((left, right) => left.started - right.started);
+  let activeMilliseconds = 0;
+  let activeUntil = start;
+  for (const { started, completed } of executionIntervals) {
+    activeMilliseconds += Math.max(0, completed - Math.max(started, activeUntil));
+    activeUntil = Math.max(activeUntil, completed);
   }
   return {
     count: identities.size,
     runnerSeconds: runnerMilliseconds / 1000,
     laterAttemptRunnerSeconds: retryMilliseconds / 1000,
     jobCreationToStartSeconds: provisioningMilliseconds / 1000,
+    wallClockWithRunnerExecutionSeconds: activeMilliseconds / 1000,
+    wallClockWithoutRunnerExecutionSeconds: (end - start - activeMilliseconds) / 1000,
   };
 }
 
@@ -73,7 +84,7 @@ export function reportVerificationTiming({ tier, triggeredAt, complete, runs, jo
   const elapsedSeconds = (end - start) / 1000;
   const timing = targetSeconds === null ? 'observed' : elapsedSeconds <= targetSeconds ? 'within-target' : 'over-target';
   const report = { tier, targetSeconds, elapsedSeconds, timing };
-  if (jobs !== undefined) report.runnerUsage = reportRunnerUsage(jobs, start, runEnds);
+  if (jobs !== undefined) report.runnerUsage = reportRunnerUsage(jobs, start, end, runEnds);
   return report;
 }
 
