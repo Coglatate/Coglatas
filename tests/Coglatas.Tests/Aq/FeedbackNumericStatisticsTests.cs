@@ -1,3 +1,4 @@
+using System.Globalization;
 using Coglatas.Application.SurveyFeedback;
 
 namespace Coglatas.Tests.Aq;
@@ -93,6 +94,43 @@ public class FeedbackNumericStatisticsTests
             "-79228162514264337593543950335", "-79228162514264337593543950335", "1",
             "79228162514264337593543950335", "79228162514264337593543950335").Statistics);
         Assert.Equal("0.2", statistics.Mean);
+    }
+
+    [Theory]
+    [InlineData("9")]
+    [InlineData("7,7,7")]
+    [InlineData("-7,0,0,11")]
+    [InlineData("-11,-3,2,2,5,17")]
+    public void PopulationDeviationMatchesPairwiseReferenceAcrossAffineTransforms(string fixture)
+    {
+        var values = fixture.Split(',').Select(value => int.Parse(value, CultureInfo.InvariantCulture)).ToArray();
+
+        // The sum of squared differences over unordered pairs is n² times
+        // the population variance. The reference never computes a mean.
+        long squaredDifferences = 0;
+        for (var left = 0; left < values.Length; left++)
+        {
+            for (var right = left + 1; right < values.Length; right++)
+            {
+                var difference = (long)values[left] - values[right];
+                squaredDifferences += difference * difference;
+            }
+        }
+        var expected = Math.Sqrt((double)squaredDifferences / (values.Length * values.Length));
+        var original = Summarize(Encode(values));
+        var translated = Summarize(Encode(values.Reverse().Select(value => value + 100)));
+        var reflectedAndScaled = Summarize(Encode(values.Select(value => -3 * value)));
+
+        Assert.Equal(values.Length, original.Denominator);
+        Assert.Equal(values.Length, translated.Denominator);
+        Assert.Equal(values.Length, reflectedAndScaled.Denominator);
+        var actual = Assert.IsType<FeedbackNumericStatistics>(original.Statistics).PopulationStandardDeviation;
+        Assert.Equal(expected, actual, 10);
+        Assert.Equal(actual, Assert.IsType<FeedbackNumericStatistics>(translated.Statistics).PopulationStandardDeviation, 10);
+        Assert.Equal(3 * actual, Assert.IsType<FeedbackNumericStatistics>(reflectedAndScaled.Statistics).PopulationStandardDeviation, 10);
+
+        static string[] Encode(IEnumerable<int> samples) =>
+            samples.Select(sample => sample.ToString(CultureInfo.InvariantCulture)).ToArray();
     }
 
     private static FeedbackQuestionSummary Summarize(params string[] values) =>
