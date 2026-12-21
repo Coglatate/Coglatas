@@ -1,13 +1,17 @@
+using System.IO.Compression;
 using System.Text.Json;
+using Coglatas.Application.Common.Interfaces;
 using Coglatas.Application.Common.Tenancy;
 using Coglatas.Application.SurveyFeedback;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
+using Coglatas.Infrastructure.Files;
 using Coglatas.Infrastructure.Persistence;
 using Coglatas.Infrastructure.Persistence.SurveyFeedback;
 using Coglatas.Tests.PostgreSql;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using AdmissionHost = Coglatas.Tests.PostgreSql.ConversationAdmissionHostedHttpTests.AdmissionHost;
 
 namespace Coglatas.Tests.Aq;
@@ -16,6 +20,7 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
 {
     private const string FixtureHideReason = "Synthetic recovery fixture hide";
     private const string FixtureRevokeReason = "Synthetic recovery fixture revoke";
+    private static ReadOnlySpan<byte> FixtureFileContents => "AQ recovery\n"u8;
 
     [PostgreSqlFact]
     public Task RestoredFixtureRequiresReconciliationBeforePreservingHideAndRevocation()
@@ -25,6 +30,7 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
         return PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(server, async original =>
         {
             RestoreScope scope;
+            byte[] fileArchive;
             await using (var host = await AdmissionHost.CreateAsync(original, configurationOverrides:
                              new Dictionary<string, string?> { ["AQ:EnablePublicSurveys"] = "true" }))
             {
@@ -37,6 +43,10 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
                 await ReadMinimalReceiptAsync(acceptedThenVoided);
                 scope = await SeedRestoreScopeAsync(original, host, project, activity.Id, survey);
                 await using var services = host.Services.CreateAsyncScope();
+                var storage = services.ServiceProvider.GetRequiredService<IFileStorageService>();
+                await using var fileContent = new MemoryStream(FixtureFileContents.ToArray(), writable: false);
+                Assert.True((await storage.SaveAsync(scope.StorageKey, fileContent, "text/plain")).IsSuccess);
+                fileArchive = await ArchiveFixtureFileAsync(storage, scope.StorageKey);
                 services.ServiceProvider.GetRequiredService<CurrentTenantService>().SetTenant(host.Tenant.Id, host.Tenant.Slug);
                 var authorization = services.ServiceProvider.GetRequiredService<SurveyFeedbackAuthorization>();
                 var access = await authorization.ReadAccessAsync(new FeedbackActor(scope.TenantId, scope.RecipientId),
@@ -56,6 +66,7 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
                 {
                     // No application host is reopened over the stale copy.
                     await AssertRestoreStateAsync(restored, scope, restricted: false);
+                    await AssertRestoredFileAsync(fileArchive, scope.StorageKey);
                     Assert.False(await TryReconcileFixtureAsync(restored, scope, null));
                     Assert.False(await TryReconcileFixtureAsync(restored, scope, receipt with
                     {
@@ -126,7 +137,7 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             TenantId = project.TenantId, WorkspaceId = project.WorkspaceId, UploadedByUserId = host.Actor.Id,
             OriginalFileName = "synthetic-recovery-reference.txt",
             StorageKey = $"synthetic/{Guid.NewGuid():N}/recovery-reference.txt",
-            ContentType = "text/plain", SizeBytes = 12, Classification = DataClassification.Private,
+            ContentType = "text/plain", SizeBytes = FixtureFileContents.Length, Classification = DataClassification.Private,
         };
         var attachment = new Attachment
         {
@@ -253,6 +264,7 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
         Assert.Equal(scope.StorageKey, attachment.StorageKey);
         Assert.NotNull(attachment.FileObject);
         Assert.Equal(scope.StorageKey, attachment.FileObject.StorageKey);
+        Assert.Equal(FixtureFileContents.Length, attachment.FileObject.SizeBytes);
         Assert.Equal(scope.TenantId, attachment.FileObject.TenantId);
         var audit = await db.Set<AuditLog>().AsNoTracking().SingleAsync(row => row.Id == scope.AuditId);
         Assert.Equal(scope.SubmissionId, audit.EntityId);
@@ -286,6 +298,53 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
         {
             Assert.Empty(decisions);
         }
+    }
+
+    private static async Task<byte[]> ArchiveFixtureFileAsync(IFileStorageService storage, string key)
+    {
+        await using var content = await storage.OpenReadAsync(key);
+        using var output = new MemoryStream();
+        using (var archive = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            await using var entry = archive.CreateEntry("fixture.txt").Open();
+            await content.CopyToAsync(entry);
+        }
+        return output.ToArray();
+    }
+
+    private static async Task AssertRestoredFileAsync(byte[] archiveBytes, string key)
+    {
+        var directory = Directory.CreateTempSubdirectory("coglatas-restore-file-");
+        try
+        {
+            var storage = new LocalFileStorageService(Options.Create(new FileStorageOptions { RootPath = directory.FullName }));
+            Assert.False(await storage.ExistsAsync(key));
+
+            // A same-length payload from the wrong backup must fail the content comparison.
+            await using var mismatched = new MemoryStream("AQ Recovery\n"u8.ToArray(), writable: false);
+            Assert.True((await storage.SaveAsync(key, mismatched, "text/plain")).IsSuccess);
+            Assert.False(await RestoredFileMatchesAsync(storage, key));
+
+            using var input = new MemoryStream(archiveBytes, writable: false);
+            using var archive = new ZipArchive(input, ZipArchiveMode.Read);
+            var entry = Assert.Single(archive.Entries);
+            Assert.Equal("fixture.txt", entry.FullName);
+            await using var contents = entry.Open();
+            Assert.True((await storage.SaveAsync(key, contents, "text/plain")).IsSuccess);
+            Assert.True(await RestoredFileMatchesAsync(storage, key));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    private static async Task<bool> RestoredFileMatchesAsync(IFileStorageService storage, string key)
+    {
+        await using var stream = await storage.OpenReadAsync(key);
+        using var output = new MemoryStream();
+        await stream.CopyToAsync(output);
+        return FixtureFileContents.SequenceEqual(output.ToArray());
     }
 
     private static async Task AssertRestoreProjectionAsync(string database, RestoreScope scope, bool restricted)
