@@ -17,7 +17,7 @@ function listFromPages(pages, key) {
   return rows;
 }
 
-export function collectVerificationTiming({ repository, tier, sha, triggeredAt, runIds, stepClasses }, read) {
+export function collectVerificationTiming({ repository, tier, sha, triggeredAt, runIds, stepClasses, nextTriggerAt }, read) {
   if (!/^[\w.-]+\/[\w.-]+$/.test(repository) || !/^[0-9a-f]{40}$/.test(sha) ||
       !Array.isArray(runIds) || !runIds.length || new Set(runIds).size !== runIds.length ||
       runIds.some(id => !Number.isSafeInteger(id) || id <= 0)) {
@@ -76,11 +76,12 @@ export function collectVerificationTiming({ repository, tier, sha, triggeredAt, 
   for (const [path, run] of snapshots) {
     const check = read(path);
     if (check.id !== run.id || check.status !== 'completed' || check.run_attempt !== run.run_attempt ||
-        check.updated_at !== run.updated_at || check.head_sha !== sha || check.conclusion !== run.conclusion) {
+        check.created_at !== run.created_at || check.updated_at !== run.updated_at || check.head_sha !== sha || check.conclusion !== run.conclusion) {
       throw new Error(`Run ${run.id} changed during capture.`);
     }
   }
   const capture = { repository, sourceSha: sha, tier, triggeredAt, complete: true, runs, artifacts };
+  if (nextTriggerAt !== undefined) capture.nextTriggerAt = nextTriggerAt;
   if (jobs.length) capture.jobs = jobs;
   reportVerificationTiming(capture);
   return capture;
@@ -88,11 +89,15 @@ export function collectVerificationTiming({ repository, tier, sha, triggeredAt, 
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
-    const { positionals, values } = parseArgs({ options: { 'step-classes': { type: 'string' } }, allowPositionals: true });
+    const { positionals, values } = parseArgs({ options: {
+      'step-classes': { type: 'string' },
+      'next-trigger-at': { type: 'string' },
+    }, allowPositionals: true });
     const [repository, tier, sha, triggeredAt, ...ids] = positionals;
     const stepClasses = values['step-classes'] === undefined
       ? undefined : JSON.parse(readFileSync(values['step-classes'], 'utf8'));
-    const capture = collectVerificationTiming({ repository, tier, sha, triggeredAt, runIds: ids.map(Number), stepClasses },
+    const capture = collectVerificationTiming({ repository, tier, sha, triggeredAt, runIds: ids.map(Number), stepClasses,
+      nextTriggerAt: values['next-trigger-at'] },
       (path, paginated) => JSON.parse(execFileSync('gh', [
         'api', ...(paginated ? ['--paginate', '--slurp'] : []), path,
       ], { encoding: 'utf8', timeout: 30_000, maxBuffer: 16 * 1024 * 1024 })));
