@@ -1,4 +1,6 @@
 using Coglatas.Domain.ProjectIde;
+using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using static Coglatas.Tests.ProjectIde.CompilerContractFixtures;
 
@@ -36,6 +38,54 @@ public sealed class ProjectScenarioTests
     }
     private static ProjectTestRun Run(CompilerInputManifest input, ContentDigest? expected = null) =>
         ProjectTestPlan.Compile(ProjectSemanticBinder.Bind(input), Evaluator).Execute(expected ?? input.InputDigest);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ScenarioOperationReplayPreservesObservationsAcrossInputReloads(bool reload)
+    {
+        var basis = Checkpoint(Fixture(), CompilerVerdict.Fail, duration: 1);
+        var plan = Prepare(basis, Override(basis),
+            new(Target(basis), ProjectScenarioOverrideKind.TaskDuration, Duration("3")));
+        var applied = Assert.IsType<CompilerInputManifest>(plan.Materialize(basis));
+        var scenario = Checkpoint(applied, CompilerVerdict.Pass, duration: 3);
+        Assert.Equal(Revision(), scenario.Source.Context.Scenario!.ScenarioRevisionId);
+
+        var proposal = new ProposalContext(ProposalId.Parse(Id(610)), CandidateRevisionId.Parse(Id(611)),
+            basis.Source.Context.CommittedRevision!, basis.Source.Context.CommittedRevision!);
+        var conversion = ProjectScenarios.ToDraft(plan, ProjectSemanticBinder.Bind(basis), basis.InputDigest, proposal);
+        Assert.Equal(ProjectScenarioState.Ready, conversion.State);
+        var draft = Assert.IsType<ProjectScenarioDraftPlan>(conversion.Plan);
+        var savedDraft = Checkpoint(Assert.IsType<CompilerInputManifest>(draft.ApplyToDraft(basis)),
+            CompilerVerdict.Pass, duration: 3);
+        Assert.Equal(proposal.CandidateRevisionId, savedDraft.Source.Context.Proposal!.CandidateRevisionId);
+        Assert.Null(savedDraft.Source.Context.Scenario);
+        Assert.Equal(CompilerVerdict.Fail, Run(basis).Verdict);
+
+        CompilerInputManifest Checkpoint(CompilerInputManifest input, CompilerVerdict verdict, long duration)
+        {
+            var observed = reload ? ReloadNormalizedInput(input) : input;
+            Assert.Equal(verdict, Run(observed).Verdict);
+            var declaration = Assert.IsType<TaskPlanDeclaration>(PlanDeclarationReader.Read(observed.Source)
+                .Single(row => row.Declaration?.EntityId == EntityId.Parse(Id(7))).Declaration);
+            Assert.Equal(duration, Assert.IsType<ElapsedDuration>(declaration.Duration.KnownValue).Ticks);
+            return observed;
+        }
+    }
+
+    private static CompilerInputManifest ReloadNormalizedInput(CompilerInputManifest input)
+    {
+        var transport = JsonNode.Parse(Encoding.UTF8.GetString(ProjectSourceCodec.Encode(input.Source)))!.AsObject();
+        var declarations = transport["declarations"]!.AsArray();
+        transport["declarations"] = new JsonArray(declarations.Reverse().Select(item => item!.DeepClone()).ToArray());
+        var formatting = new JsonSerializerOptions { WriteIndented = true };
+        var source = ProjectSourceCodec.Decode(Encoding.UTF8.GetBytes(transport.ToJsonString(formatting))).RequireSource();
+        var envelope = JsonNode.Parse(input.ToEnvelope().CanonicalText)!.ToJsonString(formatting);
+        var reloaded = CompilerInputManifest.ReadEnvelope(source, SourceJson.Parse(envelope));
+        Assert.Equal(input.Source.Data, reloaded.Source.Data);
+        Assert.Equal(input.Data, reloaded.Data);
+        return reloaded;
+    }
 
     [Fact]
     public void FrozenBaselineScenarioAndNewDraftHaveIndependentActualTestInputs()
