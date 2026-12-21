@@ -139,6 +139,12 @@ class FrontendExecutionWorkflowTests(unittest.TestCase):
                   if "COGLATAS_FRONTEND_EXECUTION_EVIDENCE" in step.get("env", {})]
         self.assertEqual(owners, [("frontend-execution", "Run frontend checks in parallel")])
 
+    def test_browser_runner_and_collector_expect_the_same_event_worker_count(self):
+        expected = "${{ github.event_name == 'pull_request' && '2' || '1' }}"
+        settings = {step.get("id"): step.get("env", {}).get("COGLATAS_FRONTEND_STATIC_WORKERS")
+                    for step in self.job["steps"] if "COGLATAS_FRONTEND_STATIC_WORKERS" in step.get("env", {})}
+        self.assertEqual(settings, {"frontend-checks": expected, "collect-frontend-execution": expected})
+
     def test_compose_forwards_only_source_run_and_job_metadata_with_opt_in_default_off(self):
         parser = ROOT / "scripts/ci/workflow-trust-boundaries-lib.rb"
         value = subprocess.run([
@@ -149,11 +155,13 @@ class FrontendExecutionWorkflowTests(unittest.TestCase):
         service = json.loads(value.stdout)["services"]["angular-playwright"]
         environment = service["environment"]
         self.assertEqual(environment["COGLATAS_FRONTEND_EXECUTION_EVIDENCE"], "${COGLATAS_FRONTEND_EXECUTION_EVIDENCE:-0}")
+        self.assertEqual(environment["COGLATAS_FRONTEND_STATIC_WORKERS"], "${COGLATAS_FRONTEND_STATIC_WORKERS:-1}")
         for name in ("GITHUB_SHA", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "GITHUB_JOB"):
             self.assertEqual(environment[name], "${" + name + ":-}")
         self.assertEqual(set(environment), {
             "CI", "PLAYWRIGHT_SKIP_BUILD", "NPM_CI_ATTEMPTS", "COGLATAS_PLAYWRIGHT_REUSE_HOST_BUILD",
-            "COGLATAS_FRONTEND_EXECUTION_EVIDENCE", "GITHUB_SHA", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "GITHUB_JOB",
+            "COGLATAS_FRONTEND_EXECUTION_EVIDENCE", "COGLATAS_FRONTEND_STATIC_WORKERS",
+            "GITHUB_SHA", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "GITHUB_JOB",
         })
         self.assertIn("npm run test:ui:angular", service["command"])
         self.assertEqual(service["network_mode"], "bridge")
