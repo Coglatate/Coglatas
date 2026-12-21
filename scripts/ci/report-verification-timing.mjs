@@ -21,6 +21,7 @@ function reportRunnerUsage(jobs, start, end, runEnds) {
   let runnerMilliseconds = 0;
   let retryMilliseconds = 0;
   let provisioningMilliseconds = 0;
+  let firstJobCreated = end;
   for (const job of jobs) {
     if (!Number.isSafeInteger(job.id) || job.id <= 0 || identities.has(job.id) ||
         !runEnds.has(job.runId) || !Number.isSafeInteger(job.attempt) || job.attempt < 1) {
@@ -34,6 +35,7 @@ function reportRunnerUsage(jobs, start, end, runEnds) {
       throw new Error('Runner job timing falls outside its cohort or is out of order.');
     }
     const execution = completed - started;
+    firstJobCreated = Math.min(firstJobCreated, created);
     executionIntervals.push({ started, completed });
     runnerMilliseconds += execution;
     provisioningMilliseconds += started - created;
@@ -51,6 +53,8 @@ function reportRunnerUsage(jobs, start, end, runEnds) {
     runnerSeconds: runnerMilliseconds / 1000,
     laterAttemptRunnerSeconds: retryMilliseconds / 1000,
     jobCreationToStartSeconds: provisioningMilliseconds / 1000,
+    triggerToFirstRunnerJobCreationSeconds: (firstJobCreated - start) / 1000,
+    lastRunnerJobCompletionToResultSeconds: (end - activeUntil) / 1000,
     wallClockWithRunnerExecutionSeconds: activeMilliseconds / 1000,
     wallClockWithoutRunnerExecutionSeconds: (end - start - activeMilliseconds) / 1000,
   };

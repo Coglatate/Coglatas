@@ -60,6 +60,7 @@ test('parallel runner cost and later attempts are independent of wall-clock comp
   assert.equal(result.elapsedSeconds, 1800);
   assert.deepEqual(result.runnerUsage, {
     count: 2, runnerSeconds: 2370, laterAttemptRunnerSeconds: 1180, jobCreationToStartSeconds: 29,
+    triggerToFirstRunnerJobCreationSeconds: 1, lastRunnerJobCompletionToResultSeconds: 0,
     wallClockWithRunnerExecutionSeconds: 1790, wallClockWithoutRunnerExecutionSeconds: 10,
   });
   assert.throws(() => reportVerificationTiming({ ...cohort, jobs: [job, job] }), /unique runner jobs/);
@@ -90,6 +91,8 @@ test('runner wall-clock coverage handles disjoint jobs and completion after the 
   assert.equal(runnerUsage.wallClockWithRunnerExecutionSeconds, 960);
   assert.equal(runnerUsage.wallClockWithoutRunnerExecutionSeconds, 840);
   assert.equal(runnerUsage.jobCreationToStartSeconds, 120);
+  assert.equal(runnerUsage.triggerToFirstRunnerJobCreationSeconds, 60);
+  assert.equal(runnerUsage.lastRunnerJobCompletionToResultSeconds, 360);
 });
 
 test('the backend Push and ready-for-review replays use independent trigger intervals', () => {
