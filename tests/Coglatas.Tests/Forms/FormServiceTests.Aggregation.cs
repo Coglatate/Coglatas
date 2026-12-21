@@ -1,4 +1,5 @@
 using Coglatas.Domain.Enums;
+using FsCheck.Xunit;
 
 namespace Coglatas.Tests.Forms;
 
@@ -10,7 +11,10 @@ public sealed partial class FormServiceTests
     [InlineData("BBBB")]
     [InlineData("AACABCCAB")]
     [InlineData("ACABBBCAACABBACC")]
-    public async Task SingleChoiceSummaryMatchesReferenceAndPreservesCountsWhenReordered(string responses)
+    public Task SingleChoiceSummaryMatchesReferenceAndPreservesCountsWhenReordered(string responses) =>
+        CheckSingleChoiceSummary(responses);
+
+    private static async Task CheckSingleChoiceSummary(string responses)
     {
         var expected = new[] { 'A', 'B', 'C' }
             .Select(option => new KeyValuePair<string, int>(option.ToString(), responses.Count(answer => answer == option)))
@@ -21,6 +25,14 @@ public sealed partial class FormServiceTests
 
         Assert.Equal(expected, original);
         Assert.Equal(original, reversed);
+    }
+
+    [Property(MaxTest = 60, EndSize = 16, Replay = "3239,3255")]
+    public Task GeneratedSingleChoiceSummariesMatchReference(int[] choices)
+    {
+        const string options = "ABC";
+        var responses = new string(choices.Select(choice => options[(int)((uint)choice % (uint)options.Length)]).ToArray());
+        return CheckSingleChoiceSummary(responses);
     }
 
     private static async Task<KeyValuePair<string, int>[]> ReadChoiceSummary(IEnumerable<char> responseOrder)
