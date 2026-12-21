@@ -11,6 +11,26 @@ public sealed class AqQuestionDraftTests
     private static readonly SurveyField Second = new("second", "Second", SurveyFieldType.Text, false, []);
 
     [Fact]
+    public void OrderedDraftReplacementMatchesSharedEditorStates()
+    {
+        using var fixture = JsonDocument.Parse(File.ReadAllText(
+            Path.Combine(AppContext.BaseDirectory, "aq-draft-order.vectors.json")));
+        var draft = SurveyQuestionDraft.Create(CreateForm());
+
+        ReplaceAndRead(fixture.RootElement.GetProperty("initial"));
+        foreach (var state in fixture.RootElement.GetProperty("states").EnumerateArray())
+            ReplaceAndRead(state.GetProperty("keys"));
+
+        void ReplaceAndRead(JsonElement keys)
+        {
+            var expected = keys.EnumerateArray().Select(key => key.GetString()!).ToArray();
+            draft.ReplaceQuestions(expected.Select(key => new SurveyField(
+                key, key, SurveyFieldType.Text, false, [])).ToArray());
+            Assert.Equal(expected, draft.ReadQuestions().Select(question => question.Field.FieldKey));
+        }
+    }
+
+    [Fact]
     public void IndependentQuestionChangesCompareTheirOwnVersionsWithoutRewritingPublishedFields()
     {
         var form = CreateForm();
