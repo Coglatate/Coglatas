@@ -1,0 +1,31 @@
+name: Playwright Worker Trial
+
+on:
+  pull_request:
+    types: [labeled]
+    paths:
+      - '.github/workflows/playwright-worker-trial.yml'
+      - 'scripts/ci/compare-playwright-worker-runs.mjs'
+      - 'scripts/ci/run-playwright-worker-trial.sh'
+      - 'tests/ui/run-angular-playwright-compose.mjs'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    name: Compare Playwright worker counts
+    if: github.event_name == 'workflow_dispatch' || (github.event.label.name == 'ci' && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Run both worker counts on the same Linux build
+        shell: bash
+        run: |
+          set -euo pipefail
+          git rev-parse HEAD
+          node tests/ui/run-angular-playwright-compose.mjs --worker-trial

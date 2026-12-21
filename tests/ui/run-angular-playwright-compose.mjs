@@ -1,5 +1,14 @@
 import { spawnSync } from 'node:child_process';
 
+const args = process.argv.slice(2);
+const workerTrial = args.length === 1 && args[0] === '--worker-trial';
+if (args.length !== 0 && !workerTrial) {
+  throw new Error('Supported option: --worker-trial');
+}
+if (workerTrial && process.env.COGLATAS_FRONTEND_EXECUTION_EVIDENCE === '1') {
+  throw new Error('The worker trial requires qualified frontend execution evidence to be off.');
+}
+
 function sanitizeProjectName(value) {
   const normalized = value
     .toLowerCase()
@@ -63,6 +72,7 @@ const testResult = runDocker([
   '--build',
   '--rm',
   'angular-playwright',
+  ...(workerTrial ? ['bash', 'scripts/ci/run-playwright-worker-trial.sh'] : []),
 ]);
 
 const cleanupResult = runDocker([
