@@ -23,6 +23,21 @@ The capture contains these fields.
 - `exceptions` contains the exception `id` and inclusive UTC `expiresOn`.
   Copy these values from the effective policy for the candidate.
 
+For an independent scheduled scan sample, use the authenticated read-only
+collector with the chosen UTC date, expected Main SHA, and observation cutoff.
+
+```sh
+node scripts/ci/collect-scheduled-security-executions.mjs 2026-12-20 60d8e6391917b860414872553b605d6112de35dd 2026-12-21T04:00:00Z
+```
+
+This collector covers the daily OSV full inventory (02:43 UTC) and Trivy
+repository scan (03:07 UTC). Each observation window ends at the next daily
+slot. GitHub exposes workflow creation timestamps, so these windows are
+observational and cannot uniquely attribute runs delayed across a slot.
+Retrieve every native attempt. A workflow failure without reviewed scanner
+evidence is reported as unclassified. Use the manual report for exceptions and
+other entry points.
+
 Use the check ID, event window, and source SHA to identify a single incident.
 For missed or stale required evidence, an unavailable provider, a failed check,
 or an expired exception, record the unresolved verdict and route it to the

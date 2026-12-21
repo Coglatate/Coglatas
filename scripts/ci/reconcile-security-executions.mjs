@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
-const outcomes = new Set(['pass', 'failure', 'tool-error', 'cancelled', 'skipped', 'running']);
+const outcomes = new Set(['pass', 'failure', 'unclassified-failure', 'tool-error', 'cancelled', 'skipped', 'running']);
 const shaPattern = /^[0-9a-f]{40}$/;
 
 function instant(value) {
@@ -39,7 +39,7 @@ export function reconcileSecurityExecutions({ asOf, providerAvailable, expectati
     received.get(checkId).push({ runId, attempt, sha, createdAt, completedAt, outcome });
   }
 
-  const checks = expectations.map(({ id, sha, dueAt, deadline, applicability, reason }) => {
+  const checks = expectations.map(({ id, sha, dueAt, deadline, applicability, reason, providerAvailable: checkAvailable }) => {
     const due = instant(dueAt);
     const lastAllowed = instant(deadline);
     if (!shaPattern.test(sha) || lastAllowed < due || !['required', 'not-applicable'].includes(applicability)) {
@@ -54,9 +54,10 @@ export function reconcileSecurityExecutions({ asOf, providerAvailable, expectati
       return { id, sha, status: 'not-applicable', reason, attempts };
     }
     const retriedAfterFailure = latest?.outcome === 'pass' && current.some(attempt =>
-      attempt.runId === latest.runId && attempt.attempt < latest.attempt && attempt.outcome === 'failure');
+      attempt.runId === latest.runId && attempt.attempt < latest.attempt &&
+      ['failure', 'unclassified-failure'].includes(attempt.outcome));
     let status;
-    if (!providerAvailable) status = 'provider-unavailable';
+    if (!providerAvailable || checkAvailable === false) status = 'provider-unavailable';
     else if (!latest) status = attempts.length ? 'stale' : observedAt >= lastAllowed ? 'missed' : 'awaiting';
     else if (latest.outcome === 'pass' && instant(latest.completedAt) > lastAllowed) status = 'late-pass';
     else if (retriedAfterFailure) status = 'retry-pass-after-failure';
