@@ -183,6 +183,30 @@ public sealed class ScenarioElapsedScheduleImpactTests
         var reorderedImpact = Compare(reorderedScenario, reorderedBefore, reorderedAfter);
         Assert.Equal(ScenarioElapsedScheduleImpactState.Complete, reorderedImpact.State);
         Assert.Equal(impact.ModeledFinishDeltaTicks, reorderedImpact.ModeledFinishDeltaTicks);
+
+        // Changing the elapsed tick scale preserves the ordering and scales every offset.
+        const int scale = 2;
+        var (scaledScenario, scaledBefore, scaledAfter) = Pair(
+            ProjectSimulationTests.Plan(first * scale, second * scale, last * scale, firstLag * scale, secondLag * scale),
+            changedFirst * scale);
+        var scaled = Compare(scaledScenario, scaledBefore, scaledAfter);
+        Assert.Equal(ScenarioElapsedScheduleImpactState.Complete, scaled.State);
+        Assert.Equal(impact.ModeledFinishDeltaTicks * scale, scaled.ModeledFinishDeltaTicks);
+        AssertScaledJoin(baseline, Assert.IsType<ElapsedRunSchedule>(scaled.Baseline), scale);
+        AssertScaledJoin(hypothesis, Assert.IsType<ElapsedRunSchedule>(scaled.Hypothesis), scale);
+    }
+
+    private static void AssertScaledJoin(ElapsedRunSchedule original, ElapsedRunSchedule scaled, int scale)
+    {
+        Assert.Equal(original.FinishOffsetTicks * scale, scaled.FinishOffsetTicks);
+        foreach (var taskId in new[] { 7, 8, 9 })
+        {
+            var expected = Task(original, taskId);
+            var actual = Task(scaled, taskId);
+            Assert.Equal(expected.StartOffsetTicks * scale, actual.StartOffsetTicks);
+            Assert.Equal(expected.FinishOffsetTicks * scale, actual.FinishOffsetTicks);
+            Assert.Equal(expected.TotalFloatTicks * scale, actual.TotalFloatTicks);
+        }
     }
 
     // Enumerate nonnegative integer start assignments for the two roots and their join.
