@@ -1,0 +1,142 @@
+name: Backend Shard Trial
+
+on:
+  pull_request:
+    types: [labeled]
+    paths:
+      - '.github/workflows/backend-shard-trial.yml'
+      - 'scripts/ci/run-backend-shard-trial.sh'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build shared backend trial artifact
+    if: github.event_name == 'workflow_dispatch' || (github.event.label.name == 'ci' && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6
+        with:
+          global-json-file: global.json
+      - name: Restore and build authoritative .NET graph
+        run: |
+          dotnet restore Coglatas.slnx --locked-mode --disable-parallel --verbosity minimal
+          dotnet build Coglatas.slnx --configuration Release --no-restore --disable-build-servers -m:1
+      - name: Package exact-candidate build outputs
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          mkdir -p artifacts/ci
+          printf '%s\n' "$GITHUB_SHA" > artifacts/ci/dotnet-build-sha
+          mapfile -d '' build_dirs < <(find src tests tools -type d \( -path '*/bin/Release' -o -name obj \) -print0)
+          test "${#build_dirs[@]}" -gt 0
+          tar -cf "$RUNNER_TEMP/backend-trial-build.tar" artifacts/ci/dotnet-build-sha "${build_dirs[@]}"
+      - name: Upload shared build outputs
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: shared-backend-trial-build
+          path: ${{ runner.temp }}/backend-trial-build.tar
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 3
+
+  execute:
+    name: Backend shard trial (${{ matrix.lane }})
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [control, provider, architecture, remaining]
+    services:
+      postgres:
+        image: postgres:19.0@sha256:f8f9045d6c44914ba11f543c384de341695e210d2af440c6b82a409de20a80c6 # Same pin as PR CI
+        env:
+          POSTGRES_DB: coglatas_ci
+          POSTGRES_USER: coglatas_ci
+          POSTGRES_PASSWORD: coglatas_ci_password
+          POSTGRES_INITDB_ARGS: >-
+            --set=log_error_verbosity=terse
+            --set=log_min_error_statement=panic
+            --set=log_parameter_max_length=0
+            --set=log_parameter_max_length_on_error=0
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U coglatas_ci -d coglatas_ci"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      ASPNETCORE_ENVIRONMENT: Test
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      COGLATAS_TEST_USE_MIGRATED_TEMPLATE: "true"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6
+        with:
+          global-json-file: global.json
+      - name: Download same-run build outputs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: shared-backend-trial-build
+          path: ${{ runner.temp }}/backend-trial-build
+      - name: Restore exact-candidate build outputs
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          archive="$RUNNER_TEMP/backend-trial-build/backend-trial-build.tar"
+          test "$(tar -xOf "$archive" artifacts/ci/dotnet-build-sha)" = "$GITHUB_SHA"
+          tar -xf "$archive" -C "$GITHUB_WORKSPACE"
+      - name: Restore consumer tools and NuGet packages
+        run: |
+          dotnet restore Coglatas.slnx --locked-mode --disable-parallel --verbosity minimal
+          dotnet tool restore
+      - name: Verify PostgreSQL diagnostic privacy
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: python3 -B scripts/ci/verify-postgres-log-privacy.py --container "$POSTGRES_CONTAINER"
+      - name: Execute on an independent runner and database service
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+          BACKEND_TRIAL_LANE: ${{ matrix.lane }}
+        run: bash scripts/ci/run-backend-shard-trial.sh
+      - name: Upload only the hashed result roster
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: backend-trial-${{ matrix.lane }}
+          path: ${{ runner.temp }}/backend-shard-receipt/receipt.json
+          if-no-files-found: error
+          retention-days: 1
+
+  compare:
+    name: Reconcile backend shard outcomes
+    needs: execute
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: backend-trial-*
+          path: ${{ runner.temp }}/backend-trial
+      - name: Compare same-run result identities and outcomes
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 -B scripts/ci/test-reconcile-backend-shard-receipts.py
+          root="$RUNNER_TEMP/backend-trial"
+          python3 -B scripts/ci/reconcile-backend-shard-results.py --compare-receipts \
+            "$root/backend-trial-control/receipt.json" "$root/backend-trial-provider/receipt.json" \
+            "$root/backend-trial-architecture/receipt.json" "$root/backend-trial-remaining/receipt.json"
