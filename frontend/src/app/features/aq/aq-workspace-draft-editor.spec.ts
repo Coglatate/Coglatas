@@ -13,6 +13,7 @@ import type { DurableRealtimeEvent } from '../../core/realtime/realtime.models';
 import { AqApi, SurveyField } from './aq-api';
 import { AqDesignImagePicker } from './aq-design-image-picker';
 import type { AqDraftHeader } from './aq-draft-header';
+import draftOrder from './aq-draft-order.vectors.json';
 import { AqWorkspaceDraftEditor } from './aq-workspace-draft-editor';
 import { aqBuiltInThemes } from './aq-survey-theme';
 import { AqWorkspaceBranchPreview, type AqDraftBranchRule } from './aq-workspace-branch-preview';
@@ -108,6 +109,31 @@ describe('Workspace survey draft editor', () => {
         TestBed.resetTestingModule();
       }
     }), { seed: 3240, numRuns: 24 });
+  });
+
+  it('matches the shared backend draft order after moving, inserting and removing questions', () => {
+    const initial = draftOrder.initial.map(fieldKey => ({ ...field, fieldKey }));
+    const fixture = render(vi.fn().mockReturnValue(of(draft(4, ...initial))), vi.fn());
+    const root: HTMLElement = fixture.nativeElement;
+    const ids = () => fixture.debugElement.queryAll(By.directive(CdkDrag))
+      .map(element => element.injector.get(CdkDrag).data as string);
+    expect(ids()).toEqual(draftOrder.initial);
+    let inserted: string | undefined;
+
+    for (const { action, keys } of draftOrder.states) {
+      const button = root.querySelector<HTMLButtonElement>(`button[aria-label="${action}"]`);
+      expect(button?.disabled).toBe(false);
+      const before = ids();
+      button!.click();
+      fixture.detectChanges();
+      const after = ids();
+      if (after.length > before.length) {
+        const added = after.filter(key => !before.includes(key));
+        expect(added).toHaveLength(1);
+        [inserted] = added;
+      }
+      expect(after.map(key => key === inserted ? 'inserted' : key)).toEqual(keys);
+    }
   });
 
   it('withdraws publication confirmation when reconnect discovers a new draft revision', async () => {
