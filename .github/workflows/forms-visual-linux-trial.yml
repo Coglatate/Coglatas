@@ -1,45 +1,58 @@
-name: Forms Visual Linux Trial
-
+name: Manual StrykerJS Forms Reorder Qualification
 on:
-  pull_request:
-    types: [labeled]
-    paths:
-      - '.github/workflows/forms-visual-linux-trial.yml'
-      - 'scripts/ci/run-forms-visual-linux-trial.sh'
-      - 'tests/visual/forms-editor.*'
   workflow_dispatch:
-
 permissions:
   contents: read
-
 jobs:
   compare:
-    name: Compare Forms editor visual results on Linux
-    if: github.event_name == 'workflow_dispatch' || (github.event.label.name == 'ci' && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
           node-version: '26'
-      - name: Build the synthetic Storybook input
-        env:
-          NODE_OPTIONS: --max-old-space-size=4096
-          STORYBOOK_DISABLE_TELEMETRY: '1'
+      - name: Compare locked mutation rosters on Linux
+        shell: bash
         run: |
           set -euo pipefail
-          npm install --global npm@11.17.0 --ignore-scripts --no-audit --no-fund
-          bash scripts/ci/npm-ci-retry.sh .
-          bash scripts/ci/npm-ci-retry.sh frontend
-          npm --prefix frontend run build-storybook
-      - name: Compare temporary screenshots in the repository browser image
-        run: |
-          set -euo pipefail
-          git rev-parse HEAD
-          docker build --file infra/docker/playwright.Dockerfile --tag coglatas-forms-visual-trial \
-            --build-arg "PLAYWRIGHT_UID=$(id -u)" --build-arg "PLAYWRIGHT_GID=$(id -g)" .
-          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
-            --volume "$PWD:/work" coglatas-forms-visual-trial bash scripts/ci/run-forms-visual-linux-trial.sh
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          node --version
+          npm --version
+          work="$(mktemp -d "$RUNNER_TEMP/coglatas-stryker.XXXXXXXX")"
+          trap 'rm -rf -- "$work"' EXIT
+          cp tests/ci/strykerjs-linux-qualification/* "$work/"
+          source=frontend/src/app/features/aq
+          sha256sum "$source"/aq-reorder*.ts tests/ci/strykerjs-linux-qualification/package-lock.json
+          cp "$source/aq-reorder.ts" "$source/aq-reorder.property.spec.ts" "$work/"
+          cp "$source/aq-reorder.spec.ts" "$work/boundaries.ts"
+          cd "$work"
+          /usr/bin/time -f 'locked install: %e sec, %M KiB' npm ci --ignore-scripts --no-audit --no-fund
+          /usr/bin/time -f 'properties: %e sec, %M KiB' node node_modules/@stryker-mutator/core/bin/stryker.js run
+          cp reports/mutation/mutation.json property.json
+          mv boundaries.ts aq-reorder.spec.ts
+          /usr/bin/time -f 'properties plus boundaries: %e sec, %M KiB' node node_modules/@stryker-mutator/core/bin/stryker.js run
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import { readFileSync, statSync } from 'node:fs';
+          const collect = path => {
+            const report = JSON.parse(readFileSync(path, 'utf8'));
+            assert.deepEqual(Object.keys(report.files), ['aq-reorder.ts']);
+            const mutants = report.files['aq-reorder.ts'].mutants;
+            const roster = mutants.map(({ mutatorName, location, replacement }) =>
+              JSON.stringify([mutatorName, location, replacement])).sort();
+            assert.equal(new Set(roster).size, roster.length);
+            const outcomes = {};
+            for (const { status } of mutants) outcomes[status] = (outcomes[status] ?? 0) + 1;
+            console.log(JSON.stringify({ path, bytes: statSync(path).size, outcomes }));
+            return { roster, outcomes };
+          };
+          const properties = collect('property.json');
+          const combined = collect('reports/mutation/mutation.json');
+          assert.deepEqual(combined.roster, properties.roster);
+          assert.equal(combined.roster.length, 26);
+          assert.deepEqual(combined.outcomes, { Killed: 26 });
+          assert.ok(properties.outcomes.Survived > 0, 'Expected a survivor without boundary regressions');
+          JS

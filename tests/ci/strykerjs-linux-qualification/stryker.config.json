@@ -1,0 +1,8 @@
+{
+  "mutate": ["aq-reorder.ts:4:1-10:1"],
+  "testRunner": "vitest",
+  "vitest": { "configFile": "vitest.config.ts" },
+  "coverageAnalysis": "perTest",
+  "reporters": ["clear-text", "json"],
+  "concurrency": 1
+}
