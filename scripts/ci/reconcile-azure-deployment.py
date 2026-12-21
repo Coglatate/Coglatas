@@ -21,6 +21,26 @@ def attempt_identity(record):
     return run_id, attempt
 
 
+def observation_attribution(record, candidate, as_of, deployment=None, expected_status=None):
+    if record is None:
+        return "unattributed"
+    if tuple(record[field] for field in ("sha", "bundleDigest", "imageId")) != candidate:
+        return "identity-mismatch"
+    attempt = attempt_identity(record)
+    if attempt is None or (deployment is not None and None in deployment):
+        return "unattributed"
+    if deployment is not None and attempt != deployment[0]:
+        return "attempt-mismatch"
+    observed = utc(record["observedAt"])
+    if observed > as_of:
+        return "after-capture"
+    if deployment is not None and observed < deployment[1]:
+        return "stale"
+    if expected_status is not None and record.get("status") != expected_status:
+        return "result-mismatch"
+    return "matched"
+
+
 def reconcile(capture):
     sha = capture["sha"]
     digest = capture["bundleDigest"]
@@ -72,7 +92,18 @@ def reconcile(capture):
     restore = capture["restore"]
     if readiness not in ("pass", "fail", "unknown") or restore not in ("pass", "fail", "unknown"):
         raise ValueError("Invalid verification status")
-    ready = revision_status == "matched" and readiness == "pass"
+    observations = capture.get("observations", {})
+    if not isinstance(observations, dict) or set(observations) - {"revision", "readiness", "restore"}:
+        raise ValueError("Invalid verification observations")
+    candidate = (sha, digest, image)
+    deployment = (expected_attempt, requested_at)
+    attribution = {
+        "revision": observation_attribution(observations.get("revision"), candidate, observed_at, deployment),
+        "readiness": observation_attribution(observations.get("readiness"), candidate, observed_at, deployment, readiness),
+        "restore": observation_attribution(observations.get("restore"), candidate, observed_at, expected_status=restore),
+    }
+    ready = (revision_status == "matched" and readiness == "pass"
+             and attribution["revision"] == attribution["readiness"] == "matched")
     delivery_verified = request == "recorded" and acknowledgement == "matched"
     return {
         "sha": sha,
@@ -83,9 +114,10 @@ def reconcile(capture):
         "observedRevision": revision_status,
         "readiness": readiness,
         "restore": restore,
+        "observationAttribution": attribution,
         "readOnlyReconciliationRequired": (request != "not-sent" or bool(received))
         and not (delivery_verified and ready),
-        "evidenceComplete": delivery_verified and ready and restore == "pass",
+        "evidenceComplete": delivery_verified and ready and restore == "pass" and attribution["restore"] == "matched",
     }
 
 

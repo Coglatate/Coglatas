@@ -19,8 +19,16 @@ Docker `imageId` with its `sha256:` prefix. Use `asOf` and
   Older captures without run, attempt or request time remain unattributed.
 - Set `observedRevision` and `observedImageId` from an independent VM inspection.
   Use null for either field when unavailable. Record `readiness` and `restore`
-  separately as `pass`, `fail`, or `unknown`. A restore pass requires relevant
-  isolated restore evidence linked to the candidate.
+  separately as `pass`, `fail`, or `unknown`.
+- Attach `observations.revision`, `observations.readiness`, and
+  `observations.restore` only when each observation has native evidence. Each
+  object includes `sha`, `bundleDigest`, `imageId`, `runId`, `attempt`, and
+  `observedAt`. Readiness and restore also include the observed `status`. VM
+  revision and readiness must be observed during the recorded deployment
+  attempt, at or after the request. Restore may come from a separate verified
+  isolated recovery run on the exact candidate. Only observations at or before
+  `asOf` can qualify. Older captures without these records still report their
+  original status values and leave the affected stage unattributed.
 
 The report can flag an ambiguous delivery for read-only inspection before any
 retry. Deploy operators own that inspection. Release and database recovery

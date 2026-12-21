@@ -11,6 +11,9 @@ DIGEST = "b" * 64
 IMAGE = "sha256:" + "c" * 64
 ACK = {"sha": SHA, "bundleDigest": DIGEST, "observedAt": "2026-12-20T12:01:00Z",
        "runId": 101, "attempt": 2}
+STAGE = {**ACK, "imageId": IMAGE, "observedAt": "2026-12-20T12:03:00Z"}
+OBSERVATIONS = {"revision": STAGE, "readiness": {**STAGE, "status": "pass"},
+                "restore": {**STAGE, "status": "pass", "runId": 88, "attempt": 1, "observedAt": "2026-12-20T11:45:00Z"}}
 
 
 def capture(**changes):
@@ -20,6 +23,7 @@ def capture(**changes):
         "asOf": "2026-12-20T12:04:00Z", "acknowledgementDeadline": "2026-12-20T12:02:00Z",
         "runId": 101, "attempt": 2, "requestedAt": "2026-12-20T12:00:00Z",
         "acknowledgements": [ACK],
+        "observations": OBSERVATIONS,
         **changes,
     }
 
@@ -34,6 +38,29 @@ class DeploymentEvidenceTests(unittest.TestCase):
 
     def test_complete_synthetic_evidence(self):
         self.assertTrue(self.report()["evidenceComplete"])
+
+    def test_legacy_status_strings_do_not_qualify_unattributed_observations(self):
+        report = self.report(observations={})
+        self.assertEqual(report["acknowledgement"], "matched")
+        self.assertEqual(report["observationAttribution"], dict.fromkeys(OBSERVATIONS, "unattributed"))
+        self.assertFalse(report["evidenceComplete"])
+        self.assertTrue(report["readOnlyReconciliationRequired"])
+
+    def test_verification_observations_are_bound_to_the_observed_attempt_or_restored_candidate(self):
+        for stage, changes, expected in [
+            ("revision", {"observedAt": "2026-12-20T11:59:59Z"}, "stale"),
+            ("readiness", {"attempt": 1}, "attempt-mismatch"),
+            ("readiness", {"observedAt": "2026-12-20T12:04:01Z"}, "after-capture"),
+            ("restore", {"sha": "d" * 40}, "identity-mismatch"),
+            ("restore", {"imageId": "sha256:" + "e" * 64}, "identity-mismatch"),
+            ("restore", {"status": "fail"}, "result-mismatch"),
+        ]:
+            with self.subTest(stage=stage, expected=expected):
+                observations = {**OBSERVATIONS, stage: {**OBSERVATIONS[stage], **changes}}
+                report = self.report(observations=observations)
+                self.assertEqual(report["observationAttribution"][stage], expected)
+                self.assertFalse(report["evidenceComplete"])
+                self.assertEqual(report["readOnlyReconciliationRequired"], stage != "restore")
 
     def test_identical_candidate_receipt_cannot_substitute_for_this_attempt(self):
         for changes, expected in [
@@ -66,10 +93,12 @@ class DeploymentEvidenceTests(unittest.TestCase):
 
     def test_acknowledgement_cannot_supply_readiness_revision_or_restore(self):
         for changes, field, expected in [
-            ({"readiness": "fail"}, "readiness", "fail"),
+            ({"readiness": "fail", "observations": {**OBSERVATIONS, "readiness": {**STAGE, "status": "fail"}}},
+             "readiness", "fail"),
             ({"observedImageId": None}, "observedRevision", "unknown"),
             ({"observedImageId": "sha256:" + "e" * 64}, "observedRevision", "mismatch"),
-            ({"restore": "fail"}, "restore", "fail"),
+            ({"restore": "fail", "observations": {**OBSERVATIONS, "restore": {**OBSERVATIONS["restore"], "status": "fail"}}},
+             "restore", "fail"),
             ({"request": "unknown", "requestedAt": None}, "request", "unknown"),
         ]:
             with self.subTest(changes=changes):
