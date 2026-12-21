@@ -1451,7 +1451,10 @@ describe('Workspace survey draft editor', () => {
     expect(command).not.toHaveBeenCalled();
   });
 
-  it('autosaves optional question and choice translations using the loaded revision and stable keys', () => {
+  it.each([
+    { caseName: 'short', japaneseQuestion: '新しい設問', englishQuestion: 'New question' },
+    { caseName: 'maximum-length Unicode', japaneseQuestion: '設問'.repeat(500), englishQuestion: 'e\u0301'.repeat(500) },
+  ])('autosaves $caseName translations using the loaded revision and stable keys', ({ japaneseQuestion, englishQuestion }) => {
     vi.useFakeTimers();
     const locale = signal<'en' | 'ja'>('en');
     const choice: SurveyField = {
@@ -1479,20 +1482,20 @@ describe('Workspace survey draft editor', () => {
       input.dispatchEvent(new Event('input'));
     }
 
-    setTranslation('question', 'ja', '新しい設問');
-    setTranslation('question', 'en', 'New question');
+    setTranslation('question', 'ja', japaneseQuestion);
+    setTranslation('question', 'en', englishQuestion);
     setTranslation('option', 'ja', '新しい選択肢');
     setTranslation('option', 'en', 'New option');
     locale.set('ja');
     fixture.detectChanges();
     expect(details.querySelector('summary')?.textContent).toBe('翻訳（任意）');
-    expect(details.querySelector<HTMLInputElement>('[data-question-translation=en]')?.value).toBe('New question');
+    expect(details.querySelector<HTMLInputElement>('[data-question-translation=en]')?.value).toBe(englishQuestion);
     expect(command).not.toHaveBeenCalled();
 
     vi.advanceTimersByTime(650);
     const translated: SurveyField = {
       ...choice,
-      constraints: { minChoices: 1, labelTranslations: { ja: '新しい設問', en: 'New question' } },
+      constraints: { minChoices: 1, labelTranslations: { ja: japaneseQuestion, en: englishQuestion } },
       options: [{ optionKey: 'sky', label: 'Default option', labelTranslations: { ja: '新しい選択肢', en: 'New option' } }],
     };
     expect(command).toHaveBeenCalledExactlyOnceWith('PUT', path, { expectedVersionNo: 3, fields: [translated] });
@@ -1505,7 +1508,7 @@ describe('Workspace survey draft editor', () => {
     expect(command.mock.calls[1].slice(0, 2)).toEqual(['PUT', path]);
     expect(JSON.parse(JSON.stringify(savedBody))).toEqual({ expectedVersionNo: 4, fields: [{
       ...choice,
-      constraints: { minChoices: 1, labelTranslations: { ja: '新しい設問' } },
+      constraints: { minChoices: 1, labelTranslations: { ja: japaneseQuestion } },
       options: [{ optionKey: 'sky', label: 'Default option' }],
     }] });
   });

@@ -49,6 +49,7 @@ class FunctionalEvidenceTests(unittest.TestCase):
             advances = iter(monotonic_advances)
             self.producer_requests = []
             self.producer_sleeps = []
+            self.producer_log = io.StringIO()
 
             def fetch(request, timeout):
                 self.producer_requests.append((request.full_url, timeout))
@@ -68,7 +69,8 @@ class FunctionalEvidenceTests(unittest.TestCase):
                 return clock[0]
 
             try:
-                with patch.dict(os.environ, environment), patch("urllib.request.urlopen", side_effect=fetch), \
+                with patch.dict(os.environ, environment), patch("sys.stdout", self.producer_log), \
+                        patch("urllib.request.urlopen", side_effect=fetch), \
                         patch("time.monotonic", side_effect=monotonic), patch("time.sleep", side_effect=sleep):
                     exec(compile(textwrap.dedent(source), str(workflow), "exec"), {})
             finally:
@@ -116,6 +118,27 @@ class FunctionalEvidenceTests(unittest.TestCase):
             with self.subTest(conclusion=conclusion):
                 self.assertEqual(self.execute_extended_producer([self.main_producer(conclusion=conclusion)]), "run_id=100\n")
                 self.assertEqual(self.producer_sleeps, [])
+
+    def test_extended_waits_for_documented_active_states(self):
+        older = self.main_producer()
+        latest = self.main_producer(id=101, conclusion=None)
+        snapshots = [[older, dict(latest, status=state)] for state in ("requested", "waiting", "pending")]
+        snapshots.append([older, dict(latest, status="completed", conclusion="success")])
+        self.assertEqual(self.execute_extended_producer([], snapshots=snapshots), "run_id=101\n")
+        self.assertEqual(self.producer_sleeps, [1, 1, 1])
+
+    def test_extended_reports_only_sanitized_producer_state_transitions(self):
+        queued = self.main_producer(status="queued", conclusion=None)
+        waiting = dict(queued, status="waiting")
+        invalid = dict(queued, status="private-provider-value", conclusion="private-conclusion")
+        with self.assertRaisesRegex(AssertionError, "invalid active state"):
+            self.execute_extended_producer([], snapshots=[[queued], [queued], [waiting], [invalid]])
+        self.assertEqual(self.producer_log.getvalue().splitlines(), [
+            "Trusted Main producer 100: status=queued, conclusion_present=False",
+            "Trusted Main producer 100: status=waiting, conclusion_present=False",
+            "Trusted Main producer 100: status=unrecognized, conclusion_present=True",
+        ])
+        self.assertEqual(self.producer_output, "")
 
     def test_extended_wait_fails_closed_on_cancelled_missing_invalid_or_superseded_producer(self):
         active = self.main_producer(id=101, status="in_progress", conclusion=None)
