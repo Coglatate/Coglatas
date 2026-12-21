@@ -38,8 +38,9 @@ import sys
 
 def mutants(arm):
     report = json.loads((Path(sys.argv[1]) / (arm + ".json")).read_text())
-    assert len(report["files"]) == 1
-    file = next(iter(report["files"].values()))
+    files = [file for path, file in report["files"].items() if Path(path).name == "SurveyFeedbackAggregation.cs"]
+    assert len(files) == 1
+    file = files[0]
     return {(entry["mutatorName"], json.dumps(entry["location"], sort_keys=True),
              entry.get("replacement", "")): entry for entry in file["mutants"]}
 
