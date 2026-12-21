@@ -80,6 +80,9 @@ export function reportFrontendInventory(observation) {
     jobKey: observation.jobKey, processExitCode: observation.execution.processExitCode,
     globalErrorCount: observation.execution.globalErrorCount,
     suiteFilesSha256: observation.settings?.suiteFilesSha256,
+    rosterSha256: observation.discovery.rosterSha256,
+    workers: observation.settings?.workers,
+    processDurationMs: observation.execution.durationMs,
     zeroDiscovery: selected.size === 0, projects, skipEvidence, unselected, unresolved,
     observations,
   };
@@ -106,10 +109,15 @@ export function compareFrontendInventories(reference, candidate) {
     runId: report.runId, runAttempt: report.runAttempt, sourceSha: report.sourceSha,
     processExitCode: report.processExitCode, globalErrorCount: report.globalErrorCount,
     zeroDiscovery: report.zeroDiscovery, unselected: report.unselected, unresolved: report.unresolved,
+    workers: report.workers, processDurationMs: report.processDurationMs,
   });
   return {
     sameSource: Boolean(reference.sourceSha) && reference.sourceSha === candidate.sourceSha,
     sameSuiteFiles: Boolean(reference.suiteFilesSha256) && reference.suiteFilesSha256 === candidate.suiteFilesSha256,
+    sameDiscovery: Boolean(reference.rosterSha256) && reference.rosterSha256 === candidate.rosterSha256,
+    processDurationDeltaMs: [reference.processDurationMs, candidate.processDurationMs]
+      .every(value => Number.isFinite(value) && value >= 0)
+      ? candidate.processDurationMs - reference.processDurationMs : null,
     reference: runSummary(reference), candidate: runSummary(candidate),
     missing, added, changedAttempts, changedSkipReasons,
   };

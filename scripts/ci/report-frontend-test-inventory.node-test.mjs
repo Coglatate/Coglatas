@@ -97,4 +97,23 @@ test('comparison catches equal-count substitution, extra retries and skip reason
   }
   assert.equal(delta.sameSource, false);
   assert.deepEqual(compareFrontendInventories(reference, reference).changedAttempts, []);
+  assert.equal(delta.processDurationDeltaMs, null);
+});
+
+test('process timing compares worker settings independently of test attempt time', () => {
+  const entry = selected('unchanged');
+  const summarize = (workers, durationMs) => reportFrontendInventory({
+    schemaVersion: 1, scope: 'STATIC_ANGULAR_FULL_SUITE',
+    settings: { workers },
+    discovery: { tests: [entry], rosterSha256: 'a'.repeat(64) },
+    execution: { durationMs, tests: [{
+      ...entry, attempts: [{ retry: 0, status: 'passed', expectedStatus: 'passed', durationMs: 10 }],
+    }] },
+  });
+  const delta = compareFrontendInventories(summarize(1, 30), summarize(2, 20));
+  assert.equal(delta.reference.workers, 1);
+  assert.equal(delta.candidate.workers, 2);
+  assert.equal(delta.sameDiscovery, true);
+  assert.equal(delta.processDurationDeltaMs, -10);
+  assert.deepEqual(delta.changedAttempts, []);
 });
