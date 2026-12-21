@@ -5,6 +5,7 @@ on:
     types: [labeled]
     paths:
       - '.github/workflows/angular-native-coverage.yml'
+      - 'scripts/ci/compare-angular-coverage-rosters*.mjs'
   workflow_dispatch:
 
 permissions:
@@ -30,11 +31,18 @@ jobs:
         run: |
           npm install --global npm@11.17.0 --ignore-scripts --no-audit --no-fund
           bash scripts/ci/npm-ci-retry.sh frontend
+      - name: Execute uninstrumented Angular tests and validate roster controls
+        run: |
+          set -euo pipefail
+          node --test scripts/ci/compare-angular-coverage-rosters.node-test.mjs
+          CI=true NO_COLOR=1 npm --prefix frontend test -- --coverage=false \
+            --reporters=json --output-file "$RUNNER_TEMP/angular-plain.json"
       - name: Collect the original Angular LCOV
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
-          CI=true NO_COLOR=1 npm --prefix frontend run test:coverage | tee "$RUNNER_TEMP/angular-coverage.log"
+          CI=true NO_COLOR=1 npm --prefix frontend run test:coverage -- \
+            --reporters=json --output-file "$RUNNER_TEMP/angular-instrumented.json"
           report=frontend/coverage/frontend/lcov.info
           test -s "$report"
           grep -Eq '^DA:[1-9][0-9]*,[1-9][0-9]*(,.*)?$' "$report"
@@ -43,8 +51,8 @@ jobs:
               "$SOURCE_SHA" "$(git rev-parse HEAD^{tree})" "$GITHUB_WORKFLOW_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
             printf 'node=%s\nnpm=%s\n' "$(node --version)" "$(npm --version)"
             sha256sum -- "$report" frontend/package-lock.json
-            grep -E '^[[:space:]]*Test Files[[:space:]]+[1-9][0-9]* passed' "$RUNNER_TEMP/angular-coverage.log"
-            grep -E '^[[:space:]]*Tests[[:space:]]+[1-9][0-9]* passed' "$RUNNER_TEMP/angular-coverage.log"
+            node scripts/ci/compare-angular-coverage-rosters.mjs "$GITHUB_WORKSPACE/frontend" \
+              "$RUNNER_TEMP/angular-plain.json" "$RUNNER_TEMP/angular-instrumented.json"
           } | tee "$RUNNER_TEMP/angular-coverage-receipt.txt"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
