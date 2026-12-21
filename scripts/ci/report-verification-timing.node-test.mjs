@@ -26,9 +26,31 @@ test('summarizes complete candidates with nearest-rank percentiles and capture c
   assert.equal(result.overTargetCount, 1);
   assert.deepEqual(result.elapsedSeconds, { count: 2, p50: 1800, p95: 2520 });
   assert.deepEqual(result.runnerSeconds, { count: 1, p50: 100, p95: 100 });
+  assert.deepEqual(result.laterAttemptRunnerSeconds, { count: 1, p50: 50, p95: 50 });
   assert.deepEqual(result.jobCreationToStartSeconds, { count: 1, p50: 20, p95: 20 });
   assert.deepEqual(result.firstAttempt, { cohortCount: 1, completed: 1, failed: 1, cancelled: 0, failureRate: 1 });
   assert.deepEqual(summarizeVerificationTiming([third]).elapsedSeconds, { count: 0, p50: null, p95: null });
+});
+
+test('stage percentiles include captured zero work and exclude cohorts without step evidence', () => {
+  const captured = (id, timedSteps) => ({
+    ...cohort,
+    runs: [{ id, completedAt: '2026-12-20T00:30:00Z' }],
+    jobs: [{
+      id, runId: id, attempt: 1,
+      createdAt: '2026-12-20T00:00:00Z', startedAt: '2026-12-20T00:00:00Z',
+      completedAt: '2026-12-20T00:05:00Z', timedSteps,
+    }],
+  });
+  const download = {
+    number: 1, kind: 'artifact-transfer',
+    startedAt: '2026-12-20T00:01:00Z', completedAt: '2026-12-20T00:01:09Z',
+  };
+  const result = summarizeVerificationTiming([cohort, captured(3, []), captured(4, [download]), captured(5)]);
+  assert.deepEqual(result.timedStepRunnerSeconds, {
+    'artifact-transfer': { count: 2, p50: 0, p95: 9 },
+    'dependency-setup': { count: 2, p50: 0, p95: 0 },
+  });
 });
 
 test('rejects duplicate run membership and mixed budgets', () => {

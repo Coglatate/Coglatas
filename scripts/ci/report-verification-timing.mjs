@@ -283,6 +283,7 @@ export function summarizeVerificationTiming(cohorts) {
   const measured = reports.filter(report => report.elapsedSeconds !== null);
   const usage = measured.flatMap(report => report.runnerUsage ? [report.runnerUsage] : []);
   const firstAttempts = usage.flatMap(item => item.firstAttempt ? [item.firstAttempt] : []);
+  const timed = usage.filter(item => item.timedSteps);
   const completed = firstAttempts.reduce((total, item) => total + item.completed, 0);
   const failed = firstAttempts.reduce((total, item) => total + item.failed, 0);
   const summary = {
@@ -292,6 +293,7 @@ export function summarizeVerificationTiming(cohorts) {
     overTargetCount: measured.filter(report => report.timing === 'over-target').length,
     elapsedSeconds: summarizeValues(measured.map(report => report.elapsedSeconds)),
     runnerSeconds: summarizeValues(usage.map(item => item.runnerSeconds)),
+    laterAttemptRunnerSeconds: summarizeValues(usage.map(item => item.laterAttemptRunnerSeconds)),
     jobCreationToStartSeconds: summarizeValues(usage.map(item => item.jobCreationToStartSeconds)),
     peakConcurrentRunnerJobs: summarizeValues(usage.map(item => item.peakConcurrentRunnerJobs)),
     retainedArtifactBytes: summarizeValues(measured.flatMap(item => item.retainedArtifacts ? [item.retainedArtifacts.bytes] : [])),
@@ -303,6 +305,12 @@ export function summarizeVerificationTiming(cohorts) {
       failureRate: completed === 0 ? null : failed / completed,
     },
   };
+  if (timed.length > 0) {
+    summary.timedStepRunnerSeconds = Object.fromEntries(
+      ['artifact-transfer', 'dependency-setup'].map(kind => [
+        kind, summarizeValues(timed.map(item => item.timedSteps[kind].runnerSeconds)),
+      ]));
+  }
   const outcomes = measured.flatMap(report => report.firstWorkflowAttempt ? [report.firstWorkflowAttempt] : []);
   if (outcomes.length > 0) {
     const counts = { success: 0, failure: 0, cancelled: 0, skipped: 0 };
