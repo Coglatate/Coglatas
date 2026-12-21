@@ -12,11 +12,15 @@ permissions:
   contents: read
 
 jobs:
-  compare:
-    name: Compare full backend and three local shards
+  execute:
+    name: Backend shard trial (${{ matrix.lane }})
     if: github.event_name == 'workflow_dispatch' || (github.event.label.name == 'ci' && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-24.04
-    timeout-minutes: 100
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [control, provider, architecture, remaining]
     services:
       postgres:
         image: postgres:19.0@sha256:f8f9045d6c44914ba11f543c384de341695e210d2af440c6b82a409de20a80c6 # Same pin as PR CI
@@ -56,7 +60,38 @@ jobs:
         env:
           POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
         run: python3 -B scripts/ci/verify-postgres-log-privacy.py --container "$POSTGRES_CONTAINER"
-      - name: Compare full execution with local shards
+      - name: Execute on an independent runner and database service
         env:
           POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+          BACKEND_TRIAL_LANE: ${{ matrix.lane }}
         run: bash scripts/ci/run-backend-shard-trial.sh
+      - name: Upload only the hashed result roster
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: backend-trial-${{ matrix.lane }}
+          path: ${{ runner.temp }}/backend-shard-receipt/receipt.json
+          if-no-files-found: error
+          retention-days: 1
+
+  compare:
+    name: Reconcile backend shard outcomes
+    needs: execute
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: backend-trial-*
+          path: ${{ runner.temp }}/backend-trial
+      - name: Compare same-run result identities and outcomes
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 -B scripts/ci/test-reconcile-backend-shard-receipts.py
+          root="$RUNNER_TEMP/backend-trial"
+          python3 -B scripts/ci/reconcile-backend-shard-results.py --compare-receipts \
+            "$root/backend-trial-control/receipt.json" "$root/backend-trial-provider/receipt.json" \
+            "$root/backend-trial-architecture/receipt.json" "$root/backend-trial-remaining/receipt.json"
