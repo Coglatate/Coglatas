@@ -184,6 +184,38 @@ esac
 '''
 
 
+class MainDotnetArtifactTests(unittest.TestCase):
+    def test_revision_stamp_must_come_from_the_archive(self):
+        for archive_stamp in (SHA, None, "c" * 40):
+            with self.subTest(archive_stamp=archive_stamp), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                artifact = root / "artifact"
+                artifact.mkdir()
+                (artifact / "source-sha").write_text(SHA + "\n")
+                with tarfile.open(artifact / "dotnet-release-build.tar", "w") as archive:
+                    if archive_stamp is not None:
+                        content = (archive_stamp + "\n").encode()
+                        entry = tarfile.TarInfo("artifacts/ci/dotnet-build-sha")
+                        entry.size = len(content)
+                        archive.addfile(entry, io.BytesIO(content))
+                workspace = root / "workspace"
+                stamp = workspace / "artifacts/ci/dotnet-build-sha"
+                stamp.parent.mkdir(parents=True)
+                stamp.write_text(SHA + "\n")
+                exported = root / "exported-env"
+                result = subprocess.run(
+                    ["bash", (ROOT / "scripts/ci/restore-main-dotnet-build.sh").as_posix(),
+                     "artifact", SHA, "workspace"],
+                    cwd=root, env=os.environ | {"GITHUB_ENV": "exported-env"}, capture_output=True, text=True,
+                )
+                if archive_stamp == SHA:
+                    self.assertEqual(0, result.returncode, result.stderr)
+                    self.assertIn("COGLATAS_REUSE_PREBUILT_DOTNET_BUILD=true", exported.read_text())
+                else:
+                    self.assertNotEqual(0, result.returncode)
+                    self.assertFalse(exported.exists())
+
+
 class RuntimeArtifactTests(unittest.TestCase):
     def restore(self, *, source=SHA, dotnet=SHA, image=None, identity=IMAGE_ID,
                 actual=IMAGE_ID, event="push", missing=None, image_only=False, ref="refs/heads/main"):
