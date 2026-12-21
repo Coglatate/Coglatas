@@ -10,8 +10,9 @@ const inputs = { repository: 'owner/repo', tier: 'push', sha, triggeredAt: start
 const path = 'repos/owner/repo/actions/runs/7';
 const run = { id: 7, head_sha: sha, status: 'completed', run_attempt: 2,
   created_at: start, updated_at: end, conclusion: 'success', event: 'pull_request', path: '.github/workflows/ci.yml' };
-const row = { id: 13, run_id: 7, run_attempt: 1, runner_id: 14, status: 'completed',
+const row = { id: 13, run_id: 7, run_attempt: 1, head_sha: sha, runner_id: 14, status: 'completed',
   conclusion: 'failure', created_at: start, started_at: start, completed_at: end };
+const artifactRun = { id: 7, head_sha: sha };
 const firstPath = `${path}/attempts/1/jobs?per_page=100`;
 
 function nativeResponses() {
@@ -25,8 +26,8 @@ function nativeResponses() {
       total_count: 1, jobs: [{ ...row, id: 16, run_attempt: 2, conclusion: 'success' }],
     }]],
     [`${path}/artifacts?per_page=100`, [{
-      total_count: 2, artifacts: [{ id: 17, size_in_bytes: 40, expired: false },
-        { id: 18, size_in_bytes: 80, expired: true }],
+      total_count: 2, artifacts: [{ id: 17, size_in_bytes: 40, expired: false, workflow_run: artifactRun },
+        { id: 18, size_in_bytes: 80, expired: true, workflow_run: artifactRun }],
     }]],
   ]);
 }
@@ -99,6 +100,21 @@ test('requires every supplied native commit identity to match the candidate', ()
     if (key === path && ++runReads === 2) return { ...run, head_commit: { id: other } };
     return responses.get(key);
   }), /changed during capture/);
+});
+
+test('accepts job and artifact records only from the requested candidate', () => {
+  const other = 'b'.repeat(40);
+  const wrongJob = nativeResponses().set(firstPath, [{
+    total_count: 1, jobs: [{ ...row, head_sha: other }],
+  }]);
+  assert.throws(() => collectVerificationTiming(inputs, key => wrongJob.get(key)), /requested completed attempt/);
+
+  for (const workflow_run of [{ id: 8, head_sha: sha }, { id: 7, head_sha: other }, undefined]) {
+    const wrongArtifact = nativeResponses().set(`${path}/artifacts?per_page=100`, [{
+      total_count: 1, artifacts: [{ id: 17, size_in_bytes: 40, expired: false, workflow_run }],
+    }]);
+    assert.throws(() => collectVerificationTiming(inputs, key => wrongArtifact.get(key)), /Artifact inventory.*exact candidate/);
+  }
 });
 
 test('rechecks earlier workflows after the final workflow has been collected', () => {

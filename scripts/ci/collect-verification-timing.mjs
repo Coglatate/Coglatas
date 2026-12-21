@@ -60,7 +60,7 @@ export function collectVerificationTiming({ repository, tier, sha, triggeredAt, 
     for (let attempt = 1; attempt <= attemptCount; attempt++) {
       const rows = listFromPages(read(`${path}/attempts/${attempt}/jobs?per_page=100`, true), 'jobs');
       for (const row of rows) {
-        if (row.run_id !== id || row.run_attempt !== attempt || row.status !== 'completed') {
+        if (row.run_id !== id || row.run_attempt !== attempt || row.head_sha !== sha || row.status !== 'completed') {
           throw new Error(`Job ${row.id} does not match the requested completed attempt.`);
         }
         if (!row.runner_id) continue;
@@ -79,6 +79,9 @@ export function collectVerificationTiming({ repository, tier, sha, triggeredAt, 
       }
     }
     const receipts = listFromPages(read(`${path}/artifacts?per_page=100`, true), 'artifacts');
+    if (receipts.some(row => row.workflow_run?.id !== id || row.workflow_run.head_sha !== sha)) {
+      throw new Error(`Artifact inventory for run ${id} does not match the exact candidate.`);
+    }
     artifacts.push(...receipts.filter(row => row.expired === false)
       .map(row => ({ id: row.id, runId: id, sizeBytes: row.size_in_bytes })));
   }
