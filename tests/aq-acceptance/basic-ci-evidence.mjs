@@ -117,7 +117,8 @@ const crossTenantCheckpoints = Object.freeze([
   'authenticate', 'workspace-draft', 'workspace-first-save', 'workspace-second-save', 'workspace-reorder-save',
   'workspace-editor-reset', 'workspace-reopen', 'workspace-sections', 'workspace-publish',
   'event-draft', 'event-draft-route-ready', 'event-draft-reception-configure', 'event-draft-reception-confirm',
-  'event-draft-create-ready', 'event-draft-create-command', 'event-draft-create-receipt', 'event-draft-edit-questions',
+  'event-draft-create-ready', 'event-draft-create-enabled', 'event-draft-create-focus',
+  'event-draft-create-command', 'event-draft-create-await-response', 'event-draft-create-receipt', 'event-draft-edit-questions',
   'event-draft-save-command', 'event-draft-save-receipt', 'foreign-denials', 'event-publish', 'campaign-target',
   'campaign-create-command',
   'campaign-create-receipt', 'campaign-wrong-parent', 'presentation-participants-open',
@@ -167,8 +168,13 @@ function isKnownCheckpoint(suite, title, checkpoint) {
   return title === eventFirstUseCase && (known || eventFirstUseCheckpoints.includes(checkpoint));
 }
 
-function isWorkspaceDraftHttpStatus(suite, checkpoint, status) {
-  return suite === 'cross-tenant' && checkpoint === 'workspace-draft' &&
+const draftHttpStatusAnnotations = new Map([
+  ['workspace-draft', 'aq-workspace-draft-http-status'],
+  ['event-draft-create-receipt', 'aq-event-draft-http-status'],
+]);
+
+function isDraftHttpStatus(suite, checkpoint, status) {
+  return suite === 'cross-tenant' && draftHttpStatusAnnotations.has(checkpoint) &&
     Number.isInteger(status) && status >= 200 && status <= 599 && status !== 201;
 }
 
@@ -229,14 +235,15 @@ export function browserFailureSummary(suite, report) {
     const annotations = result?.annotations;
     const checkpoint = Array.isArray(annotations) ? annotations.findLast(annotation =>
       annotation?.type === 'aq-journey-checkpoint')?.description : undefined;
-    const observedStatus = Array.isArray(annotations) ? annotations.findLast(annotation =>
-      annotation?.type === 'aq-workspace-draft-http-status')?.description : undefined;
+    const statusType = draftHttpStatusAnnotations.get(checkpoint);
+    const observedStatus = statusType && Array.isArray(annotations) ? annotations.findLast(annotation =>
+      annotation?.type === statusType)?.description : undefined;
     const httpStatus = typeof observedStatus === 'string' && /^[2-5]\d{2}$/.test(observedStatus)
       ? Number(observedStatus) : null;
     failures.push({ title: item.title, project: item.project, status,
       ...(line === null ? {} : { line }),
       ...(isKnownCheckpoint(suite, item.title, checkpoint) ? { checkpoint } : {}),
-      ...(isWorkspaceDraftHttpStatus(suite, checkpoint, httpStatus) ? { httpStatus } : {}) });
+      ...(isDraftHttpStatus(suite, checkpoint, httpStatus) ? { httpStatus } : {}) });
   }
   return { suite, reason: report.errors?.length ? 'runner-error' : 'case-failure', failures };
 }
@@ -256,7 +263,7 @@ export function validatedBrowserFailureSummary(value, profile) {
         failures.some(row => row.title === match.title && row.project === match.project) ||
         (item.line !== undefined && boundedLine(item.line) === null) ||
         (item.checkpoint !== undefined && !isKnownCheckpoint(value.suite, match.title, item.checkpoint)) ||
-        (item.httpStatus !== undefined && !isWorkspaceDraftHttpStatus(value.suite, item.checkpoint, item.httpStatus))) return null;
+        (item.httpStatus !== undefined && !isDraftHttpStatus(value.suite, item.checkpoint, item.httpStatus))) return null;
     failures.push({ title: match.title, project: match.project, status: item.status,
       ...(item.line === undefined ? {} : { line: item.line }),
       ...(item.checkpoint === undefined ? {} : { checkpoint: item.checkpoint }),

@@ -183,6 +183,23 @@ test('reports only a bounded HTTP code for a failed cross-Tenant workspace draft
   assert.equal(validatedBrowserFailureSummary(summary, 'cross-tenant'), null);
 });
 
+test('retains an Event draft HTTP status only at the matching receipt checkpoint', () => {
+  const r = report('cross-tenant');
+  const item = r.suites[0].specs[0];
+  item.tests[0].status = 'unexpected';
+  const checkpoint = { type: 'aq-journey-checkpoint', description: 'event-draft-create-receipt' };
+  const outcome = { type: 'aq-event-draft-http-status', description: '409', extra: 'PRIVATE_BODY' };
+  item.tests[0].results[0] = { status: 'failed', retry: 0, annotations: [checkpoint, outcome] };
+  const summary = browserFailureSummary('cross-tenant', r);
+  assert.deepEqual(summary.failures, [{ title: item.title, project: projects[0], status: 'failed',
+    checkpoint: 'event-draft-create-receipt', httpStatus: 409 }]);
+  assert.deepEqual(validatedBrowserFailureSummary(summary, 'cross-tenant'), summary);
+  checkpoint.description = 'event-draft-create-await-response';
+  assert.equal(browserFailureSummary('cross-tenant', r).failures[0].httpStatus, undefined);
+  summary.failures[0].checkpoint = checkpoint.description;
+  assert.equal(validatedBrowserFailureSummary(summary, 'cross-tenant'), null);
+});
+
 test('reports an Event CSV checkpoint only for the first-use case', () => {
   const r = report('authoring');
   const item = r.suites[0].specs.find(spec => spec.title.startsWith('publishes an Event Survey'));
