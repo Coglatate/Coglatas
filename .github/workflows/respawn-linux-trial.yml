@@ -48,7 +48,7 @@ jobs:
           COGLATAS_PILOT_POSTGRES_PASSWORD: disposable_respawn_password
           DOTNET_CLI_TELEMETRY_OPTOUT: '1'
           POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
-          POSTGRES_HOST_PORT: ${{ job.services.postgres.ports[5432] }}
+          POSTGRES_HOST_PORT: ${{ job.services.postgres.ports['5432'] }}
         run: |
           set -euo pipefail
           ulimit -c 0
