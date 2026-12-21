@@ -712,7 +712,6 @@ class ExistingDatabaseCoverageDiscoveryTests(unittest.TestCase):
                 self.assertIn('OK', result.stderr)
             executed = (folder / 'executed.txt').read_text(encoding='utf-8').splitlines()
             self.assertEqual(sorted(executed), sorted(expected))
-            self.assertEqual(len(executed), 103)
             shards = list(folder.glob('data.*'))
             self.assertEqual(len(shards), len(self.SUITES))
             for shard in shards:
