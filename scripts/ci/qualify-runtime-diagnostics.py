@@ -22,7 +22,7 @@ subprocess.run([str(dotnet), "build", str(fixture), "-o", str(build), "--nologo"
                cwd=repo, env={**os.environ, "DOTNET_CLI_TELEMETRY_OPTOUT": "1"}, timeout=90, check=True)
 target = build / "diagnostics-pilot.dll"
 invocation = [str(dotnet), str(target)]
-for arguments, expected in (([], 0), (["--missing-status"], 1)):
+for arguments, expected in (([], 0), (["--missing-status"], 1), (["--include-other-source"], 1)):
     result = subprocess.run(invocation + arguments, env=env, timeout=10, check=False)
     if result.returncode != expected:
         raise RuntimeError("Unexpected synthetic activity verdict.")

@@ -8,7 +8,9 @@ using OpenTelemetry;
 using OpenTelemetry.Trace;
 
 const string sourceName = "CoglatasSyntheticDiagnostics";
+const string otherSourceName = "CoglatasSyntheticDiagnosticsExcluded";
 using var source = new ActivitySource(sourceName);
+using var otherSource = new ActivitySource(otherSourceName);
 using var events = new PilotEvents();
 using var meter = new Meter("CoglatasSyntheticMeter");
 var gauge = meter.CreateObservableGauge("pilot.ready", () => 1);
@@ -16,12 +18,15 @@ var observed = new List<Activity>();
 var exported = new List<Activity>();
 using var listener = new ActivityListener
 {
-    ShouldListenTo = candidate => candidate.Name == sourceName,
+    ShouldListenTo = candidate => candidate.Name is sourceName or otherSourceName,
     Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
     ActivityStopped = observed.Add,
 };
 ActivitySource.AddActivityListener(listener);
-using var provider = Sdk.CreateTracerProviderBuilder().AddSource(sourceName).AddInMemoryExporter(exported).Build();
+var providerBuilder = Sdk.CreateTracerProviderBuilder().AddSource(sourceName);
+if (args.Contains("--include-other-source", StringComparer.Ordinal))
+    providerBuilder.AddSource(otherSourceName);
+using var provider = providerBuilder.AddInMemoryExporter(exported).Build();
 
 using (var operation = source.StartActivity("synthetic.ready") ?? throw new InvalidOperationException("Missing activity"))
 {
@@ -38,6 +43,17 @@ if (!provider.ForceFlush() || observed.Count != 1 || exported.Count != 1 ||
         activity.TagObjects.Count() != 1 || !Equals(activity.GetTagItem("fixture.version"), 1)))
 {
     Console.Error.WriteLine("Synthetic completion invariant failed.");
+    return 1;
+}
+
+using (var excluded = otherSource.StartActivity("synthetic.excluded") ?? throw new InvalidOperationException("Missing control activity"))
+{
+    excluded.SetStatus(ActivityStatusCode.Ok);
+}
+
+if (!provider.ForceFlush() || observed.Count != 2 || observed[1].Source.Name != otherSourceName || exported.Count != 1)
+{
+    Console.Error.WriteLine("Synthetic export source filter invariant failed.");
     return 1;
 }
 
