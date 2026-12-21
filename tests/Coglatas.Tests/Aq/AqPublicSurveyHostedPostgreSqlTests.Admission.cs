@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json;
 using Coglatas.Application.Forms.PublicSurveys;
 using Coglatas.Domain.Entities;
@@ -125,15 +126,85 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             var committedState = await CaptureReplayStateAsync(database, 1, survey.TargetId);
 
             using var replacementGuest = AqPostgreSqlScenario.CreateGuestClient(host);
-            using var retry = await SubmitAsync(replacementGuest, survey.TargetCode, key, payload);
-            Assert.Equal(interruption.DroppedReceiptId, await ReadMinimalReceiptAsync(retry));
-            Assert.Equal(committedState, await CaptureReplayStateAsync(database, 1, survey.TargetId));
+            async Task AssertRetryAsync(HttpClient client)
+            {
+                using var retry = await SubmitAsync(client, survey.TargetCode, key, payload);
+                Assert.Equal(interruption.DroppedReceiptId, await ReadMinimalReceiptAsync(retry));
+                Assert.Equal(committedState, await CaptureReplayStateAsync(database, 1, survey.TargetId));
+            }
+
+            var proxyApi = Environment.GetEnvironmentVariable("COGLATAS_TEST_TOXIPROXY_ORIGIN");
+            if (string.IsNullOrWhiteSpace(proxyApi))
+                await AssertRetryAsync(replacementGuest);
+            else
+                await RetryThroughLoopbackProxyAsync(proxyApi, host.Client.BaseAddress!, AssertRetryAsync);
 
             using var changed = await SubmitAsync(replacementGuest, survey.TargetCode, key,
                 Payload(survey, value: "Different synthetic answer"));
             await AssertErrorAsync(changed, HttpStatusCode.Conflict, "IdempotencyConflict");
             Assert.Equal(committedState, await CaptureReplayStateAsync(database, 1, survey.TargetId));
         });
+
+    private static async Task RetryThroughLoopbackProxyAsync(string apiOrigin, Uri upstream,
+        Func<HttpClient, Task> retry)
+    {
+        var origin = new Uri(apiOrigin);
+        static bool IsLoopbackOrigin(Uri address) =>
+            address.Scheme == Uri.UriSchemeHttp && address.Host == "127.0.0.1" && !address.IsDefaultPort &&
+            address.UserInfo.Length == 0 && address.PathAndQuery == "/" && address.Fragment.Length == 0;
+
+        Assert.True(IsLoopbackOrigin(origin) && IsLoopbackOrigin(upstream));
+        using var api = new HttpClient(new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false })
+        {
+            BaseAddress = origin, Timeout = TimeSpan.FromSeconds(5),
+        };
+        var name = "aq-receipt-" + Guid.NewGuid().ToString("N");
+        var route = "/proxies/" + name;
+        var definition = new { name, listen = "127.0.0.1:0", upstream = upstream.Authority, enabled = true };
+        using var created = await api.PostAsJsonAsync("/proxies", definition);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        try
+        {
+            var registered = await created.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal(definition.upstream, registered.GetProperty("upstream").GetString());
+            var listen = registered.GetProperty("listen").GetString();
+            var endpoint = new Uri("http://" + listen);
+            Assert.True(IsLoopbackOrigin(endpoint));
+            using var client = new HttpClient(new HttpClientHandler
+            {
+                CookieContainer = new CookieContainer(), UseProxy = false, AllowAutoRedirect = false,
+            })
+            {
+                BaseAddress = endpoint,
+                Timeout = TimeSpan.FromSeconds(5),
+            };
+            using (var before = await client.GetAsync("/api/security/csrf-token"))
+                Assert.Equal(HttpStatusCode.OK, before.StatusCode);
+
+            await SetEnabledAsync(false);
+            var unavailable = await Record.ExceptionAsync(async () =>
+            {
+                using var response = await client.GetAsync("/api/security/csrf-token");
+            });
+            Assert.True(unavailable is HttpRequestException or TaskCanceledException,
+                "The disabled loopback proxy must interrupt the client request.");
+            await SetEnabledAsync(true);
+            await retry(client);
+
+            async Task SetEnabledAsync(bool enabled)
+            {
+                using var response = await api.PostAsJsonAsync(route, new { name, listen, definition.upstream, enabled });
+                Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+                var state = await response.Content.ReadFromJsonAsync<JsonElement>();
+                Assert.Equal(enabled, state.GetProperty("enabled").GetBoolean());
+            }
+        }
+        finally
+        {
+            using var deleted = await api.DeleteAsync(route);
+            Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+        }
+    }
 
     private sealed class DropCommittedReceiptHandler(HttpMessageHandler inner) : DelegatingHandler(inner)
     {
