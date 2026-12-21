@@ -7,6 +7,14 @@ namespace Coglatas.Tests.Aq;
 [Trait("Feature", "AQ")]
 public sealed class AqQuestionDraftTests
 {
+    // The original draft writer stored a bare array before draft envelopes were introduced.
+    internal const string LegacyBareArray = """
+        [
+          { "Field": { "FieldKey": "first", "Label": "First", "Type": 0, "Required": false, "Options": [] }, "VersionNo": 2 },
+          { "Field": { "FieldKey": "second", "Label": "Second", "Type": 0, "Required": false, "Options": [] }, "VersionNo": 4 }
+        ]
+        """;
+
     private static readonly SurveyField First = new("first", "First", SurveyFieldType.Text, false, []);
     private static readonly SurveyField Second = new("second", "Second", SurveyFieldType.Text, false, []);
 
@@ -90,6 +98,32 @@ public sealed class AqQuestionDraftTests
         var storedHeader = stored.RootElement.GetProperty("Questions").GetProperty("Header");
         Assert.Equal(header.VersionId, storedHeader.GetProperty("VersionId").GetGuid());
         Assert.Equal(asset.FileObjectId, storedHeader.GetProperty("Asset").GetProperty("FileObjectId").GetGuid());
+    }
+
+    [Fact]
+    public void LegacyBareArrayDraftRetainsQuestionVersionsAcrossSaveAndReload()
+    {
+        var form = CreateForm();
+        SurveyQuestionDraft Load(string questionsJson, long revision)
+        {
+            var draft = SurveyQuestionDraft.Create(form);
+            typeof(SurveyQuestionDraft).GetProperty(nameof(SurveyQuestionDraft.QuestionsJson))!.SetValue(draft, questionsJson);
+            typeof(SurveyQuestionDraft).GetProperty(nameof(SurveyQuestionDraft.Revision))!.SetValue(draft, revision);
+            return draft;
+        }
+
+        var legacyDraft = Load(LegacyBareArray, 4);
+        Assert.Equal([("first", "First", 2L), ("second", "Second", 4L)],
+            legacyDraft.ReadQuestions().Select(question => (question.Field.FieldKey, question.Field.Label, question.VersionNo)));
+        Assert.False(legacyDraft.TryUpdateQuestion(First with { Label = "Stale edit" }, 1));
+        Assert.Equal(LegacyBareArray, legacyDraft.QuestionsJson);
+        Assert.Equal(4, legacyDraft.Revision);
+
+        Assert.True(legacyDraft.TryUpdateQuestion(First with { Label = "Edited first" }, 2));
+        var reloaded = Load(legacyDraft.QuestionsJson, legacyDraft.Revision);
+        Assert.Equal(5, reloaded.Revision);
+        Assert.Equal([("first", "Edited first", 5L), ("second", "Second", 4L)],
+            reloaded.ReadQuestions().Select(question => (question.Field.FieldKey, question.Field.Label, question.VersionNo)));
     }
 
     [Fact]
