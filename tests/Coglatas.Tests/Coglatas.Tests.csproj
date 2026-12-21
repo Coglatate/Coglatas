@@ -27,6 +27,7 @@
 
   <ItemGroup>
     <None Update="ProjectIde/Fixtures/*" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Auth/Fixtures/shared-registration-replay-v1.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../frontend/src/app/features/aq/aq-draft-order.vectors.json" Link="aq-draft-order.vectors.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../frontend/src/app/features/aq/aq-attempt-order.vectors.json" Link="aq-attempt-order.vectors.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
