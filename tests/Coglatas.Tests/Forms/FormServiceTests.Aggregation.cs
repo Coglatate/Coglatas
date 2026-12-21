@@ -94,7 +94,7 @@ public sealed partial class FormServiceTests
         fixture.Current.UserIdValue = manager.Id;
         var result = await fixture.Service.GetSummaryAsync(form.Id);
         Assert.True(result.IsSuccess);
-        var summary = Assert.IsType<Coglatas.Application.Forms.FormSummaryResponse>(result.Value);
+        var summary = Assert.IsType<FormSummaryResponse>(result.Value);
         Assert.Equal(selections.Length, summary.TotalResponses);
         var tally = Assert.Single(summary.QuestionSummaries);
         Assert.Equal(question.Id, tally.FormQuestionId);
@@ -123,7 +123,7 @@ public sealed partial class FormServiceTests
         var result = await fixture.Service.GetSummaryAsync(form.Id);
 
         Assert.True(result.IsSuccess);
-        var summary = Assert.IsType<Coglatas.Application.Forms.FormSummaryResponse>(result.Value);
+        var summary = Assert.IsType<FormSummaryResponse>(result.Value);
         Assert.Equal(responseCount, summary.TotalResponses);
         var tally = Assert.Single(summary.QuestionSummaries);
         Assert.Equal(question.Id, tally.FormQuestionId);
