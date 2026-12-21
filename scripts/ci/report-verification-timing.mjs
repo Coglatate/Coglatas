@@ -106,6 +106,7 @@ function reportRunnerUsage(jobs, start, end, runEnds, runStarts) {
     'artifact-transfer': { count: 0, runnerMilliseconds: 0 },
     'dependency-setup': { count: 0, runnerMilliseconds: 0 },
   };
+  const cacheOutcomes = new Map();
   for (const job of jobs) {
     if (!Number.isSafeInteger(job.id) || job.id <= 0 || identities.has(job.id) ||
         !runEnds.has(job.runId) || !Number.isSafeInteger(job.attempt) || job.attempt < 1) {
@@ -143,6 +144,16 @@ function reportRunnerUsage(jobs, start, end, runEnds, runStarts) {
         }
         timedStepUsage[step.kind].count += 1;
         timedStepUsage[step.kind].runnerMilliseconds += stepEnd - stepStart;
+        if (step.cacheOutcome !== undefined) {
+          if (step.kind !== 'dependency-setup' ||
+              !['exact-hit', 'fallback-hit', 'miss', 'disabled', 'unknown'].includes(step.cacheOutcome)) {
+            throw new Error('Expected a supported cache outcome on a dependency setup step.');
+          }
+          const result = cacheOutcomes.get(step.cacheOutcome) ?? { count: 0, runnerSeconds: 0 };
+          result.count++;
+          result.runnerSeconds += (stepEnd - stepStart) / 1000;
+          cacheOutcomes.set(step.cacheOutcome, result);
+        }
       }
     }
   }
@@ -184,6 +195,7 @@ function reportRunnerUsage(jobs, start, end, runEnds, runStarts) {
     usage.timedSteps = Object.fromEntries(Object.entries(timedStepUsage).map(([kind, { count, runnerMilliseconds }]) =>
       [kind, { count, runnerSeconds: runnerMilliseconds / 1000 }]));
   }
+  if (cacheOutcomes.size > 0) usage.cacheSetup = Object.fromEntries(cacheOutcomes.entries());
   if (jobs.some(job => job.conclusion !== undefined)) {
     const executedConclusions = new Set(['success', 'failure', 'timed_out', 'cancelled']);
     if (jobs.some(job => !executedConclusions.has(job.conclusion))) {

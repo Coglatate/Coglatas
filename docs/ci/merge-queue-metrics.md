@@ -258,6 +258,12 @@ array where no selected step ran. Give each selected executed step its native
 The totals sum elapsed step time across runners. Combined install and test
 steps cannot isolate dependency time, and duration alone cannot establish a
 cache hit.
+Annotate a dependency setup step with `cacheOutcome` when supported by the
+action output or logs. Use `exact-hit`, `fallback-hit`, `miss`, `disabled`,
+or `unknown` when the cache was exercised but its outcome is unavailable.
+Omit the field for unrelated steps. The report totals observed setup time and
+counts by outcome. Pair those results with locked restore and job completion
+times to assess whether a cache hit saves time overall.
 For an observed runner critical chain, supply `dependencyJobIds` on every
 captured job, including an empty array for jobs with no runner-backed
 prerequisites. Map the declared workflow dependencies to the native job IDs

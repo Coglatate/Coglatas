@@ -203,6 +203,34 @@ test('retained artifact accounting preserves empty captures and rejects unknown 
   }
 });
 
+test('cache setup accounts separately for native hits, disabled caches and missing observations', () => {
+  const job = {
+    id: 100, runId: 1, attempt: 1,
+    createdAt: '2026-12-20T00:01:00Z', startedAt: '2026-12-20T00:02:00Z',
+    completedAt: '2026-12-20T00:10:00Z',
+  };
+  const setup = {
+    number: 1, kind: 'dependency-setup',
+    startedAt: '2026-12-20T00:02:00Z', completedAt: '2026-12-20T00:02:16Z',
+  };
+  const report = timedSteps => reportVerificationTiming({
+    ...cohort, jobs: [{ ...job, timedSteps }],
+  }).runnerUsage;
+  const steps = [
+    { ...setup, cacheOutcome: 'exact-hit' },
+    { ...setup, number: 2, completedAt: '2026-12-20T00:02:06Z', cacheOutcome: 'disabled' },
+    { ...setup, number: 3 },
+  ];
+  assert.deepEqual(report(steps).cacheSetup, {
+    'exact-hit': { count: 1, runnerSeconds: 16 },
+    disabled: { count: 1, runnerSeconds: 6 },
+  });
+  assert.equal(report(steps).timedSteps['dependency-setup'].runnerSeconds, 38);
+  assert.equal(report([setup]).cacheSetup, undefined);
+  assert.throws(() => report([{ ...setup, cacheOutcome: 'fast' }]), /cache outcome/);
+  assert.throws(() => report([{ ...steps[0], kind: 'artifact-transfer' }]), /cache outcome/);
+});
+
 test('the backend Push and ready-for-review replays use independent trigger intervals', () => {
   const push = reportVerificationTiming({
     tier: 'push',
