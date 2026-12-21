@@ -88,6 +88,28 @@ public sealed class ProjectScenarioTests
     }
 
     [Fact]
+    public void ScenarioTransportPreservesAnOpaqueSourceFieldWithoutReusingTheOlderEnvelope()
+    {
+        var basis = Fixture();
+        var plan = Prepare(basis);
+        var scenario = Assert.IsType<CompilerInputManifest>(plan.Materialize(basis));
+        var transport = JsonNode.Parse(scenario.Source.Data.CanonicalText)!.AsObject();
+        transport["futureReplayMetadata"] = Obj(new { version = 1, labels = new[] { "later", "earlier" } });
+
+        var decoded = ProjectSourceCodec.Decode(Json(transport).ToCanonicalBytes());
+        var encoded = ProjectSourceCodec.Encode(decoded.RequireSource());
+        var reloaded = ProjectSourceCodec.Decode(encoded);
+        var source = reloaded.RequireSource();
+
+        Assert.Equal(SourceDecodeStatus.Unsupported, decoded.Status);
+        Assert.Equal(SourceDecodeStatus.Unsupported, reloaded.Status);
+        Assert.Equal(Revision(), source.Context.Scenario!.ScenarioRevisionId);
+        Assert.Equal(new[] { "later", "earlier" }, source.Data.Value.GetProperty("futureReplayMetadata")
+            .GetProperty("labels").EnumerateArray().Select(label => label.GetString()).ToArray());
+        Assert.Throws<FormatException>(() => CompilerInputManifest.ReadEnvelope(source, scenario.ToEnvelope()));
+    }
+
+    [Fact]
     public void FrozenBaselineScenarioAndNewDraftHaveIndependentActualTestInputs()
     {
         var basis = Fixture(); var original = basis.Source.Data.CanonicalText;
