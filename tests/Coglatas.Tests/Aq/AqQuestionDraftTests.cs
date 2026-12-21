@@ -72,6 +72,58 @@ public sealed class AqQuestionDraftTests
         Assert.Equal(asset.FileObjectId, storedHeader.GetProperty("Asset").GetProperty("FileObjectId").GetGuid());
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DraftReplayPreservesOrderAndQuestionVersionsAcrossStorageReloads(bool reloadAfterEachWrite)
+    {
+        // Replay fixture v1. Use one continuous run and one rehydration between writes.
+        var form = CreateForm();
+        var draft = SurveyQuestionDraft.Create(form);
+        draft.ReplaceQuestions([First, Second]);
+        draft = ReloadIfRequested(draft);
+        Assert.Equal(1, draft.Revision);
+
+        Assert.True(draft.TryUpdateQuestion(First with { Label = "Edited first" }, 1));
+        draft = ReloadIfRequested(draft);
+        Assert.Equal(2, draft.Revision);
+        Assert.Equal(("first", "Edited first", 2L), Project(draft.ReadQuestions()[0]));
+        Assert.Equal(("second", "Second", 1L), Project(draft.ReadQuestions()[1]));
+
+        draft.ReplaceQuestions([Second, First with { Label = "Edited first" }]);
+        draft = ReloadIfRequested(draft);
+        var persisted = draft.QuestionsJson;
+        Assert.False(draft.TryUpdateQuestion(First with { Label = "Stale edit" }, 2));
+        Assert.Equal(persisted, draft.QuestionsJson);
+        Assert.Equal(3, draft.Revision);
+        Assert.Equal(
+            new[] { ("second", "Second", 3L), ("first", "Edited first", 3L) },
+            draft.ReadQuestions().Select(Project));
+
+        Assert.True(draft.TryUpdateQuestion(First with { Label = "Final first" }, 3));
+        draft = ReloadIfRequested(draft);
+        Assert.Equal(4, draft.Revision);
+        Assert.Equal(
+            new[] { ("second", "Second", 3L), ("first", "Final first", 4L) },
+            draft.ReadQuestions().Select(Project));
+
+        SurveyQuestionDraft ReloadIfRequested(SurveyQuestionDraft source)
+        {
+            if (!reloadAfterEachWrite)
+                return source;
+
+            var restored = SurveyQuestionDraft.Create(form);
+            typeof(SurveyQuestionDraft).GetProperty(nameof(SurveyQuestionDraft.QuestionsJson))!
+                .SetValue(restored, source.QuestionsJson);
+            typeof(SurveyQuestionDraft).GetProperty(nameof(SurveyQuestionDraft.Revision))!
+                .SetValue(restored, source.Revision);
+            return restored;
+        }
+
+        static (string Key, string Label, long Version) Project(SurveyDraftQuestion question) =>
+            (question.Field.FieldKey, question.Field.Label, question.VersionNo);
+    }
+
     [Fact]
     public void LegacyHeaderEnvelopeWithNullAssetFailsClosed()
     {
