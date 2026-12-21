@@ -78,3 +78,30 @@ test('Forms question label supports keyboard focus and detects a missing accessi
   expect(broken.violations.map(result => result.id)).toEqual(['label']);
   expect(broken.violations[0].nodes).toHaveLength(1);
 });
+
+test('Forms translation disclosure supports keyboard navigation and language-specific names', async ({ page }) => {
+  const { editor } = await openDraftEditor(page);
+  const question = editor.locator('app-aq-draft-question-card').first();
+  const disclosure = question.locator('summary').filter({ hasText: 'Optional translations' });
+  const japanese = question.getByRole('textbox', { name: 'Question 1 (Japanese)', exact: true });
+  const english = question.getByRole('textbox', { name: 'Question 1 (English)', exact: true });
+
+  await expect(japanese).toBeHidden();
+  await disclosure.focus();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Tab');
+  await expect(japanese).toBeFocused();
+  await expect(japanese).toHaveAttribute('lang', 'ja');
+  await page.keyboard.press('Tab');
+  await expect(english).toBeFocused();
+  await expect(english).toHaveAttribute('lang', 'en');
+
+  await page.keyboard.press('Shift+Tab');
+  await expect(japanese).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(disclosure).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(japanese).toBeHidden();
+  await expect(english).toBeHidden();
+  await expect(disclosure).toBeFocused();
+});
