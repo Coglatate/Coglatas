@@ -1320,6 +1320,35 @@ exit 1
                 self.assert_denied(result)
                 self.assertEqual({}, exported)
 
+    def test_actor_image_only_requires_owned_queue_job_and_real_producer_stamp(self):
+        self.dotnet_stamp.unlink()
+        input_stamp = self.artifact / "dotnet-build-sha"
+        exported = self.root / "actor-env"
+        argv = ["bash", str(ROOT / "scripts/ci/restore-main-build-artifacts.sh"),
+                str(self.artifact), SHA, str(self.workspace), "--actor-image-only"]
+        environment = self.environment() | {
+            "GITHUB_EVENT_NAME": "merge_group",
+            "GITHUB_REF": "refs/heads/gh-readonly-queue/main/pr-123-base",
+            "GITHUB_JOB": "actor-replacement",
+            "GITHUB_ENV": str(exported),
+        }
+        for stamp, changes in ((SHA, {"GITHUB_EVENT_NAME": "pull_request"}),
+                               (SHA, {"GITHUB_JOB": "other"}),
+                               ("c" * 40, {})):
+            with self.subTest(changes=changes, stamp=stamp):
+                input_stamp.write_text(stamp + "\n")
+                self.assert_denied(subprocess.run(argv, capture_output=True, text=True,
+                                                  env=environment | changes))
+                self.assertFalse(exported.exists())
+                self.assertFalse(self.dotnet_stamp.exists())
+        input_stamp.write_text(SHA + "\n")
+        result = subprocess.run(argv, capture_output=True, text=True, env=environment)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(input_stamp.read_bytes(), self.dotnet_stamp.read_bytes())
+        self.assertTrue(self.proof.is_file())
+        self.assertIn("COGLATAS_REUSE_PREBUILT_DOTNET_STAMP=", exported.read_text())
+        self.assertNotIn("COGLATAS_REUSE_PREBUILT_DOTNET_BUILD=", exported.read_text())
+
     def acceptance(self, exported, **environment_changes):
         command = 'set -euo pipefail; compose=(docker compose); source "$1"; acceptance_prepare_image_reuse; acceptance_verify_image_reuse container; '
         command += 'for lane in mvp-a-authz mbj01 mbj02 mbj03; do acceptance_record_image_reuse "artifacts/acceptance-image-reuse/$lane-image-reuse.json"; done'
