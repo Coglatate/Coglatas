@@ -1,0 +1,21 @@
+name: Actor reduced artifact restore control
+on:
+  push:
+    branches: [codex/3236-actor-slim-control]
+    paths: [.github/workflows/actor-reduced-artifact-control.yml]
+permissions:
+  contents: read
+jobs:
+  restore-controls:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify canonical and actor image restoration
+        run: |
+          python3 -B scripts/ci/test-main-runtime-artifact.py -k actor_image_only
+          python3 -B scripts/ci/test-main-runtime-artifact.py -k image_only_preserves
+          python3 -B scripts/ci/test-main-runtime-artifact.py -k canonical_restore
+          python3 -B scripts/ci/test-required-check-workflow-gates.py -k actor_runtime_retry
