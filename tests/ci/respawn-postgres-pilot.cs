@@ -29,6 +29,7 @@ await ExecuteAsync(coordinator, $"CREATE DATABASE {firstName}");
 await ExecuteAsync(coordinator, $"CREATE DATABASE {secondName}");
 connection.Database = firstName;
 await using var first = await ConnectAsync(connection.ConnectionString);
+await using var blocker = await ConnectAsync(connection.ConnectionString);
 connection.Database = secondName;
 await using var second = await ConnectAsync(connection.ConnectionString);
 
@@ -75,6 +76,8 @@ var resetter = await Respawner.CreateAsync(first, new RespawnerOptions
     TablesToIgnore = ["fixture_seed"],
     WithReseed = true
 });
+await VerifyActiveResetCancellationAsync();
+
 var elapsed = Stopwatch.StartNew();
 if (!skipReset) await resetter.ResetAsync(first);
 Console.WriteLine($"Respawn reset: {elapsed.Elapsed.TotalMilliseconds:F1} ms.");
@@ -87,6 +90,47 @@ await ExecuteAsync(second, "TRUNCATE fixture_answer, fixture_response RESTART ID
 Console.WriteLine($"Explicit reset: {elapsed.Elapsed.TotalMilliseconds:F1} ms.");
 await VerifyResetAsync(second);
 Console.WriteLine("Both isolated resets preserved seed data and restarted the identity.");
+
+async Task VerifyActiveResetCancellationAsync()
+{
+    await using var barrier = await blocker.BeginTransactionAsync();
+    await ExecuteAsync(blocker, "LOCK TABLE fixture_response IN ACCESS EXCLUSIVE MODE");
+    var pending = resetter.ResetAsync(first);
+    var start = Stopwatch.StartNew();
+    try
+    {
+        while (!(bool)(await ScalarAsync(coordinator,
+                   $"SELECT {blocker.ProcessID} = ANY(pg_blocking_pids({first.ProcessID}))"))!)
+        {
+            Require(!pending.IsCompleted && start.Elapsed < TimeSpan.FromSeconds(5),
+                "The reset did not reach the PostgreSQL lock barrier.");
+            await Task.Delay(25);
+        }
+
+        Require((bool)(await ScalarAsync(coordinator, $"SELECT pg_cancel_backend({first.ProcessID})"))!,
+            "PostgreSQL did not accept cancellation for the reset connection.");
+        try
+        {
+            await pending;
+            throw new InvalidOperationException("The active reset completed despite cancellation.");
+        }
+        catch (PostgresException exception) when (exception.SqlState == PostgresErrorCodes.QueryCanceled)
+        {
+            Console.WriteLine($"PostgreSQL cancelled the blocked Respawn reset after {start.Elapsed.TotalMilliseconds:F1} ms.");
+        }
+    }
+    finally
+    {
+        await barrier.RollbackAsync();
+    }
+
+    Require((string?)await ScalarAsync(first, "SELECT label FROM fixture_answer") == "first worker",
+        "The cancelled reset removed the answer.");
+    Require((long)(await ScalarAsync(first, "SELECT id FROM fixture_response"))! == 1,
+        "The cancelled reset removed the response.");
+    Require((string?)await ScalarAsync(second, "SELECT label FROM fixture_answer") == "second worker",
+        "The cancelled reset affected the other database.");
+}
 
 async Task VerifyResetAsync(NpgsqlConnection database)
 {
