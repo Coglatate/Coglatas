@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-WORKFLOW = ROOT / ".github" / "workflows" / "sonarcloud-ci.yml"
+WORKFLOW = ROOT / ".github" / "workflows" / "coverage-quality.yml"
 
 
 def python_unit_body(tree):
@@ -34,16 +34,21 @@ def python_import_stems(tree):
 
 
 class NativeCoverageWorkflowTests(unittest.TestCase):
-    def test_only_manual_coverage_runs_without_scanner_credentials(self) -> None:
+    def test_only_opt_in_coverage_runs_without_scanner_credentials(self) -> None:
         workflow = WORKFLOW.read_text(encoding="utf-8")
         events = workflow.split("\non:\n", 1)[1].split("\nconcurrency:", 1)[0].strip()
-        self.assertEqual(events, "workflow_dispatch:")
+        self.assertEqual(
+            events,
+            "workflow_dispatch:\n  pull_request:\n    types: [labeled]\n"
+            "    paths:\n      - '.github/workflows/coverage-quality.yml'",
+        )
         for forbidden in ("secrets.", "sonarcloud.io", "dotnet-sonarscanner", "needs.target", "environment:"):
             self.assertNotIn(forbidden, workflow)
         for job in ("windows-dotnet", "linux-coverage"):
             block = workflow.split(f"\n  {job}:\n", 1)[1].split("\n    runs-on:", 1)[0]
             self.assertIn("github.repository_id == '1261244608'", block)
             self.assertIn("github.repository_owner_id == '362703801'", block)
+            self.assertIn("github.event.label.name == 'ci' && github.event.pull_request.head.repo.full_name == github.repository", block)
 
     def test_coverage_exclusions_are_limited_to_ci_test_code(self) -> None:
         properties = (ROOT / ".sonarcloud.properties").read_text(encoding="utf-8")

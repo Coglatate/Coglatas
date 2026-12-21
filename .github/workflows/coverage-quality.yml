@@ -2,6 +2,10 @@ name: Independent Native Coverage Evidence
 
 on:
   workflow_dispatch:
+  pull_request:
+    types: [labeled]
+    paths:
+      - '.github/workflows/coverage-quality.yml'
 
 concurrency:
   group: independent-native-coverage-${{ github.ref }}
@@ -14,7 +18,7 @@ jobs:
     name: Native Windows .NET coverage without analysis credentials
     permissions:
       contents: read
-    if: github.repository_id == '1261244608' && github.repository_owner_id == '362703801'
+    if: github.repository_id == '1261244608' && github.repository_owner_id == '362703801' && (github.event_name == 'workflow_dispatch' || (github.event.label.name == 'ci' && github.event.pull_request.head.repo.full_name == github.repository))
     runs-on: windows-latest
     timeout-minutes: 45
     env:
@@ -92,7 +96,7 @@ jobs:
     permissions:
       contents: read
     needs: windows-dotnet
-    if: github.repository_id == '1261244608' && github.repository_owner_id == '362703801'
+    if: github.repository_id == '1261244608' && github.repository_owner_id == '362703801' && (github.event_name == 'workflow_dispatch' || (github.event.label.name == 'ci' && github.event.pull_request.head.repo.full_name == github.repository))
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     services:
