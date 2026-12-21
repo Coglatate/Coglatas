@@ -1,0 +1,54 @@
+using Coglatas.Domain.Enums;
+
+namespace Coglatas.Tests.Forms;
+
+public sealed partial class FormServiceTests
+{
+    [Theory]
+    [InlineData("")]
+    [InlineData("A")]
+    [InlineData("BBBB")]
+    [InlineData("AACABCCAB")]
+    [InlineData("ACABBBCAACABBACC")]
+    public async Task SingleChoiceSummaryMatchesReferenceAndPreservesCountsWhenReordered(string responses)
+    {
+        var expected = new[] { 'A', 'B', 'C' }
+            .Select(option => new KeyValuePair<string, int>(option.ToString(), responses.Count(answer => answer == option)))
+            .ToArray();
+
+        var original = await ReadChoiceSummary(responses);
+        var reversed = await ReadChoiceSummary(responses.Reverse());
+
+        Assert.Equal(expected, original);
+        Assert.Equal(original, reversed);
+    }
+
+    private static async Task<KeyValuePair<string, int>[]> ReadChoiceSummary(IEnumerable<char> responseOrder)
+    {
+        var fixture = FormFixture.Create();
+        var manager = fixture.AddUser();
+        fixture.AddWorkspaceMember(manager.Id, WorkspaceRole.Admin);
+        fixture.Current.UserIdValue = manager.Id;
+        var form = fixture.AddForm(FormStatus.Open);
+        var question = fixture.AddQuestion(form, FormQuestionType.SingleChoice, isRequired: true, ["A", "B", "C"]);
+        var responseCount = 0;
+        foreach (var answer in responseOrder)
+        {
+            var respondent = fixture.AddUser();
+            fixture.AddWorkspaceMember(respondent.Id, WorkspaceRole.Member);
+            fixture.AddResponse(form, respondent.Id, [(question, answer.ToString(), null)]);
+            responseCount++;
+        }
+
+        var result = await fixture.Service.GetSummaryAsync(form.Id);
+
+        Assert.True(result.IsSuccess);
+        var summary = Assert.IsType<Coglatas.Application.Forms.FormSummaryResponse>(result.Value);
+        Assert.Equal(responseCount, summary.TotalResponses);
+        var tally = Assert.Single(summary.QuestionSummaries);
+        Assert.Equal(question.Id, tally.FormQuestionId);
+        Assert.Equal(responseCount, tally.AnsweredCount);
+        Assert.NotNull(tally.Counts);
+        return tally.Counts.OrderBy(entry => entry.Key, StringComparer.Ordinal).ToArray();
+    }
+}
