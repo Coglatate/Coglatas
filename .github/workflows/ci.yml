@@ -733,18 +733,29 @@ jobs:
               --logger "trx;LogFileName=backend-tests.trx" \
               --results-directory artifacts/test-results/backend
           else
-            # Run the two test projects explicitly so each keeps its own TRX.
-            # The previous solution-level logger wrote both projects to the same
-            # backend-tests.trx and the second project overwrote the first.
-            dotnet test tests/Coglatas.Architecture.Tests/Coglatas.Architecture.Tests.csproj \
+            # The architecture suite needs no PostgreSQL service. Run it alongside
+            # the backend suite, retaining distinct TRX files and both exit results.
+            source scripts/ci/parallel-lane-lib.sh
+            ci_parallel_start backend-architecture \
+              dotnet test tests/Coglatas.Architecture.Tests/Coglatas.Architecture.Tests.csproj \
               "${common_args[@]}" \
               --logger "trx;LogFileName=architecture-tests.trx" \
               --results-directory artifacts/test-results/architecture
 
+            backend_status=0
             dotnet test tests/Coglatas.Tests/Coglatas.Tests.csproj \
               "${common_args[@]}" \
               --logger "trx;LogFileName=backend-tests.trx" \
-              --results-directory artifacts/test-results/backend
+              --results-directory artifacts/test-results/backend || backend_status=$?
+
+            architecture_status=0
+            ci_parallel_wait || architecture_status=$?
+            if (( backend_status != 0 )); then
+              exit "$backend_status"
+            fi
+            if (( architecture_status != 0 )); then
+              exit "$architecture_status"
+            fi
           fi
 
       - name: Verify backend TRX evidence
