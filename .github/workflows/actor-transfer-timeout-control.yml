@@ -1,0 +1,57 @@
+name: Actor transfer timeout control
+on:
+  push:
+    branches: [codex/3236-actor-transfer-control]
+    paths: [.github/workflows/actor-transfer-timeout-control.yml]
+permissions:
+  contents: read
+jobs:
+  timeout-control:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Write synthetic fixture and incomplete first attempt
+        run: |
+          printf 'fixture\n' > "$RUNNER_TEMP/fixture.txt"
+          mkdir "$RUNNER_TEMP/actor-inputs"
+          printf 'partial\n' > "$RUNNER_TEMP/actor-inputs/fixture.txt"
+      - name: Upload synthetic runtime marker
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: pr-functional-runtime
+          path: ${{ runner.temp }}/fixture.txt
+          if-no-files-found: error
+          retention-days: 1
+      - name: Simulate a stalled first download
+        id: actor-runtime-download
+        timeout-minutes: 1
+        continue-on-error: true
+        run: sleep 120
+      - name: Retry same-run canonical PR runtime download
+        id: actor-runtime-retry
+        if: steps.actor-runtime-download.outcome == 'failure'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        timeout-minutes: 6
+        with:
+          name: pr-functional-runtime
+          path: ${{ runner.temp }}/actor-retry-inputs
+      - name: Select successful actor runtime download
+        env:
+          ACTOR_INPUT_DIRECTORY: ${{ steps.actor-runtime-download.outcome == 'success' && 'actor-inputs' || steps.actor-runtime-retry.outcome == 'success' && 'actor-retry-inputs' || '' }}
+        run: |
+          set -euo pipefail
+          test -n "$ACTOR_INPUT_DIRECTORY"
+          printf 'ACTOR_ARTIFACT_ROOT=%s/%s\n' "$RUNNER_TEMP" "$ACTOR_INPUT_DIRECTORY" >> "$GITHUB_ENV"
+      - name: Verify retry and isolation
+        env:
+          FIRST_OUTCOME: ${{ steps.actor-runtime-download.outcome }}
+          FIRST_CONCLUSION: ${{ steps.actor-runtime-download.conclusion }}
+          RETRY_OUTCOME: ${{ steps.actor-runtime-retry.outcome }}
+        run: |
+          set -euo pipefail
+          test "$FIRST_OUTCOME" = failure
+          test "$FIRST_CONCLUSION" = success
+          test "$RETRY_OUTCOME" = success
+          test "$ACTOR_ARTIFACT_ROOT" = "$RUNNER_TEMP/actor-retry-inputs"
+          grep -Fx fixture "$ACTOR_ARTIFACT_ROOT/fixture.txt"
+          grep -Fx partial "$RUNNER_TEMP/actor-inputs/fixture.txt"
