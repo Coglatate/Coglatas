@@ -74,10 +74,34 @@ jobs:
           name: main-build-artifacts
           path: ${{ runner.temp }}/main-build-artifacts
 
+      - name: Detect split runtime artifact layout
+        id: split-runtime
+        if: inputs.reuse_main_artifacts == true
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/main-build-artifacts"
+          if [[ -e "$root/dotnet-build-scope" ]]; then
+            [[ "$(cat "$root/dotnet-build-scope")" == source-projects-v1 && -s "$root/dotnet-build-sha" ]]
+            echo "split=true" >> "$GITHUB_OUTPUT"
+            echo "migration=true" >> "$GITHUB_OUTPUT"
+          elif [[ -s "$root/dotnet-release-build.tar" ]]; then
+            echo "split=false" >> "$GITHUB_OUTPUT"
+          else
+            test -s "$root/dotnet-build-sha"
+            echo "split=true" >> "$GITHUB_OUTPUT"
+            echo "migration=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Download exact-run .NET outputs for migration
+        if: inputs.reuse_main_artifacts == true && steps.split-runtime.outputs.split == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ steps.split-runtime.outputs.migration == 'true' && 'main-dotnet-migration' || 'main-dotnet-build' }}
+          path: ${{ runner.temp }}/main-dotnet-inputs
       - name: Restore main build artifacts
         if: inputs.reuse_main_artifacts == true
         shell: bash
-        run: bash scripts/ci/restore-main-build-artifacts.sh "$RUNNER_TEMP/main-build-artifacts" "$TARGET_SHA" "$GITHUB_WORKSPACE"
+        run: bash scripts/ci/restore-main-build-artifacts.sh "$RUNNER_TEMP/main-build-artifacts" "$TARGET_SHA" "$GITHUB_WORKSPACE" "$RUNNER_TEMP/main-dotnet-inputs"
 
 
       - name: Generate isolated synthetic fixture credential

@@ -6,7 +6,9 @@ output="${2:?runtime artifact output directory is required}"
 expected="$(git rev-parse HEAD)"
 [[ "$expected" == "$GITHUB_SHA" ]]
 mkdir -p "$output" artifacts/main-runtime/publish artifacts/main-runtime/frontend
-tar -xf "$inputs/dotnet-release-build.tar" -C "$GITHUB_WORKSPACE"
+[[ "$(tr -d '\r\n' < "$inputs/source-sha")" == "$expected" ]]
+[[ "$(cat "$inputs/dotnet-build-scope")" == source-projects-v1 ]]
+tar -xf "$inputs/dotnet-migration-build.tar" -C "$GITHUB_WORKSPACE"
 tar -xf "$inputs/frontend-build-artifacts.tar" -C "$GITHUB_WORKSPACE"
 for stamp in artifacts/ci/dotnet-build-sha artifacts/ci/frontend-build-sha; do
   [[ "$(tr -d '\r\n' < "$stamp")" == "$expected" ]]
@@ -31,5 +33,7 @@ printf '%s\n' "$expected" > "$output/source-sha"
 printf '%s\n' "${PR_HEAD_SHA:?PR head provenance is required}" > "$output/pr-head-sha"
 printf '%s\n' "$image" > "$output/runtime-image-name"
 docker image inspect --format '{{.Id}}' "$image" > "$output/runtime-image-id"
-cp "$inputs/dotnet-release-build.tar" "$output/dotnet-release-build.tar"
-docker save "$image" | gzip -1 > "$output/runtime-image.tar.gz"
+cp artifacts/ci/dotnet-build-sha "$output/dotnet-build-sha"
+cp "$inputs/dotnet-build-scope" "$output/dotnet-build-scope"
+docker save "$image" | gzip -6 > "$output/runtime-image.tar.gz"
+ls -lh "$output"

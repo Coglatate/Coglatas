@@ -77,7 +77,7 @@ push main
       +-- Main runtime artifact assembler <-----+
           +-- verify exact-SHA producer outputs
           +-- assemble production runtime image once
-          +-- publish combined compatibility artifact
+          +-- publish runtime image and producer SHA stamps only
       |
       +--> Main Test (from .NET producer, independent of runtime assembler)
       |     +-- restore .NET bin/obj
@@ -128,9 +128,48 @@ push main
             +-- scan without rebuilding the production image
 ```
 
+### Artifact distribution (P0)
+
+The Main producer publishes independent ZIP-compressed `main-dotnet-build`
+(Release bin/obj and SHA), `main-backend-publish` (temporary publish input and
+SHA), `main-openapi` (OpenAPI and SHA) and `main-frontend-build` (dist and
+Storybook with SHA). The assembler only downloads publish and frontend inputs.
+The runtime assembler publishes `main-build-artifacts` with the runtime image,
+image identity, and producer stamps. Azure and SBOM use the separate
+`main-runtime-delivery` upload. Both carry the gzip level 6 image. The delivery
+ZIP uses level 0, and the compatibility runtime ZIP uses level 3. Main .NET
+Release, backend publish, OpenAPI, and migration archives use ZIP level 6.
+Main frontend and the distinct PR OpenAPI, frontend, and Functional runtime
+uploads use level 3. The canonical PR `dotnet-release-build` stays at level 0
+because the independent SEC-ARCH profile requires ZIP_STORED members.
+
+Main retains the Release, OpenAPI, migration, and runtime outputs for seven
+days and the intermediate backend publish and frontend outputs for one day.
+
+The Main and PR .NET producers also publish `main-dotnet-migration` and
+`pr-dotnet-migration`, respectively, from the same compiled source graph.
+These contain only `src/**/bin/Release`, `src/**/obj` and exact source stamps,
+not test or tool projects. Runtime artifacts contain the image and explicit
+`source-projects-v1` scope marker, never a second copy of the full Release TAR.
+The PR assembler uses the same source-project archive for `publish --no-build`.
+Migration consumers fetch the matching same-run source-project archive and
+verify both scope and SHA before loading the image. Legacy combined artifacts
+and earlier split layouts without the scope marker remain readable.
+
+Backend tests and Qodana consume only Release outputs; frontend tests only
+frontend outputs; security consumes Release and OpenAPI. Runtime lanes that
+run EF migrations with `--no-build` download the smaller source-project outputs
+from the same run. SBOM and Azure CD consume the runtime image only. Full
+Release artifacts remain unchanged in membership for tests, Qodana and SEC-ARCH.
+
 All redistributed artifacts contain or inherit an exact source-SHA stamp.
-`scripts/ci/restore-main-build-artifacts.sh` rejects mismatched source or .NET
-artifact SHAs before loading or executing redistributed outputs.
+`scripts/ci/restore-main-build-artifacts.sh` rejects mismatched runtime,
+independent .NET source or inner .NET artifact SHAs before loading an image.
+The SBOM-only mode validates the producer stamp and never claims the Release
+binaries have been restored. No compilation scope, RID, package graph, quality
+gate or protected environment is changed. Per-project output sizes are printed
+by both producers to support the next native-asset optimization, without
+changing any acceptance thresholds.
 
 ## Manual and release fallbacks
 
@@ -183,21 +222,10 @@ Qodana Community and Cloud consume `main-dotnet-build` directly and do not wait 
 
 ### Artifact transfer policy (P1)
 
-The raw .NET build, backend publish, frontend and compatibility tar payloads use
-ZIP compression level 3; the already gzip-compressed runtime-only delivery keeps
-level 0. PR and merge-queue OpenAPI, frontend and Functional runtime transports use
-the same moderate compression. The independent SEC-ARCH PR producer evidence
-(`dotnet-release-build`) must remain ZIP_STORED (level 0), as its bounded verifier
-explicitly rejects compressed ZIP members. Artifact names, tar members and
-admission rules are unchanged. The published backend (used only by the runtime assembler) is delivered
-as `main-backend-publish`, independently of `main-dotnet-build`. The assembler
-checks the source SHA of all three producer artifacts before extraction.
-
-Azure and SBOM use `main-runtime-delivery`. The extra compiler stamp is extracted
-from the actual .NET producer tar before upload, and SBOM checks it alongside the
-runtime source, name and image identity. The image-only mode is restricted to
-Main push jobs; it does not advertise restored local .NET build outputs and still
-uses the existing OCI identity translation verifier when necessary. Manual and
-release SBOM builds are unchanged. The combined compatibility artifact remains
-for licensed, Functional, actor, and historical performance consumers; removing
-its duplicated runtime requires a coordinated migration of those consumers.
+The assembler takes the publish and frontend inputs from the same run and checks
+their producer SHA before extraction. Azure and SBOM use `main-runtime-delivery`.
+The compiler stamp originates in the .NET build producer. SBOM checks it
+alongside the runtime source, name, and image identity. The image-only mode is
+restricted to Main push jobs. It does not advertise restored local .NET build
+outputs and uses the existing OCI identity translation verifier when needed.
+Manual and release SBOM builds retain their separate build path.

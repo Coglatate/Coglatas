@@ -184,14 +184,31 @@ esac
 '''
 
 
+MIGRATION_REQUIRED = (
+    "src/Coglatas.Web/bin/Release/net11.0/Coglatas.Web.dll",
+    "src/Coglatas.Web/bin/Release/net11.0/Coglatas.Web.deps.json",
+    "src/Coglatas.Web/bin/Release/net11.0/Coglatas.Web.runtimeconfig.json",
+    "src/Coglatas.Infrastructure/bin/Release/net11.0/Coglatas.Infrastructure.dll",
+    "src/Coglatas.Web/obj/project.assets.json",
+    "src/Coglatas.Infrastructure/obj/project.assets.json",
+)
+
+
 class RuntimeArtifactTests(unittest.TestCase):
     def restore(self, *, source=SHA, dotnet=SHA, image=None, identity=IMAGE_ID,
-                actual=IMAGE_ID, event="push", missing=None, image_only=False, ref="refs/heads/main"):
+                actual=IMAGE_ID, event="push", missing=None,
+                split=False, runtime_only=False, split_source=SHA, split_stamp=SHA,
+                migration=False, migration_scope="source-projects-v1", migration_missing=None,
+                stale_migration_file=None, image_only=False, ref="refs/heads/main", combined_stamp=False):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             artifact, workspace, commands = (root / name for name in ("artifact", "workspace", "bin"))
             for path in (artifact, workspace, commands):
                 path.mkdir()
+            if stale_migration_file:
+                stale = workspace / stale_migration_file
+                stale.parent.mkdir(parents=True)
+                stale.write_bytes(b"stale migration output")
             (artifact / "source-sha").write_text(source + "\n")
             family = "coglatas-pr-functional" if event in ("pull_request", "merge_group") else "coglatas-main-runtime"
             (artifact / "runtime-image-name").write_text((image or family + ":" + SHA) + "\n")
@@ -204,6 +221,30 @@ class RuntimeArtifactTests(unittest.TestCase):
                     entry = tarfile.TarInfo("artifacts/ci/dotnet-build-sha")
                     entry.size = len(content)
                     archive.addfile(entry, io.BytesIO(content))
+                dotnet_root = root / "dotnet"
+                if split:
+                    dotnet_root.mkdir()
+                    (dotnet_root / "source-sha").write_text(split_source + "\n")
+                    (artifact / "dotnet-build-sha").write_text(split_stamp + "\n")
+                    (artifact / "dotnet-release-build.tar").rename(dotnet_root / "dotnet-release-build.tar")
+                if migration:
+                    self.assertTrue(split)
+                    (artifact / "dotnet-build-scope").write_text("source-projects-v1\n")
+                    (dotnet_root / "dotnet-build-scope").write_text(migration_scope + "\n")
+                    (dotnet_root / "dotnet-release-build.tar").unlink()
+                    with tarfile.open(dotnet_root / "dotnet-migration-build.tar", "w") as archive:
+                        members = {name: b"synthetic migration file" for name in MIGRATION_REQUIRED}
+                        members["artifacts/ci/dotnet-build-sha"] = (dotnet + "\n").encode()
+                        for name, content in members.items():
+                            if name == migration_missing:
+                                continue
+                            entry = tarfile.TarInfo(name)
+                            entry.size = len(content)
+                            archive.addfile(entry, io.BytesIO(content))
+                if runtime_only and split:
+                    (dotnet_root / ("dotnet-migration-build.tar" if migration else "dotnet-release-build.tar")).unlink()
+            if combined_stamp:
+                (artifact / "dotnet-build-sha").write_text(dotnet + "\n")
             with gzip.open(artifact / "runtime-image.tar.gz", "wb") as archive:
                 archive.write(b"unit fixture for docker load")
             docker = commands / "docker"
@@ -212,10 +253,11 @@ class RuntimeArtifactTests(unittest.TestCase):
                               '  printf "%s\\n" "$TEST_IMAGE_ID"; exit 0\nfi\nexit 1\n')
             docker.chmod(0o755)
             if missing:
-                (artifact / missing).unlink()
+                (root / missing if missing.startswith("dotnet/") else artifact / missing).unlink()
             exported = root / "exported-env"
             result = subprocess.run(["bash", (ROOT / "scripts/ci/restore-main-build-artifacts.sh").as_posix(),
-                                     "artifact", SHA, "workspace"] + (["--image-only"] if image_only else []), cwd=root,
+                                     "artifact", SHA, "workspace",
+                                     *(["--image-only"] if image_only else ["--runtime-only"] if runtime_only else ["dotnet"] if split or combined_stamp else [])], cwd=root,
                                     env=os.environ | {"PATH": str(commands) + os.pathsep + os.environ["PATH"],
                                                       "GITHUB_EVENT_NAME": event, "GITHUB_REF": ref,
                                                       "GITHUB_ENV": str(exported), "TEST_IMAGE_ID": actual},
@@ -254,6 +296,91 @@ class RuntimeArtifactTests(unittest.TestCase):
                 self.assertNotEqual(0, result.returncode)
                 self.assertEqual("", exported)
 
+    def test_split_full_and_runtime_only_restore(self):
+        result, exported = self.restore(split=True)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn("COGLATAS_REUSE_PREBUILT_DOTNET_BUILD=true", exported)
+        result, exported = self.restore(split=True, runtime_only=True)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn("COGLATAS_REUSE_PREBUILT_DOTNET_BUILD=false", exported)
+
+    def test_split_inputs_fail_closed(self):
+        for change in ({"split_source": "c" * 40}, {"split_stamp": "c" * 40},
+                       {"dotnet": "c" * 40}, {"missing": "dotnet/source-sha"},
+                       {"missing": "dotnet/dotnet-release-build.tar"},
+                       {"runtime_only": True, "split_stamp": "c" * 40}):
+            with self.subTest(change=change):
+                result, exported = self.restore(split=True, **change)
+                self.assertNotEqual(0, result.returncode)
+                self.assertEqual("", exported)
+
+    def test_combined_artifact_with_a_stamp_does_not_require_a_split_download(self):
+        result, exported = self.restore(combined_stamp=True)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn("COGLATAS_REUSE_PREBUILT_DOTNET_BUILD=true", exported)
+
+    def test_migration_scope_accepts_main_and_pr_without_full_release_archive(self):
+        for event in ("push", "pull_request", "merge_group"):
+            with self.subTest(event=event):
+                result, exported = self.restore(split=True, migration=True, event=event)
+                self.assertEqual(0, result.returncode, result.stderr)
+                self.assertIn("COGLATAS_REUSE_PREBUILT_DOTNET_BUILD=true", exported)
+        result, exported = self.restore(split=True, migration=True, runtime_only=True)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn("COGLATAS_REUSE_PREBUILT_DOTNET_BUILD=false", exported)
+
+    def test_migration_scope_rejects_wrong_scope_missing_payload_or_stamp(self):
+        for change in ({"migration_scope": "full"}, {"missing": "dotnet/dotnet-build-scope"},
+                       {"missing": "dotnet/dotnet-migration-build.tar"},
+                       {"migration_missing": MIGRATION_REQUIRED[0]},
+                       {"migration_missing": "artifacts/ci/dotnet-build-sha"},
+                       {"split_source": "c" * 40}, {"dotnet": "c" * 40}):
+            with self.subTest(change=change):
+                result, exported = self.restore(split=True, migration=True, **change)
+                self.assertNotEqual(0, result.returncode)
+                self.assertEqual("", exported)
+
+    def test_migration_archive_cannot_inherit_missing_output_from_checkout(self):
+        required = MIGRATION_REQUIRED[0]
+        result, exported = self.restore(
+            split=True, migration=True, migration_missing=required, stale_migration_file=required)
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("Migration artifact is missing required archive members.", result.stderr)
+        self.assertEqual("", exported)
+
+    def test_migration_packager_keeps_source_outputs_and_excludes_tests_and_tools(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            workspace, output = root / "workspace", root / "out"
+            workspace.mkdir()
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=workspace, text=True).strip()
+            git("init", "-q")
+            git("-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid",
+                "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-qm", "fixture")
+            sha = git("rev-parse", "HEAD")
+            additional = ("src/Coglatas.Domain/bin/Release/net11.0/Coglatas.Domain.dll",
+                          "tests/Coglatas.Tests/bin/Release/net11.0/Coglatas.Tests.dll",
+                          "tools/Coglatas.SecurityArchitecture/obj/project.assets.json")
+            for name in (*MIGRATION_REQUIRED, *additional, "artifacts/ci/dotnet-build-sha"):
+                path = workspace / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes((sha + "\n" if name.endswith("dotnet-build-sha") else name).encode())
+            command = ["bash", (ROOT / "scripts/ci/package-dotnet-migration.sh").as_posix(), "../out"]
+            result = subprocess.run(command, cwd=workspace, capture_output=True, text=True)
+            self.assertEqual(0, result.returncode, result.stderr)
+            self.assertEqual(sha, (output / "source-sha").read_text().strip())
+            self.assertEqual("source-projects-v1", (output / "dotnet-build-scope").read_text().strip())
+            with tarfile.open(output / "dotnet-migration-build.tar") as archive:
+                self.assertTrue(set(MIGRATION_REQUIRED) <= set(archive.getnames()))
+                self.assertIn(additional[0], archive.getnames())
+                self.assertFalse(any(name.startswith(("tests/", "tools/")) for name in archive.getnames()))
+                for name in MIGRATION_REQUIRED:
+                    self.assertEqual((workspace / name).read_bytes(), archive.extractfile(name).read())
+                self.assertEqual((sha + "\n").encode(), archive.extractfile("artifacts/ci/dotnet-build-sha").read())
+            (workspace / MIGRATION_REQUIRED[0]).unlink()
+            self.assertNotEqual(0, subprocess.run(command, cwd=workspace, capture_output=True).returncode)
+
     def test_image_only_restores_runtime_without_claiming_dotnet_build(self):
         result, exported = self.restore(image_only=True)
         self.assertEqual(0, result.returncode, result.stderr)
@@ -285,6 +412,69 @@ class RuntimeArtifactTests(unittest.TestCase):
         self.assertNotIn("--duration", call)
         for producer in (workflow, (ROOT / "scripts/ci/package-pr-functional-runtime.sh").read_text()):
             self.assertIn("runtime-image-id", producer)
+
+    def test_runtime_consumers_distinguish_combined_and_split_layouts(self):
+        workflows = (
+            "functional-validation", "licensed-real-backend-acceptance",
+            "performance-environment", "performance-db", "performance-db-baseline-capture",
+        )
+        layouts = (
+            ("combined", {"dotnet-release-build.tar": "archive"}, {"split=false"}),
+            ("combined with stamp", {"dotnet-release-build.tar": "archive", "dotnet-build-sha": SHA},
+             {"split=false"}),
+            ("earlier split", {"dotnet-build-sha": SHA}, {"split=true", "migration=false"}),
+            ("source-project split", {"dotnet-build-sha": SHA, "dotnet-build-scope": "source-projects-v1"},
+             {"split=true", "migration=true"}),
+            ("invalid scope", {"dotnet-release-build.tar": "archive", "dotnet-build-sha": SHA,
+                               "dotnet-build-scope": "unknown"}, None),
+            ("missing split stamp", {"dotnet-build-scope": "source-projects-v1"}, None),
+            ("missing payload", {}, None),
+        )
+        for name in workflows:
+            workflow = (ROOT / f".github/workflows/{name}.yml").read_text(encoding="utf-8")
+            step = workflow.split("      - name: Detect split runtime artifact layout\n", 1)[1]
+            run = step.split("        run: |\n", 1)[1].split("\n      - name:", 1)[0]
+            command = "\n".join(line.removeprefix("          ") for line in run.splitlines())
+            for layout, files, expected in layouts:
+                with self.subTest(workflow=name, layout=layout), tempfile.TemporaryDirectory() as directory:
+                    root = Path(directory)
+                    artifact = root / "main-build-artifacts"
+                    artifact.mkdir()
+                    for filename, value in files.items():
+                        (artifact / filename).write_text(value, encoding="utf-8")
+                    result = subprocess.run(
+                        ["bash", "-s"], input=command, cwd=root, text=True, capture_output=True,
+                        env=os.environ | {"RUNNER_TEMP": ".", "GITHUB_OUTPUT": "outputs"},
+                    )
+                    output = root / "outputs"
+                    if expected is None:
+                        self.assertNotEqual(0, result.returncode)
+                        self.assertFalse(output.exists())
+                    else:
+                        self.assertEqual(0, result.returncode, result.stderr)
+                        self.assertEqual(expected, set(output.read_text(encoding="utf-8").splitlines()))
+
+    def test_reusable_aq_browser_restores_same_run_migration_outputs(self):
+        workflow = (ROOT / ".github/workflows/aq-browser-validation.yml").read_text(encoding="utf-8")
+        self.assertIn("name: pr-dotnet-migration", workflow)
+        self.assertIn('path: ${{ runner.temp }}/aq-basic-inputs-migration', workflow)
+        self.assertIn(
+            '"$RUNNER_TEMP/aq-basic-inputs" "$GITHUB_SHA" "$GITHUB_WORKSPACE" '
+            '"$RUNNER_TEMP/aq-basic-inputs-migration"',
+            workflow,
+        )
+
+    def test_shared_registration_restores_separate_migration_outputs(self):
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text()
+        job = workflow.split("  shared-registration-browser:\n", 1)[1].split("\n  functional-fast:", 1)[0]
+        download = job.index("      - name: Download source-project migration outputs\n")
+        restore = job.index("      - name: Restore exact producer runtime without rebuilding\n")
+        execute = job.index("      - name: Execute shared registration real-browser journeys\n")
+        self.assertLess(download, restore)
+        self.assertLess(restore, execute)
+        self.assertIn("name: pr-dotnet-migration", job[download:restore])
+        self.assertIn("path: ${{ runner.temp }}/shared-registration-migration", job[download:restore])
+        self.assertIn('"$RUNNER_TEMP/shared-registration-migration"', job[restore:execute])
 
 
 class AcceptanceImageReuseTests(unittest.TestCase):
