@@ -9,7 +9,9 @@ function timestamp(value) {
     throw new Error('Expected a UTC timestamp.');
   }
   const parsed = Date.parse(value);
-  if (!Number.isFinite(parsed)) throw new Error('Invalid UTC timestamp.');
+  if (!Number.isFinite(parsed) || new Date(parsed).toISOString().slice(0, 19) !== value.slice(0, 19)) {
+    throw new Error('Invalid UTC timestamp.');
+  }
   return parsed;
 }
 
