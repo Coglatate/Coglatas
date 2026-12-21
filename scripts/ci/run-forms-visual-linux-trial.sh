@@ -3,27 +3,10 @@ set -Eeuo pipefail
 
 work="$(mktemp -d)"
 export COGLATAS_FORMS_VISUAL_SNAPSHOTS="$work/snapshots"
-export PLAYWRIGHT_STATIC_ROOT=frontend/storybook-static
+export COGLATAS_FORMS_VISUAL_STATIC_DIR=frontend/storybook-static
 unset COGLATAS_FORMS_VISUAL_NEGATIVE
-
-node tests/ui/serve-static.mjs --port 4178 >"$work/server.log" 2>&1 &
-server_pid=$!
-cleanup() {
-  kill "$server_pid" 2>/dev/null || true
-  wait "$server_pid" 2>/dev/null || true
-  rm -rf -- "$work"
-}
-trap cleanup EXIT
-node --input-type=module -e '
-  import { setTimeout } from "node:timers/promises";
-  for (let attempt = 0; attempt < 40; attempt++) {
-    try {
-      if ((await fetch("http://127.0.0.1:4178/iframe.html")).ok) process.exit(0);
-    } catch {}
-    await setTimeout(250);
-  }
-  throw new Error("The synthetic Storybook server did not become ready.");
-'
+trap 'rm -rf -- "$work"' EXIT
+test -s "$COGLATAS_FORMS_VISUAL_STATIC_DIR/iframe.html"
 
 visual=(node node_modules/@playwright/test/cli.js test -c tests/visual/forms-editor.config.ts)
 "${visual[@]}" --update-snapshots=all --output "$work/capture"

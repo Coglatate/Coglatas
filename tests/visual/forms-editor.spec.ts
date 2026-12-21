@@ -1,5 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
+import { stat } from 'node:fs/promises';
+import { resolve, sep } from 'node:path';
 
 const viewports = [
   { width: 1280, height: 900 },
@@ -8,10 +10,19 @@ const viewports = [
 
 const editorSelector = 'app-aq-workspace-draft-editor';
 const labelSelector = 'app-aq-common-question-row > label > input';
+const staticDirectory = process.env.COGLATAS_FORMS_VISUAL_STATIC_DIR;
+const staticRoot = staticDirectory ? resolve(staticDirectory) : null;
 
 async function openDraftEditor(page: Page) {
-  await page.route('**/*', route =>
-    new URL(route.request().url()).origin === 'http://127.0.0.1:4178' ? route.continue() : route.abort());
+  await page.route('**/*', async route => {
+    const url = new URL(route.request().url());
+    if (url.origin !== 'http://127.0.0.1:4178') return route.abort();
+    if (!staticRoot) return route.continue();
+    const file = resolve(staticRoot, `.${decodeURIComponent(url.pathname)}`);
+    if (!file.startsWith(staticRoot + sep)) return route.abort();
+    const info = await stat(file).catch(() => null);
+    return info?.isFile() ? route.fulfill({ path: file }) : route.fulfill({ status: 404 });
+  });
   await page.goto('/iframe.html?id=features-forms-workspace-draft-editor--ready&viewMode=story');
   const editor = page.locator(editorSelector);
   await expect(editor).toBeVisible();
