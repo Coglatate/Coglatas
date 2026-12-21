@@ -549,6 +549,42 @@ public sealed class InviteAcceptancePostgreSqlTests
     }
 
     [PostgreSqlFact]
+    public async Task SharedRegistrationPreviewUsesExclusiveExpiryAtPostgreSqlPrecision()
+    {
+        var connectionString = PostgreSqlTestEnvironment.RequireConnectionString();
+        await PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(connectionString, async database =>
+        {
+            var graph = await SeedInviteAsync(database);
+            var expiry = new DateTimeOffset(await PostgreSqlMigrationTestDatabase.ScalarAsync<DateTime>(
+                database, "SELECT clock_timestamp()"));
+            await using var scope = CreateTenantScope(database, graph.Tenant);
+            var context = scope.Context;
+            var link = Assert.IsType<SharedRegistrationLink>(SharedRegistrationLink.Create(
+                graph.Tenant.Id, graph.Workspace.Id, graph.Inviter.Id, new string('C', 64), 2, 1, expiry.AddDays(-1)));
+            context.SharedRegistrationLinks.Add(link);
+            await context.SaveChangesAsync();
+            context.ChangeTracker.Clear();
+
+            var persistedExpiry = await context.SharedRegistrationLinks.AsNoTracking().Where(row => row.Id == link.Id)
+                .Select(row => row.ExpiresAtUtc).SingleAsync();
+            Assert.Equal(expiry, persistedExpiry);
+
+            var unitOfWork = new EfUnitOfWork(context);
+            var beforeExpiry = new SharedRegistrationLinkRepository(context, unitOfWork,
+                new FixedClock(expiry.AddTicks(-TimeSpan.TicksPerMicrosecond)));
+            var atExpiry = new SharedRegistrationLinkRepository(context, unitOfWork, new FixedClock(expiry));
+            var afterExpiry = new SharedRegistrationLinkRepository(context, unitOfWork,
+                new FixedClock(expiry.AddTicks(TimeSpan.TicksPerMicrosecond)));
+
+            var preview = await beforeExpiry.FindPreviewAsync(link.TokenHash, CancellationToken.None);
+            Assert.NotNull(preview);
+            Assert.Equal(expiry, preview.ExpiresAtUtc);
+            Assert.Null(await atExpiry.FindPreviewAsync(link.TokenHash, CancellationToken.None));
+            Assert.Null(await afterExpiry.FindPreviewAsync(link.TokenHash, CancellationToken.None));
+        });
+    }
+
+    [PostgreSqlFact]
     public async Task SharedRegistrationWorkspaceKeyConsolidationPreservesExistingForeignKeys()
     {
         const string beforeMigration = "20261214145000_CanonicalizeSharedRegistrationCapacityCheck";
