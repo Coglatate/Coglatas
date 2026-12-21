@@ -6,6 +6,7 @@ from tempfile import mkdtemp
 from time import perf_counter
 from xml.etree import ElementTree
 from xml.sax.saxutils import quoteattr
+import argparse
 import os
 import subprocess
 
@@ -63,6 +64,9 @@ def create_project(directory, version):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--bash", default="bash", help="Bash executable for the existing CI TRX verifier")
+    args = parser.parse_args()
     root = Path(mkdtemp(prefix="coglatas-runner-pilot-3237-"))
     copyfile(REPO / "global.json", root / "global.json")
     results = root / "results"
@@ -116,6 +120,32 @@ def main():
             raise RuntimeError(f"{name} did not retain the controlled failure.")
     if outcomes("v2-zero") or outcomes("v3-zero"):
         raise RuntimeError("An empty selection produced unexpected test outcomes.")
+
+    required_test = "Qualification.RunnerControls.SwitchedFailure"
+    manifest = root / "required-tests.txt"
+    manifest.write_text(f"{required_test}\n", encoding="utf-8")
+    v2("v2-gate-pass", "--filter", "Pilot=KnownFailure")
+    mtp("v3-gate-pass", "--filter-trait", "Pilot=KnownFailure")
+    verifier = REPO / "scripts/ci/verify-trx-results.sh"
+    for runner in ("v2", "v3"):
+        for case, diagnostic in (
+            ("gate-pass", None),
+            ("known-fail", "TRX failed is non-zero"),
+            ("zero", "TRX total is below the required minimum"),
+        ):
+            report = results / f"{runner}-{case}.trx"
+            verified = subprocess.run(
+                [args.bash, verifier.as_posix(), report.as_posix(), "--minimum-total", "1",
+                 "--required-tests", manifest.as_posix()], cwd=root, timeout=15,
+                capture_output=True, text=True, check=False,
+            )
+            output = verified.stdout + verified.stderr
+            print(f"TRX gate {runner}-{case}: exit {verified.returncode}\n{output}", flush=True)
+            if diagnostic is None and verified.returncode != 0:
+                raise RuntimeError(f"The CI verifier rejected {report.name}.")
+            if diagnostic is not None and (verified.returncode != 1 or diagnostic not in output):
+                raise RuntimeError(f"The CI verifier did not reject {report.name} for the expected reason.")
+
     coverage_filter = "[Coglatas.Domain]Coglatas.Domain.Entities.SharedRegistrationLink"
     v2("v2-coverage", "--collect", "XPlat Code Coverage", "--",
        f"DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Include={coverage_filter}")
