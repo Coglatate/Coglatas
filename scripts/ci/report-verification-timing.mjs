@@ -22,6 +22,11 @@ function reportRunnerUsage(jobs, start, end, runEnds) {
   let retryMilliseconds = 0;
   let provisioningMilliseconds = 0;
   let firstJobCreated = end;
+  const captureTimedSteps = jobs.some(job => job.timedSteps !== undefined);
+  const timedStepUsage = {
+    'artifact-transfer': { count: 0, runnerMilliseconds: 0 },
+    'dependency-setup': { count: 0, runnerMilliseconds: 0 },
+  };
   for (const job of jobs) {
     if (!Number.isSafeInteger(job.id) || job.id <= 0 || identities.has(job.id) ||
         !runEnds.has(job.runId) || !Number.isSafeInteger(job.attempt) || job.attempt < 1) {
@@ -40,6 +45,24 @@ function reportRunnerUsage(jobs, start, end, runEnds) {
     runnerMilliseconds += execution;
     provisioningMilliseconds += started - created;
     if (job.attempt > 1) retryMilliseconds += execution;
+    if (captureTimedSteps) {
+      if (!Array.isArray(job.timedSteps)) throw new Error('Expected a timed step capture for every runner job.');
+      const numbers = new Set();
+      for (const step of job.timedSteps) {
+        if (!Number.isSafeInteger(step.number) || step.number <= 0 || numbers.has(step.number) ||
+            !Object.hasOwn(timedStepUsage, step.kind)) {
+          throw new Error('Expected unique native step numbers and supported timing categories.');
+        }
+        numbers.add(step.number);
+        const stepStart = timestamp(step.startedAt);
+        const stepEnd = timestamp(step.completedAt);
+        if (stepStart < started || stepEnd < stepStart || stepEnd > completed) {
+          throw new Error('Timed step falls outside its job or is out of order.');
+        }
+        timedStepUsage[step.kind].count += 1;
+        timedStepUsage[step.kind].runnerMilliseconds += stepEnd - stepStart;
+      }
+    }
   }
   executionIntervals.sort((left, right) => left.started - right.started);
   let activeMilliseconds = 0;
@@ -58,6 +81,10 @@ function reportRunnerUsage(jobs, start, end, runEnds) {
     wallClockWithRunnerExecutionSeconds: activeMilliseconds / 1000,
     wallClockWithoutRunnerExecutionSeconds: (end - start - activeMilliseconds) / 1000,
   };
+  if (captureTimedSteps) {
+    usage.timedSteps = Object.fromEntries(Object.entries(timedStepUsage).map(([kind, { count, runnerMilliseconds }]) =>
+      [kind, { count, runnerSeconds: runnerMilliseconds / 1000 }]));
+  }
   if (jobs.some(job => job.conclusion !== undefined)) {
     const executedConclusions = new Set(['success', 'failure', 'timed_out', 'cancelled']);
     if (jobs.some(job => !executedConclusions.has(job.conclusion))) {

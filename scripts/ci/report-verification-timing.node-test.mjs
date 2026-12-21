@@ -42,6 +42,28 @@ test('unknown or unfinished evidence cannot establish timing compliance', () => 
   }), /before its trigger/);
 });
 
+test('attributes selected steps to their jobs and sums overlapping transfer time', () => {
+  const artifact = {
+    number: 3, kind: 'artifact-transfer', startedAt: '2026-12-20T00:00:01Z', completedAt: '2026-12-20T00:00:21Z',
+  };
+  const dependency = {
+    number: 4, kind: 'dependency-setup', startedAt: '2026-12-20T00:00:21Z', completedAt: '2026-12-20T00:00:31Z',
+  };
+  const job = {
+    id: 100, runId: 1, attempt: 1, createdAt: '2026-12-20T00:00:00Z',
+    startedAt: '2026-12-20T00:00:01Z', completedAt: '2026-12-20T00:01:00Z', timedSteps: [artifact, dependency],
+  };
+  const second = { ...job, id: 101, timedSteps: [artifact] };
+  const usage = reportVerificationTiming({ ...cohort, jobs: [job, second] }).runnerUsage;
+  assert.deepEqual(usage.timedSteps, {
+    'artifact-transfer': { count: 2, runnerSeconds: 40 },
+    'dependency-setup': { count: 1, runnerSeconds: 10 },
+  });
+  for (const timedSteps of [undefined, [artifact, artifact], [{ ...artifact, completedAt: cohort.runs[0].completedAt }]]) {
+    assert.throws(() => reportVerificationTiming({ ...cohort, jobs: [job, { ...second, timedSteps }] }), /timed step|step number/i);
+  }
+});
+
 test('first-attempt reliability preserves failures after retries and reports cancellations separately', () => {
   const job = {
     id: 100, runId: 1, attempt: 1,

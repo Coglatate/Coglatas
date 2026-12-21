@@ -249,6 +249,13 @@ Supply `conclusion` for every captured job to report first-attempt reliability.
 Failures and timeouts count against completed first attempts. Cancellations
 are reported separately, and a later successful attempt leaves the original
 failure count intact.
+For step accounting, supply `timedSteps` on every captured job, using an empty
+array where no selected step ran. Give each selected executed step its native
+`number`, `startedAt`, `completedAt`, and a `kind` of `artifact-transfer` or
+`dependency-setup`. Classify the same step boundaries on comparison runs.
+The totals sum elapsed step time across runners. Combined install and test
+steps cannot isolate dependency time, and duration alone cannot establish a
+cache hit.
 Exclude skipped jobs that never acquired a runner. If job evidence is
 incomplete, omit `jobs` and report the limitation. Job execution intervals
 are summed even when they overlap. Later-attempt seconds describe observed
