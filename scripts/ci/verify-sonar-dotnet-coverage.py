@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import re
@@ -68,6 +69,72 @@ def verify_report(report: Path, root: Path) -> dict:
     }
 
 
+def native_production_points(report: Path, root: Path, tracked: set[str]) -> dict[tuple, bool]:
+    """Read original sequence and branch identities without modifying report bytes."""
+    document = parse_xml_file(report)
+    if document.tag != "CoverageSession":
+        raise ValueError("Expected OpenCover CoverageSession")
+
+    points = {}
+    for module in document.findall("./Modules/Module"):
+        identifiers = [item.attrib["uid"] for item in module.findall("./Files/File")]
+        known_ids = set(identifiers)
+        if len(identifiers) != len(known_ids):
+            raise ValueError("Duplicate OpenCover file identity")
+        files = _production_file_ids(module, root)
+        if set(files.values()) - tracked:
+            raise ValueError("Untracked production coverage source")
+        for cls in module.findall("./Classes/Class"):
+            for method in cls.findall("./Methods/Method"):
+                file_ref = method.find("FileRef")
+                for tag, attributes in (
+                    ("SequencePoint", ("sl", "sc", "el", "ec", "ordinal", "uspid")),
+                    ("BranchPoint", ("sl", "offset", "offsetend", "path", "ordinal")),
+                ):
+                    for point in method.findall(f"./{tag}s/{tag}"):
+                        uid = point.get("fileid") or (file_ref.get("uid") if file_ref is not None else None)
+                        if uid not in known_ids:
+                            raise ValueError("Unmapped native point file identity")
+                        if uid not in files:
+                            continue
+                        coordinates = tuple(int(point.attrib[name]) for name in attributes)
+                        visits = int(point.attrib["vc"])
+                        owner = (module.findtext("ModuleName"), cls.findtext("FullName"), method.findtext("Name"))
+                        if not all(owner) or visits < 0 or coordinates[0] < 1 or min(coordinates) < 0:
+                            raise ValueError("Invalid native point identity or visit count")
+                        key = (tag, *owner, files[uid], *coordinates)
+                        if key in points:
+                            raise ValueError("Duplicate native point identity")
+                        points[key] = visits > 0
+    if not points:
+        raise ValueError("No tracked native coverage points")
+    return points
+
+
+def compare_coverage_shards(control: Path, shards: list[Path], root: Path, tracked: set[str]) -> dict:
+    if len(shards) < 2 or len({path.resolve() for path in [control, *shards]}) != len(shards) + 1:
+        raise ValueError("Supply distinct reports for the control and at least two shards")
+    expected = native_production_points(control, root, tracked)
+    observed = {}
+    for report in shards:
+        for key, hit in native_production_points(report, root, tracked).items():
+            observed[key] = observed.get(key, False) or hit
+
+    if expected != observed:
+        missing = len(expected.keys() - observed.keys())
+        extra = len(observed.keys() - expected.keys())
+        changed = sum(expected[key] != observed[key] for key in expected.keys() & observed.keys())
+        raise ValueError(f"Native coverage differs: {missing} missing, {extra} extra, {changed} changed hit states")
+
+    result = {"scope": "OFFLINE_COVERAGE_COMPARISON_ONLY", "shards": len(shards)}
+    for tag in ("SequencePoint", "BranchPoint"):
+        hits = [hit for key, hit in expected.items() if key[0] == tag]
+        if not hits:
+            raise ValueError(f"No native {tag} coverage to compare")
+        result[tag] = {"total": len(hits), "visited": sum(hits)}
+    return result
+
+
 def select_collector_report(folder: Path) -> tuple[Path, int]:
     """Require one collector report and only identical native VSTest copies."""
     reports = sorted(folder.glob("**/coverage.opencover.xml"))
@@ -114,5 +181,20 @@ def main() -> None:
     print(json.dumps(result))
 
 
+def cli() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--compare-shards", type=Path, nargs="+", metavar="REPORT",
+                        help="Offline comparison of one OpenCover control and at least two shard reports")
+    args = parser.parse_args()
+    if not args.compare_shards:
+        main()
+        return
+
+    tracked = set(subprocess.check_output(
+        ["git", "ls-files", "-z", "--", "src"], cwd=ROOT, encoding="utf-8").split("\0"))
+    control, *shards = args.compare_shards
+    print(json.dumps(compare_coverage_shards(control, shards, ROOT, tracked), sort_keys=True))
+
+
 if __name__ == "__main__":
-    main()
+    cli()
