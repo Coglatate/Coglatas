@@ -1106,12 +1106,14 @@ jobs:
           FRONTEND_PLAYWRIGHT: ${{ needs.frontend-build.outputs.frontend_playwright }}
           COGLATAS_PLAYWRIGHT_REUSE_HOST_BUILD: "true"
           COGLATAS_FRONTEND_EXECUTION_EVIDENCE: "1"
+          COGLATAS_FRONTEND_STATIC_WORKERS: ${{ github.event_name == 'pull_request' && '2' || '1' }}
         run: bash scripts/ci/run-frontend-parallel.sh
 
       - name: Validate frontend execution observations
         id: collect-frontend-execution
         if: always() && needs.frontend-build.outputs.frontend == 'true' && steps.frontend-checks.outcome != 'skipped'
         env:
+          COGLATAS_FRONTEND_STATIC_WORKERS: ${{ github.event_name == 'pull_request' && '2' || '1' }}
           FRONTEND_BUILD: "false"
           FRONTEND_UNIT: ${{ needs.frontend-build.outputs.frontend_unit }}
           FRONTEND_ARCHITECTURE: ${{ needs.frontend-build.outputs.frontend_architecture }}
