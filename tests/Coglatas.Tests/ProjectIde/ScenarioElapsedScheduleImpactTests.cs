@@ -190,7 +190,7 @@ public sealed class ScenarioElapsedScheduleImpactTests
     private static (long Finish, long FirstFloat, long SecondFloat) EnumerateJoinSchedules(
         int first, int second, int last, int firstLag, int secondLag)
     {
-        var starts = Enumerable.Range(0, first + second + last + firstLag + secondLag + 1);
+        var starts = Enumerable.Range(0, first + second + last + firstLag + secondLag + 1).ToArray();
         var feasible = (from firstStart in starts
                         from secondStart in starts
                         from joinStart in starts
