@@ -36,7 +36,7 @@ public sealed class SharedRegistrationReplayTests
                 link.ExpiresAtUtc, link.RevokedAtUtc);
             var expected = new Observation(action.Accepted, action.Count, action.Version, action.Limit,
                 Fixture.IssuedAtUtc.AddHours(action.ExpiryHour),
-                action.RevocationHour is int revocationHour ? Fixture.IssuedAtUtc.AddHours(revocationHour) : null);
+                action.RevocationHour is { } revocationHour ? Fixture.IssuedAtUtc.AddHours(revocationHour) : null);
 
             Assert.True(expected == observed,
                 $"Fixture v{Fixture.Version}, {sequenceName}, action {index + 1} ({action.Operation}): expected {expected}; observed {observed}.");
