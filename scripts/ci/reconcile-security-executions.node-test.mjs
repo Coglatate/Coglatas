@@ -56,3 +56,38 @@ test('an explained exclusion is explicit and malformed attempt evidence fails', 
   assert.throws(() => status({ executions: [execution, execution] }), /duplicate/);
   assert.throws(() => status({ executions: [{ ...execution, completedAt: null }] }), /timestamps/);
 });
+
+test('an acknowledged failure stays unresolved until an exact-candidate retry passes', () => {
+  const failed = { ...execution, outcome: 'failure' };
+  const wrongCandidate = {
+    ...execution, runId: 101, sha: 'b'.repeat(40),
+    createdAt: '2026-12-24T12:03:00Z', completedAt: '2026-12-24T12:04:00Z',
+  };
+  const retry = {
+    ...execution, attempt: 2,
+    createdAt: '2026-12-24T12:06:00Z', completedAt: '2026-12-24T12:07:00Z',
+  };
+
+  const opened = reconcileSecurityExecutions({
+    ...capture, asOf: '2026-12-24T12:02:00Z', executions: [failed],
+  }).checks[0];
+  assert.equal(opened.status, 'failure');
+
+  // The synthetic operator acknowledges at 12:05 UTC and reviews the wrong-candidate pass.
+  const acknowledged = reconcileSecurityExecutions({
+    ...capture, asOf: '2026-12-24T12:05:00Z', executions: [failed, wrongCandidate],
+  }).checks[0];
+  assert.equal(acknowledged.status, 'failure');
+
+  const resolved = reconcileSecurityExecutions({
+    ...capture, asOf: '2026-12-24T12:08:00Z', executions: [failed, wrongCandidate, retry],
+  }).checks[0];
+  assert.equal(resolved.status, 'retry-pass-after-failure');
+  for (const stage of [opened, acknowledged, resolved]) {
+    assert.equal(stage.id, check.id);
+    assert.equal(stage.sha, check.sha);
+    assert.deepEqual(stage.attempts[0], opened.attempts[0]);
+  }
+  assert.equal(resolved.attempts.at(-1).sha, sha);
+  assert.equal(resolved.attempts.at(-1).attempt, 2);
+});
