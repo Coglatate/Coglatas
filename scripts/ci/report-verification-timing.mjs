@@ -245,6 +245,17 @@ export function reportVerificationTiming({ tier, triggeredAt, complete, runs, jo
   const elapsedSeconds = (end - start) / 1000;
   const timing = targetSeconds === null ? 'observed' : elapsedSeconds <= targetSeconds ? 'within-target' : 'over-target';
   const report = { tier, targetSeconds, elapsedSeconds, timing };
+  if (runs.some(run => run.firstAttemptConclusion !== undefined)) {
+    const conclusions = runs.map(run => run.firstAttemptConclusion);
+    const allowed = new Set(['success', 'failure', 'timed_out', 'cancelled', 'skipped']);
+    if (conclusions.some(conclusion => !allowed.has(conclusion))) {
+      throw new Error('Expected a terminal first-attempt conclusion for every captured workflow.');
+    }
+    const failed = conclusions.some(conclusion => conclusion === 'failure' || conclusion === 'timed_out');
+    report.firstWorkflowAttempt = failed ? 'failure'
+      : conclusions.includes('cancelled') ? 'cancelled'
+        : conclusions.includes('success') ? 'success' : 'skipped';
+  }
   if (jobs !== undefined) report.runnerUsage = reportRunnerUsage(jobs, start, end, runEnds, runStarts);
   if (artifacts !== undefined) report.retainedArtifacts = reportArtifacts(artifacts, runEnds);
   return report;
@@ -274,7 +285,7 @@ export function summarizeVerificationTiming(cohorts) {
   const firstAttempts = usage.flatMap(item => item.firstAttempt ? [item.firstAttempt] : []);
   const completed = firstAttempts.reduce((total, item) => total + item.completed, 0);
   const failed = firstAttempts.reduce((total, item) => total + item.failed, 0);
-  return {
+  const summary = {
     tier,
     cohortCount: cohorts.length,
     inconclusiveCount: reports.length - measured.length,
@@ -292,6 +303,16 @@ export function summarizeVerificationTiming(cohorts) {
       failureRate: completed === 0 ? null : failed / completed,
     },
   };
+  const outcomes = measured.flatMap(report => report.firstWorkflowAttempt ? [report.firstWorkflowAttempt] : []);
+  if (outcomes.length > 0) {
+    const counts = { success: 0, failure: 0, cancelled: 0, skipped: 0 };
+    for (const outcome of outcomes) counts[outcome]++;
+    const qualified = counts.success + counts.failure;
+    summary.firstWorkflowAttempt = {
+      cohortCount: outcomes.length, ...counts, failureRate: qualified ? counts.failure / qualified : null,
+    };
+  }
+  return summary;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

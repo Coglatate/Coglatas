@@ -235,6 +235,11 @@ applicable native run IDs and use the final result timestamp after any retry.
 Use `null` for an unfinished run's `completedAt`. Set `complete` to false
 when trigger or run applicability cannot be established. Separate new
 events for the same SHA, such as a later ready-for-review action.
+To measure first-attempt workflow reliability, supply
+`firstAttemptConclusion` for every captured run from its native attempt-one
+record. One failure or timeout classifies the cohort as a first-attempt
+failure even if a retry succeeds. Cancellations and all-skipped cohorts are
+reported separately and excluded from the success/failure denominator.
 
 Push/PR has a 30-minute elapsed target, and Nightly has a six-hour elapsed
 limit. Weekly reports observed duration without a program-imposed limit.

@@ -36,6 +36,28 @@ test('rejects duplicate run membership and mixed budgets', () => {
   assert.throws(() => summarizeVerificationTiming([cohort, { ...cohort, tier: 'nightly' }]), /independently/);
 });
 
+test('first workflow attempt remains distinct from the final result and runner outcomes', () => {
+  function withResults(id, ...conclusions) {
+    return {
+      ...cohort,
+      runs: conclusions.map((firstAttemptConclusion, index) => ({
+        id: id + index, completedAt: '2026-12-20T00:30:00Z', firstAttemptConclusion,
+      })),
+    };
+  }
+  const cases = [
+    withResults(10, 'success', 'skipped'),
+    withResults(20, 'timed_out', 'cancelled'),
+    withResults(30, 'success', 'cancelled'),
+    withResults(40, 'skipped'),
+  ];
+  assert.deepEqual(cases.map(candidate => reportVerificationTiming(candidate).firstWorkflowAttempt),
+    ['success', 'failure', 'cancelled', 'skipped']);
+  assert.deepEqual(summarizeVerificationTiming([...cases, cohort]).firstWorkflowAttempt,
+    { cohortCount: 4, success: 1, failure: 1, cancelled: 1, skipped: 1, failureRate: 0.5 });
+  assert.throws(() => reportVerificationTiming(withResults(50, 'success', undefined)), /every captured workflow/);
+});
+
 test('reports slow workflow admission even when another workflow starts immediately', () => {
   const runs = cohort.runs.map(run => ({ ...run, createdAt: cohort.triggeredAt }));
   runs.push({ id: 3, createdAt: cohort.triggeredAt, completedAt: '2026-12-20T00:00:03Z' });
