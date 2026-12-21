@@ -215,3 +215,29 @@ and limitations. MQ-02's longer live-baseline item stays open. The parent's
 10-minute required path, 30% cost reduction and 2–3 times backlogged throughput
 remain hypotheses for subsequent experiments. These CI execution measurements
 also confer no product/API performance assurance under #1128.
+
+## Replay an admitted verification cohort
+
+Run `node scripts/ci/report-verification-timing.mjs cohort.json` with a file
+containing one event cohort. For example:
+
+```json
+{
+  "tier": "push",
+  "triggeredAt": "2026-12-20T15:46:17Z",
+  "complete": true,
+  "runs": [{ "id": 50645865101, "completedAt": "2026-12-20T16:16:24Z" }]
+}
+```
+
+The example demonstrates the input format. An actual capture must list all
+applicable native run IDs and use the final result timestamp after any retry.
+Use `null` for an unfinished run's `completedAt`. Set `complete` to false
+when trigger or run applicability cannot be established. Separate new
+events for the same SHA, such as a later ready-for-review action.
+
+Push/PR has a 30-minute elapsed target, and Nightly has a six-hour elapsed
+limit. Weekly reports observed duration without a program-imposed limit.
+The report does not establish test success, change workflow timeouts, or
+replace coverage and cost accounting. CI provider timeout controls still
+apply.
