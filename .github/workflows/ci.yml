@@ -874,7 +874,7 @@ jobs:
           EXECUTION_RESULT: ${{ needs.backend-execution.result }}
           COMPLETED_SHA: ${{ needs.backend-execution.outputs.completed_sha }}
         run: |
-          if [[ "$EXECUTION_RESULT" != success || "$COMPLETED_SHA" != "$GITHUB_SHA" ]]; then
+          if [[ ! "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ || "$EXECUTION_RESULT" != success || "$COMPLETED_SHA" != "$GITHUB_SHA" ]]; then
             echo "::error::Backend validation did not complete successfully for this candidate."
             exit 1
           fi
@@ -1210,7 +1210,7 @@ jobs:
           EXECUTION_RESULT: ${{ needs.frontend-execution.result }}
           COMPLETED_SHA: ${{ needs.frontend-execution.outputs.completed_sha }}
         run: |
-          if [[ "$EXECUTION_RESULT" != success || "$COMPLETED_SHA" != "$GITHUB_SHA" ]]; then
+          if [[ ! "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ || "$EXECUTION_RESULT" != success || "$COMPLETED_SHA" != "$GITHUB_SHA" ]]; then
             echo "::error::Frontend validation did not complete successfully for this candidate."
             exit 1
           fi
@@ -1548,7 +1548,7 @@ jobs:
           EXECUTION_RESULT: ${{ needs.security-execution.result }}
           COMPLETED_SHA: ${{ needs.security-execution.outputs.completed_sha }}
         run: |
-          if [[ "$EXECUTION_RESULT" != success || "$COMPLETED_SHA" != "$GITHUB_SHA" ]]; then
+          if [[ ! "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ || "$EXECUTION_RESULT" != success || "$COMPLETED_SHA" != "$GITHUB_SHA" ]]; then
             echo "::error::Security validation did not complete successfully for this candidate."
             exit 1
           fi

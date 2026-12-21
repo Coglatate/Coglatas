@@ -202,6 +202,10 @@ class ExecutionVerdictTests(WorkflowBashTests):
             for completed_sha in ("b" * 40, "", None):
                 with self.subTest(gate=gate, completed_sha=completed_sha):
                     self.assert_exit(step, observed | {"COMPLETED_SHA": completed_sha}, success=False)
+            for malformed in ("", "not-a-commit", "A" * 40):
+                with self.subTest(gate=gate, matching_malformed_sha=malformed):
+                    self.assert_exit(step, observed | {"GITHUB_SHA": malformed, "COMPLETED_SHA": malformed},
+                                     success=False)
 
     def test_receipt_is_emitted_after_validation_and_bound_to_the_verdict(self) -> None:
         jobs = workflow_jobs(CI)
