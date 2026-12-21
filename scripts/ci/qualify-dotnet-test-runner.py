@@ -21,8 +21,17 @@ public sealed class RunnerControls
 
     [Fact]
     [Trait("Pilot", "KnownFailure")]
-    public void SwitchedFailure() =>
+    public async Task SwitchedFailure()
+    {
+        var marker = Environment.GetEnvironmentVariable("COGLATAS_RUNNER_PILOT_HANG_PATH");
+        if (marker is not null)
+        {
+            await File.WriteAllTextAsync(marker, "started");
+            await Task.Delay(TimeSpan.FromSeconds(30));
+            await File.WriteAllTextAsync(marker, "completed");
+        }
         Assert.NotEqual("1", Environment.GetEnvironmentVariable("COGLATAS_RUNNER_PILOT_FAIL"));
+    }
 }
 """
 
@@ -72,15 +81,27 @@ def main():
     results = root / "results"
     env = dict(os.environ, DOTNET_CLI_TELEMETRY_OPTOUT="1", TESTINGPLATFORM_TELEMETRY_OPTOUT="1")
 
-    def dotnet(*args, expect=0, fail=False):
+    def dotnet(*args, expect=0, fail=False, hang_marker=None):
         start = perf_counter()
+        command_env = {**env, "COGLATAS_RUNNER_PILOT_FAIL": "1" if fail else "0"}
+        command_env.pop("COGLATAS_RUNNER_PILOT_HANG_PATH", None)
+        if hang_marker is not None:
+            command_env["COGLATAS_RUNNER_PILOT_HANG_PATH"] = str(hang_marker)
         completed = subprocess.run(
             ["dotnet", *map(str, args)], cwd=root,
-            env={**env, "COGLATAS_RUNNER_PILOT_FAIL": "1" if fail else "0"},
+            env=command_env,
             timeout=90, check=False,
         )
-        print(f"{args[0]}: exit {completed.returncode}, {perf_counter() - start:.3f}s", flush=True)
-        if completed.returncode != expect:
+        elapsed = perf_counter() - start
+        print(f"{args[0]}: exit {completed.returncode}, {elapsed:.3f}s", flush=True)
+        if hang_marker is not None:
+            if completed.returncode == 0 or not hang_marker.is_file():
+                raise RuntimeError("The timeout control must start and report nonzero exit.")
+            marker = hang_marker.read_text(encoding="utf-8")
+            if marker not in ("started", "completed"):
+                raise RuntimeError("The timeout control wrote an invalid marker.")
+            print(f"{hang_marker.stem}: fixture marker {marker}", flush=True)
+        elif completed.returncode != expect:
             raise RuntimeError(f"Expected exit {expect} for {args[0]}")
 
     for version in ("v2", "v3"):
@@ -126,12 +147,18 @@ def main():
     manifest.write_text(f"{required_test}\n", encoding="utf-8")
     v2("v2-gate-pass", "--filter", "Pilot=KnownFailure")
     mtp("v3-gate-pass", "--filter-trait", "Pilot=KnownFailure")
+    v2("v2-timeout", "--filter", "Pilot=KnownFailure", "--blame-hang",
+       "--blame-hang-timeout", "3s", "--blame-hang-dump-type", "none",
+       hang_marker=root / "v2-timeout.marker")
+    mtp("v3-timeout", "--filter-trait", "Pilot=KnownFailure", "--timeout", "3s",
+        hang_marker=root / "v3-timeout.marker")
     verifier = REPO / "scripts/ci/verify-trx-results.sh"
     for runner in ("v2", "v3"):
-        for case, diagnostic in (
-            ("gate-pass", None),
-            ("known-fail", "TRX failed is non-zero"),
-            ("zero", "TRX total is below the required minimum"),
+        for case, expected_exit, diagnostic in (
+            ("gate-pass", 0, None),
+            ("known-fail", 1, "TRX failed is non-zero"),
+            ("zero", 1, "TRX total is below the required minimum"),
+            ("timeout", 1, "TRX total is below the required minimum"),
         ):
             report = results / f"{runner}-{case}.trx"
             verified = subprocess.run(
@@ -141,10 +168,8 @@ def main():
             )
             output = verified.stdout + verified.stderr
             print(f"TRX gate {runner}-{case}: exit {verified.returncode}\n{output}", flush=True)
-            if diagnostic is None and verified.returncode != 0:
-                raise RuntimeError(f"The CI verifier rejected {report.name}.")
-            if diagnostic is not None and (verified.returncode != 1 or diagnostic not in output):
-                raise RuntimeError(f"The CI verifier did not reject {report.name} for the expected reason.")
+            if verified.returncode != expected_exit or (diagnostic is not None and diagnostic not in output):
+                raise RuntimeError(f"The CI verifier returned an unexpected result for {report.name}.")
 
     coverage_filter = "[Coglatas.Domain]Coglatas.Domain.Entities.SharedRegistrationLink"
     v2("v2-coverage", "--collect", "XPlat Code Coverage", "--",
