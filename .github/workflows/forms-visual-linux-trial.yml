@@ -1,0 +1,82 @@
+name: Manual Linux OpenCover Parity
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    services:
+      postgres:
+        image: postgres:19.0@sha256:f8f9045d6c44914ba11f543c384de341695e210d2af440c6b82a409de20a80c6
+        env:
+          POSTGRES_DB: coglatas_ci
+          POSTGRES_USER: coglatas_ci
+          POSTGRES_PASSWORD: coglatas_ci_password
+          POSTGRES_INITDB_ARGS: >-
+            --set=log_error_verbosity=terse
+            --set=log_min_error_statement=panic
+            --set=log_parameter_max_length=0
+            --set=log_parameter_max_length_on_error=0
+        ports: [5432:5432]
+        options: >-
+          --health-cmd "pg_isready -U coglatas_ci -d coglatas_ci"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          global-json-file: global.json
+      - name: Verify service isolation and build once
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 -B scripts/ci/verify-postgres-log-privacy.py --container "$POSTGRES_CONTAINER"
+          dotnet tool restore
+          dotnet restore Coglatas.slnx --locked-mode --disable-parallel
+          dotnet build Coglatas.slnx --configuration Release --no-restore --disable-build-servers -m:1
+      - name: Compare native reports and verify the omitted-shard control
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          export POSTGRES_TEST_CONNECTION_STRING
+          export ConnectionStrings__DefaultConnection
+          reports=()
+          for lane in control provider architecture remaining; do
+            selection=()
+            case "$lane" in
+              provider) selection=(--filter 'FullyQualifiedName~Coglatas.Tests.PostgreSql.') ;;
+              architecture) selection=(--filter 'FullyQualifiedName~Coglatas.Tests.SecurityArchitecture.') ;;
+              remaining) selection=(--filter 'FullyQualifiedName!~Coglatas.Tests.PostgreSql.&FullyQualifiedName!~Coglatas.Tests.SecurityArchitecture.') ;;
+            esac
+            docker exec "$POSTGRES_CONTAINER" createdb -U coglatas_ci "coglatas_${lane}"
+            POSTGRES_TEST_CONNECTION_STRING="Host=127.0.0.1;Port=5432;Database=coglatas_${lane};Username=coglatas_ci;Password=coglatas_ci_password"
+            ConnectionStrings__DefaultConnection="$POSTGRES_TEST_CONNECTION_STRING"
+            dotnet ef database update --project src/Coglatas.Infrastructure --startup-project src/Coglatas.Web --configuration Release --no-build
+            out="$RUNNER_TEMP/opencover-$lane"
+            dotnet test tests/Coglatas.Tests/Coglatas.Tests.csproj --configuration Release --no-build --no-restore \
+              --disable-build-servers -m:1 --collect 'XPlat Code Coverage;Format=opencover' \
+              --logger 'trx;LogFileName=results.trx' --results-directory "$out" "${selection[@]}"
+            bash scripts/ci/verify-trx-results.sh "$out/results.trx" --minimum-total 1
+            mapfile -t primary < <(find "$out" -mindepth 2 -maxdepth 2 -type f -name coverage.opencover.xml)
+            test "${#primary[@]}" -eq 1
+            sha256sum "${primary[0]}"
+            reports+=("${primary[0]}")
+          done
+          /usr/bin/time -f 'coverage comparison: %e sec, %M KiB' python3 -B scripts/ci/verify-sonar-dotnet-coverage.py --compare-shards "${reports[@]}"
+          duplicate="$RUNNER_TEMP/duplicate-provider.xml"
+          cp "${reports[1]}" "$duplicate"
+          if python3 -B scripts/ci/verify-sonar-dotnet-coverage.py --compare-shards "${reports[0]}" "${reports[1]}" "${reports[2]}" "$duplicate" >"$RUNNER_TEMP/negative.log" 2>&1; then
+            echo 'The omitted shard was accepted' >&2
+            exit 1
+          fi
+          grep -E 'Native coverage differs: [0-9]+ missing, [0-9]+ extra, [1-9][0-9]* changed hit states' "$RUNNER_TEMP/negative.log"
