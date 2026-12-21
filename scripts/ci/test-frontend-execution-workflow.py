@@ -18,6 +18,7 @@ FLAGS = {
     "FRONTEND_LICENSE_GUARD": "${{ needs.frontend-build.outputs.frontend_license_guard }}",
     "FRONTEND_STORYBOOK": "false",
     "FRONTEND_PLAYWRIGHT": "${{ needs.frontend-build.outputs.frontend_playwright }}",
+    "COGLATAS_FRONTEND_STATIC_WORKERS": "${{ github.event_name == 'pull_request' && '2' || '1' }}",
 }
 UPLOAD = "Upload validated frontend execution observations"
 
@@ -139,11 +140,13 @@ class FrontendExecutionWorkflowTests(unittest.TestCase):
                   if "COGLATAS_FRONTEND_EXECUTION_EVIDENCE" in step.get("env", {})]
         self.assertEqual(owners, [("frontend-test", "Run frontend checks in parallel")])
 
-    def test_browser_runner_and_collector_expect_the_same_event_worker_count(self):
-        expected = "${{ github.event_name == 'pull_request' && '2' || '1' }}"
-        settings = {step.get("id"): step.get("env", {}).get("COGLATAS_FRONTEND_STATIC_WORKERS")
-                    for step in self.job["steps"] if "COGLATAS_FRONTEND_STATIC_WORKERS" in step.get("env", {})}
-        self.assertEqual(settings, {"frontend-checks": expected, "collect-frontend-execution": expected})
+    def test_browser_runner_and_collector_cannot_disagree_on_worker_count(self):
+        for step_id in ("frontend-checks", "collect-frontend-execution"):
+            with self.subTest(step_id=step_id):
+                job = deepcopy(self.job)
+                step = next(step for step in job["steps"] if step.get("id") == step_id)
+                step["env"]["COGLATAS_FRONTEND_STATIC_WORKERS"] = "1"
+                self.assertIn("producer and collector must bind the same routed selection", errors(job))
 
     def test_compose_forwards_only_source_run_and_job_metadata_with_opt_in_default_off(self):
         parser = ROOT / "scripts/ci/workflow-trust-boundaries-lib.rb"
