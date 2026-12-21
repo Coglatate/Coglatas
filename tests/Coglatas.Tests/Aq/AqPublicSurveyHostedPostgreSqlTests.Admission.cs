@@ -1,5 +1,4 @@
 using System.Net;
-using System.Net.Http.Json;
 using System.Text.Json;
 using Coglatas.Application.Forms.PublicSurveys;
 using Coglatas.Domain.Entities;
@@ -116,7 +115,8 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             {
                 CookieContainer = new CookieContainer(), AllowAutoRedirect = false,
             });
-            using var firstGuest = new HttpClient(interruption) { BaseAddress = host.Client.BaseAddress };
+            using var firstGuest = new HttpClient(interruption);
+            firstGuest.BaseAddress = host.Client.BaseAddress;
             var failure = await Assert.ThrowsAsync<HttpRequestException>(async () =>
             {
                 using var response = await SubmitAsync(firstGuest, survey.TargetCode, key, payload);
@@ -154,10 +154,9 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             address.UserInfo.Length == 0 && address.PathAndQuery == "/" && address.Fragment.Length == 0;
 
         Assert.True(IsLoopbackOrigin(origin) && IsLoopbackOrigin(upstream));
-        using var api = new HttpClient(new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false })
-        {
-            BaseAddress = origin, Timeout = TimeSpan.FromSeconds(5),
-        };
+        using var api = new HttpClient(new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false });
+        api.BaseAddress = origin;
+        api.Timeout = TimeSpan.FromSeconds(5);
         var name = "aq-receipt-" + Guid.NewGuid().ToString("N");
         var route = "/proxies/" + name;
         var definition = new { name, listen = "127.0.0.1:0", upstream = upstream.Authority, enabled = true };
@@ -173,21 +172,23 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             using var client = new HttpClient(new HttpClientHandler
             {
                 CookieContainer = new CookieContainer(), UseProxy = false, AllowAutoRedirect = false,
-            })
-            {
-                BaseAddress = endpoint,
-                Timeout = TimeSpan.FromSeconds(5),
-            };
+            });
+            client.BaseAddress = endpoint;
+            client.Timeout = TimeSpan.FromSeconds(5);
             using (var before = await client.GetAsync("/api/security/csrf-token"))
                 Assert.Equal(HttpStatusCode.OK, before.StatusCode);
 
             await SetEnabledAsync(false);
-            var unavailable = await Record.ExceptionAsync(async () =>
+            var interrupted = false;
+            try
             {
                 using var response = await client.GetAsync("/api/security/csrf-token");
-            });
-            Assert.True(unavailable is HttpRequestException or TaskCanceledException,
-                "The disabled loopback proxy must interrupt the client request.");
+            }
+            catch (Exception error) when (error is HttpRequestException or TaskCanceledException)
+            {
+                interrupted = true;
+            }
+            Assert.True(interrupted, "The disabled loopback proxy must interrupt the client request.");
             await SetEnabledAsync(true);
             await retry(client);
 
