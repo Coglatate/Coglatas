@@ -29,6 +29,26 @@ test('question moves preserve stable IDs and match an independent list model', a
   await fc.assert(compare(false), { seed: 3240, numRuns: 80 });
 });
 
+test('reversing valid moves restores the baseline and out-of-range moves preserve identity', async () => {
+  await fc.assert(fc.property(cases, ({ ids, moves }) => {
+    const original = [...ids];
+    const indices = moves.map(([source, target]) => [source % ids.length, target % ids.length] as const);
+    let current = ids;
+
+    for (const [from, to] of indices) {
+      expect(reordered(current, -1 - from, to)).toBe(current);
+      expect(reordered(current, from, ids.length + to)).toBe(current);
+      current = reordered(current, from, to);
+    }
+
+    expect(ids).toEqual(original);
+    for (const [from, to] of indices.reverse()) {
+      current = reordered(current, to, from);
+    }
+    expect(current).toEqual(original);
+  }), { seed: 3255, numRuns: 80 });
+});
+
 async function captureFailure(path?: string) {
   let evidence: { path: string; shrinks: number; counterexample: unknown } | undefined;
   await expect(fc.assert(compare(true), {
@@ -60,4 +80,10 @@ test('moves the second stable ID ahead of the first', () => {
   const ids = [0, 1];
   expect(reordered(ids, 1, 0)).toEqual([1, 0]);
   expect(ids).toEqual([0, 1]);
+});
+test('undoes the minimized last-to-first move', () => {
+  const ids = [0, -1, 1];
+  const moved = reordered(ids, 2, 0);
+  expect(moved).toEqual([1, 0, -1]);
+  expect(reordered(moved, 0, 2)).toEqual(ids);
 });
