@@ -1,6 +1,13 @@
 -- Disposable schema probe for 20261124084252_AddSurveyPresentationFoundation.
 -- psql variables: tap_sql points to the rendered pgTAP distribution,
 -- and omit_scope_check is true only for the negative control.
+-- Set use_migrated_scope=true to copy the deployed constraint from the
+-- disposable database instead of the handwritten expression.
+\if :{?use_migrated_scope}
+\else
+  \set use_migrated_scope false
+\endif
+
 BEGIN;
 CREATE SCHEMA pgtap_pilot;
 CREATE SCHEMA forms_scope_pilot;
@@ -12,11 +19,32 @@ CREATE TABLE forms_scope_pilot.form_definitions (
     "GroupId" uuid,
     "ProjectId" uuid
 );
+\if :use_migrated_scope
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM public."__EFMigrationsHistory"
+        WHERE "MigrationId" = '20261124084252_AddSurveyPresentationFoundation'
+    ) THEN
+        RAISE EXCEPTION 'The disposable database is missing the Forms scope migration';
+    END IF;
+END $$;
+\endif
+
 \if :omit_scope_check
+\else
+\if :use_migrated_scope
+SELECT format('ALTER TABLE forms_scope_pilot.form_definitions ADD CONSTRAINT %I %s',
+       conname, pg_get_constraintdef(oid))
+FROM pg_catalog.pg_constraint
+WHERE conrelid = 'public.form_definitions'::regclass
+  AND contype = 'c' AND convalidated AND conname = 'CK_form_definitions_scope'
+\gexec
 \else
 ALTER TABLE forms_scope_pilot.form_definitions
     ADD CONSTRAINT "CK_form_definitions_scope"
     CHECK (num_nonnulls("WorkspaceId", "GroupId", "ProjectId") = 1);
+\endif
 \endif
 
 SELECT plan(4);
