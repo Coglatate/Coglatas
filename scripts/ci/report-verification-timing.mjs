@@ -48,7 +48,7 @@ function reportRunnerUsage(jobs, start, end, runEnds) {
     activeMilliseconds += Math.max(0, completed - Math.max(started, activeUntil));
     activeUntil = Math.max(activeUntil, completed);
   }
-  return {
+  const usage = {
     count: identities.size,
     runnerSeconds: runnerMilliseconds / 1000,
     laterAttemptRunnerSeconds: retryMilliseconds / 1000,
@@ -58,6 +58,18 @@ function reportRunnerUsage(jobs, start, end, runEnds) {
     wallClockWithRunnerExecutionSeconds: activeMilliseconds / 1000,
     wallClockWithoutRunnerExecutionSeconds: (end - start - activeMilliseconds) / 1000,
   };
+  if (jobs.some(job => job.conclusion !== undefined)) {
+    const executedConclusions = new Set(['success', 'failure', 'timed_out', 'cancelled']);
+    if (jobs.some(job => !executedConclusions.has(job.conclusion))) {
+      throw new Error('Expected a terminal execution conclusion for every captured runner job.');
+    }
+    const firstAttempt = jobs.filter(job => job.attempt === 1);
+    const failed = firstAttempt.filter(job => job.conclusion === 'failure' || job.conclusion === 'timed_out').length;
+    const cancelled = firstAttempt.filter(job => job.conclusion === 'cancelled').length;
+    const completed = firstAttempt.length - cancelled;
+    usage.firstAttempt = { completed, failed, cancelled, failureRate: completed === 0 ? null : failed / completed };
+  }
+  return usage;
 }
 
 // Inputs describe one admitted trigger cohort. Callers reconcile applicable runs

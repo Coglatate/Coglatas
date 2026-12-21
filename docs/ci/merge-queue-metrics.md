@@ -245,6 +245,10 @@ apply.
 An optional `jobs` array adds runner accounting for a completed cohort.
 Supply the complete paginated set of runner-backed jobs across all attempts
 with `id`, `runId`, `attempt`, `createdAt`, `startedAt`, and `completedAt`.
+Supply `conclusion` for every captured job to report first-attempt reliability.
+Failures and timeouts count against completed first attempts. Cancellations
+are reported separately, and a later successful attempt leaves the original
+failure count intact.
 Exclude skipped jobs that never acquired a runner. If job evidence is
 incomplete, omit `jobs` and report the limitation. Job execution intervals
 are summed even when they overlap. Later-attempt seconds describe observed

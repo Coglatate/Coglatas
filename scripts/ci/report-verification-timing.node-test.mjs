@@ -42,6 +42,27 @@ test('unknown or unfinished evidence cannot establish timing compliance', () => 
   }), /before its trigger/);
 });
 
+test('first-attempt reliability preserves failures after retries and reports cancellations separately', () => {
+  const job = {
+    id: 100, runId: 1, attempt: 1,
+    createdAt: '2026-12-20T00:00:00Z',
+    startedAt: '2026-12-20T00:00:01Z',
+    completedAt: '2026-12-20T00:01:00Z',
+  };
+  const jobs = [
+    { ...job, conclusion: 'timed_out' },
+    { ...job, id: 101, attempt: 2, conclusion: 'success' },
+    { ...job, id: 102, conclusion: 'success' },
+    { ...job, id: 103, conclusion: 'cancelled' },
+  ];
+  assert.deepEqual(reportVerificationTiming({ ...cohort, jobs }).runnerUsage.firstAttempt, {
+    completed: 2, failed: 1, cancelled: 1, failureRate: 0.5,
+  });
+  assert.equal(reportVerificationTiming({ ...cohort, jobs: [jobs[3]] }).runnerUsage.firstAttempt.failureRate, null);
+  assert.throws(() => reportVerificationTiming({ ...cohort, jobs: [job, jobs[0]] }), /unique/);
+  assert.throws(() => reportVerificationTiming({ ...cohort, jobs: [job, jobs[1]] }), /terminal execution conclusion/);
+});
+
 test('parallel runner cost and later attempts are independent of wall-clock compliance', () => {
   const job = {
     id: 100, runId: 1, attempt: 1,
