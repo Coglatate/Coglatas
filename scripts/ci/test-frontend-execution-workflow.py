@@ -65,6 +65,13 @@ def errors(job):
     ]
     if any(path not in contracts.get("run", "") for path in required_tests):
         result.append("native process and negative controls must execute in CI")
+    preparation = contracts.get("run", "").strip().splitlines()
+    if preparation[-3:] != [
+        "ci_parallel_start frontend-angular-install bash scripts/ci/npm-ci-retry.sh frontend",
+        "ci_parallel_start frontend-evidence-contracts test_contracts",
+        "ci_parallel_wait",
+    ]:
+        result.append("both preparation lanes must complete before the full frontend suite")
     if contracts.get("if") != checks.get("if") or checks.get("if") != "needs.frontend-build.outputs.frontend == 'true'":
         result.append("contracts and existing execution must share the producer route")
     positions = [steps.index(step) for step in (contracts, checks, collect, upload) if step in steps]
@@ -102,7 +109,8 @@ class FrontendExecutionWorkflowTests(unittest.TestCase):
                 self.assertTrue(errors(job))
 
     def test_missing_collector_or_selected_scope_mismatch_is_detected(self):
-        for mutation in ("missing", "selection", "failure-skipped", "ignored", "missing-native-control"):
+        for mutation in ("missing", "selection", "failure-skipped", "ignored", "missing-native-control",
+                         "missing-install", "missing-wait"):
             with self.subTest(mutation=mutation):
                 job = deepcopy(self.job)
                 collect = next(step for step in job["steps"] if step.get("id") == "collect-frontend-execution")
@@ -116,7 +124,12 @@ class FrontendExecutionWorkflowTests(unittest.TestCase):
                     collect["continue-on-error"] = True
                 else:
                     contracts = next(step for step in job["steps"] if step.get("name") == "Test frontend execution evidence contracts")
-                    contracts["run"] = contracts["run"].replace("tests/ui/frontend-execution-reporter.node-test.mjs", "")
+                    omitted = {
+                        "missing-native-control": "tests/ui/frontend-execution-reporter.node-test.mjs",
+                        "missing-install": "ci_parallel_start frontend-angular-install bash scripts/ci/npm-ci-retry.sh frontend",
+                        "missing-wait": "ci_parallel_wait",
+                    }
+                    contracts["run"] = contracts["run"].replace(omitted[mutation], "")
                 self.assertTrue(errors(job))
 
     def test_existing_group_search_and_browser_failure_evidence_remains_owned(self):

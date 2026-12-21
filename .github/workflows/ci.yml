@@ -1080,18 +1080,22 @@ jobs:
         if: needs.frontend-build.outputs.frontend == 'true'
         run: bash scripts/ci/npm-ci-retry.sh .
 
-      - name: Install Angular dependencies with reviewed lifecycle policy
-        if: needs.frontend-build.outputs.frontend == 'true'
-        run: bash scripts/ci/npm-ci-retry.sh frontend
-
       - name: Test frontend execution evidence contracts
         if: needs.frontend-build.outputs.frontend == 'true'
         shell: bash
         run: |
-          python3 -B scripts/ci/test-frontend-lane-evidence.py
-          python3 -B scripts/ci/test-frontend-execution-workflow.py
-          python3 -B scripts/ci/test-mvp-a-required-a11y-tests.py
-          node --test tests/ui/frontend-execution-evidence.node-test.mjs tests/ui/frontend-execution-reporter.node-test.mjs tests/ui/frontend-execution-collection.node-test.mjs
+          source scripts/ci/parallel-lane-lib.sh
+
+          test_contracts() {
+            python3 -B scripts/ci/test-frontend-lane-evidence.py
+            python3 -B scripts/ci/test-frontend-execution-workflow.py
+            python3 -B scripts/ci/test-mvp-a-required-a11y-tests.py
+            node --test tests/ui/frontend-execution-evidence.node-test.mjs tests/ui/frontend-execution-reporter.node-test.mjs tests/ui/frontend-execution-collection.node-test.mjs
+          }
+
+          ci_parallel_start frontend-angular-install bash scripts/ci/npm-ci-retry.sh frontend
+          ci_parallel_start frontend-evidence-contracts test_contracts
+          ci_parallel_wait
 
       - name: Run frontend checks in parallel
         id: frontend-checks
