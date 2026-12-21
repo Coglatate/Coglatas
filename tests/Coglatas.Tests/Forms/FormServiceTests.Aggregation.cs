@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Coglatas.Application.Forms;
 using Coglatas.Domain.Enums;
 using FsCheck.Xunit;
 
@@ -76,23 +77,21 @@ public sealed partial class FormServiceTests
         var fixture = FormFixture.Create();
         var manager = fixture.AddUser();
         fixture.AddWorkspaceMember(manager.Id, WorkspaceRole.Admin);
-        fixture.Current.UserIdValue = manager.Id;
         var form = fixture.AddForm(FormStatus.Open);
         var question = fixture.AddQuestion(form, FormQuestionType.MultipleChoice, isRequired: false, options);
         foreach (var selection in selections)
         {
             var respondent = fixture.AddUser();
             fixture.AddWorkspaceMember(respondent.Id, WorkspaceRole.Member);
-            if (selection.Length == 0)
-            {
-                fixture.AddResponse(form, respondent.Id, []);
-                continue;
-            }
-
+            fixture.Current.UserIdValue = respondent.Id;
             var answer = JsonSerializer.Serialize(selection.Select(option => option.ToString()));
-            fixture.AddResponse(form, respondent.Id, [(question, null, answer)]);
+            var submitted = await fixture.Service.SubmitResponseAsync(form.Id, new SubmitFormResponseRequest([
+                new SubmitFormAnswerRequest(question.Id, AnswerJson: answer),
+            ]));
+            Assert.True(submitted.IsSuccess, submitted.Error);
         }
 
+        fixture.Current.UserIdValue = manager.Id;
         var result = await fixture.Service.GetSummaryAsync(form.Id);
         Assert.True(result.IsSuccess);
         var summary = Assert.IsType<Coglatas.Application.Forms.FormSummaryResponse>(result.Value);
