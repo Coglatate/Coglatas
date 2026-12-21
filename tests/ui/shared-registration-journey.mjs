@@ -402,12 +402,14 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
       phase = 'manager-settings';
       onPhase(profile.name, phase);
       await page.goto('/app/workspaces/' + workspaceId + '/members', { waitUntil: 'domcontentloaded' });
+      checkpoint('manager-settings-panel');
       await expect(open).toBeEnabled();
       await open.click();
       await expect(urlInput).toHaveCount(0);
       await expect(panel.getByTestId('shared-registration-qr')).toHaveCount(0);
       const row = panel.getByTestId('shared-registration-row-' + linkId);
       await expect(row).toContainText('Registered: 3 / 3');
+      checkpoint('manager-settings-edit');
       await row.getByTestId('shared-registration-edit').click();
       await expect(row.getByTestId('shared-registration-edit')).toBeDisabled();
       await expect(row.getByTestId('shared-registration-revoke')).toBeDisabled();
@@ -415,11 +417,13 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
       await authoring.uncheck();
       await panel.locator('input[name="limit"]').fill('4');
       await panel.locator('input[name="days"]').fill('10');
+      checkpoint('manager-settings-save');
       const update = page.waitForResponse(response => response.request().method() === 'PATCH' &&
         new URL(response.url()).pathname === path + '/' + linkId);
       await save.click();
       requireStatus(await update, 200, 'shared browser settings');
       await expect(row).toContainText('Registered: 3 / 4');
+      checkpoint('manager-settings-revoke');
       await row.getByTestId('shared-registration-revoke').click();
       const revocation = page.waitForResponse(response => response.request().method() === 'POST' &&
         new URL(response.url()).pathname === path + '/' + linkId + '/revoke');
@@ -430,6 +434,7 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
       await expect(row.getByTestId('shared-registration-revoke')).toBeDisabled();
       await register('mbj02-shared-' + randomUUID() + '@example.test', 404);
 
+      checkpoint('manager-settings-metadata');
       const listing = await api.get(path + '?page=1&pageSize=25');
       requireStatus(listing, 200, 'shared registration metadata');
       const metadata = await readJson(listing, 'shared registration metadata');
