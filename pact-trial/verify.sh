@@ -7,7 +7,7 @@ npm install --global npm@11.17.0 --ignore-scripts --no-audit --no-fund
 npm --version
 npm --prefix pact-trial ci --ignore-scripts --no-audit --no-fund
 cp tests/ci/pact-forms-consumer.mjs pact-trial/
-echo 'a17690e7cb7bd352f4463281138a54143f9414e067ad0e371ded7f4deaeb1afd  pact-trial/node_modules/@pact-foundation/pact-core-linux-x64-glibc/libpact_ffi.so' | sha256sum -c
+echo 'a17690e7cb7bd352f4463281138a54143f9414e067ad0e371ded7f4deaeb1afd  pact-trial/node_modules/@pact-foundation/pact-core-linux-x64-glibc/prebuilds/linux-x64/libpact_ffi.so' | sha256sum -c
 export TMPDIR="$RUNNER_TEMP"
 contract=$(/usr/bin/time -f 'consumer elapsed=%e peak_kib=%M' node pact-trial/pact-forms-consumer.mjs | tail -1)
 test -f "$contract"
