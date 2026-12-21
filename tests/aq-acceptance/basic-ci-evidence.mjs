@@ -99,7 +99,7 @@ const suiteCheckpoints = Object.freeze({
     'save-metadata', 'workspace-metadata-command', 'workspace-metadata-confirm',
     'author-questions', 'save-appearance', 'distribute', 'submit-public', 'view-results', 'view-date-filtered-results',
     'request-export', 'generate-export', 'issue-export-grant', 'receive-export-content', 'save-export-download', 'close-reception', 'archive-workspace-form', 'restore-workspace-form',
-    'workspace-archive-review', 'workspace-archive-command', 'workspace-archive-confirm',
+    'workspace-archive-review', 'workspace-archive-dialog', 'workspace-archive-command', 'workspace-archive-confirm',
     'workspace-archive-summary', 'workspace-restore-command', 'workspace-restore-confirm',
     'publish-branch-version', 'complete-long-branch', 'prepare-same-browser-tab', 'suppress-duplicate-from-open-tab',
     'change-path-and-complete-short-branch', 'compare-workspace-question-versions',

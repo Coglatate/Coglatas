@@ -143,7 +143,7 @@ test('accepts only fixed Workspace lifecycle and Event first-use diagnostics', (
     ...['request-export', 'generate-export', 'issue-export-grant', 'receive-export-content', 'save-export-download']
       .map(checkpoint => ['workspace-survey', 'workspace-survey', checkpoint, 'workspace-survey.spec.ts']),
     ...['workspace-metadata-command', 'workspace-metadata-confirm', 'workspace-archive-summary',
-      'workspace-restore-command', 'workspace-restore-confirm']
+      'workspace-archive-dialog', 'workspace-restore-command', 'workspace-restore-confirm']
       .map(checkpoint => ['workspace-survey', 'workspace-survey', checkpoint, 'workspace-survey.spec.ts']),
     ['authoring', 'basic', 'first-use-presentation', 'survey-authoring.spec.ts'],
   ]) {
