@@ -76,7 +76,10 @@ async function configureSharedLearnerDefault(page, workspaceId, mode, template, 
   for (let attempt = 0; attempt < 3; attempt++) {
     let dispatched = false;
     const observeMutation = request => {
-      if (request.method() === 'PUT' && new URL(request.url()).pathname === policy) dispatched = true;
+      if (request.method() === 'PUT' && new URL(request.url()).pathname === policy) {
+        dispatched = true;
+        checkpoint('workspace-default-template-save-dispatched');
+      }
     };
     page.on('request', observeMutation);
     try {
