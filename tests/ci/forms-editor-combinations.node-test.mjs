@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { extname, resolve, sep } from 'node:path';
 import test from 'node:test';
 
 // Fixture v1. The browser and emulated viewport are coupled by the existing
@@ -66,5 +68,54 @@ test('removing any expanded row leaves an uncovered feasible triple', () => {
   for (const removed of expanded) {
     assert.throws(() => verifyCoverage(expanded.filter(row => row !== removed), targeted),
       /Missing editor interaction/);
+  }
+});
+
+const storybook = process.env.COGLATAS_FORMS_MATRIX_STORYBOOK;
+test('executes the full and reduced editor matrices in Chromium', { skip: !storybook }, async () => {
+  const { chromium, expect } = await import('@playwright/test');
+  const root = resolve(storybook);
+  const origin = 'http://storybook.fixture.test';
+  const browser = await chromium.launch();
+  try {
+    for (const [selection, cases] of [['full', rows], ['pairwise', selectRows(pairs)], ['targeted', selectRows(targeted)]]) {
+      const started = performance.now();
+      for (const row of cases) {
+        const mobile = row.profile === 'chromium-mobile';
+        const context = await browser.newContext({
+          viewport: mobile ? { width: 360, height: 800 } : { width: 1280, height: 900 },
+          locale: row.locale === 'ja' ? 'ja-JP' : 'en-US',
+          timezoneId: 'UTC', colorScheme: row.theme, reducedMotion: 'reduce',
+        });
+        try {
+          await context.route('**/*', route => {
+            const url = new URL(route.request().url());
+            const file = resolve(root, '.' + decodeURIComponent(url.pathname));
+            if (url.origin !== origin || !file.startsWith(root + sep)) return route.abort();
+            if (!existsSync(file)) return route.fulfill({ status: 404 });
+            const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json' };
+            return route.fulfill({ path: file, contentType: types[extname(file)] });
+          });
+          const page = await context.newPage();
+          const story = (row.draft === 'empty' ? 'empty' : 'ready') + (row.locale === 'ja' ? '-japanese' : '');
+          await page.goto(`${origin}/iframe.html?id=features-forms-workspace-draft-editor--${story}&viewMode=story`);
+          const editor = page.locator('app-aq-workspace-draft-editor > section');
+          await expect(editor).toBeVisible();
+          await expect(editor).toHaveAttribute('lang', row.locale);
+          assert.equal(await page.evaluate(() => window.innerWidth), mobile ? 360 : 1280);
+          assert.equal(await page.evaluate(theme => matchMedia(`(prefers-color-scheme: ${theme})`).matches, row.theme), true);
+          await expect(editor.locator('app-aq-draft-question-card')).toHaveCount(row.draft === 'empty' ? 0 : 2);
+          if (row.draft === 'empty') {
+            const hint = row.locale === 'ja' ? '設問を追加して下書きを作成してください。' : 'Add a question to start the draft.';
+            await expect(editor.getByText(hint, { exact: true })).toBeVisible();
+          }
+        } finally {
+          await context.close();
+        }
+      }
+      console.log(JSON.stringify({ selection, rows: cases.length, elapsedMs: Math.round(performance.now() - started) }));
+    }
+  } finally {
+    await browser.close();
   }
 });
