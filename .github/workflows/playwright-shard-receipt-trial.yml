@@ -8,6 +8,7 @@ on:
       - '.github/workflows/playwright-shard-receipt-trial.yml'
       - 'scripts/ci/*playwright*shard*.py'
       - 'tests/ui/playwright-shard-evidence*.mjs'
+      - 'tests/ui/playwright-shard-capture*.mjs'
       - 'tests/ui/qualify-playwright-shard-discovery.mjs'
 
 permissions:
@@ -27,7 +28,7 @@ jobs:
         with:
           node-version: '26'
       - run: |
-          node --test tests/ui/playwright-shard-evidence.node-test.mjs
+          node --test tests/ui/playwright-shard-evidence.node-test.mjs tests/ui/playwright-shard-capture.node-test.mjs
           python3 -B scripts/ci/test-playwright-shard-interop.py
           python3 -B scripts/ci/test-playwright-shard-reconcile.py
 
