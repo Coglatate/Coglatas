@@ -47,19 +47,30 @@ ALTER TABLE forms_scope_pilot.form_definitions
 \endif
 \endif
 
-SELECT plan(4);
+SELECT plan(9);
 SELECT has_check('forms_scope_pilot', 'form_definitions', 'Form definitions have a scope check');
-SELECT lives_ok(
-    $$INSERT INTO forms_scope_pilot.form_definitions ("WorkspaceId")
-      VALUES ('00000000-0000-0000-0000-000000000001')$$,
-    'A single scope is valid');
-SELECT throws_ok(
-    $$INSERT INTO forms_scope_pilot.form_definitions DEFAULT VALUES$$,
-    '23514', NULL, 'An empty scope is rejected');
-SELECT throws_ok(
-    $$INSERT INTO forms_scope_pilot.form_definitions ("WorkspaceId", "GroupId")
-      VALUES ('00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000002')$$,
-    '23514', NULL, 'Two scopes are rejected');
+
+WITH cases (ordinal, label, workspace_id, group_id, project_id, allowed) AS (
+    VALUES
+        (1, 'No scope', NULL, NULL, NULL, false),
+        (2, 'Workspace only', '00000000-0000-0000-0000-000000000001', NULL, NULL, true),
+        (3, 'Group only', NULL, '00000000-0000-0000-0000-000000000002', NULL, true),
+        (4, 'Project only', NULL, NULL, '00000000-0000-0000-0000-000000000003', true),
+        (5, 'Workspace and Group', '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000002', NULL, false),
+        (6, 'Workspace and Project', '00000000-0000-0000-0000-000000000001', NULL, '00000000-0000-0000-0000-000000000003', false),
+        (7, 'Group and Project', NULL, '00000000-0000-0000-0000-000000000002', '00000000-0000-0000-0000-000000000003', false),
+        (8, 'All scopes', '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000002', '00000000-0000-0000-0000-000000000003', false)
+), inserts AS (
+    SELECT ordinal, label, allowed,
+           format('INSERT INTO forms_scope_pilot.form_definitions ("WorkspaceId", "GroupId", "ProjectId") VALUES (%L, %L, %L)',
+                  workspace_id, group_id, project_id) AS statement
+    FROM cases
+)
+SELECT CASE WHEN allowed THEN lives_ok(statement, label || ' is accepted')
+            ELSE throws_ok(statement, '23514', NULL, label || ' is rejected') END
+FROM inserts
+ORDER BY ordinal;
+
 -- Compare the same candidate against a direct PostgreSQL catalog assertion.
 SELECT 'native catalog: ' || EXISTS (
     SELECT 1 FROM pg_catalog.pg_constraint
