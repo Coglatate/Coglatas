@@ -44,6 +44,29 @@ public sealed class SharedRegistrationLinkTests
         Assert.False(revoked.TryChangeSettings(revoked.VersionNo, 10, 10, Now));
     }
 
+    [Theory]
+    [InlineData(-1, true)]
+    [InlineData(0, false)]
+    [InlineData(1, false)]
+    public void ExpiryUsesTheSameInstantAcrossOffsetsAndDoesNotConsumeCapacityOnDenial(
+        long ticksFromExpiry, bool expected)
+    {
+        // One day after issuance crosses from February 29 into March in UTC.
+        var issued = new DateTimeOffset(2028, 2, 29, 0, 0, 0, TimeSpan.Zero);
+        var expiry = new DateTimeOffset(2028, 3, 1, 0, 0, 0, TimeSpan.Zero);
+        var link = Assert.IsType<SharedRegistrationLink>(SharedRegistrationLink.Create(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), new string('A', 64), 2, 1,
+            issued.ToOffset(TimeSpan.FromHours(9))));
+
+        Assert.Equal(expiry, link.ExpiresAtUtc);
+        Assert.Equal(TimeSpan.Zero, link.ExpiresAtUtc.Offset);
+        var attempt = expiry.AddTicks(ticksFromExpiry);
+        Assert.Equal(expected, link.CanRegister(attempt));
+        Assert.Equal(expected, link.TryConsume(attempt.ToOffset(TimeSpan.FromHours(-8))));
+        Assert.Equal(expected ? 1 : 0, link.RegistrationCount);
+        Assert.Equal(expected ? 2L : 1L, link.VersionNo);
+    }
+
     [Fact]
     public void OwnSurveyPolicyIsOptInAndVersionedWithoutResettingCapacity()
     {

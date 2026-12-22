@@ -132,3 +132,29 @@ test('classifies executed steps by exact name and retains failed transfer time',
   assert.throws(() => collectVerificationTiming({ ...inputs, stepClasses: { 'Download build': 'guess' } },
     key => responses.get(key)), /supported timing categories/);
 });
+
+test('separates a later event on the same SHA even while the first cohort is executing', () => {
+  const nextTriggerAt = '2026-12-21T10:01:00Z';
+  const responses = nativeResponses();
+  const capture = collectVerificationTiming({ ...inputs, nextTriggerAt }, key => responses.get(key));
+  assert.equal(capture.nextTriggerAt, nextTriggerAt);
+  assert.equal(capture.runs[0].completedAt, end);
+  const lateRun = { ...capture.runs[0], createdAt: nextTriggerAt };
+  assert.throws(() => reportVerificationTiming({ ...capture, runs: [lateRun] }),
+    /at or after the next trigger/);
+  assert.throws(() => reportVerificationTiming({ ...capture, nextTriggerAt: start }),
+    /must follow the measured trigger/);
+  assert.throws(() => reportVerificationTiming({ ...capture, nextTriggerAt: '2026-12-21 10:01:00Z' }),
+    /Expected a UTC timestamp/);
+});
+
+test('rejects a workflow creation timestamp changed on the snapshot reread', () => {
+  const responses = nativeResponses();
+  let checked = false;
+  assert.throws(() => collectVerificationTiming(inputs, key => {
+    if (key !== path) return responses.get(key);
+    if (checked) return { ...run, created_at: end };
+    checked = true;
+    return run;
+  }), /creation timestamp changed during capture/);
+});

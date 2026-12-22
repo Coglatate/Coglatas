@@ -235,6 +235,13 @@ applicable native run IDs and use the final result timestamp after any retry.
 Use `null` for an unfinished run's `completedAt`. Set `complete` to false
 when trigger or run applicability cannot be established. Separate new
 events for the same SHA, such as a later ready-for-review action.
+
+When a later event is recorded in the PR timeline, pass its UTC timestamp using
+`--next-trigger-at`. The collector preserves the timestamp and the reporter
+rejects the whole capture if any selected workflow was created at or after it.
+Workflows created before that boundary may finish afterward. If native metadata
+leaves membership uncertain, reconcile the run IDs before reporting a measured
+cohort. The option does not select or drop workflows.
 To collect the basic timing, jobs and retained artifact sizes from GitHub,
 use the read-only collector with an authenticated `gh` session.
 
