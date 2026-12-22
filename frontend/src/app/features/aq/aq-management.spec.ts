@@ -248,8 +248,9 @@ describe('AqManagement workspace navigation', () => {
   it('keeps a restore review open across unrelated catalogue updates and returns focus when its revision changes', async () => {
     const row = { id: 'archived', title: 'Research form', lifecycleRevision: 'old-revision' };
     let archived = [row];
+    let pendingArchive: Subject<{ items: typeof row[] }> | undefined;
     read.mockImplementation((path, params) => path === 'forms' && params?.['state'] === 'archived'
-      ? of({ items: archived }) : readDefault(path));
+      ? pendingArchive ?? of({ items: archived }) : readDefault(path));
     TestBed.inject(I18nService).setLocale('en');
     eventScope.mockReturnValue(of({ id: 'event', projectId: 'project', relatedScope: { workspaceId: 'workspace' } }));
     const harness = await RouterTestingHarness.create('/manage/event/evaluation-forms');
@@ -274,6 +275,13 @@ describe('AqManagement workspace navigation', () => {
     expect(document.activeElement).toBe(confirm);
     expect(command).not.toHaveBeenCalled();
 
+    const staleArchive = new Subject<{ items: typeof row[] }>();
+    pendingArchive = staleArchive;
+    durableEvents$.next({ aggregateType: 'Workspace', aggregateId: 'workspace', eventType: 'Forms.SurveyCatalogueInvalidated.v1' });
+    harness.detectChanges();
+    expect(dialog.open).toBe(true);
+
+    pendingArchive = undefined;
     archived = [{ ...row, lifecycleRevision: 'new-revision' }];
     durableEvents$.next({ aggregateType: 'Workspace', aggregateId: 'workspace', eventType: 'Forms.SurveyCatalogueInvalidated.v1' });
     harness.detectChanges();
@@ -281,6 +289,13 @@ describe('AqManagement workspace navigation', () => {
     expect(document.activeElement).toBe(details.querySelector('summary'));
     expect(control.querySelector('[role=status]')?.textContent).toContain('The Survey catalogue changed.');
     expect(details.textContent).toContain('Research form');
+
+    staleArchive.next({ items: [{ ...row, title: 'Obsolete catalogue title' }] });
+    staleArchive.complete();
+    harness.detectChanges();
+    expect(dialog.open).toBe(false);
+    expect(details.textContent).toContain('Research form');
+    expect(details.textContent).not.toContain('Obsolete catalogue title');
     expect(command).not.toHaveBeenCalled();
   });
 
