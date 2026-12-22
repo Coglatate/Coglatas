@@ -48,7 +48,7 @@ jobs:
           grep -Eq '^DA:[1-9][0-9]*,[1-9][0-9]*(,.*)?$' "$report"
           {
             printf 'sourceSha=%s\ntreeSha=%s\nworkflowSha=%s\nrunId=%s\nattempt=%s\n' \
-              "$SOURCE_SHA" "$(git rev-parse HEAD^{tree})" "$GITHUB_WORKFLOW_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+              "$SOURCE_SHA" "$(git rev-parse 'HEAD^{tree}')" "$GITHUB_WORKFLOW_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
             printf 'node=%s\nnpm=%s\n' "$(node --version)" "$(npm --version)"
             sha256sum -- "$report" frontend/package-lock.json
             node scripts/ci/compare-angular-coverage-rosters.mjs "$GITHUB_WORKSPACE/frontend" \
