@@ -1,14 +1,21 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { staticSuiteFiles } from './frontend-execution-evidence.mjs';
+import { groupKeyboardByteLimit, groupKeyboardInputDirectory, validateGroupKeyboardObservation } from './helpers/group-keyboard-observation.mjs';
+import { searchDrawerByteLimit, searchDrawerInputDirectory, validateSearchDrawerObservation } from './helpers/search-drawer-observation.mjs';
 
 const files = mkdtempSync(join(tmpdir(), 'coglatas-static-parity-'));
 const cli = fileURLToPath(new URL('../../node_modules/@playwright/test/cli.js', import.meta.url));
+const observers = [
+  [groupKeyboardByteLimit, groupKeyboardInputDirectory, validateGroupKeyboardObservation],
+  [searchDrawerByteLimit, searchDrawerInputDirectory, validateSearchDrawerObservation],
+];
+let observationRoot;
 const workers = 2;
 const env = {
   ...process.env,
@@ -29,6 +36,25 @@ function* cases(suites) {
   }
 }
 
+function collectObservationState(lane, destination) {
+  for (const [directory, byteLimit, validate] of observers) {
+    if (!existsSync(directory)) continue;
+    const archived = join(destination, directory.split('/').at(-1));
+    renameSync(directory, archived);
+    for (const entry of readdirSync(archived, { withFileTypes: true })) {
+      if (!entry.isFile() || !/^[a-z-]+-attempt-[0-2]\.json$/.test(entry.name)) {
+        throw new Error('Unexpected browser observer output.');
+      }
+      const path = join(archived, entry.name);
+      if (statSync(path).size > byteLimit) throw new Error('Browser observer output exceeded its size limit.');
+      const observation = validate(JSON.parse(readFileSync(path, 'utf8')));
+      console.log(JSON.stringify({ lane, observer: directory.split('/').at(-1), profile: observation.profile,
+        attempt: observation.attempt, bodyOutcome: observation.bodyOutcome, captureState: observation.captureState,
+        events: observation.events.length, truncated: observation.truncated }));
+    }
+  }
+}
+
 function run(name, command, args) {
   const report = join(files, name + '.json');
   const start = performance.now();
@@ -37,6 +63,11 @@ function run(name, command, args) {
     stdio: 'ignore', timeout: 20 * 60 * 1000, killSignal: 'SIGKILL',
   });
   console.log(JSON.stringify({ lane: name, workers, seconds: Math.round((performance.now() - start) / 1000), exit: result.status }));
+  if (name !== 'discover') {
+    const archived = join(observationRoot, name);
+    mkdirSync(archived, { mode: 0o700 });
+    collectObservationState(name, archived);
+  }
   if (result.error || result.status !== 0) throw new Error('Static browser trial failed in ' + name);
   const output = JSON.parse(readFileSync(report, 'utf8'));
   if (output.errors.length !== 0) throw new Error('Static browser reporter returned errors in ' + name);
@@ -68,6 +99,11 @@ const outcome = test => {
 };
 
 try {
+  if (observers.some(([directory]) => existsSync(directory))) {
+    throw new Error('Browser observer output must be absent before the trial starts.');
+  }
+  mkdirSync('artifacts', { recursive: true });
+  observationRoot = mkdtempSync(join('artifacts', 'playwright-shard-parity-'));
   const discovered = run('discover', cli, ['test', ...staticSuiteFiles, '--list']);
   const runner = 'tests/ui/run-angular-playwright.mjs';
   const full = run('full', runner, []);
@@ -95,4 +131,5 @@ try {
     shards: [first.size, second.size], outcomeSha256: digest }));
 } finally {
   rmSync(files, { recursive: true, force: true });
+  if (observationRoot) rmSync(observationRoot, { recursive: true, force: true });
 }
