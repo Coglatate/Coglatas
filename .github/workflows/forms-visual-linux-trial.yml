@@ -64,7 +64,10 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test -s frontend/storybook-static/iframe.html
-          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
-            --env COGLATAS_FORMS_MATRIX_STORYBOOK=/work/frontend/storybook-static \
-            --volume "$PWD:/work:ro" coglatas-forms-visual-trial \
-            node --test tests/ci/forms-editor-combinations.node-test.mjs
+          for browser in chromium firefox webkit; do
+            docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+              --env COGLATAS_FORMS_MATRIX_STORYBOOK=/work/frontend/storybook-static \
+              --env "COGLATAS_FORMS_MATRIX_BROWSER=$browser" \
+              --volume "$PWD:/work:ro" coglatas-forms-visual-trial \
+              node --test tests/ci/forms-editor-combinations.node-test.mjs
+          done
