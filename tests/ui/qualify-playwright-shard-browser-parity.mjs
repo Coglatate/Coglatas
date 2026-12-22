@@ -43,6 +43,18 @@ function run(name, command, args) {
   const records = [...cases(output.suites)];
   const indexed = new Map(records);
   assert.ok(indexed.size > 0 && records.length === indexed.size);
+  if (name !== 'discover') {
+    const retried = records.filter(([, test]) => test.results.some(result => result.retry > 0));
+    const firstAttemptCounts = Object.create(null);
+    for (const [, test] of records) {
+      const status = test.results[0]?.status ?? 'missing';
+      firstAttemptCounts[status] = (firstAttemptCounts[status] ?? 0) + 1;
+    }
+    console.log(JSON.stringify({
+      lane: name, cases: records.length, firstAttemptCounts, retried: retried.length,
+      retryCaseDigests: retried.map(([id]) => createHash('sha256').update(id).digest('hex')).sort().slice(0, 8),
+    }));
+  }
   return indexed;
 }
 
