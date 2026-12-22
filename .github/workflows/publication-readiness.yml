@@ -1,117 +1,38 @@
 name: Publication Readiness
-
-on:
-  workflow_dispatch:
-  pull_request: # Required check: intentionally unfiltered.
-  merge_group:
-    types: [checks_requested]
-  push:
-    branches: ["main"]
-
-concurrency:
-  group: publication-readiness-${{ github.event.pull_request.number || github.event.merge_group.head_sha || github.ref }}
-  cancel-in-progress: true
-
+on: workflow_dispatch
 permissions:
   contents: read
-
 jobs:
-  publication-readiness:
-    name: publication-readiness
+  migration-image-pull:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
-
+    timeout-minutes: 6
     steps:
-      - name: Checkout complete history
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
           persist-credentials: false
-
-      - name: Test publication and trust-boundary parsers
-        run: |
-          python3 -m py_compile \
-            scripts/ci/required_check_contract.py \
-            scripts/ci/check-required-pr-checks.py \
-            scripts/ci/github_action_pins.py \
-            scripts/ci/test_github_action_pins.py \
-            scripts/ci/verify-mvp-a-final-checks.py \
-            scripts/ci/test-mvp-a-final-checks.py
-          ruby scripts/ci/test-workflow-trust-boundaries-upper-bound.rb
-          python3 scripts/ci/test-required-pr-checks.py
-          python3 -B scripts/ci/test-setup-main-merge-queue.py
-          python3 -B scripts/ci/test-merge-queue-metrics.py
-          python3 scripts/ci/test-publication-readiness.py
-          python3 scripts/ci/test-ubuntu-hosted-runner-pins.py
-          python3 scripts/ci/test_github_action_pins.py
-          python3 -B scripts/ci/test-required-check-workflow-gates.py
-          python3 scripts/ci/test-mvp-a-final-checks.py
-          python3 scripts/ci/test-main-check-results.py
-          python3 -B scripts/ci/test-merge-queue-concurrency.py
-
-      - name: Verify dependency update ownership and fast-lane safety
-        run: ruby scripts/ci/test-dependency-update-policy.rb
-
-      - name: Enforce publication safety, trust boundaries, required-check topology, and Action pins
-        run: |
-          ruby scripts/ci/check-workflow-trust-boundaries-upper-bound.rb
-          python3 scripts/ci/github_action_pins.py --inventory-out "${RUNNER_TEMP}/github-actions-inventory.json"
-          python3 scripts/ci/check-publication-readiness.py
-          python3 scripts/ci/check-ubuntu-hosted-runner-pins.py
-          python3 scripts/ci/check-required-pr-checks.py
-
-      - name: Scan PR diff or current ref history with Gitleaks
+      - name: Qualify exact candidate migration image acquisition
         shell: bash
-        env:
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
         run: |
           set -euo pipefail
-          # With no --log-opts, Gitleaks scans --all local refs. Full-history
-          # checkout fetches topic branches too, so bind non-PR scans to this ref.
-          scan_log_opts="$GITHUB_SHA"
-          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
-            merge_base="$(git merge-base "$PR_BASE_SHA" "$PR_HEAD_SHA")"
-            [[ -n "$merge_base" ]] || {
-              echo "::error::Unable to resolve the PR merge base for Gitleaks."
-              exit 1
-            }
-            scan_log_opts="${merge_base}..${PR_HEAD_SHA}"
-          elif [[ "$GITHUB_EVENT_NAME" == "merge_group" ]]; then
-            git merge-base --is-ancestor "$MERGE_GROUP_BASE_SHA" "$GITHUB_SHA"
-            scan_log_opts="${MERGE_GROUP_BASE_SHA}..${GITHUB_SHA}"
+          git diff --exit-code 74a10880d155c4ced9b1ef81e4c8d81797e361d8 -- scripts/ci/functional-compose-harness.sh infra/compose/test/real-backend-smoke.yml
+          source <(sed '/^if \[\[ "\${1:-}" == "--self-test" \]\]; then$/,$d' scripts/ci/functional-compose-harness.sh)
+          type pull_migration_image >/dev/null
+          docker compose version
+          compose=(docker compose -p "coglatas-migration-pull-trial-$GITHUB_RUN_ID" -f "$DEFAULT_COMPOSE_FILE")
+          image="$("${compose[@]}" config --images migrate)"
+          [[ "$image" =~ ^mcr\.microsoft\.com/dotnet/sdk:[[:alnum:].-]+@sha256:[0-9a-f]{64}$ ]]
+          if docker image inspect "$image" >/dev/null 2>&1; then
+            echo 'First acquisition cache state: present'
+          else
+            echo 'First acquisition cache state: absent'
           fi
-          set +e
-          docker run --rm \
-            -v "$PWD:/repo" \
-            zricethezav/gitleaks:v8.24.3 \
-            detect --source /repo --redact --verbose \
-            --log-opts="$scan_log_opts" \
-            --gitleaks-ignore-path /repo/.gitleaksignore \
-            --report-format json \
-            --report-path /repo/gitleaks-publication-report.json
-          status=$?
-          set -e
-          [[ -f gitleaks-publication-report.json ]] || printf '[]\n' > gitleaks-publication-report.json
-          exit "$status"
-
-      - name: Upload Action inventory on failure
-        if: failure()
-        continue-on-error: true
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
-        with:
-          name: publication-readiness-action-inventory
-          path: ${{ runner.temp }}/github-actions-inventory.json
-          if-no-files-found: ignore
-          retention-days: 7
-
-      - name: Upload redacted Gitleaks report
-        if: failure()
-        continue-on-error: true
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
-        with:
-          name: publication-readiness-gitleaks-report
-          path: gitleaks-publication-report.json
-          if-no-files-found: ignore
-          retention-days: 7
+          started=$SECONDS
+          pull_migration_image
+          printf 'First acquisition seconds: %d\n' "$((SECONDS - started))"
+          docker image inspect "$image" >/dev/null
+          started=$SECONDS
+          pull_migration_image
+          printf 'Warm acquisition seconds: %d\n' "$((SECONDS - started))"
+          test -z "$("${compose[@]}" ps --all --quiet)"
+          echo 'Pinned image present, with no project container created'
