@@ -858,6 +858,22 @@ head="$(commit_all "$repo" rename)"
 output="$(route_repo "$repo" "$base" "$head" merge_group)"
 assert_routes "$output" "AQ browser rename out" functional=true aq_browser=true
 
+# A change to the shared Functional build packager must retain both browser routes.
+repo="$tmp_root/functional-dotnet-build-scope"
+init_repo "$repo"
+mkdir -p "$repo/scripts/ci"
+printf 'Original\n' > "$repo/scripts/ci/package-functional-dotnet-build.sh"
+base="$(commit_all "$repo" base)"
+printf 'Changed\n' > "$repo/scripts/ci/package-functional-dotnet-build.sh"
+head="$(commit_all "$repo" packager)"
+output="$(route_repo "$repo" "$base" "$head" merge_group)"
+assert_routes "$output" "Functional build packager queue scope" \
+  backend=true frontend_build=true functional=true aq_browser_required=true shared_registration_browser=true \
+  'aq_pr_profiles=["basic","cross-tenant","workspace-survey"]'
+output="$(route_repo "$repo" "$base" "$head" pull_request main topic/packager)"
+assert_routes "$output" "Functional build packager PR scope" \
+  backend=true frontend_build=true functional=true aq_browser_required=false 'aq_pr_profiles=[]'
+
 # Shared registration selection must include both integration directions and direct owners.
 repo="$tmp_root/shared-registration-scope"
 init_repo "$repo" Auth
