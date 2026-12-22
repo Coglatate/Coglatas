@@ -1,0 +1,53 @@
+name: Recovery Migration Tool Restore Probe
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  migration-tool-restore:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Isolate the pinned SDK pull and tool restore
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          sdk="$(sed -nE "s/^const SDK_IMAGE = '([^']+)';$/\1/p" scripts/ci/run-synthetic-logical-recovery.mjs)"
+          [[ "$sdk" =~ ^mcr\.microsoft\.com/dotnet/sdk:[0-9]+\.[0-9]+\.[0-9]+@sha256:[a-f0-9]{64}$ ]]
+          tools="$(mktemp -d "$RUNNER_TEMP/recovery-probe.XXXXXXXX")"
+          mkdir "$tools/home" "$tools/docker-config"
+          printf '{}\n' > "$tools/docker-config/config.json"
+          name="coglatas-restore-probe-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          docker_cmd=(/usr/bin/docker --config "$tools/docker-config" --host unix:///var/run/docker.sock)
+          if "${docker_cmd[@]}" container inspect "$name" >/dev/null 2>&1; then
+            exit 1
+          fi
+          cleanup() {
+            local label
+            if label="$("${docker_cmd[@]}" container inspect --format '{{ index .Config.Labels "coglatas.recovery-probe" }}' "$name" 2>/dev/null)"; then
+              [[ "$label" == "$name" ]] || return 1
+              timeout --signal=KILL 30s "${docker_cmd[@]}" rm --force "$name" >/dev/null
+            fi
+          }
+          trap cleanup EXIT
+          printf 'sourceSha=%s\nworkflowSha=%s\nrunId=%s\nattempt=%s\n' "$GITHUB_SHA" "$GITHUB_WORKFLOW_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+          start=$SECONDS
+          timeout --signal=KILL 300s "${docker_cmd[@]}" pull "$sdk" >"$tools/pull.log" 2>&1 || { echo "sdk-pull failed"; exit 1; }
+          printf 'sdkPullSeconds=%s\n' "$((SECONDS - start))"
+          start=$SECONDS
+          timeout --signal=KILL 300s "${docker_cmd[@]}" run --rm --pull never --name "$name" --label "coglatas.recovery-probe=$name" \
+            --user "$(id -u):$(id -g)" --mount "type=bind,source=$GITHUB_WORKSPACE,target=/src,readonly" \
+            --mount "type=bind,source=$tools,target=/tools" --workdir /src \
+            --env HOME=/tools/home --env DOTNET_CLI_HOME=/tools/home --env NUGET_PACKAGES=/tools/packages \
+            --entrypoint /usr/share/dotnet/dotnet "$sdk" tool restore >"$tools/restore.log" 2>&1 || { echo "tool-restore failed"; exit 1; }
+          printf 'toolRestoreSeconds=%s\n' "$((SECONDS - start))"
+          cleanup
+          trap - EXIT
+          printf 'cleanup=verified\n'
