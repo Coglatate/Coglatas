@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 export const profiles = Object.freeze(['chromium-desktop', 'webkit-narrow']);
 export const phases = Object.freeze(['manager', 'manager-open', 'manager-configure', 'manager-issue',
   'manager-issue-actionability', 'manager-issue-command', 'manager-issue-dispatched',
+  'manager-issue-dispatched-response', 'manager-issue-dispatched-click',
   'manager-share', 'manager-share-response', 'manager-share-url', 'manager-share-qr', 'manager-share-dismiss',
   'separate-browser-registrations',
   'workspace-survey-authoring', 'workspace-survey-response', 'manager-settings', 'existing-account-login', 'existing-account-reentry',
