@@ -35,6 +35,26 @@ public class FeedbackNumericStatisticsTests
     }
 
     [Fact]
+    public void SmallestNonconstantPopulationUsesPopulationDenominator() =>
+        PopulationDeviationMatchesPairwiseDifferences([]);
+
+    [Property(MaxTest = 40, EndSize = 16, Replay = "3254,3479")]
+    public void PopulationDeviationMatchesPairwiseDifferences(int[] generated)
+    {
+        var sample = generated.Select(value => value % 31).Prepend(0).Prepend(1).ToArray();
+        var responses = sample.Select(value => value.ToString(CultureInfo.InvariantCulture))
+            .Append("null")
+            .Append("\"invalid\"")
+            .ToArray();
+
+        var expected = PairwisePopulationDeviation(sample);
+        var summary = Summarize(responses);
+        Assert.Equal(sample.Length, summary.Denominator);
+        var statistics = Assert.IsType<FeedbackNumericStatistics>(summary.Statistics);
+        Assert.Equal(expected, statistics.PopulationStandardDeviation, 10);
+    }
+
+    [Fact]
     public void NumericSummaryUsesValidValuesAndReportsTiedModes()
     {
         var question = Summarize("1", "1", "1", "1", "3", "5", "5", "5", "5", "null", "\"invalid\"");
@@ -156,18 +176,7 @@ public class FeedbackNumericStatisticsTests
     {
         var values = fixture.Split(',').Select(value => int.Parse(value, CultureInfo.InvariantCulture)).ToArray();
 
-        // The sum of squared differences over unordered pairs is n² times
-        // the population variance. The reference never computes a mean.
-        long squaredDifferences = 0;
-        for (var left = 0; left < values.Length; left++)
-        {
-            for (var right = left + 1; right < values.Length; right++)
-            {
-                var difference = (long)values[left] - values[right];
-                squaredDifferences += difference * difference;
-            }
-        }
-        var expected = Math.Sqrt((double)squaredDifferences / (values.Length * values.Length));
+        var expected = PairwisePopulationDeviation(values);
         var original = Summarize(Encode(values));
         var translated = Summarize(Encode(values.Reverse().Select(value => value + 100)));
         var reflectedAndScaled = Summarize(Encode(values.Select(value => -3 * value)));
@@ -182,6 +191,22 @@ public class FeedbackNumericStatisticsTests
 
         static string[] Encode(IEnumerable<int> samples) =>
             samples.Select(sample => sample.ToString(CultureInfo.InvariantCulture)).ToArray();
+    }
+
+    private static double PairwisePopulationDeviation(int[] values)
+    {
+        // The sum of squared differences over unordered pairs is n² times
+        // the population variance. The reference never computes a mean.
+        long squaredDifferences = 0;
+        for (var left = 0; left < values.Length; left++)
+        {
+            for (var right = left + 1; right < values.Length; right++)
+            {
+                var difference = (long)values[left] - values[right];
+                squaredDifferences += difference * difference;
+            }
+        }
+        return Math.Sqrt(squaredDifferences) / values.Length;
     }
 
     private static FeedbackQuestionSummary Summarize(params string[] values) =>
