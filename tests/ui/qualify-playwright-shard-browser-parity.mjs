@@ -15,6 +15,34 @@ const observers = [
   [groupKeyboardInputDirectory, groupKeyboardByteLimit, validateGroupKeyboardObservation],
   [searchDrawerInputDirectory, searchDrawerByteLimit, validateSearchDrawerObservation],
 ];
+const desktop = 'chromium-desktop';
+const mobile = 'chromium-mobile';
+const audit = 'angular-smoke.spec.ts';
+const search = 'message-search-filters.spec.ts';
+const mobileSearch = 'Issues #355/#359/#367 use the 320px mobile drawer as their representative responsive acceptance flow.';
+const desktopSearch = 'This check covers the always-expanded desktop controls.';
+const navigation = 'Issue #351 is a mobile hierarchy and software-keyboard acceptance flow.';
+const profileSkips = [
+  [audit, mobile, 'keeps the audit header fixed and restores bounded AG scroll context after drawer close',
+    'The desktop grid is replaced by the mobile audit list.'],
+  [audit, mobile, 'keeps the audit detail action keyboard-accessible through the flagged Syncfusion adapter',
+    'The mobile Audit route uses the audited card list.'],
+  [audit, mobile, 'collects a cancellation reason before a pointer drag submits the canonical move',
+    'Pointer drag remediation is covered by the desktop browser project.'],
+  ['message-follow-ups.spec.ts', desktop,
+    'saves work independently, jumps to the exact Message, and completes accessibly without a read mutation',
+    'Issue #368 uses the 320px saved-message workflow as its representative flow.'],
+  ['message-mobile-navigation.spec.ts', desktop, 'opens detail at the top and restores the Message list scroll position on Back', navigation],
+  ['message-mobile-navigation.spec.ts', desktop, 'keeps the composer input and Send reachable in a keyboard-sized viewport', navigation],
+  ['message-mobile-navigation.spec.ts', desktop, 'matches the AppShell mobile boundary and preserves desktop split-view scroll', navigation],
+  [search, desktop, 'keeps search and removable filters keyboard-accessible at 320px without accessibility violations', mobileSearch],
+  [search, desktop, 'keeps advanced filters private, keyboard-contained, and canonical at 320px', mobileSearch],
+  [search, mobile, 'keeps search and quick filters expanded on desktop', desktopSearch],
+  [search, mobile, 'uses the next local midnight across a daylight-saving transition', desktopSearch],
+];
+const profile = ({ file, projectId, title }) => JSON.stringify([file, projectId, title]);
+const expectedProfileSkips = new Map(profileSkips.map(([file, projectId, title, reason]) =>
+  [profile({ file, projectId, title }), reason]));
 let observationRoot;
 const workers = 2;
 const env = {
@@ -25,14 +53,17 @@ const env = {
   COGLATAS_PUBLIC_HTTPS_SMOKE: '0',
 };
 
-function* cases(suites) {
+function* cases(suites, ancestors = []) {
   for (const suite of suites) {
+    const titles = [...ancestors, suite.title];
     for (const spec of suite.specs ?? []) {
       for (const test of spec.tests ?? []) {
-        yield [JSON.stringify([test.projectId, spec.id]), test];
+        // A JSON spec ID can change when a shard omits the first project for a spec.
+        const id = [test.projectId, spec.file, titles, spec.title, spec.line, spec.column];
+        yield [JSON.stringify(id), { ...test, file: spec.file, title: spec.title }];
       }
     }
-    yield* cases(suite.suites ?? []);
+    yield* cases(suite.suites ?? [], titles);
   }
 }
 
@@ -105,6 +136,11 @@ try {
   mkdirSync('artifacts', { recursive: true });
   observationRoot = mkdtempSync(join('artifacts', 'playwright-shard-parity-'));
   const discovered = run('discover', cli, ['test', ...staticSuiteFiles, '--list']);
+  for (const test of discovered.values()) {
+    if (expectedProfileSkips.has(profile(test)) && test.expectedStatus !== 'passed') {
+      throw new Error('Explicit browser profile exclusions must be runnable at native discovery.');
+    }
+  }
   const runner = 'tests/ui/run-angular-playwright.mjs';
   const full = run('full', runner, []);
   const first = run('shard-1', runner, ['--shard=1/2']);
@@ -118,10 +154,21 @@ try {
     if (expectedStatus === undefined || first.has(id) === second.has(id)) {
       throw new Error('Native browser roster or outcomes differ. Case membership mismatch: ' + caseDigest);
     }
-    if (test.expectedStatus !== expectedStatus) {
-      throw new Error('Native browser roster or outcomes differ. Discovery disposition mismatch: ' + caseDigest);
+    const shardTest = first.get(id) ?? second.get(id);
+    const skipReason = expectedProfileSkips.get(profile(discovered.get(id)));
+    if (skipReason === undefined) {
+      if (test.expectedStatus !== expectedStatus || shardTest.expectedStatus !== expectedStatus) {
+        throw new Error('Native browser roster or outcomes differ. Discovery disposition mismatch: ' + caseDigest);
+      }
+    } else {
+      for (const execution of [test, shardTest]) {
+        const skips = execution.results[0]?.annotations?.filter(annotation => annotation.type === 'skip') ?? [];
+        if (execution.expectedStatus !== 'skipped' || skips.length !== 1 || skips[0].description !== skipReason) {
+          throw new Error('Native browser roster or outcomes differ. Profile exclusion mismatch: ' + caseDigest);
+        }
+      }
     }
-    if (outcome(test) !== outcome(first.get(id) ?? second.get(id))) {
+    if (outcome(test) !== outcome(shardTest)) {
       throw new Error('Native browser roster or outcomes differ. Full and shard execution mismatch: ' + caseDigest);
     }
   }
