@@ -202,10 +202,13 @@ function reportRunnerUsage(jobs, start, end, runEnds, runStarts) {
       throw new Error('Expected a terminal execution conclusion for every captured runner job.');
     }
     const firstAttempt = jobs.filter(job => job.attempt === 1);
-    const failed = firstAttempt.filter(job => job.conclusion === 'failure' || job.conclusion === 'timed_out').length;
+    const failures = firstAttempt.filter(job => job.conclusion === 'failure' || job.conclusion === 'timed_out');
+    const failed = failures.length;
     const cancelled = firstAttempt.filter(job => job.conclusion === 'cancelled').length;
     const completed = firstAttempt.length - cancelled;
     usage.firstAttempt = { completed, failed, cancelled, failureRate: completed === 0 ? null : failed / completed };
+    usage.firstAttemptFailureFeedbackSeconds = failed === 0 ? null :
+      (failures.reduce((earliest, job) => Math.min(earliest, timestamp(job.completedAt)), end) - start) / 1000;
   }
   return usage;
 }
@@ -296,6 +299,8 @@ export function summarizeVerificationTiming(cohorts) {
     laterAttemptRunnerSeconds: summarizeValues(usage.map(item => item.laterAttemptRunnerSeconds)),
     jobCreationToStartSeconds: summarizeValues(usage.map(item => item.jobCreationToStartSeconds)),
     peakConcurrentRunnerJobs: summarizeValues(usage.map(item => item.peakConcurrentRunnerJobs)),
+    firstAttemptFailureFeedbackSeconds: summarizeValues(usage.flatMap(item =>
+      typeof item.firstAttemptFailureFeedbackSeconds === 'number' ? [item.firstAttemptFailureFeedbackSeconds] : [])),
     retainedArtifactBytes: summarizeValues(measured.flatMap(item => item.retainedArtifacts ? [item.retainedArtifacts.bytes] : [])),
     firstAttempt: {
       cohortCount: firstAttempts.length,

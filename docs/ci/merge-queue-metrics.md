@@ -274,6 +274,10 @@ An optional `jobs` array adds runner accounting for a completed cohort.
 Supply the complete paginated set of runner-backed jobs across all attempts
 with `id`, `runId`, `attempt`, `createdAt`, `startedAt`, and `completedAt`.
 Supply `conclusion` for every captured job to report first-attempt reliability.
+The failure feedback time measures the interval from the trigger to completion of
+the earliest failed or timed-out job on attempt one. Cancellations and later
+attempts are excluded. Cohorts without a first-attempt failure do not enter the
+failure feedback percentiles. Total cohort elapsed time is reported separately.
 Failures and timeouts count against completed first attempts. Cancellations
 are reported separately, and a later successful attempt leaves the original
 failure count intact.
