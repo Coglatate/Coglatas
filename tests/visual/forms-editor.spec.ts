@@ -116,3 +116,19 @@ test('Forms translation disclosure supports keyboard navigation and language-spe
   await expect(english).toBeHidden();
   await expect(disclosure).toBeFocused();
 });
+
+test('Forms question inspector supports keyboard dismissal and restores focus to its question', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  const { editor } = await openDraftEditor(page);
+  const properties = editor.getByRole('button', { name: 'Properties for question 1', exact: true });
+  const question = editor.getByRole('heading', { name: 'Question 1', exact: true });
+  const inspector = editor.getByRole('complementary', { name: 'Properties', exact: true });
+  const inspectorHeading = inspector.getByRole('heading', { name: 'Properties', exact: true });
+
+  await properties.focus();
+  await expect(properties).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(inspectorHeading).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(question).toBeFocused();
+});
