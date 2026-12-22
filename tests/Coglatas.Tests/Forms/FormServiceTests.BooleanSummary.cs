@@ -1,5 +1,6 @@
 using Coglatas.Application.Forms;
 using Coglatas.Domain.Enums;
+using FsCheck.Xunit;
 
 namespace Coglatas.Tests.Forms;
 
@@ -17,6 +18,35 @@ public sealed partial class FormServiceTests
 
         await AssertBooleanSummary(submissions, answered, trueCount);
         await AssertBooleanSummary(new string(submissions.Reverse().ToArray()), answered, trueCount);
+    }
+
+    [Theory]
+    [InlineData("T")]
+    [InlineData("--TTF")]
+    public Task BooleanSummarySwapsCountsWhenAnswersAreComplemented(string submissions) =>
+        CheckBooleanComplement(submissions);
+
+    [Property(MaxTest = 30, EndSize = 12, Replay = "3255,3243")]
+    public Task GeneratedBooleanSummariesSwapComplementedCounts(int[] responses)
+    {
+        const string answerKinds = "-TF";
+        var submissions = new string(responses.Select(response => answerKinds[(int)((uint)response % 3)]).ToArray());
+        return CheckBooleanComplement(submissions);
+    }
+
+    private static async Task CheckBooleanComplement(string submissions)
+    {
+        var trueCount = submissions.Count(answer => answer == 'T');
+        var falseCount = submissions.Count(answer => answer == 'F');
+        var complemented = new string(submissions.Select(answer => answer switch
+        {
+            'T' => 'F',
+            'F' => 'T',
+            _ => answer
+        }).ToArray());
+
+        await AssertBooleanSummary(submissions, trueCount + falseCount, trueCount);
+        await AssertBooleanSummary(complemented, trueCount + falseCount, falseCount);
     }
 
     private static async Task AssertBooleanSummary(string submissions, int answered, int trueCount)
