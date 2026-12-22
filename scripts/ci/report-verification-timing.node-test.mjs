@@ -366,3 +366,29 @@ test('rejects impossible UTC dates and hour rollovers before reporting elapsed t
     runs: [{ id: 1, completedAt: '2028-02-29T00:00:00.100000Z' }],
   }).elapsedSeconds, 1);
 });
+
+test('summarizes observed cache outcomes without classifying unobserved dependency steps', () => {
+  const observed = (runId, cacheOutcome, completedAt) => ({
+    ...cohort,
+    runs: [{ id: runId, completedAt: '2026-12-20T00:30:00Z' }],
+    jobs: [{
+      id: runId * 100, runId, attempt: 1,
+      createdAt: '2026-12-20T00:01:00Z', startedAt: '2026-12-20T00:02:00Z',
+      completedAt: '2026-12-20T00:10:00Z',
+      timedSteps: [{ number: 1, kind: 'dependency-setup', cacheOutcome,
+        startedAt: '2026-12-20T00:02:00Z', completedAt }],
+    }],
+  });
+  const unobserved = observed(4, undefined, '2026-12-20T00:02:50Z');
+  const summary = summarizeVerificationTiming([
+    observed(1, 'exact-hit', '2026-12-20T00:02:05Z'),
+    observed(2, 'exact-hit', '2026-12-20T00:02:08Z'),
+    observed(3, 'miss', '2026-12-20T00:02:40Z'),
+    unobserved,
+  ]);
+  assert.deepEqual(summary.cacheSetup, {
+    'exact-hit': { count: 2, runnerSeconds: 13 },
+    miss: { count: 1, runnerSeconds: 40 },
+  });
+  assert.equal(summarizeVerificationTiming([unobserved]).cacheSetup, undefined);
+});
