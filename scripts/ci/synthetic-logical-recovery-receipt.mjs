@@ -48,7 +48,7 @@ export function validateRecoveryReceiptData(value) {
     postgresVersionNum: nullable(count), appImage: nullable(image), postgresImage: nullable(image),
     restoreCalls: child => object(child, fields(['target', 'fault'], oneOf(0, 1))),
     helperImage: fixed('node@sha256:e7add2a490bb17d97b485b8641bd88455fff7839ade0f5eba493c3508124d413'),
-    migrationSdkImage: fixed('mcr.microsoft.com/dotnet/sdk:11.0.100@sha256:65f3c7c6a25a239ab3e6719f2896147e7b68242ff2d8818dd70498bde6ef8bea'),
+    migrationSdkImage: fixed('mcr.microsoft.com/dotnet/sdk:11.0.101@sha256:2a660309f71c98a08ed4f643fa97af262918c1ceb692121c05b08ad9b5e36e01'),
     strictCheckpoint: oneOf('PASS', 'NOT_EVALUATED'),
     startupDelta: child => child === 'NOT_EVALUATED' || object(child, {
       equalToCheckpoint: boolean, changedTables: count, schemaUnchanged: boolean }),

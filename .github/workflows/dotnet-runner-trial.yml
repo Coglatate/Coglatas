@@ -1,0 +1,35 @@
+name: .NET Runner Trial
+
+on:
+  pull_request:
+    types: [labeled]
+    paths:
+      - '.github/workflows/dotnet-runner-trial.yml'
+      - 'scripts/ci/qualify-dotnet-test-runner.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    name: Compare VSTest and Microsoft.Testing.Platform on Linux
+    if: github.event_name == 'workflow_dispatch' || (github.event.label.name == 'ci' && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6
+        with:
+          global-json-file: global.json
+      - name: Compare discovery, timeout, cancellation, TRX, and coverage behavior
+        env:
+          DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+          TESTINGPLATFORM_TELEMETRY_OPTOUT: '1'
+          DOTNET_CLI_UI_LANGUAGE: en-US
+        run: |
+          git rev-parse HEAD
+          dotnet --version
+          python3 -B scripts/ci/qualify-dotnet-test-runner.py --linux-sigint

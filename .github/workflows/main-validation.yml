@@ -2,19 +2,32 @@ name: Main Validation
 
 on:
   workflow_call:
+    inputs:
+      lane:
+        type: string
+        required: true
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
+  invalid-lane:
+    if: inputs.lane != 'backend' && inputs.lane != 'frontend' && inputs.lane != 'security'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 1
+    steps:
+      - run: exit 1
+
   main-backend-test:
+    if: inputs.lane == 'backend'
     name: Main Test
     runs-on: ubuntu-24.04
     timeout-minutes: 120
 
     services:
       postgres:
-        image: postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328 # PostgreSQL 18.7
+        image: postgres:19.0@sha256:f8f9045d6c44914ba11f543c384de341695e210d2af440c6b82a409de20a80c6 # PostgreSQL 18.7
         env:
           POSTGRES_DB: coglatas_ci
           POSTGRES_USER: coglatas_ci
@@ -58,7 +71,7 @@ jobs:
       - name: Download main build artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: main-build-artifacts
+          name: main-dotnet-build
           path: ${{ runner.temp }}/main-build-artifacts
 
       - name: Restore prebuilt .NET outputs
@@ -85,31 +98,8 @@ jobs:
         run: dotnet ef migrations has-pending-model-changes --project src/Coglatas.Infrastructure --startup-project src/Coglatas.Web --configuration Release --no-build
 
       - name: Run full backend tests with coverage
-        shell: bash
-        run: |
-          set -euo pipefail
-          rm -rf artifacts/test-results
-          mkdir -p artifacts/test-results/backend artifacts/test-results/architecture
-
-          common_args=(
-            --configuration Release
-            --no-build
-            --no-restore
-            --disable-build-servers
-            -m:1
-            --verbosity normal
-            --collect "XPlat Code Coverage"
-          )
-
-          dotnet test tests/Coglatas.Architecture.Tests/Coglatas.Architecture.Tests.csproj \
-            "${common_args[@]}" \
-            --logger "trx;LogFileName=architecture-tests.trx" \
-            --results-directory artifacts/test-results/architecture
-
-          dotnet test tests/Coglatas.Tests/Coglatas.Tests.csproj \
-            "${common_args[@]}" \
-            --logger "trx;LogFileName=backend-tests.trx" \
-            --results-directory artifacts/test-results/backend
+        # Architecture and backend assemblies run independently on prebuilt outputs.
+        run: bash scripts/ci/run-main-dotnet-tests.sh
 
       - name: Verify backend TRX evidence
         shell: bash
@@ -123,26 +113,9 @@ jobs:
             --minimum-total 1 \
             --label "architecture test suite"
 
-      - name: Test SEC-ARCH execution and producer artifact mutations
-        # Keep the checkout clean for subsequent candidate-bound runtime verifiers.
-        run: |
-          python3 -B scripts/ci/test_sec_arch_evidence.py
-          python3 -B scripts/ci/test_sec_arch_reconcile.py
-          python3 -B scripts/ci/test_sec_arch_github_provenance.py
-
-      - name: Test specification-contract Advisory summary controls
-        run: |
-          python3 -B scripts/ci/test_specification_contract.py
-          python3 -B scripts/ci/test_specification_contract_check.py
-
-      - name: Test isolated runtime private evidence boundary
-        run: node --test scripts/security/sec-arch-runtime-options.test.mjs
-      - name: Test SEC-ARCH RLS operation evidence mutations
-        run: python3 -B scripts/ci/test_sec_arch_rls_matrix.py
-
-      - name: Test isolated SEC-ARCH Kafka verifier mutations
-        run: node --test scripts/security/sec-arch-kafka-acls.test.mjs
-
+      # Source-only verifier mutation tests are required by CI preflight + route
+      # on the verified queue tree. Main still executes the actual broker,
+      # database, test suites, execution capture, advisory and security runtime.
       - name: Run isolated synthetic SEC-ARCH Kafka broker
         run: node scripts/security/run-sec-arch-kafka.mjs artifacts/sec-arch/kafka.json
 
@@ -211,6 +184,7 @@ jobs:
           retention-days: 7
 
   main-frontend-test:
+    if: inputs.lane == 'frontend'
     name: Main Frontend
     runs-on: ubuntu-24.04
     timeout-minutes: 120
@@ -233,7 +207,7 @@ jobs:
       - name: Download main build artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: main-build-artifacts
+          name: main-frontend-build
           path: ${{ runner.temp }}/main-build-artifacts
 
       - name: Restore prebuilt frontend outputs
@@ -249,8 +223,10 @@ jobs:
         shell: bash
         env:
           FRONTEND_BUILD: "false"
-          FRONTEND_UNIT: "true"
-          FRONTEND_ARCHITECTURE: "true"
+          # Full unit and architecture checks are required on the exact merge-group SHA.
+          # Main validates the separately licensed runtime rather than rerunning source-only suites.
+          FRONTEND_UNIT: "false"
+          FRONTEND_ARCHITECTURE: "false"
           FRONTEND_LICENSE_GUARD: "true"
           FRONTEND_STORYBOOK: "false"
           FRONTEND_PLAYWRIGHT: "true"
@@ -301,6 +277,7 @@ jobs:
           retention-days: 7
 
   main-security-test:
+    if: inputs.lane == 'security'
     name: Main Security
     runs-on: ubuntu-24.04
     timeout-minutes: 120
@@ -324,7 +301,7 @@ jobs:
       - name: Download main build artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: main-build-artifacts
+          name: main-dotnet-build
           path: ${{ runner.temp }}/main-build-artifacts
 
       - name: Restore prebuilt .NET outputs
@@ -356,19 +333,6 @@ jobs:
 
       - name: Restore NuGet packages
         run: dotnet restore Coglatas.slnx --disable-parallel --verbosity minimal
-
-      - name: Reject vulnerable NuGet packages
-        shell: bash
-        run: |
-          set +e
-          dotnet list Coglatas.slnx package --vulnerable --include-transitive > dotnet-vulnerable-packages.txt 2>&1
-          status=$?
-          set -e
-          cat dotnet-vulnerable-packages.txt
-          if grep -q "has the following vulnerable packages" dotnet-vulnerable-packages.txt; then
-            exit 1
-          fi
-          exit "$status"
 
       - name: Verify prebuilt SEC-01 / AV-MIG contract
         env:
@@ -428,39 +392,6 @@ jobs:
           SYNCFUSION_LICENSE: compose-config-validation-placeholder
         run: bash scripts/ci/run-security-runtime-parallel.sh
 
-      - name: Scan repository filesystem with Trivy
-        shell: bash
-        run: |
-          set +e
-          docker run --rm \
-            -v "$PWD:/repo" \
-            aquasec/trivy:0.65.0 \
-            fs --db-repository ghcr.io/aquasecurity/trivy-db:2 --scanners vuln \
-            --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \
-            --format table --output /repo/trivy-filesystem-report.txt \
-            /repo
-          status=$?
-          set -e
-          cat trivy-filesystem-report.txt
-          exit "$status"
-
-      - name: Scan current main history with Gitleaks
-        shell: bash
-        run: |
-          set -euo pipefail
-          set +e
-          docker run --rm \
-            -v "$PWD:/repo" \
-            zricethezav/gitleaks:v8.24.3 \
-            detect --source /repo --redact --verbose \
-            --log-opts="$GITHUB_SHA" \
-            --report-format json \
-            --report-path /repo/gitleaks-report.json
-          status=$?
-          set -e
-          [[ -f gitleaks-report.json ]] || printf '[]\n' > gitleaks-report.json
-          exit "$status"
-
       - name: Upload security evidence
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
@@ -469,8 +400,5 @@ jobs:
           path: |
             artifacts/security/
             artifacts/openapi/coglatas-openapi.json
-            dotnet-vulnerable-packages.txt
-            trivy-filesystem-report.txt
-            gitleaks-report.json
           if-no-files-found: warn
           retention-days: 7

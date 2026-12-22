@@ -181,9 +181,9 @@ def main() -> int:
     sdk_config = json.loads((ROOT / "global.json").read_text(encoding="utf-8")).get("sdk", {})
     sdk_version = sdk_config.get("version")
     stable_sdk = isinstance(sdk_version, str) and re.fullmatch(r"10\.0\.\d{3}", sdk_version)
-    ga11_sdk = sdk_version == "11.0.100"
+    ga11_sdk = sdk_version == "11.0.101"
     if not (stable_sdk or ga11_sdk):
-        fail("global.json SDK must pin stable .NET 10 or the exact .NET 11 GA SDK")
+        fail("global.json SDK must pin stable .NET 10 or the exact .NET 11 servicing SDK")
     if sdk_config.get("rollForward") != "disable" or sdk_config.get("allowPrerelease") is not False:
         fail("global.json must require an exact, stable SDK")
 

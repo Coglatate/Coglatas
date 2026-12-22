@@ -161,7 +161,7 @@ jobs:
         errors = self.errors(text)
         self.assertTrue(any("write permission" in error for error in errors))
 
-    def test_codeql_analyze_security_events_write_is_allowed(self) -> None:
+    def test_retired_codeql_analyze_security_events_write_is_rejected(self) -> None:
         text = """
 on:
   pull_request:
@@ -174,7 +174,8 @@ jobs:
       security-events: write
       contents: read
 """
-        self.assertEqual([], self.errors(text, "codeql.yml"))
+        errors = self.errors(text, "codeql.yml")
+        self.assertTrue(any("write permission" in error for error in errors))
 
     def test_codeql_other_write_permission_is_rejected(self) -> None:
         text = """

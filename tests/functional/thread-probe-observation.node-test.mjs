@@ -9,6 +9,7 @@ import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 import { actionFailureKind, observeThreadRequests, validateThreadObservation, withThreadProbeLifecycle } from './helpers/thread-probe-observation.mjs';
 import { THREAD_PROBE_ATTACHMENT, THREAD_PROBE_SECONDARY_ANNOTATION, readThreadProbe, readThreadProbeSecondary, validateThreadProbe } from './helpers/thread-probe-diagnostics.mjs';
+import { observeThreadReplyEvents } from './helpers/thread-reply-realtime.mjs';
 import { mobileOutcome } from './mobile/outcome.mjs';
 import { mobileDeviceOptions, mobileProject } from './mobile/profile.mjs';
 
@@ -623,4 +624,38 @@ await test('two denied reads completed before action registration cannot become 
   assert.equal(JSON.stringify(observation.finish('COMPLETED')), frozen);
   assert.equal(page.listenerCount('request'), 0); assert.equal(page.listenerCount('response'), 0);
   assert.equal(frozen.includes('private-canary'), false);
+});
+
+void test('reply synchronization requires both exact durable invalidations on the real socket shape', () => {
+  const page = new EventEmitter();
+  const observer = observeThreadReplyEvents(page, 'https://fixture.example.test/app/dm/conversation', 'conversation', 'root');
+  const socket = (url) => Object.assign(new EventEmitter(), { url: () => url });
+  const foreign = socket('wss://other.example.test/hubs/app');
+  const live = socket('wss://fixture.example.test/hubs/app');
+  page.emit('websocket', foreign);
+  page.emit('websocket', live);
+  const created = { eventType: 'Messaging.MessageCreated.v1', payloadSchemaVersion: 1,
+    aggregateType: 'Message', aggregateId: 'reply',
+    payload: { message: { conversationId: 'conversation', threadRootMessageId: 'root', id: 'reply', body: 'private-canary' } } };
+  const changed = { eventType: 'Messaging.ThreadChanged.v1', payloadSchemaVersion: 1,
+    aggregateType: 'MessageThread', aggregateId: 'root',
+    payload: { conversationId: 'conversation', threadRootMessageId: 'root', change: 'replyCreated', requiresRefetch: true } };
+  const frame = (event) => JSON.stringify({ type: 1, target: 'DurableEvent', arguments: [event] }) + '\u001e';
+  foreign.emit('framereceived', { payload: frame(created) + frame(changed) });
+  assert.equal(observer.hasDelivered('reply'), false);
+  live.emit('framereceived', { payload: frame(created) });
+  assert.equal(observer.hasDelivered('reply'), false);
+  live.emit('framereceived', { payload: frame({ ...changed, aggregateId: 'wrong' }) });
+  live.emit('framereceived', { payload: frame({ ...changed, payloadSchemaVersion: 2 }) });
+  live.emit('framereceived', { payload: frame({ ...changed, payload: { ...changed.payload, requiresRefetch: false } }) });
+  assert.equal(observer.hasDelivered('reply'), false);
+  live.emit('framereceived', { payload: Buffer.from('invalid\u001e' + frame(changed)) });
+  assert.equal(observer.hasDelivered('wrong'), false);
+  assert.equal(observer.hasDelivered('reply'), true);
+  live.emit('close');
+  assert.equal(live.listenerCount('framereceived'), 0);
+  observer.dispose();
+  observer.dispose();
+  assert.equal(observer.hasDelivered('reply'), false);
+  assert.equal(page.listenerCount('websocket'), 0);
 });

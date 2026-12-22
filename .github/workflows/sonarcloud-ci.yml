@@ -208,7 +208,7 @@ jobs:
     timeout-minutes: 75
     services:
       postgres:
-        image: postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328 # PostgreSQL 18.7
+        image: postgres:19.0@sha256:f8f9045d6c44914ba11f543c384de341695e210d2af440c6b82a409de20a80c6 # PostgreSQL 18.7
         env:
           POSTGRES_DB: coglatas_ci
           POSTGRES_USER: coglatas_ci
@@ -868,8 +868,9 @@ jobs:
           cp "$mapping" artifacts/sonar-dotnet/deterministic-source-roots.original
           sha256sum artifacts/sonar-dotnet/deterministic-source-roots.original
           python3 - <<'PY'
-          import importlib.util, json, os
+          import importlib.util, json, os, sys
           from pathlib import Path
+          sys.path.insert(0, str(Path('scripts/ci').resolve()))
           spec = importlib.util.spec_from_file_location('native_binaries', 'scripts/ci/verify-sonar-windows-coverage.py')
           verifier = importlib.util.module_from_spec(spec)
           spec.loader.exec_module(verifier)
@@ -928,8 +929,9 @@ jobs:
             --minimum-total 1 --label "Sonar .NET coverage suite"
           python3 scripts/ci/verify-sonar-dotnet-coverage.py
           python3 - <<'PY'
-          import importlib.util, json, os
+          import importlib.util, json, os, sys
           from pathlib import Path
+          sys.path.insert(0, str(Path('scripts/ci').resolve()))
           spec = importlib.util.spec_from_file_location('native_binaries', 'scripts/ci/verify-sonar-windows-coverage.py')
           verifier = importlib.util.module_from_spec(spec)
           spec.loader.exec_module(verifier)

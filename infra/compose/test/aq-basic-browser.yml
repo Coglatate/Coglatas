@@ -1,0 +1,22 @@
+# Isolated basic AQ browser tests; no public ports or production feature activation.
+services:
+  app:
+    environment:
+      AQ__EnablePublicSurveys: "true"
+      COGLATAS_SEED_ADMIN_ENABLED: "true"
+      COGLATAS_SEED_ADMIN_EMAIL: aq-owner@example.test
+      COGLATAS_SEED_ADMIN_USERNAME: Synthetic AQ Owner
+      COGLATAS_SEED_ADMIN_PASSWORD: ${COGLATAS_SEED_ADMIN_PASSWORD:?Synthetic owner password required}
+  real-backend-playwright:
+    image: mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
+    user: ${AQ_BASIC_UID:?Host UID required}:${AQ_BASIC_GID:?Host GID required}
+    environment:
+      HOME: /control/home
+      TMPDIR: /control/tmp
+      COGLATAS_AQ_SYNTHETIC_ORIGIN: http://127.0.0.1:8080
+      COGLATAS_SEED_ADMIN_EMAIL: aq-owner@example.test
+      COGLATAS_SEED_ADMIN_PASSWORD: ${COGLATAS_SEED_ADMIN_PASSWORD:?Synthetic owner password required}
+    volumes: !override
+      - ../../../:/work:ro
+      - ${AQ_BASIC_CONTROL_DIR:?Private control directory required}:/control
+    command: ["node", "tests/aq-acceptance/run-basic-ci.mjs"]

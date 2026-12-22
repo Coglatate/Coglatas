@@ -3,6 +3,7 @@ using Coglatas.Application.Common.Interfaces;
 using Coglatas.Domain.Entities;
 using Coglatas.Tests.PostgreSql;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using AdmissionHost = Coglatas.Tests.PostgreSql.ConversationAdmissionHostedHttpTests.AdmissionHost;
 
 namespace Coglatas.Tests.Aq;
@@ -42,14 +43,61 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
                 clock.UtcNow = closing;
                 using (var closed = await SubmitAsync(guest, survey.TargetCode, "synthetic-at-close", body))
                     await AssertErrorAsync(closed, HttpStatusCode.Conflict, "InvalidStateTransition");
+                var beforeReplay = await CaptureReplayStateAsync(database, 2, survey.TargetId);
                 using (var replay = await SubmitAsync(guest, survey.TargetCode, firstKey, body))
                     Assert.Equal(firstReceipt, await ReadMinimalReceiptAsync(replay));
+                Assert.Equal(beforeReplay, await CaptureReplayStateAsync(database, 2, survey.TargetId));
 
                 clock.UtcNow = opening.AddHours(24);
                 using (var expired = await SubmitAsync(guest, survey.TargetCode, firstKey, body))
                     await AssertErrorAsync(expired, HttpStatusCode.Conflict, "InvalidStateTransition");
                 Assert.Equal(2, await db.Set<FormSubmission>().CountAsync(row => row.SurveyTargetId == survey.TargetId));
                 Assert.Equal(2, await db.Set<SubmissionIdempotency>().CountAsync(row => row.SurveyTargetId == survey.TargetId));
+            });
+
+    [PostgreSqlFact]
+    public Task PendingSubmissionAtClosingCreatesNoReceiptOrResponse() =>
+        PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(
+            PostgreSqlTestEnvironment.RequireConnectionString(), async database =>
+            {
+                var opening = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+                var closing = opening.AddMinutes(5);
+                var clock = new ReceptionClock { UtcNow = closing.AddTicks(-1) };
+                await using var host = await AdmissionHost.CreateAsync(database, configurationOverrides:
+                    new Dictionary<string, string?> { ["AQ:EnablePublicSurveys"] = "true" }, clock: clock);
+                var (project, activity) = await AqPostgreSqlScenario.SeedEventAsync(database, host);
+                var survey = await SeedAsync(database, host, project, activity);
+                await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+                var target = await db.Set<SurveyTarget>().SingleAsync(row => row.Id == survey.TargetId);
+                var settings = await db.Set<EventFeedbackSettings>().SingleAsync(row => row.Id == survey.SettingsId);
+                target.Configure(target.VersionNo, settings, opening, closing, true, false);
+                await db.SaveChangesAsync();
+
+                using var guest = AqPostgreSqlScenario.CreateGuestClient(host);
+                var body = Payload(survey);
+                using var accepted = await SubmitAsync(guest, survey.TargetCode, "synthetic-before-close", body);
+                var receipt = await ReadMinimalReceiptAsync(accepted);
+                var before = await CaptureReplayStateAsync(database, 1, survey.TargetId);
+
+                await using var blocker = new NpgsqlConnection(database);
+                await blocker.OpenAsync();
+                await using var transaction = await blocker.BeginTransactionAsync();
+                await using var hold = new NpgsqlCommand(
+                    """SELECT "Id" FROM survey_campaigns WHERE "Id" = @id FOR UPDATE""", blocker, transaction);
+                hold.Parameters.AddWithValue("id", target.CampaignId);
+                Assert.Equal(target.CampaignId, Assert.IsType<Guid>(await hold.ExecuteScalarAsync()));
+
+                var submission = SubmitAsync(guest, survey.TargetCode, "synthetic-pending-at-close", body);
+                var observed = await ObservePostgreSqlWaitersAsync(database, blocker.ProcessID, submission, minimumWaiters: 1);
+                clock.UtcNow = closing;
+                await transaction.CommitAsync();
+
+                using var denied = await submission;
+                Assert.True(observed, "The pending submission must wait on the campaign lock before closing.");
+                await AssertErrorAsync(denied, HttpStatusCode.Conflict, "InvalidStateTransition");
+                using var replay = await SubmitAsync(guest, survey.TargetCode, "synthetic-before-close", body);
+                Assert.Equal(receipt, await ReadMinimalReceiptAsync(replay));
+                Assert.Equal(before, await CaptureReplayStateAsync(database, 1, survey.TargetId));
             });
 
     private sealed class ReceptionClock : IClock

@@ -1,0 +1,43 @@
+import assert from 'node:assert/strict';
+
+export const profiles = Object.freeze(['chromium-desktop', 'webkit-narrow']);
+export const phases = Object.freeze(['manager', 'manager-open', 'manager-configure', 'manager-issue',
+  'manager-issue-actionability', 'manager-issue-command', 'manager-issue-dispatched',
+  'manager-share', 'manager-share-response', 'manager-share-url', 'manager-share-qr', 'manager-share-dismiss',
+  'separate-browser-registrations',
+  'workspace-survey-authoring', 'workspace-survey-response', 'manager-settings', 'manager-settings-panel', 'manager-settings-edit',
+  'manager-settings-save', 'manager-settings-revoke', 'manager-settings-metadata', 'existing-account-login', 'existing-account-reentry',
+  'workspace-template-manager-grants', 'workspace-template-source-csrf', 'workspace-template-source-draft',
+  'workspace-template-source-publish', 'workspace-template-library-publish', 'workspace-default-template-open',
+  'workspace-default-template-read', 'workspace-default-template-mode', 'workspace-default-template-select',
+  'workspace-default-template-version', 'workspace-default-template-save-enabled',
+  'workspace-default-template-save-actionability', 'workspace-default-template-save-command',
+  'workspace-default-template-receipt']);
+const flags = Object.freeze(['fullLinkDenied', 'settingsChanged', 'revokedLinkDenied',
+  'metadataPrivacyVerified', 'qrVerified', 'actionDisablementVerified', 'ownSurveysPublishedAndAnswered', 'otherAuthorDenied', 'defaultTemplateProvisioned', 'existingAccountReentered']);
+const exactKeys = (value, keys) => {
+  assert.ok(value && typeof value === 'object' && !Array.isArray(value));
+  assert.deepEqual(Object.keys(value).sort(), [...keys].sort());
+};
+
+export function verifySharedRegistrationReceipt(report, source) {
+  assert.match(source, /^[a-f0-9]{40}$/u);
+  exactKeys(report, ['schemaVersion', 'sourceSha', 'scope', 'qualification', 'release', 'cases']);
+  assert.equal(report.schemaVersion, 1);
+  assert.equal(report.sourceSha, source);
+  assert.equal(report.scope, 'ISOLATED_SHARED_REGISTRATION_REAL_BROWSER');
+  assert.equal(report.qualification, 'BOUNDED_PASS');
+  assert.equal(report.release, 'RELEASE_NO_GO');
+  assert.ok(Array.isArray(report.cases));
+  assert.equal(report.cases.length, profiles.length);
+  const names = new Set();
+  for (const row of report.cases) {
+    exactKeys(row, ['name', 'distinctRegisteredUsers', ...flags]);
+    assert.ok(profiles.some(profile => row.name === 'shared-' + profile + '-journey'));
+    assert.ok(!names.has(row.name));
+    names.add(row.name);
+    assert.equal(row.distinctRegisteredUsers, 3);
+    for (const flag of flags) assert.equal(row[flag], true);
+  }
+  return report.cases.length;
+}

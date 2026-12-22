@@ -1,3 +1,4 @@
+using Coglatas.Web.Realtime;
 using Coglatas.Application.Common.Interfaces;
 using Coglatas.Application.Common.Tenancy;
 using Coglatas.Application.Auth;
@@ -42,6 +43,7 @@ public static class DependencyInjection
         services.Configure<AuditPackageExportWorkerOptions>(configuration.GetSection("AuditPackageExport"));
         services.AddSingleton(configuration.GetSection("CommunicationSafety").Get<CommunicationSafetyOptions>() ?? new CommunicationSafetyOptions());
         services.AddSingleton(configuration.GetSection("Security").Get<AuthSecurityOptions>() ?? new AuthSecurityOptions());
+        services.AddSingleton<LoginSourceThrottle>();
         services.Configure<PlatformOptions>(configuration.GetSection("Platform"));
         services.Configure<FeatureOptions>(configuration.GetSection("Features"));
         services.AddSingleton(provider => provider.GetRequiredService<IOptions<TenancyOptions>>().Value);
@@ -61,6 +63,7 @@ public static class DependencyInjection
         services.AddHttpContextAccessor();
         services.AddSurveyFeedback();
         services.AddFeedbackCsv();
+        services.AddSingleton<HubSubscriptionRegistry>();
         services.AddAqSurveyManagement();
         services.AddScoped<ICurrentUser, CurrentUserService>();
         services.AddScoped<DbSessionCookieAuthenticationEvents>();
@@ -83,6 +86,7 @@ public static class DependencyInjection
             options.AddSchemaTransformer<SecurityOpenApiSchemaTransformer>();
             options.AddOperationTransformer<SecurityOpenApiOperationTransformer>();
             options.AddOperationTransformer<AqPublicOpenApiOperationTransformer>();
+            options.AddOperationTransformer<FeedbackExportOpenApiOperationTransformer>();
             options.AddOperationTransformer<AqProtectedIdempotencyOpenApiOperationTransformer>();
         });
 

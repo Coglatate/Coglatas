@@ -1,0 +1,284 @@
+<section class="aq-page aq-draft-editor" [attr.lang]="i18n.localeTag()">
+  <header class="aq-editor-heading">
+    <button type="button" [disabled]="busy()" (click)="closed.emit()">{{ hasUnsavedChanges() ? copy().discard : copy().close }}</button>
+    @if (status() !== 'unavailable') { <h2>{{ title() }}</h2> }
+  </header>
+  @if (presenceWorkspaceId() ?? workspaceId(); as editorWorkspace) {
+    @if (status() !== 'unavailable' && status() !== 'loading') {
+      <app-aq-workspace-draft-presence [workspaceId]="editorWorkspace" [formId]="formId()" [questions]="fields()"
+        [questionKey]="activeView() === 'questions' && (changed() || status() === 'saving') ? activeQuestion()?.field.fieldKey : undefined"
+        [saveState]="status() === 'saving' ? 'saving' : changed() ? 'editing' : 'idle'" />
+    }
+  }
+  @if (reviewInvalidated()) { <p role="status">{{ copy().reviewInvalidated }}</p> }
+  @if (status() === 'loading') { <p role="status">{{ copy().loading }}</p> }
+  @if (status() === 'conflict') {
+    <p role="alert">{{ publishConflict() ? copy().publishConflict : copy().conflict }}</p>
+    @if (!publishConflict()) {
+      <div class="aq-actions">
+        <button type="button" [disabled]="reviewLoading()" (click)="reviewConflict()">{{ copy().reviewConflict }}</button>
+        <button type="button" [disabled]="reviewLoading()" (click)="load()">{{ copy().reload }}</button>
+      </div>
+      @if (reviewLoading()) { <p role="status">{{ copy().loading }}</p> }
+      @if (reviewFailed()) { <p role="status">{{ copy().reviewFailed }}</p> }
+      @if (conflictDraft(); as latest) {
+        <section class="aq-panel">
+          <h3>{{ copy().latest }} ({{ latest.revision }})</h3>
+          @if (latest.sections?.length) {
+            <h4>{{ copy().section }}</h4>
+            <ol>
+              @for (section of latest.sections; track section.sectionKey) {
+                <li>{{ section.label }}</li>
+              }
+            </ol>
+          }
+          @for (change of conflictChanges(); track change.key) {
+            <div class="aq-management-section">
+              @if (change.saved; as field) {
+                <app-aq-common-question-row
+                  [label]="copy().question + ' ' + change.position" [field]="field" [busy]="true"
+                  [settingsLanguage]="i18n.locale()" />
+                <p>{{ copy().types[field.type] }}</p>
+                @if (field.constraints?.section; as section) {
+                  <p>{{ copy().section }} · {{ section.label }}</p>
+                }
+                @for (language of translationLanguages; track language) {
+                  @if (field.constraints?.labelTranslations?.[language]; as label) {
+                    <p [attr.lang]="language">{{ label }}</p>
+                  }
+                }
+                @if (field.options?.length) {
+                  <ol>
+                    @for (option of field.options; track option.optionKey) {
+                      <li>{{ option.label }}
+                        @for (language of translationLanguages; track language) {
+                          @if (option.labelTranslations?.[language]; as label) {
+                            <span [attr.lang]="language"> · {{ label }}</span>
+                          }
+                        }
+                      </li>
+                    }
+                  </ol>
+                }
+              } @else {
+                <p>{{ copy().missingQuestion }}</p>
+              }
+              <p>{{ copy().proposed }} · {{ change.proposed?.label ?? copy().missingQuestion }}</p>
+            </div>
+          }
+          @if (retryQuestion()) {
+            <button type="button" (click)="reapplyQuestion()">{{ copy().reapply }}</button>
+          } @else {
+            <p>{{ copy().manualReapply }}</p>
+          }
+        </section>
+      }
+    }
+  }
+  @if (status() === 'failed') {
+    <p role="alert">{{ copy().failed }}</p>
+    @if (!readyToEdit() && !versions().items.length) { <button type="button" (click)="load()">{{ copy().retry }}</button> }
+  }
+  @if (status() === 'unavailable') { <p role="alert">{{ copy().unavailable }}</p> }
+  @if (status() === 'saving') { <p role="status">{{ copy().saving }}</p> }
+  @else if (changed() && status() !== 'conflict') { <p role="status">{{ copy().unsaved }}</p> }
+  @if (status() === 'archiving') { <p role="status">{{ copy().archiving }}</p> }
+  @if (saved() && !metadataPending() && !hasUnsavedChanges()) { <p role="status">{{ copy().saved }}</p> }
+  @if (status() !== 'unavailable' && (readyToEdit() || settings() || publication() || responses() || analytics())) {
+    <app-aq-draft-editor-navigation [views]="editorViews()" [activeView]="activeView()"
+      (viewSelected)="selectEditorView($event)" />
+  }
+  @if (canArchive() && (!settings() || activeView() === 'settings')) {
+    @if (archiveRevision(); as reviewedRevision) {
+      <p>{{ copy().archiveRevision }} {{ reviewedRevision }}</p>
+      <p>{{ copy().archiveNotice }}</p>
+      <button type="button" (click)="archive()">{{ copy().confirmArchive }}</button>
+      <button type="button" (click)="archiveRevision.set(null)">{{ copy().cancelArchive }}</button>
+    } @else {
+      <button type="button" (click)="reviewArchive()">{{ copy().archive }}</button>
+    }
+  }
+  @if (activeView() === 'questions' && revision() === 0 && versions().items.length) {
+    <h3>{{ copy().history }}</h3>
+    <ul class="aq-list">
+      @for (version of versions().items; track version.id) {
+        <li>
+          <button type="button" [disabled]="busy() || status() === 'conflict'" (click)="restore(version.id)">
+            {{ copy().restore }} {{ version.versionNo }}
+          </button>
+        </li>
+      }
+    </ul>
+    @if (versions().nextCursor; as cursor) {
+      <button type="button" [disabled]="busy() || status() === 'conflict'" (click)="loadVersions(cursor)">{{ copy().more }}</button>
+    }
+  } @else if (readyToEdit()) {
+    <div class="aq-authoring-layout" [class.aq-properties-open]="propertiesOpen() && (activeQuestion() || activeSection())"
+      [hidden]="activeView() !== 'questions'">
+      @if (fields().length || sections().length) {
+        <app-aq-workspace-draft-outline
+          [fields]="fields()" [sections]="sections()" [activeQuestion]="activeQuestion()?.field?.fieldKey"
+          [activeSection]="activeSection()?.sectionKey"
+          (questionSelected)="focusQuestion($event)" (sectionSelected)="focusSection($event)" />
+      }
+      <form class="aq-form-canvas" [attr.aria-label]="copy().questions" (submit)="save($event)">
+        <fieldset [disabled]="editingBlocked()">
+          <app-aq-draft-toolbar
+            [questionType]="questionType()" [undoAvailable]="!!undoStack().length" [redoAvailable]="!!redoStack().length"
+            [questionLimitReached]="questionLimitReached()" [sectionLimitReached]="sections().length >= 200"
+            [canSave]="!busy() && changed() && !invalid() && !customAppearanceInvalid()"
+            (typeChanged)="questionType.set($event)" (undone)="undo()" (redone)="redo()"
+            (questionAdded)="addQuestion()" (sectionAdded)="addSection()" />
+          @if (invalid()) { <p role="status">{{ copy().invalid }}</p> }
+          @if (customAppearanceInvalid()) { <p role="status">{{ copy().designInvalid }}</p> }
+          @if (incompleteSections()) { <p role="status">{{ copy().sectionIncomplete }}</p> }
+          <div cdkDropList [cdkDropListData]="fields()" [cdkDropListDisabled]="editingBlocked()"
+            [cdkDropListSortPredicate]="canSortQuestion" (cdkDropListDropped)="dropQuestion($event)">
+            @for (row of canvasRows(); track row.key) {
+              @if (row.kind === 'section') {
+                @let section = row.section;
+                <app-aq-draft-section-card [section]="section" [position]="row.index + 1"
+                  [first]="row.index === 0" [last]="row.index === sections().length - 1" [used]="sectionUsed(section.sectionKey)"
+                  [pendingDeletion]="sectionHasUnsavedDeletion(section.sectionKey)"
+                  [selected]="activeSection()?.sectionKey === section.sectionKey"
+                  (propertiesOpened)="openProperties('section', section.sectionKey)"
+                  (selectedByFocus)="selectSection(section.sectionKey)" (renamed)="renameSection(section, $event)"
+                  (translated)="translateSection(section, $event.language, $event.label)"
+                  (moved)="moveSection(row.index, $event)" (removed)="removeSection(section.sectionKey)" />
+              } @else {
+                @let field = row.field;
+                <app-aq-draft-question-card cdkDrag [cdkDragData]="field.fieldKey"
+                  [field]="field" [position]="row.index + 1" [selected]="activeQuestion()?.field?.fieldKey === field.fieldKey"
+                  [editingBlocked]="editingBlocked()" [questionLimitReached]="questionLimitReached()"
+                  [canMoveUp]="canMoveQuestion(row.index, row.index - 1)" [canMoveDown]="canMoveQuestion(row.index, row.index + 1)"
+                  [referenced]="branchReferencedQuestions().has(field.fieldKey)" [removableOption]="canRemoveOption(field)"
+                  (propertiesOpened)="openProperties('question', field.fieldKey)"
+                  (selectedByFocus)="selectQuestion(field.fieldKey)" (questionMoved)="moveQuestion(field.fieldKey, $event)"
+                  (inserted)="addQuestion(field.fieldKey)" (duplicated)="duplicateQuestion(field.fieldKey)" (removed)="removeQuestion(field.fieldKey)"
+                  (renamed)="rename(field.fieldKey, $event)"
+                  (translated)="translateQuestion(field.fieldKey, $event.language, $event.label)"
+                  (optionAdded)="addOption(field.fieldKey)" (optionDropped)="dropOption(field.fieldKey, $event)"
+                  (optionRenamed)="renameOption(field.fieldKey, $event.key, $event.label)"
+                  (optionRemoved)="removeOption(field.fieldKey, $event)" (optionMoved)="moveOption(field.fieldKey, $event)"
+                  (optionTranslated)="translateOption(field.fieldKey, $event.key, $event.language, $event.label)" />
+              }
+            }
+          </div>
+          @if (!fields().length) { <p>{{ copy().empty }}</p> }
+          @if (fields().length && !questionLimitReached()) {
+            <button type="button" (click)="toolbar()?.focusQuestionType()">{{ copy().chooseNewQuestion }}</button>
+          }
+        </fieldset>
+      </form>
+      <app-aq-draft-inspector (keydown.escape)="dismissProperties($event)"
+        [question]="activeQuestion()" [section]="activeSection()" [sections]="sections()"
+        [sectionQuestionCount]="activeSectionQuestionCount()" [editingBlocked]="editingBlocked()"
+        (settingsChanged)="setQuestionSetting($event.key, $event.change)"
+        (sectionAssigned)="assignSection($event.field, $event.sectionKey)"
+        (questionFocused)="returnFromProperties('question', $event)" (sectionFocused)="returnFromProperties('section', $event)" />
+    </div>
+    @if (activeView() === 'design') {
+      <section [attr.aria-label]="copy().design">
+        <div class="aq-actions">
+          <button type="button" [disabled]="editingBlocked() || !undoStack().length" (click)="undo()">{{ copy().undoDesign }}</button>
+          <button type="button" [disabled]="editingBlocked() || !redoStack().length" (click)="redo()">{{ copy().redoDesign }}</button>
+          <button type="button" [disabled]="busy() || editingBlocked() || !changed() || invalid() || customAppearanceInvalid()"
+            (click)="save($event)">{{ copy().save }}</button>
+        </div>
+        @if (workspaceId(); as workspace) {
+          <section class="aq-panel">
+            <h3>{{ copy().draftHeader }}</h3>
+            <p>{{ copy().draftHeaderHint }}</p>
+            <fieldset [disabled]="editingBlocked()">
+              <app-aq-design-image-picker [formId]="formId()" [workspaceId]="workspace" (headerSelected)="editHeader($event)" />
+              @if (header(); as currentHeader) {
+                <button type="button" (click)="editHeader(undefined)">{{ copy().removeHeader }}</button>
+              }
+            </fieldset>
+          </section>
+        }
+        <app-aq-design-preview [formId]="formId()" [title]="title()" [persistedDescription]="description()"
+          [fields]="fields()" [interactive]="true" [appearance]="appearance()" [inheritedTheme]="inheritedTheme()"
+          [appearanceBlocked]="editingBlocked()" (appearanceChanged)="editAppearance($event)">
+          @if (header(); as currentHeader) {
+            <app-aq-draft-header-preview aqDraftHeader [formId]="formId()" [header]="currentHeader" />
+          }
+        </app-aq-design-preview>
+      </section>
+    }
+    @if (fields().length) {
+      <section [hidden]="activeView() !== 'preview'" [attr.aria-label]="copy().preview">
+        <app-aq-design-preview [formId]="formId()" [title]="title()" [persistedDescription]="description()"
+          [fields]="fields()" [interactive]="true" [appearance]="appearance()" [inheritedTheme]="inheritedTheme()"
+          [publishedStylePreview]="!!inheritedTheme()">
+          @if (activeView() === 'preview') {
+            @if (header(); as currentHeader) {
+              <app-aq-draft-header-preview aqDraftHeader [formId]="formId()" [header]="currentHeader" />
+            }
+          }
+        </app-aq-design-preview>
+      </section>
+    }
+    @if (revision(); as savedRevision) {
+      <section [hidden]="activeView() !== 'branching'" [attr.aria-label]="copy().branching">
+        <app-aq-workspace-branch-preview [formId]="formId()" [revision]="savedRevision" [fields]="fields()" [designer]="true"
+          [rules]="branchRules()" [disabled]="status() !== 'ready' || changed()"
+          (save)="saveBranchRules($event)" (accessLost)="fail($event)" />
+      </section>
+    }
+    @if (canPublish() && (activeView() === 'questions' || activeView() === 'preview' || activeView() === 'publication')) {
+      @if (confirmingPublish()) {
+        <p>{{ isNextPublication() ? copy().publishNextNotice : copy().publishNotice }}</p>
+        @if (isNextPublication()) {
+          <label>{{ copy().publishChangeReason }}
+            <textarea required maxlength="500" [value]="publicationReason()"
+              (input)="publicationReason.set($any($event.target).value)"></textarea>
+          </label>
+        }
+        @for (page of publicationPages(); track page.start) {
+          @if (page.section; as section) {
+            <h3>{{ section.labelTranslations?.[i18n.locale()] ?? section.label }}</h3>
+          }
+          <ol [start]="page.start + 1">
+            @for (field of page.fields; track field.fieldKey) {
+              <li>{{ field.constraints?.labelTranslations?.[i18n.locale()] ?? field.label }}</li>
+            }
+          </ol>
+        }
+        <div class="aq-actions">
+          <button type="button" [disabled]="busy() || (isNextPublication() && !publicationReason().trim())" (click)="publish()">{{ copy().confirmPublish }}</button>
+          <button type="button" [disabled]="busy()" (click)="cancelPublish()">{{ copy().cancelPublish }}</button>
+        </div>
+      } @else {
+        <button type="button" [disabled]="busy()" (click)="reviewPublication()">{{ isNextPublication() ? copy().publishNext : copy().publish }}</button>
+      }
+    }
+  }
+  @if (status() !== 'unavailable' && (publicationOpened() || activeView() === 'publication')) {
+    @if (publication(); as formPublication) {
+      <section [hidden]="activeView() !== 'publication'" [attr.aria-label]="copy().publication">
+        @for (generation of [publicationGeneration()]; track generation) {
+          <ng-container [ngTemplateOutlet]="formPublication" />
+        }
+      </section>
+    }
+  }
+  @if (status() !== 'unavailable' && activeView() === 'responses') {
+    <ng-container [ngTemplateOutlet]="responses() ?? null" />
+  }
+  @if (status() !== 'unavailable' && activeView() === 'analytics') {
+    <ng-container [ngTemplateOutlet]="analytics() ?? null" />
+  }
+
+  @if (settings(); as formSettings) {
+    @if (status() !== 'unavailable') {
+      <section [hidden]="activeView() !== 'settings'" [attr.aria-label]="copy().settings">
+        <ng-container [ngTemplateOutlet]="formSettings" />
+      </section>
+    }
+  }
+  @for (form of branchReviewForms(); track form.id) {
+    <app-aq-branch-review-history [formId]="form.id"
+      [freezeRevision]="status() === 'ready' && !changed() && branchRules().length ? revision() : null" />
+  }
+</section>

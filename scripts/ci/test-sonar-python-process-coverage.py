@@ -575,7 +575,16 @@ class PythonProcessCoverageTests(unittest.TestCase):
             folder = Path(directory)
             clone = folder / 'scripts/ci/mbj02-trx-receipt.py'
             clone.parent.mkdir(parents=True)
-            clone.write_text('print("SYNTHETIC_COPY_CONTROL")\n', encoding='utf-8')
+            bootstrap = (BOOTSTRAP / 'sitecustomize.py').resolve()
+            # Startup begins tracing inside sitecustomize. Execute its tracked
+            # file under the active tracer to provide a positive source control.
+            clone.write_text(
+                'import os, runpy\n'
+                'del os.environ["COVERAGE_PROCESS_START"]\n'
+                f'runpy.run_path({str(bootstrap)!r})\n'
+                'print("SYNTHETIC_COPY_CONTROL")\n',
+                encoding='utf-8',
+            )
             data = folder / 'data'
             env = self.environment()
             env['SONAR_PYTHON_SOURCE_ROOT'] = ROOT.as_posix()
@@ -587,7 +596,9 @@ class PythonProcessCoverageTests(unittest.TestCase):
             self.run_python(['-m', 'coverage', 'combine', '--rcfile=' + str(CONFIG)], folder, env)
             measured = coverage.CoverageData(basename=str(data))
             measured.read()
-            self.assertEqual(list(measured.measured_files()), [], 'Temporary copies must not enter source-bound reports.')
+            measured_paths = {Path(filename).resolve() for filename in measured.measured_files()}
+            self.assertEqual(measured_paths, {bootstrap},
+                             'Only the tracked bootstrap may be measured while executing a temporary copy.')
 
     def test_disabled_bootstrap_does_not_dispatch_coverage_startup(self):
         startup = mock.Mock()
@@ -620,7 +631,7 @@ class ExistingDatabaseCoverageDiscoveryTests(unittest.TestCase):
         ('test_performance_db_approval_history.py', 4),
         ('test_performance_environment_class.py', 9),
         ('test_performance_public_digest.py', 3),
-        ('test_performance_runtime_compatibility.py', 11),
+        ('test_performance_runtime_compatibility.py', 12),
         ('test_performance_diagnostic_recovery.py', 10),
     )
 
@@ -653,9 +664,13 @@ class ExistingDatabaseCoverageDiscoveryTests(unittest.TestCase):
                         declared.extend(cases(loader.loadTestsFromTestCase(value)))
                 selected = list(cases(loader.loadTestsFromModule(module)))
                 if filename == 'test_performance_runtime_compatibility.py':
-                    # The new runtime-image APT integrity guard must stay in the measured cohort.
+                    # Both runtime-image APT integrity guards must stay in the measured cohort.
                     self.assertIn(
                         name + '.RuntimeCompatibilityTests.test_both_runtime_recipes_fail_closed_on_partial_ubuntu_package_indexes',
+                        selected,
+                    )
+                    self.assertIn(
+                        name + '.RuntimeCompatibilityTests.test_pr_runtime_mirror_fallback_is_scoped_and_preserves_source_policy',
                         selected,
                     )
                 self.assertEqual(len(declared), count)
@@ -697,7 +712,7 @@ class ExistingDatabaseCoverageDiscoveryTests(unittest.TestCase):
                 self.assertIn('OK', result.stderr)
             executed = (folder / 'executed.txt').read_text(encoding='utf-8').splitlines()
             self.assertEqual(sorted(executed), sorted(expected))
-            self.assertEqual(len(executed), 102)
+            self.assertEqual(len(executed), 103)
             shards = list(folder.glob('data.*'))
             self.assertEqual(len(shards), len(self.SUITES))
             for shard in shards:
