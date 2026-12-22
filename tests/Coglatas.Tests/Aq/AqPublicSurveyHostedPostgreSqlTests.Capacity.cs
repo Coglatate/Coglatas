@@ -15,6 +15,51 @@ namespace Coglatas.Tests.Aq;
 public sealed partial class AqPublicSurveyHostedPostgreSqlTests
 {
     [PostgreSqlFact]
+    public Task RetryingTheLastAcceptedIntentReturnsTheOriginalReceiptAtCapacity() =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
+        {
+            var survey = await SeedAsync(database, host, project, activity);
+            await using (var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database))
+            {
+                var target = await db.Set<SurveyTarget>().SingleAsync(row => row.Id == survey.TargetId);
+                var settings = await db.Set<EventFeedbackSettings>().SingleAsync(row => row.Id == survey.SettingsId);
+                target.Configure(target.VersionNo, settings, null, null, true, false, new(1));
+                await db.SaveChangesAsync();
+            }
+
+            using var firstGuest = AqPostgreSqlScenario.CreateGuestClient(host);
+            using var secondGuest = AqPostgreSqlScenario.CreateGuestClient(host);
+            const string key = "synthetic-last-slot-retry";
+            var payload = Payload(survey);
+            var (outcomes, observed) = await SubmitAcrossDatabaseBarrierAsync(
+                database, survey, firstGuest, secondGuest, key, payload);
+            string expectedReceipt;
+            using (outcomes[0])
+            using (outcomes[1])
+            {
+                Assert.True(observed, "PostgreSQL did not observe both requests at the held target row.");
+                var accepted = Array.Find(outcomes, outcome => outcome.StatusCode == HttpStatusCode.Created);
+                Assert.NotNull(accepted);
+                expectedReceipt = await ReadMinimalReceiptAsync(accepted);
+                foreach (var outcome in outcomes)
+                {
+                    if (outcome.StatusCode == HttpStatusCode.Created)
+                        Assert.Equal(expectedReceipt, await ReadMinimalReceiptAsync(outcome));
+                    else
+                        await AssertErrorAsync(outcome, HttpStatusCode.Conflict, "ConcurrentModification");
+                }
+            }
+
+            var committed = await CaptureReplayStateAsync(database, 1, survey.TargetId);
+            using (var rejected = await SubmitAsync(secondGuest, survey.TargetCode, "synthetic-new-intent", payload))
+                await AssertCapacityExhaustedAsync(rejected);
+            using (var replay = await SubmitAsync(secondGuest, survey.TargetCode, key, payload))
+                Assert.Equal(expectedReceipt, await ReadMinimalReceiptAsync(replay));
+
+            Assert.Equal(committed, await CaptureReplayStateAsync(database, 1, survey.TargetId));
+        });
+
+    [PostgreSqlFact]
     public Task HostedCapacitySerializesLastSlotsAndPreservesReceiptsAndVoidConsumption() =>
         AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
         {

@@ -16,18 +16,21 @@ const questions: SurveyField[] = [
     constraints: { section: followUp, maxLength: 500 } },
 ];
 
-function draftFixture(fields: SurveyField[], sections: SurveySection[] = [], loading = false) {
+function draftFixture(fields: SurveyField[], sections: SurveySection[] = [], loading = false, locale: 'en' | 'ja' = 'en') {
   return applicationConfig({
-    providers: [{ provide: AqApi, useValue: {
-      read: (path: string) => {
-        if (loading) return NEVER;
-        if (path.endsWith('/question-draft')) {
-          return of({ revision: fields.length ? 3 : 0, questions: fields.map(field => ({ field })), sections });
-        }
-        return of({ items: [] });
-      },
-      command: () => throwError(() => new HttpErrorResponse({ status: 409 })),
-    } }],
+    providers: [
+      { provide: I18nService, useValue: { locale: signal(locale), localeTag: signal(locale) } },
+      { provide: AqApi, useValue: {
+        read: (path: string) => {
+          if (loading) return NEVER;
+          if (path.endsWith('/question-draft')) {
+            return of({ revision: fields.length ? 3 : 0, questions: fields.map(field => ({ field })), sections });
+          }
+          return of({ items: [] });
+        },
+        command: () => throwError(() => new HttpErrorResponse({ status: 409 })),
+      } },
+    ],
   });
 }
 
@@ -36,7 +39,6 @@ const meta: Meta<AqWorkspaceDraftEditor> = {
   component: AqWorkspaceDraftEditor,
   decorators: [applicationConfig({
     providers: [
-      { provide: I18nService, useValue: { locale: signal('en'), localeTag: signal('en') } },
       { provide: RealtimeFacade, useValue: {
         durableEvents$: EMPTY, registerCatchUp: () => () => {}, registerSubscription: () => () => {}, isSynchronized: () => false,
         authorizationRevision: () => 0, workspaceEditorPresenceBinding: () => null,
@@ -56,6 +58,8 @@ type Story = StoryObj<AqWorkspaceDraftEditor>;
 
 export const Ready: Story = { decorators: [draftFixture(questions, [section, followUp])] };
 export const Empty: Story = { decorators: [draftFixture([])] };
+export const ReadyJapanese: Story = { decorators: [draftFixture(questions, [section, followUp], false, 'ja')] };
+export const EmptyJapanese: Story = { decorators: [draftFixture([], [], false, 'ja')] };
 export const Loading: Story = { decorators: [draftFixture([], [], true)] };
 export const LongForm: Story = {
   decorators: [draftFixture(Array.from({ length: 35 }, (_, index) => ({

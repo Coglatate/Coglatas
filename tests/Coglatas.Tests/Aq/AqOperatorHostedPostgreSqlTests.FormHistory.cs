@@ -11,6 +11,44 @@ namespace Coglatas.Tests.Aq;
 public sealed partial class AqOperatorHostedPostgreSqlTests
 {
     [PostgreSqlFact]
+    public Task SharedQuestionOrderSurvivesHttpSaveAndReload() =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, _) =>
+        {
+            using var fixture = JsonDocument.Parse(await File.ReadAllTextAsync(
+                Path.Combine(AppContext.BaseDirectory, "aq-draft-order.vectors.json")));
+            await host.LoginAsync();
+            await GrantOperatorAsync(database, host, project);
+
+            const string formsRoute = "/api/v1/core/forms";
+            var owner = new AqFormOwnerRequest("project", project.Id);
+            var form = await WriteAsync(host.Client, HttpMethod.Post, formsRoute,
+                new AqCreateFormRequest(owner, "survey", "Synthetic draft order", null), HttpStatusCode.Created);
+            var route = $"{formsRoute}/{form.GetProperty("id").GetGuid():D}/question-draft";
+            long revision = 0;
+
+            await SaveAndReload(fixture.RootElement.GetProperty("initial"));
+            foreach (var state in fixture.RootElement.GetProperty("states").EnumerateArray())
+                await SaveAndReload(state.GetProperty("keys"));
+
+            async Task SaveAndReload(JsonElement keys)
+            {
+                var expected = keys.EnumerateArray().Select(key => key.GetString()!).ToArray();
+                var fields = expected.Select(key => new AqFormField(key, key, "text", false, null, null)).ToArray();
+                var written = await WriteAsync(host.Client, HttpMethod.Put, route,
+                    new AqReplaceQuestionDraftRequest(revision, fields));
+                var reloaded = await GetAsync(host.Client, route);
+
+                Assert.Equal(revision + 1, written.GetProperty("revision").GetInt64());
+                revision = written.GetProperty("revision").GetInt64();
+                Assert.Equal(revision, reloaded.GetProperty("revision").GetInt64());
+                Assert.Equal(expected, written.GetProperty("questions").EnumerateArray().Select(ReadKey));
+                Assert.Equal(expected, reloaded.GetProperty("questions").EnumerateArray().Select(ReadKey));
+            }
+
+            static string? ReadKey(JsonElement question) => question.GetProperty("field").GetProperty("fieldKey").GetString();
+        });
+
+    [PostgreSqlFact]
     public Task FormHistoryUsesScopedCanonicalAuditsAndImmutablePublicationFields() =>
         AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, _) =>
         {
