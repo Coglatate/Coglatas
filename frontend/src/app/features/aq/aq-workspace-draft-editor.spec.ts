@@ -4,6 +4,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
+import * as fc from 'fast-check';
 import { Subject, of, throwError } from 'rxjs';
 import { normalizeApiError } from '../../core/api/api-error.adapter';
 import { I18nService } from '../../core/i18n/i18n.service';
@@ -12,6 +13,7 @@ import type { DurableRealtimeEvent } from '../../core/realtime/realtime.models';
 import { AqApi, SurveyField } from './aq-api';
 import { AqDesignImagePicker } from './aq-design-image-picker';
 import type { AqDraftHeader } from './aq-draft-header';
+import draftOrder from './aq-draft-order.vectors.json';
 import { AqWorkspaceDraftEditor } from './aq-workspace-draft-editor';
 import { aqBuiltInThemes } from './aq-survey-theme';
 import { AqWorkspaceBranchPreview, type AqDraftBranchRule } from './aq-workspace-branch-preview';
@@ -24,6 +26,11 @@ describe('Workspace survey draft editor', () => {
   let invalidations: Subject<DurableRealtimeEvent>;
 
   function render(read: ReturnType<typeof vi.fn>, command: ReturnType<typeof vi.fn>, canPublish = false, locale = signal<'en' | 'ja'>('en')) {
+    configureEditor(read, command, locale);
+    return mountEditor(canPublish);
+  }
+
+  function configureEditor(read: ReturnType<typeof vi.fn>, command: ReturnType<typeof vi.fn>, locale = signal<'en' | 'ja'>('en')) {
     invalidations = new Subject<DurableRealtimeEvent>();
     TestBed.configureTestingModule({
       providers: [
@@ -36,6 +43,9 @@ describe('Workspace survey draft editor', () => {
         { provide: I18nService, useValue: { locale, localeTag: locale } },
       ],
     });
+  }
+
+  function mountEditor(canPublish = false) {
     const fixture = TestBed.createComponent(AqWorkspaceDraftEditor);
     fixture.componentRef.setInput('formId', 'survey');
     fixture.componentRef.setInput('title', 'Sample survey');
@@ -57,6 +67,82 @@ describe('Workspace survey draft editor', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it('matches the question identity model across generated insert, move and remove sequences', () => {
+    const actions = fc.array(fc.record({
+      kind: fc.constantFrom('insert', 'move', 'remove'),
+      index: fc.nat(15),
+    }), { minLength: 1, maxLength: 8 });
+
+    const second = { ...field, fieldKey: 'other', label: 'Other question' };
+    configureEditor(vi.fn(() => of(draft(4, { ...field }, { ...second }))), vi.fn());
+
+    fc.assert(fc.property(actions, sequence => {
+      const fixture = mountEditor();
+      try {
+        const root: HTMLElement = fixture.nativeElement;
+        const ids = () => fixture.debugElement.queryAll(By.directive(CdkDrag))
+          .map(element => element.injector.get(CdkDrag).data as string);
+        const click = (label: string): void => {
+          const button = root.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+          expect(button?.disabled).toBe(false);
+          button!.click();
+          fixture.detectChanges();
+        };
+        const model = [field.fieldKey, second.fieldKey];
+        const issuedIds = new Set(model);
+        expect(ids()).toEqual(model);
+
+        for (const { kind, index } of sequence) {
+          if (kind === 'insert') {
+            const after = index % model.length;
+            click(`Insert question after ${after + 1}`);
+            const inserted = ids()[after + 1];
+            expect(inserted).toEqual(expect.any(String));
+            expect(issuedIds.has(inserted)).toBe(false);
+            issuedIds.add(inserted);
+            model.splice(after + 1, 0, inserted);
+          } else if (model.length > 1 && kind === 'move') {
+            const from = 1 + index % (model.length - 1);
+            click(`Question ${from + 1} Move up`);
+            [model[from - 1], model[from]] = [model[from], model[from - 1]];
+          } else if (model.length > 1 && kind === 'remove') {
+            const position = index % model.length;
+            click(`Remove question ${position + 1}`);
+            model.splice(position, 1);
+          }
+          expect(ids()).toEqual(model);
+        }
+      } finally {
+        fixture.destroy();
+      }
+    }), { seed: 3240, numRuns: 24 });
+  }, 15_000);
+
+  it('matches the shared backend draft order after moving, inserting and removing questions', () => {
+    const initial = draftOrder.initial.map(fieldKey => ({ ...field, fieldKey }));
+    const fixture = render(vi.fn().mockReturnValue(of(draft(4, ...initial))), vi.fn());
+    const root: HTMLElement = fixture.nativeElement;
+    const ids = () => fixture.debugElement.queryAll(By.directive(CdkDrag))
+      .map(element => element.injector.get(CdkDrag).data as string);
+    expect(ids()).toEqual(draftOrder.initial);
+    let inserted: string | undefined;
+
+    for (const { action, keys } of draftOrder.states) {
+      const button = root.querySelector<HTMLButtonElement>(`button[aria-label="${action}"]`);
+      expect(button?.disabled).toBe(false);
+      const before = ids();
+      button!.click();
+      fixture.detectChanges();
+      const after = ids();
+      if (after.length > before.length) {
+        const added = after.filter(key => !before.includes(key));
+        expect(added).toHaveLength(1);
+        [inserted] = added;
+      }
+      expect(after.map(key => key === inserted ? 'inserted' : key)).toEqual(keys);
+    }
   });
 
   it('withdraws publication confirmation when reconnect discovers a new draft revision', async () => {
@@ -1270,6 +1356,74 @@ describe('Workspace survey draft editor', () => {
     });
   });
 
+  it('saves generated choice-option moves and their inverses without changing option data', () => {
+    vi.useFakeTimers();
+    const cases = fc.record({
+      type: fc.constantFrom('singleChoice' as const, 'multipleChoice' as const),
+      count: fc.integer({ min: 2, max: 6 }),
+      position: fc.nat(15),
+    });
+    let initial: SurveyField = field;
+    const command = vi.fn((_method: string, _path: string, body: {
+      expectedVersionNo: number;
+      fields: SurveyField[];
+    }) => of(draft(body.expectedVersionNo + 1, ...body.fields)));
+    configureEditor(vi.fn(() => of(draft(3, initial))), command);
+
+    const verifyOptionMoves = ({ type, count, position }: {
+      type: 'singleChoice' | 'multipleChoice';
+      count: number;
+      position: number;
+    }): void => {
+      const options = Array.from({ length: count }, (_, index) => ({
+        optionKey: `option-${index}`,
+        label: `Choice ${index}`,
+        labelTranslations: { ja: `選択肢 ${index}` },
+      }));
+      const baseline = structuredClone(options);
+      initial = { ...field, type, options };
+      command.mockClear();
+      const fixture = mountEditor();
+      try {
+        const root: HTMLElement = fixture.nativeElement;
+        const move = (index: number, direction: 'up' | 'down') => {
+          const button = root.querySelector<HTMLButtonElement>(
+            `[aria-label="Question 1 Option ${index + 1} Move ${direction}"]`,
+          );
+          expect(button?.disabled).toBe(false);
+          button!.click();
+          fixture.detectChanges();
+          vi.advanceTimersByTime(650);
+          fixture.detectChanges();
+        };
+
+        const from = 1 + position % (count - 1);
+        const expected = [...baseline];
+        const [moved] = expected.splice(from, 1);
+        expected.splice(from - 1, 0, moved);
+
+        move(from, 'up');
+        expect(command).toHaveBeenNthCalledWith(1, 'PUT', path, {
+          expectedVersionNo: 3,
+          fields: [{ ...field, type, options: expected }],
+        });
+
+        move(from - 1, 'down');
+        expect(command).toHaveBeenNthCalledWith(2, 'PUT', path, {
+          expectedVersionNo: 4,
+          fields: [{ ...field, type, options: baseline }],
+        });
+        expect(command).toHaveBeenCalledTimes(2);
+        expect(options).toEqual(baseline);
+      } finally {
+        fixture.destroy();
+        vi.clearAllTimers();
+      }
+    };
+    fc.assert(fc.property(cases, verifyOptionMoves), { seed: 3263, numRuns: 24 });
+    verifyOptionMoves({ type: 'singleChoice', count: 3, position: 1 });
+  }, 15_000);
+
   it('keeps choice keys and translations while undo and redo save against the latest revision', () => {
     vi.useFakeTimers();
     const first = { optionKey: 'first', label: 'First', labelTranslations: { ja: '最初' } };
@@ -1365,7 +1519,10 @@ describe('Workspace survey draft editor', () => {
     expect(command).not.toHaveBeenCalled();
   });
 
-  it('autosaves optional question and choice translations using the loaded revision and stable keys', () => {
+  it.each([
+    { caseName: 'short', japaneseQuestion: '新しい設問', englishQuestion: 'New question' },
+    { caseName: 'maximum-length Unicode', japaneseQuestion: '設問'.repeat(500), englishQuestion: 'e\u0301'.repeat(500) },
+  ])('autosaves $caseName translations using the loaded revision and stable keys', ({ japaneseQuestion, englishQuestion }) => {
     vi.useFakeTimers();
     const locale = signal<'en' | 'ja'>('en');
     const choice: SurveyField = {
@@ -1393,20 +1550,20 @@ describe('Workspace survey draft editor', () => {
       input.dispatchEvent(new Event('input'));
     }
 
-    setTranslation('question', 'ja', '新しい設問');
-    setTranslation('question', 'en', 'New question');
+    setTranslation('question', 'ja', japaneseQuestion);
+    setTranslation('question', 'en', englishQuestion);
     setTranslation('option', 'ja', '新しい選択肢');
     setTranslation('option', 'en', 'New option');
     locale.set('ja');
     fixture.detectChanges();
     expect(details.querySelector('summary')?.textContent).toBe('翻訳（任意）');
-    expect(details.querySelector<HTMLInputElement>('[data-question-translation=en]')?.value).toBe('New question');
+    expect(details.querySelector<HTMLInputElement>('[data-question-translation=en]')?.value).toBe(englishQuestion);
     expect(command).not.toHaveBeenCalled();
 
     vi.advanceTimersByTime(650);
     const translated: SurveyField = {
       ...choice,
-      constraints: { minChoices: 1, labelTranslations: { ja: '新しい設問', en: 'New question' } },
+      constraints: { minChoices: 1, labelTranslations: { ja: japaneseQuestion, en: englishQuestion } },
       options: [{ optionKey: 'sky', label: 'Default option', labelTranslations: { ja: '新しい選択肢', en: 'New option' } }],
     };
     expect(command).toHaveBeenCalledExactlyOnceWith('PUT', path, { expectedVersionNo: 3, fields: [translated] });
@@ -1419,7 +1576,7 @@ describe('Workspace survey draft editor', () => {
     expect(command.mock.calls[1].slice(0, 2)).toEqual(['PUT', path]);
     expect(JSON.parse(JSON.stringify(savedBody))).toEqual({ expectedVersionNo: 4, fields: [{
       ...choice,
-      constraints: { minChoices: 1, labelTranslations: { ja: '新しい設問' } },
+      constraints: { minChoices: 1, labelTranslations: { ja: japaneseQuestion } },
       options: [{ optionKey: 'sky', label: 'Default option' }],
     }] });
   });

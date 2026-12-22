@@ -309,6 +309,46 @@ public sealed class FeedbackCsvFormatterTests
     }
 
     [Fact]
+    public void AggregateJsonSnapshotIgnoresSubmissionMetadataAndDetectsAChangedTotal()
+    {
+        var request = new FeedbackCsvRequest("aggregate", ["responseCount", "numericMean"]);
+        var original = Submission();
+        var replacement = original with
+        {
+            Id = Guid.NewGuid(),
+            SubmittedAtUtc = original.SubmittedAtUtc.AddDays(1)
+        };
+        const string expectedJson = """
+            {
+              "schemaVersion": 1,
+              "mode": "aggregate",
+              "timeZone": "UTC",
+              "columns": ["responseCount", "numericMean"],
+              "rows": [{"responseCount": 1, "numericMean": null}]
+            }
+            """;
+
+        using var expected = JsonDocument.Parse(expectedJson);
+        using var actual = RenderSnapshot([original]);
+        using var changedMetadata = RenderSnapshot([replacement]);
+        using var changedTotal = RenderSnapshot([original, replacement]);
+
+        Assert.True(JsonElement.DeepEquals(expected.RootElement, actual.RootElement), actual.RootElement.GetRawText());
+        Assert.True(JsonElement.DeepEquals(expected.RootElement, changedMetadata.RootElement),
+            changedMetadata.RootElement.GetRawText());
+        Assert.False(JsonElement.DeepEquals(expected.RootElement, changedTotal.RootElement));
+        var changedRow = Assert.Single(changedTotal.RootElement.GetProperty("rows").EnumerateArray());
+        Assert.Equal(2, changedRow.GetProperty("responseCount").GetInt32());
+
+        JsonDocument RenderSnapshot(IReadOnlyList<FeedbackCsvSubmission> submissions)
+        {
+            var result = Format(request, Snapshot(submissions, []), FeedbackExportFormat.Json);
+            Assert.True(result.IsSuccess);
+            return JsonDocument.Parse(result.Value!.Content);
+        }
+    }
+
+    [Fact]
     public void AggregateScalarStatisticsUseTheAuthorizedNumericProjectionAcrossFormats()
     {
         string[] values = ["1", "2", "3", "4", "500"];

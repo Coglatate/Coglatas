@@ -1,0 +1,41 @@
+name: WireMock Linux Trial
+
+on:
+  pull_request:
+    types: [labeled]
+    paths:
+      - '.github/workflows/wiremock-linux-trial.yml'
+      - 'tests/ci/wiremock-recovery-pilot.cs'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    name: Compare a loopback HTTP stub and the incumbent handler
+    if: github.event_name == 'workflow_dispatch' || (github.event.label.name == 'ci' && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6
+        with:
+          global-json-file: global.json
+      - name: Verify the recovery sequence and the unavailable control
+        run: |
+          set -euo pipefail
+          ulimit -c 0
+          work="$(mktemp -d "$RUNNER_TEMP/wiremock-trial.XXXXXXXX")"
+          cp tests/ci/wiremock-recovery-pilot.cs global.json "$work/"
+          cd "$work"
+          dotnet --version
+          dotnet run --file wiremock-recovery-pilot.cs
+          status=0
+          dotnet run --file wiremock-recovery-pilot.cs -- --stay-unavailable > "$work/negative.log" 2>&1 || status=$?
+          test "$status" -ne 0
+          grep -F 'Observed readiness differed from the fixture.' "$work/negative.log"

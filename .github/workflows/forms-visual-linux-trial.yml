@@ -1,0 +1,56 @@
+name: Forms Visual Linux Trial
+
+on:
+  pull_request:
+    types: [labeled]
+    paths:
+      - '.github/workflows/forms-visual-linux-trial.yml'
+      - 'scripts/ci/run-forms-visual-linux-trial.sh'
+      - 'tests/visual/forms-editor.*'
+  workflow_dispatch:
+    inputs:
+      accessibility_matrix:
+        description: Replay keyboard and accessible-name tests in all three browser engines
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    name: Compare Forms editor visual results on Linux
+    if: github.event_name == 'workflow_dispatch' || (github.event.label.name == 'ci' && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: '26'
+      - name: Build the synthetic Storybook input
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+          STORYBOOK_DISABLE_TELEMETRY: '1'
+        run: |
+          set -euo pipefail
+          npm install --global npm@11.17.0 --ignore-scripts --no-audit --no-fund
+          bash scripts/ci/npm-ci-retry.sh .
+          bash scripts/ci/npm-ci-retry.sh frontend
+          npm --prefix frontend run build-storybook
+      - name: Compare temporary screenshots in the repository browser image
+        run: |
+          set -euo pipefail
+          git rev-parse HEAD
+          docker build --file infra/docker/playwright.Dockerfile --tag coglatas-forms-visual-trial \
+            --build-arg "PLAYWRIGHT_UID=$(id -u)" --build-arg "PLAYWRIGHT_GID=$(id -g)" .
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --volume "$PWD:/work" coglatas-forms-visual-trial bash scripts/ci/run-forms-visual-linux-trial.sh
+      - name: Replay accessibility tests across browser engines
+        if: github.event_name == 'workflow_dispatch' && inputs.accessibility_matrix
+        run: |
+          set -euo pipefail
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --volume "$PWD:/work" coglatas-forms-visual-trial bash scripts/ci/run-forms-accessibility-browser-matrix.sh
