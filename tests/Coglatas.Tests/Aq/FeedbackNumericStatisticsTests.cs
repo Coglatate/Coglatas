@@ -35,6 +35,38 @@ public class FeedbackNumericStatisticsTests
     }
 
     [Fact]
+    public void SmallestNonconstantPopulationUsesPopulationDenominator() =>
+        PopulationDeviationMatchesPairwiseDifferences([]);
+
+    [Property(MaxTest = 40, EndSize = 16, Replay = "3254,3479")]
+    public void PopulationDeviationMatchesPairwiseDifferences(int[] generated)
+    {
+        var sample = generated.Select(value => value % 31).Prepend(0).Prepend(1).ToArray();
+        var responses = sample.Select(value => value.ToString(CultureInfo.InvariantCulture))
+            .Append("null")
+            .Append("\"invalid\"")
+            .ToArray();
+
+        // Sum over unordered pairs, divided by n squared, equals population variance.
+        // This reference uses integer differences and never computes the production mean.
+        var sumOfSquaredDifferences = 0L;
+        for (var left = 0; left < sample.Length; left++)
+        {
+            for (var right = left + 1; right < sample.Length; right++)
+            {
+                var difference = sample[left] - sample[right];
+                sumOfSquaredDifferences += (long)difference * difference;
+            }
+        }
+
+        var expected = Math.Sqrt(sumOfSquaredDifferences) / sample.Length;
+        var summary = Summarize(responses);
+        Assert.Equal(sample.Length, summary.Denominator);
+        var statistics = Assert.IsType<FeedbackNumericStatistics>(summary.Statistics);
+        Assert.Equal(expected, statistics.PopulationStandardDeviation, 10);
+    }
+
+    [Fact]
     public void NumericSummaryUsesValidValuesAndReportsTiedModes()
     {
         var question = Summarize("1", "1", "1", "1", "3", "5", "5", "5", "5", "null", "\"invalid\"");
