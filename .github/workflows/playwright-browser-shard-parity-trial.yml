@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/playwright-browser-shard-parity-trial.yml'
       - 'tests/ui/qualify-playwright-shard-browser-parity.mjs'
+      - 'tests/ui/qualify-playwright-shard-comparator.node-test.mjs'
 
 permissions:
   contents: read
@@ -34,6 +35,8 @@ jobs:
           npm --prefix frontend run build
           test -f frontend/dist/coglatas-web/index.html
           printf 'sourceSha=%s\nworkflowSha=%s\n' "$CANDIDATE_SHA" "$GITHUB_WORKFLOW_SHA"
+      - name: Verify native reporter controls
+        run: node --test tests/ui/qualify-playwright-shard-comparator.node-test.mjs
       - name: Compare full browser results with both native shards
         run: |
           docker run --rm --init --shm-size=1g --user "$(id -u):$(id -g)" \
