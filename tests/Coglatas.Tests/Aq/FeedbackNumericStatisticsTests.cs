@@ -1,3 +1,4 @@
+using System.Globalization;
 using Coglatas.Application.SurveyFeedback;
 
 namespace Coglatas.Tests.Aq;
@@ -36,6 +37,28 @@ public class FeedbackNumericStatisticsTests
         Assert.Equal(0, empty.Denominator);
         Assert.Null(empty.Mean);
         Assert.Null(empty.Statistics);
+    }
+
+    [Theory]
+    [InlineData("0,1,3,12,18,41")]
+    [InlineData("-9,-9,-2,1,1,9,20")]
+    [InlineData("-5,-5,-5,2,2,2")]
+    public void NegationExchangesQuartileBoundsAndReversesTheMedian(string fixture)
+    {
+        var values = fixture.Split(',');
+        var reflected = values.Reverse().Select(value =>
+            (-decimal.Parse(value, CultureInfo.InvariantCulture)).ToString(CultureInfo.InvariantCulture)).ToArray();
+
+        var original = Assert.IsType<FeedbackNumericStatistics>(Summarize(values).Statistics);
+        var negated = Assert.IsType<FeedbackNumericStatistics>(Summarize(reflected).Statistics);
+        var lower = decimal.Parse(original.LowerQuartile, CultureInfo.InvariantCulture);
+        var median = decimal.Parse(original.Median, CultureInfo.InvariantCulture);
+        var upper = decimal.Parse(original.UpperQuartile, CultureInfo.InvariantCulture);
+
+        Assert.InRange(median, lower, upper);
+        Assert.Equal(-upper, decimal.Parse(negated.LowerQuartile, CultureInfo.InvariantCulture));
+        Assert.Equal(-median, decimal.Parse(negated.Median, CultureInfo.InvariantCulture));
+        Assert.Equal(-lower, decimal.Parse(negated.UpperQuartile, CultureInfo.InvariantCulture));
     }
 
     [Theory]
