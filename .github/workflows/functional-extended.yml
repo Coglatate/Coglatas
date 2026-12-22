@@ -21,7 +21,7 @@ concurrency:
 jobs:
   candidate:
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ github.event_name == 'schedule' && 30 || 5 }}
+    timeout-minutes: ${{ github.event_name == 'schedule' && 35 || 5 }}
     outputs:
       sha: ${{ steps.candidate.outputs.sha }}
       run_id: ${{ steps.producer.outputs.run_id }}
@@ -44,7 +44,7 @@ jobs:
         id: producer
         env:
           TARGET_SHA: ${{ steps.candidate.outputs.sha }}
-          PRODUCER_WAIT_SECONDS: ${{ github.event_name == 'schedule' && 1500 || 300 }}
+          PRODUCER_WAIT_SECONDS: ${{ github.event_name == 'schedule' && 1800 || 300 }}
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           python3 - <<'PY'

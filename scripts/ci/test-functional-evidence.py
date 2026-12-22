@@ -45,7 +45,7 @@ class FunctionalEvidenceTests(unittest.TestCase):
             environment = {"GITHUB_API_URL": "https://api.github.com", "GITHUB_REPOSITORY": "Coglatate/Coglatas",
                            "TARGET_SHA": target_sha, "GITHUB_TOKEN": "synthetic-token", "GITHUB_OUTPUT": str(output),
                            "GITHUB_EVENT_NAME": "schedule" if scheduled else "workflow_dispatch",
-                           "PRODUCER_WAIT_SECONDS": "1500" if scheduled else "300"}
+                           "PRODUCER_WAIT_SECONDS": "1800" if scheduled else "300"}
             clock = [0]
             observations = snapshots or [runs]
             advances = iter(monotonic_advances)
@@ -200,12 +200,20 @@ class FunctionalEvidenceTests(unittest.TestCase):
         self.assertEqual(self.producer_elapsed, 330)
         self.assertEqual(self.producer_sleeps, [15] * 22)
 
+    def test_scheduled_extended_reaches_observed_late_producer_completion(self):
+        active = self.main_producer(status="in_progress", conclusion=None)
+        # Native evidence completed at 26m51s, visible at the next 15-second poll.
+        observations = [[active]] * 108 + [[self.main_producer()]]
+        result = self.execute_extended_producer([], snapshots=observations, scheduled=True)
+        self.assertEqual(result, "run_id=100\n")
+        self.assertEqual(self.producer_elapsed, 1620)
+
     def test_scheduled_extended_expires_without_publishing_a_producer(self):
         active = self.main_producer(status="in_progress", conclusion=None)
         with self.assertRaisesRegex(AssertionError, "budget expired"):
             self.execute_extended_producer([active], scheduled=True)
-        self.assertEqual(self.producer_elapsed, 1500)
-        self.assertEqual(len(self.producer_requests), 100)
+        self.assertEqual(self.producer_elapsed, 1800)
+        self.assertEqual(len(self.producer_requests), 120)
         self.assertEqual(self.producer_output, "")
 
     def test_extended_rejects_invalid_active_state_with_bounded_diagnostic(self):
@@ -226,8 +234,8 @@ class FunctionalEvidenceTests(unittest.TestCase):
 
     def test_extended_prerequisite_preserves_candidate_guards_and_tier_budgets(self):
         workflow = (Path(__file__).resolve().parents[2] / ".github/workflows/functional-extended.yml").read_text()
-        self.assertIn("timeout-minutes: ${{ github.event_name == 'schedule' && 30 || 5 }}", workflow)
-        self.assertIn("PRODUCER_WAIT_SECONDS: ${{ github.event_name == 'schedule' && 1500 || 300 }}", workflow)
+        self.assertIn("timeout-minutes: ${{ github.event_name == 'schedule' && 35 || 5 }}", workflow)
+        self.assertIn("PRODUCER_WAIT_SECONDS: ${{ github.event_name == 'schedule' && 1800 || 300 }}", workflow)
         self.assertIn('test "$GITHUB_REF" = refs/heads/main', workflow)
         self.assertIn('git merge-base --is-ancestor "$candidate" origin/main || exit 1', workflow)
         self.assertIn('[[ "$candidate" =~ ^[0-9a-f]{40}$ ]] || exit 1', workflow)
