@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { inflateSync } from 'node:zlib';
-import { devices, expect, test, type APIRequestContext, type Browser, type ElementHandle, type Locator, type Page, type Response, type WebSocket } from '@playwright/test';
+import { devices, expect, test, type APIRequestContext, type Browser, type ElementHandle, type Locator, type Page, type Request, type Response, type WebSocket } from '@playwright/test';
 import { loginViaApi } from '../functional/helpers/auth';
 import { csrfAwareRequest } from '../functional/helpers/csrf';
 
@@ -343,14 +343,37 @@ test('authors and publishes a generic survey and Event common survey through the
   checkpoint('event-draft-create-ready');
   await eventFormTitle.fill(eventTitle);
   const createEventForm = page.getByRole('button', { name: '共通フォームを追加', exact: true });
+  checkpoint('event-draft-create-enabled');
   await expect(createEventForm).toBeEnabled();
+  checkpoint('event-draft-create-focus');
   await createEventForm.focus();
   await expect(createEventForm).toBeFocused();
   checkpoint('event-draft-create-command');
   const eventCreate = observe(page, 'POST', formPath);
-  await createEventForm.press('Enter');
-  const eventCreated = await eventCreate;
+  let requestObserved = false;
+  const markDraftRequest = (request: Request) => {
+    if (request.method() === 'POST' && new URL(request.url()).pathname === formPath) {
+      requestObserved = true;
+    }
+  };
+  page.on('request', markDraftRequest);
+  let eventCreated: Response;
+  try {
+    await createEventForm.press('Enter');
+    checkpoint('event-draft-create-await-response');
+    eventCreated = await eventCreate.catch((error: unknown) => {
+      checkpoint(requestObserved
+        ? 'event-draft-create-request-without-response'
+        : 'event-draft-create-request-not-observed');
+      throw error;
+    });
+  } finally {
+    page.off('request', markDraftRequest);
+  }
   checkpoint('event-draft-create-receipt');
+  if (eventCreated.status() !== 201) {
+    testInfo.annotations.push({ type: 'aq-event-draft-http-status', description: String(eventCreated.status()) });
+  }
   const eventForm = await readData<{ id: string }>(eventCreated, 201);
   expect(eventCreated.request().postDataJSON()).toEqual({
     owner: { scopeType: 'project', scopeId: projectId }, purpose: 'survey', title: eventTitle,
@@ -613,7 +636,19 @@ test('authors and publishes a generic survey and Event common survey through the
   checkpoint('group-survey-archive');
   await expect(archive).toBeEnabled();
   await archive.focus();
-  await expect(archive).toBeFocused();
+  try {
+    await expect(archive).toBeFocused();
+  } catch (cause) {
+    const state = await archive.evaluateAll(elements => {
+      if (elements.length === 0) return 'missing';
+      if (elements.length !== 1) return 'ambiguous';
+      const [button] = elements;
+      if (button.matches(':disabled, [aria-disabled="true"]')) return 'disabled';
+      return button === button.ownerDocument.activeElement ? 'focused' : 'unfocused';
+    }).catch(() => 'unavailable');
+    checkpoint('group-survey-archive-focus-' + state);
+    throw cause;
+  }
   await page.keyboard.press('Enter');
   const groupArchiveReview = lifecycle.getByRole('dialog', { name: archiveName + ' · ' + groupTitle, exact: true });
   await expect(groupArchiveReview).toBeVisible();
@@ -963,11 +998,13 @@ test('reschedules an Event and reorders its presentation agenda', async ({ page 
   await expect(page.getByRole('heading', { level: 1, name: 'Catalogue session', exact: true })).toBeVisible();
 });
 
-test('publishes reviewed Event branching and submits both pinned respondent paths with a revocable header', async ({ page, browser, browserName }) => {
+test('publishes reviewed Event branching and submits both pinned respondent paths with a revocable header', async ({ page, browser, browserName }, testInfo) => {
   test.setTimeout(120_000);
+  const checkpoint = (description: string) => testInfo.annotations.push({ type: 'aq-journey-checkpoint', description });
   const eventId = fixture('EVENT_ID');
   const eventPath = core + '/events/' + eventId;
   const title = 'Synthetic reviewed branches ' + randomUUID();
+  checkpoint('event-branch-authenticate');
   await loginViaApi(page.request, credentials('SYNTHETIC'));
   await openEventReception(page, eventId);
 
@@ -977,6 +1014,7 @@ test('publishes reviewed Event branching and submits both pinned respondent path
     return (await response.json() as { data: T }).data;
   }
 
+  checkpoint('event-branch-seed');
   const form = await write<{ id: string; versionNo: number }>('POST', formPath, {
     owner: { scopeType: 'project', scopeId: fixture('EVENT_PROJECT_ID') }, purpose: 'survey', title,
   }, 201);
@@ -1031,9 +1069,26 @@ test('publishes reviewed Event branching and submits both pinned respondent path
   await review.locator('summary').click();
   await review.getByRole('button', { name: '関連付け済みの分岐グラフを読み込む', exact: true }).click();
   await review.getByRole('button', { name: /分岐グラフをプレビュー/ }).click();
-  await review.getByRole('button', { name: 'この構成をプレビュー', exact: true }).click();
-  await expect(review.getByRole('heading', { name: 'レビュー済みの分岐ルール' })).toBeVisible();
-  await expect(review.getByText('追加設問へ進む', { exact: false })).toBeVisible();
+  const previewPath = targetPath + '/branch-review-composition';
+  const matchesPreview = (request: Request) => request.method() === 'POST' && new URL(request.url()).pathname === previewPath;
+  const onPreviewRequest = (request: Request) => {
+    if (matchesPreview(request)) checkpoint('event-branch-preview-dispatched');
+  };
+  const onPreviewResponse = (response: Response) => {
+    if (matchesPreview(response.request())) checkpoint('event-branch-preview-response');
+  };
+  checkpoint('event-branch-preview-command');
+  page.on('request', onPreviewRequest);
+  page.on('response', onPreviewResponse);
+  try {
+    await review.getByRole('button', { name: 'この構成をプレビュー', exact: true }).click();
+    await expect(review.getByRole('heading', { name: 'レビュー済みの分岐ルール' })).toBeVisible();
+    await expect(review.getByText('追加設問へ進む', { exact: false })).toBeVisible();
+  } finally {
+    page.off('request', onPreviewRequest);
+    page.off('response', onPreviewResponse);
+  }
+  checkpoint('event-branch-publication');
   const publish = review.getByRole('button', { name: 'レビュー済みの分岐を公開する', exact: true });
   await expect(publish).toBeDisabled();
   await review.getByRole('checkbox', { name: 'レビューしたルールをこの発表の回答者に公開します。' }).check();
@@ -1045,6 +1100,7 @@ test('publishes reviewed Event branching and submits both pinned respondent path
   await page.getByTestId('aq-target').selectOption(target.id);
   await page.getByTestId('aq-edit-target-questions').click();
   await page.getByTestId('aq-event-editor').getByRole('button', { name: 'デザイン', exact: true }).click();
+  checkpoint('event-branch-header-draft');
   const picker = page.locator('app-aq-design-image-picker');
   await picker.locator('summary').click();
   const uploaded = observe(page, 'POST', '/api/files');
@@ -1067,6 +1123,7 @@ test('publishes reviewed Event branching and submits both pinned respondent path
   const headerDraftSave = observe(page, 'PUT', targetPath + '/question-draft');
   await picker.getByRole('button', { name: '下書きでこの画像を使用', exact: true }).click();
   await readData(await headerDraftSave, 200);
+  checkpoint('event-branch-header-publication');
   const header = page.locator('app-aq-event-header-publication');
   await header.getByRole('button', { name: 'ヘッダー画像の公開内容を確認', exact: true }).click();
   await expect(header.getByRole('img', { name: imageName })).toBeVisible();
@@ -1078,6 +1135,7 @@ test('publishes reviewed Event branching and submits both pinned respondent path
   const respondentViewport = devices[browserName === 'webkit' ? 'iPhone 13' : 'Pixel 5'];
 
   for (const abandonFollowUp of [true, false]) {
+    checkpoint(abandonFollowUp ? 'event-branch-short-response' : 'event-branch-long-response');
     const guest = await browser.newContext({ ...respondentViewport, baseURL: fixture('SYNTHETIC_ORIGIN'), locale: 'ja-JP' });
     try {
       const audience = await guest.newPage();
@@ -1125,6 +1183,7 @@ test('publishes reviewed Event branching and submits both pinned respondent path
     expect(response.status(), 'GET ' + path).toBe(200);
     return (await response.json() as { data: T }).data;
   };
+  checkpoint('event-branch-prepare-replacement');
   const draftPath = route + '/question-draft';
   const revisedTitle = 'Continue to the revised follow-up?';
   const revisedFields = [{ ...fields[0], label: revisedTitle }];
@@ -1163,6 +1222,7 @@ test('publishes reviewed Event branching and submits both pinned respondent path
   }, 201);
   expect(nextSupplemental.state).toBe('prepared');
 
+  checkpoint('event-branch-repin');
   const replacementGuest = await browser.newContext({
     ...respondentViewport, baseURL: fixture('SYNTHETIC_ORIGIN'), locale: 'ja-JP',
   });
@@ -1209,6 +1269,7 @@ test('publishes reviewed Event branching and submits both pinned respondent path
     expect(repinned.schemaDigest).not.toBe(published.schemaDigest);
     expect((await replacementGuest.request.get(headerPath)).status()).toBe(404);
 
+    checkpoint('event-branch-replacement-response');
     const audience = await replacementGuest.newPage();
     const loading = observe(audience, 'GET', publicPath);
     await audience.goto('/app/aq/surveys/' + target.surveyEntryRef, { waitUntil: 'domcontentloaded' });
@@ -1227,12 +1288,14 @@ test('publishes reviewed Event branching and submits both pinned respondent path
       answers: [{ fieldKey: 'route', value: true }, { fieldKey: 'follow-up', value: 'Synthetic replacement response' }],
     });
 
+    checkpoint('event-branch-review-replacement-header');
     const newReview = await get<{ reviewDigest: string }>(targetPath + '/header-review?expectedVersionNo=' + repinned.targetVersionNo);
     const reviewedHeader = await write<{ headerImageRef: string; targetVersionNo: number }>('PUT', targetPath + '/header',
       { expectedVersionNo: repinned.targetVersionNo, headerReviewDigest: newReview.reviewDigest }, 200);
     expect(reviewedHeader.headerImageRef).not.toBe(selectedHeader.headerImageRef);
     const newHeaderPath = publicPath + '/header/' + reviewedHeader.headerImageRef;
     expect((await replacementGuest.request.get(newHeaderPath)).status()).toBe(200);
+    checkpoint('event-branch-revoke-header');
     const revoke = await csrfAwareRequest(page.request, 'DELETE',
       targetPath + '/header?expectedVersionNo=' + reviewedHeader.targetVersionNo);
     expect(revoke.status()).toBe(200);

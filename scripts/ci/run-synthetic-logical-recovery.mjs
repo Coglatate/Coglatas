@@ -5,7 +5,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep, posix } from 'node:p
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { logicalTriggerCatalog, TRIGGER_CATALOG_SQL } from './synthetic-trigger-catalog.mjs';
 import { installRestoreList, planRestoreList } from './synthetic-restore-list.mjs';
-import { writeRecoveryReceipt } from './synthetic-logical-recovery-receipt.mjs';
+import { formatRecoveryStage, writeRecoveryReceipt } from './synthetic-logical-recovery-receipt.mjs';
 
 const ROOT = realpathSync(resolve(dirname(fileURLToPath(import.meta.url)), '../..'));
 const DOCKER = '/usr/bin/docker', GIT = '/usr/bin/git', SOCKET = '/var/run/docker.sock';
@@ -324,6 +324,11 @@ export async function runRecovery() {
     COGLATAS_RECOVERY_SOURCE_SEED: 'true', COGLATAS_APP_IMAGE: 'coglatas-logical-recovery:' + nonce,
     SYNCFUSION_LICENSE: 'not-used-without-build' };
   const created = new Set(); let stage = 'source', sourceApp, sourceVolumes, sourceSnapshot;
+  const enterStage = next => {
+    const progress = formatRecoveryStage(next);
+    stage = next;
+    process.stdout.write(progress);
+  };
   const receipt = { schemaVersion: 1, kind: 'SYNTHETIC_LOGICAL_RECOVERY_MECHANISM', ...identity,
     receiptNonce: nonce, admittedSourceTree: process.env.COGLATAS_RECOVERY_SOURCE_TREE,
     githubJob: process.env.GITHUB_JOB, jobIdReconciliation: 'REQUIRES_PROVIDER_METADATA', trustedAttestation: 'UNVERIFIED',
@@ -455,6 +460,7 @@ export async function runRecovery() {
     restoreDatabaseOnce({ compose, psql, names, receipt }, project, bytes, expectedFailure, restoreList);
   let failure;
   try {
+    enterStage('source');
     require(Boolean(docker(['info', '--format', '{{.ID}}']).stdout.toString().trim()), 'LOCAL_DOCKER');
     require(git(['rev-parse', '--show-toplevel']) === ROOT && git(['rev-parse', 'HEAD']) === identity.sourceSha &&
       !git(['status', '--porcelain', '--untracked-files=all']), 'SOURCE');
@@ -462,7 +468,7 @@ export async function runRecovery() {
     require(/^[a-f0-9]{40}$/.test(receipt.testedCombinedTree) &&
       receipt.testedCombinedTree === receipt.admittedSourceTree, 'SOURCE');
     initialAbsence(names.source); configuration(names.source);
-    stage = 'build'; require(Boolean(process.env.SYNCFUSION_LICENSE), 'BUILD_LICENSE');
+    enterStage('build'); require(Boolean(process.env.SYNCFUSION_LICENSE), 'BUILD_LICENSE');
     compose(names.source, ['build', 'app'], { timeout: 1800000, commandEnv: { ...env, SYNCFUSION_LICENSE: process.env.SYNCFUSION_LICENSE } });
     const built = inspect(env.COGLATAS_APP_IMAGE).Id;
     require(/^sha256:[a-f0-9]{64}$/.test(built), 'APP_IDENTITY');
@@ -482,11 +488,11 @@ export async function runRecovery() {
       ['migration-bundle-build', ['ef', 'migrations', 'bundle', '--project', 'src/Coglatas.Infrastructure', '--startup-project', 'src/Coglatas.Web',
         '--configuration', 'Release', '--output', '/tools/migrate']],
     ]) {
-      stage = preparationStage;
+      enterStage(preparationStage);
       docker([...bundleArguments, ...args], { timeout: 1800000 });
     }
     receipt.migrationBundleSha256 = sha256(readFileSync(join(privateRoot, 'tools/migrate')));
-    stage = 'source-seed'; configuration(names.source);
+    enterStage('source-seed'); configuration(names.source);
     compose(names.source, ['up', '-d', '--wait', '--wait-timeout', '180', 'postgres']);
     env.COGLATAS_RECOVERY_POSTGRES_IMAGE = inspect(compose(names.source, ['ps', '-q', 'postgres']).stdout.toString().trim()).Image;
     receipt.postgresImage = env.COGLATAS_RECOVERY_POSTGRES_IMAGE;
@@ -507,7 +513,7 @@ export async function runRecovery() {
     probe(names.source, 'checkpoint');
     await awaitOutboxIdle(() => psql(names.source, OUTBOX_IDLE_SQL));
     stopped(names.source);
-    stage = 'checkpoint';
+    enterStage('checkpoint');
     // No active Outbox work may be hidden by app shutdown.
     const outboxColumns = psql(names.source, "SELECT string_agg(column_name,',' ORDER BY ordinal_position) FROM information_schema.columns WHERE table_schema='public' AND table_name='outbox_events';");
     require(outboxColumns.includes('Status'), 'OUTBOX_SCHEMA');
@@ -517,7 +523,7 @@ export async function runRecovery() {
     const dump = compose(names.source, ['exec', '-T', 'postgres', '/usr/local/bin/pg_dump', '-U', 'coglatas_smoke', '-d', 'coglatas_smoke',
       '--format=custom', '--no-owner', '--no-privileges']).stdout;
     privateFile(privateRoot, 'database.dump', dump); receipt.databaseDumpSha256 = sha256(dump);
-    stage = 'restore-list-plan';
+    enterStage('restore-list-plan');
     const originalList = compose(names.source, ['exec', '-T', 'postgres', '/usr/local/bin/pg_restore', '--list'], { input: dump }).stdout;
     privateFile(privateRoot, 'restore-original.list', originalList);
     const restoreList = planRestoreList(originalList);
@@ -529,16 +535,16 @@ export async function runRecovery() {
         '--entrypoint', '/bin/tar', NODE_IMAGE, '-cpf', '-', '-C', '/capture', '.']).stdout;
       validateTar(bytes); privateFile(privateRoot, index ? 'keys.tar' : 'uploads.tar', bytes); return bytes;
     });
-    stage = 'restore-target-prepare'; const targetVolumes = prepareTarget(names.target);
-    stage = 'restore-postgres'; restoreOnce(names.target, dump, false, restoreList.bytes);
-    stage = 'restore-version';
+    enterStage('restore-target-prepare'); const targetVolumes = prepareTarget(names.target);
+    enterStage('restore-postgres'); restoreOnce(names.target, dump, false, restoreList.bytes);
+    enterStage('restore-version');
     require(Number(psql(names.target, "SELECT current_setting('server_version_num');")) === receipt.postgresVersionNum, 'PG_VERSION');
-    restoreCheckpointArchives(docker, helperLabels, targetVolumes, archives, value => { stage = value; });
-    stage = 'restore-checkpoint';
+    restoreCheckpointArchives(docker, helperLabels, targetVolumes, archives, enterStage);
+    enterStage('restore-checkpoint');
     const beforeStart = snapshot(names.target, targetVolumes, 'target-before-start');
     receipt.strictCheckpointComparison = snapshotEquality(sourceSnapshot, beforeStart);
     assertSameSnapshot(sourceSnapshot, beforeStart); receipt.strictCheckpoint = 'PASS';
-    stage = 'startup'; compose(names.target, ['up', '-d', '--no-build', '--no-deps', '--wait', '--wait-timeout', '180', 'app']);
+    enterStage('startup'); compose(names.target, ['up', '-d', '--no-build', '--no-deps', '--wait', '--wait-timeout', '180', 'app']);
     stopped(names.target); const afterStart = snapshot(names.target, targetVolumes, 'target-after-start');
     receipt.startupCheckpointComparison = snapshotEquality(beforeStart, afterStart);
     receipt.startupDelta = { equalToCheckpoint: JSON.stringify(beforeStart) === JSON.stringify(afterStart),
@@ -546,15 +552,15 @@ export async function runRecovery() {
       schemaUnchanged: beforeStart.schema === afterStart.schema };
     assertSameSnapshot(beforeStart, afterStart, 'STARTUP_DATA_CHANGED');
     await started(appId(names.target));
-    stage = 'target-probes'; receipt.api = probe(names.target, 'verify'); stopped(names.target);
+    enterStage('target-probes'); receipt.api = probe(names.target, 'verify'); stopped(names.target);
     const targetAudit = new Map(audit(names.target));
     require(originalAudit.every(([id, digest]) => targetAudit.get(id) === digest) && targetAudit.size > originalAudit.length, 'AUDIT_CONTINUITY');
-    stage = 'fault'; prepareTarget(names.fault); restoreOnce(names.fault, corruptCopy(dump), true, restoreList.bytes);
+    enterStage('fault'); prepareTarget(names.fault); restoreOnce(names.fault, corruptCopy(dump), true, restoreList.bytes);
     receipt.corruptTargetQuarantined = true;
     assertSameSnapshot(sourceSnapshot, snapshot(names.source, sourceVolumes, 'source-after-fault'), 'FAULT_SOURCE_CHANGED');
     require(sha256(readFileSync(join(privateRoot, 'database.dump'))) === receipt.databaseDumpSha256, 'BACKUP_CHANGED');
     receipt.faultSourcePreserved = true;
-    stage = 'rollback';
+    enterStage('rollback');
     require(inspect(sourceApp).Image === receipt.appImage, 'ROLLBACK_IMAGE');
     await started(sourceApp); probe(names.source, 'rollback'); receipt.originalSourceRollback = true;
     require(git(['rev-parse', 'HEAD']) === identity.sourceSha && git(['rev-parse', 'HEAD^{tree}']) === receipt.testedCombinedTree &&
@@ -570,6 +576,7 @@ export async function runRecovery() {
     // A failed target never replaces or writes into the original source.
     // Cleanup only projects first observed absent and subsequently owned here.
     try {
+      process.stdout.write(formatRecoveryStage('cleanup'));
       cleanupOwnedProjects(created, names.source, { docker, inspect, compose });
       receipt.cleanup = true;
     } catch { receipt.cleanup = false; receipt.status = 'ERROR'; receipt.cleanupError = 'OWNED_CLEANUP_FAILED'; }
