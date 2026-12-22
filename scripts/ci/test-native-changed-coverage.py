@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Changed start-line inventory: positive, partial, missing, provenance refusal."""
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import subprocess
 import tempfile
 import unittest
@@ -59,6 +59,18 @@ class ChangedCoverageTests(unittest.TestCase):
         self.report.write_bytes(XML.replace(b"/_/src/A.cs", b"/_/../src/A.cs"))
         with self.assertRaisesRegex(ValueError, "Unsafe"):
             self.measure({"src/A.cs": {1}})
+
+    def test_absolute_linux_archive_paths_use_the_producer_namespace(self):
+        producer = PurePosixPath("/runner/source")
+        self.report.write_bytes(XML.replace(b"/_/src/A.cs", b"/runner/source/src/A.cs"))
+        result = measure(producer, {"src/A.cs": {1}}, self.report)
+        self.assertEqual(result["mappedStartLines"], 1)
+
+    def test_other_linux_checkout_is_refused_during_replay(self):
+        producer = PurePosixPath("/runner/source")
+        self.report.write_bytes(XML.replace(b"/_/src/A.cs", b"/runner/source-other/src/A.cs"))
+        with self.assertRaisesRegex(ValueError, "outside checkout"):
+            measure(producer, {"src/A.cs": {1}}, self.report)
 
     def test_unresolved_file_identity_refused(self):
         self.report.write_bytes(XML.replace(b'fileid="1"', b'fileid="99"'))

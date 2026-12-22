@@ -11,7 +11,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePath
 import re
 import subprocess
 
@@ -91,15 +91,15 @@ def changed_lines(root: Path, base: str, head: str, *,
     return result
 
 
-def source_name(root: Path, original: str) -> str:
+def source_name(producer_root: PurePath, original: str) -> str:
     if original.startswith("/_/"):
         relative = original[3:]
     else:
-        path = Path(original)
+        path = type(producer_root)(original)
         if not path.is_absolute():
             raise ValueError("Unexpected relative OpenCover source path")
         try:
-            relative = path.relative_to(root).as_posix()
+            relative = path.relative_to(producer_root).as_posix()
         except ValueError as exc:
             raise ValueError("OpenCover source outside checkout") from exc
     if ("\\" in relative or ":" in relative
@@ -108,7 +108,7 @@ def source_name(root: Path, original: str) -> str:
     return relative
 
 
-def measure(root: Path, changes: dict[str, set[int]], report: Path) -> dict:
+def measure(producer_root: PurePath, changes: dict[str, set[int]], report: Path) -> dict:
     document = parse_xml_file(report)
     if document.tag != "CoverageSession":
         raise ValueError("Expected OpenCover CoverageSession")
@@ -121,7 +121,7 @@ def measure(root: Path, changes: dict[str, set[int]], report: Path) -> dict:
             uid = item.attrib["uid"]
             if uid in files:
                 raise ValueError("Duplicate OpenCover file identity")
-            files[uid] = source_name(root, item.attrib["fullPath"])
+            files[uid] = source_name(producer_root, item.attrib["fullPath"])
         for point in module.findall(".//SequencePoint"):
             name = files.get(point.attrib["fileid"])
             if name is None:
