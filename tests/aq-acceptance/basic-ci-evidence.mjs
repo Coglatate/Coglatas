@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 
 export const projects = Object.freeze(['chromium-mobile-viewport', 'webkit-mobile-viewport']);
+const eventBranchCase = 'publishes reviewed Event branching and submits both pinned respondent paths with a revocable header';
 const eventAgendaCase = 'reschedules an Event and reorders its presentation agenda';
 const eventFirstUseCase = 'publishes an Event Survey, exports its results and closes reception through the first-use UI';
 const scopedSurveyCase = 'authors standalone Project and Group surveys and manages Group history and archives';
@@ -10,7 +11,7 @@ export const suites = Object.freeze({
   authoring: Object.freeze([
     'issues and revokes Workspace survey access through Tenant grant administration',
     'renders pinned public sections and distributes the authorized target QR',
-    'publishes reviewed Event branching and submits both pinned respondent paths with a revocable header',
+    eventBranchCase,
     eventAgendaCase,
     'authors and publishes all seven Workspace survey question types',
     workspaceTemplateCase,
@@ -139,6 +140,13 @@ const eventFirstUseCheckpoints = Object.freeze([
   'event-first-use-restore', 'event-first-use-restore-command', 'event-first-use-restored-link',
 ]);
 
+const eventBranchCheckpoints = Object.freeze([
+  'event-branch-authenticate', 'event-branch-seed', 'event-branch-publication', 'event-branch-header-draft',
+  'event-branch-header-publication', 'event-branch-short-response', 'event-branch-long-response',
+  'event-branch-prepare-replacement', 'event-branch-repin', 'event-branch-replacement-response',
+  'event-branch-review-replacement-header', 'event-branch-revoke-header',
+]);
+
 const eventAgendaCheckpoints = Object.freeze([
   'agenda-seed', 'agenda-open', 'agenda-event-dates', 'agenda-presentation-dates', 'agenda-reload',
   'agenda-presentation-detail', 'agenda-participants', 'agenda-catalogue-search', 'agenda-catalogue-search-command',
@@ -162,6 +170,7 @@ function isKnownCheckpoint(suite, title, checkpoint) {
   if (suite !== 'authoring') return known;
   if (title === workspaceGrantCase) return workspaceGrantCheckpoints.includes(checkpoint);
   if (title === workspaceTemplateCase) return workspaceTemplateCheckpoints.includes(checkpoint);
+  if (title === eventBranchCase) return eventBranchCheckpoints.includes(checkpoint);
   if (title === eventAgendaCase) return eventAgendaCheckpoints.includes(checkpoint);
   if (title === scopedSurveyCase)
     return ['standalone-project-survey-create', 'group-survey-create-from-forms-home', 'standalone-group-survey-lifecycle'].includes(checkpoint);
