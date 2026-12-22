@@ -1,9 +1,39 @@
+using System.Globalization;
 using Coglatas.Application.SurveyFeedback;
+using FsCheck.Xunit;
 
 namespace Coglatas.Tests.Aq;
 
 public class FeedbackNumericStatisticsTests
 {
+    [Fact]
+    public void RepeatingTwoDistinctResponsesKeepsTheirPopulationDeviation() =>
+        RepeatingResponsesPreservesPopulationDeviationAndScalesFrequencies([], 0);
+
+    [Property(MaxTest = 40, EndSize = 16, Replay = "3255,3261")]
+    public void RepeatingResponsesPreservesPopulationDeviationAndScalesFrequencies(int[] values, int repeats)
+    {
+        // The two fixed values keep the spread nonzero even after shrinking.
+        var responses = values.Select(value => (value % 31).ToString(CultureInfo.InvariantCulture))
+            .Prepend("0")
+            .Prepend("1")
+            .Append("null")
+            .ToArray();
+        var copies = (int)((uint)repeats % 3) + 2;
+        var repeated = Enumerable.Repeat(responses, copies).SelectMany(group => group).ToArray();
+
+        var original = Summarize(responses);
+        var replicated = Summarize(repeated);
+        var originalStatistics = Assert.IsType<FeedbackNumericStatistics>(original.Statistics);
+        var replicatedStatistics = Assert.IsType<FeedbackNumericStatistics>(replicated.Statistics);
+
+        Assert.Equal(original.Denominator * copies, replicated.Denominator);
+        Assert.Equal(original.Mean, replicated.Mean);
+        Assert.Equal(originalStatistics.PopulationStandardDeviation, replicatedStatistics.PopulationStandardDeviation, 10);
+        Assert.Equal(originalStatistics.Frequencies.Select(frequency => new FeedbackNumericFrequency(
+            frequency.Value, frequency.Responses * copies)), replicatedStatistics.Frequencies);
+    }
+
     [Fact]
     public void NumericSummaryUsesValidValuesAndReportsTiedModes()
     {
