@@ -19,7 +19,9 @@ const MAX_BYTES = 128 * 1024 * 1024;
 export function runBoundedRecoveryCommand(executable, args, options) {
   // The observed Docker client did not return after the soft timeout.
   // Kill the client so the outer finally block can clean its owned resources.
-  return spawnSync(executable, args, { ...options, killSignal: 'SIGKILL' });
+  const result = spawnSync(executable, args, { ...options, killSignal: 'SIGKILL' });
+  if (result.error?.code === 'ETIMEDOUT') reject('COMMAND_TIMEOUT');
+  return result;
 }
 
 const sha256 = value => createHash('sha256').update(value).digest('hex');
