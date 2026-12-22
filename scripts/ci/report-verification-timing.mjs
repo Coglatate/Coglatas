@@ -320,6 +320,14 @@ export function summarizeVerificationTiming(cohorts) {
         kind, summarizeValues(timed.map(item => item.timedSteps[kind].runnerSeconds)),
       ]));
   }
+  const chains = usage.flatMap(item => item.observedRunnerCriticalChain ? [item.observedRunnerCriticalChain] : []);
+  if (chains.length > 0) {
+    summary.observedRunnerCriticalChainSeconds = {
+      elapsed: summarizeValues(chains.map(chain => chain.elapsedSeconds)),
+      execution: summarizeValues(chains.map(chain => chain.executionSeconds)),
+      betweenJobs: summarizeValues(chains.map(chain => chain.betweenJobsSeconds)),
+    };
+  }
   const outcomes = measured.flatMap(report => report.firstWorkflowAttempt ? [report.firstWorkflowAttempt] : []);
   if (outcomes.length > 0) {
     const counts = { success: 0, failure: 0, cancelled: 0, skipped: 0 };
