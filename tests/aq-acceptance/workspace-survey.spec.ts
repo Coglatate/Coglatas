@@ -97,8 +97,11 @@ test('publishes and runs a Workspace Survey through the public response and CSV 
   await expect(page).toHaveURL(editorUrl);
   await expect(page.getByRole('heading', { name: draftTitle, exact: true })).toBeVisible();
   await expect(page.getByTestId('realtime-connection-state')).toHaveText('Realtime updates connected.');
+  checkpoint('workspace-metadata-settings-activate');
   await page.getByRole('button', { name: '設定', exact: true }).click();
+  checkpoint('workspace-metadata-settings-route');
   await expect(page).toHaveURL(editorUrl + '?view=settings');
+  checkpoint('workspace-metadata-editor-open');
   await page.getByRole('button', { name: `下書きの詳細を編集 · ${draftTitle}` }).click();
   const metadata = page.locator('form').filter({ has: page.getByRole('button', { name: '下書きの詳細を保存' }) });
   await metadata.getByRole('textbox', { name: 'アンケート名', exact: true }).fill(title);
