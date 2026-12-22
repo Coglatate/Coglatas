@@ -78,9 +78,15 @@ try {
   }
   for (const [id, test] of full) {
     const expectedStatus = discovered.get(id)?.expectedStatus;
-    if (test.expectedStatus !== expectedStatus || first.has(id) === second.has(id)
-        || outcome(test) !== outcome(first.get(id) ?? second.get(id))) {
-      throw new Error('Native browser roster or outcomes differ.');
+    const caseDigest = createHash('sha256').update(id).digest('hex');
+    if (expectedStatus === undefined || first.has(id) === second.has(id)) {
+      throw new Error('Native browser roster or outcomes differ. Case membership mismatch: ' + caseDigest);
+    }
+    if (test.expectedStatus !== expectedStatus) {
+      throw new Error('Native browser roster or outcomes differ. Discovery disposition mismatch: ' + caseDigest);
+    }
+    if (outcome(test) !== outcome(first.get(id) ?? second.get(id))) {
+      throw new Error('Native browser roster or outcomes differ. Full and shard execution mismatch: ' + caseDigest);
     }
   }
   const digest = createHash('sha256').update(JSON.stringify([...full].map(([id, test]) =>
