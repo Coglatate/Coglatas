@@ -222,6 +222,26 @@ test('reports an Event CSV checkpoint only for the first-use case', () => {
   assert.equal(validatedBrowserFailureSummary(summary, 'basic'), null);
 });
 
+test('reports the last allowlisted Event branch checkpoint for the failing WebKit case', () => {
+  const r = report('authoring');
+  const item = r.suites[0].specs.find(spec => spec.title.startsWith('publishes reviewed Event branching'));
+  const webkit = item.tests.find(test => test.projectName === 'webkit-mobile-viewport');
+  webkit.status = 'unexpected';
+  webkit.results[0] = {
+    status: 'timedOut', retry: 0, annotations: [
+      { type: 'aq-journey-checkpoint', description: 'event-branch-header-publication' },
+      { type: 'aq-journey-checkpoint', description: 'event-branch-long-response', extra: 'PRIVATE_PATH' },
+    ],
+  };
+  const summary = browserFailureSummary('authoring', r);
+  assert.deepEqual(summary.failures, [{
+    title: item.title, project: 'webkit-mobile-viewport', status: 'timedOut', checkpoint: 'event-branch-long-response',
+  }]);
+  assert.deepEqual(validatedBrowserFailureSummary(summary, 'basic'), summary);
+  summary.failures[0].title = r.suites[0].specs.find(spec => spec.title !== item.title).title;
+  assert.equal(validatedBrowserFailureSummary(summary, 'basic'), null);
+});
+
 test('reports the Event agenda checkpoint only for the agenda case', () => {
   const r = report('authoring');
   const item = r.suites[0].specs.find(spec => spec.title.startsWith('reschedules an Event'));
