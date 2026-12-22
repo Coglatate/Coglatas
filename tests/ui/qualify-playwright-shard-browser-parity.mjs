@@ -12,8 +12,8 @@ import { searchDrawerByteLimit, searchDrawerInputDirectory, validateSearchDrawer
 const files = mkdtempSync(join(tmpdir(), 'coglatas-static-parity-'));
 const cli = fileURLToPath(new URL('../../node_modules/@playwright/test/cli.js', import.meta.url));
 const observers = [
-  [groupKeyboardByteLimit, groupKeyboardInputDirectory, validateGroupKeyboardObservation],
-  [searchDrawerByteLimit, searchDrawerInputDirectory, validateSearchDrawerObservation],
+  [groupKeyboardInputDirectory, groupKeyboardByteLimit, validateGroupKeyboardObservation],
+  [searchDrawerInputDirectory, searchDrawerByteLimit, validateSearchDrawerObservation],
 ];
 let observationRoot;
 const workers = 2;
