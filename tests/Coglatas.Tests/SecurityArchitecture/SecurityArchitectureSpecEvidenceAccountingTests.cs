@@ -53,11 +53,11 @@ public sealed class SecurityArchitectureSpecEvidenceAccountingTests
     }
 
     private static Task<SpecValidationResult> Check(SpecRegistryDocument registry, SpecTraceabilityDocument manifest,
-        int evidenceSchema = 1, string? source = Declaration) => SpecTraceabilityValidator.ValidateAsync(registry,
+        int evidenceSchema = 1, string? source = Declaration, SpecExecutionLink[]? records = null) => SpecTraceabilityValidator.ValidateAsync(registry,
         manifest, new(1, [Contract()]), SpecificationRevision, Candidate, Now,
         _ => Task.FromResult<byte[]?>(Encoding.UTF8.GetBytes(Statement)),
         _ => Task.FromResult(source is null ? null : Encoding.UTF8.GetBytes(source)),
-        new(evidenceSchema, [Record(manifest)]));
+        new(evidenceSchema, records ?? [Record(manifest)]));
 
     [Fact]
     public async Task StructurallyBoundSyntheticLinkHasExplicitMetadataOnlyPassingCount()
@@ -119,6 +119,33 @@ public sealed class SecurityArchitectureSpecEvidenceAccountingTests
         Assert.Contains(result.Diagnostics, diagnostic => diagnostic.RuleId == "SPEC_EVIDENCE_SCHEMA");
         Assert.Equal(0, result.Coverage!.ExecutedPassingLinks);
         Assert.Equal(1, result.Coverage.UnresolvedLinks);
+        Assert.False(result.NormativeReady);
+    }
+
+    [Theory]
+    [InlineData("missing", "SPEC_MISSING_EXECUTION", 0)]
+    [InlineData("stale", "SPEC_EXECUTION_BINDING", 0)]
+    [InlineData("duplicate", "SPEC_DUPLICATE_EXECUTION", 1)]
+    public async Task MissingStaleOrRepeatedExecutionReceiptsDoNotQualify(
+        string mutation, string expectedRule, int expectedPassingLinks)
+    {
+        var registry = Registry();
+        var manifest = Manifest(registry);
+        var record = Record(manifest);
+        SpecExecutionLink[] records = mutation switch
+        {
+            "missing" => [],
+            "stale" => [record with { CandidateSha = new('d', 40) }],
+            "duplicate" => [record, record],
+            _ => throw new ArgumentOutOfRangeException(nameof(mutation))
+        };
+
+        var result = await Check(registry, manifest, records: records);
+
+        Assert.False(result.Valid);
+        Assert.Equal(expectedRule, Assert.Single(result.Diagnostics).RuleId);
+        Assert.Equal(expectedPassingLinks, result.Coverage!.ExecutedPassingLinks);
+        Assert.Equal(1 - expectedPassingLinks, result.Coverage.UnresolvedLinks);
         Assert.False(result.NormativeReady);
     }
 
