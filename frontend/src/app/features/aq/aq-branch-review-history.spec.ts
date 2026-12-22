@@ -473,9 +473,9 @@ it('requires explicit confirmation of the inspected Event graph and clears it wh
   const { root, fixture, button, click, openHistory } = setup(read, command, null, 'target');
   const published = vi.fn();
   fixture.componentInstance.branchPublished.subscribe(published);
-  const confirm = () => {
+  const acknowledge = (checked: boolean) => {
     const control = root.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
-    control.checked = true;
+    control.checked = checked;
     control.dispatchEvent(new Event('change'));
     fixture.detectChanges();
   };
@@ -488,7 +488,15 @@ it('requires explicit confirmation of the inspected Event graph and clears it wh
   expect(root.textContent).toContain('Frozen yes or no equals No → Complete the survey');
   expect(root.textContent).toContain('Continue to the supplemental questions');
   expect(button('Publish reviewed branching')?.disabled).toBe(true);
-  confirm();
+  acknowledge(true);
+  expect(button('Publish reviewed branching')?.disabled).toBe(false);
+
+  acknowledge(false);
+  expect(button('Publish reviewed branching')?.disabled).toBe(true);
+  click('Publish reviewed branching');
+  expect(command).toHaveBeenCalledTimes(1);
+  expect(published).not.toHaveBeenCalled();
+  acknowledge(true);
   expect(button('Publish reviewed branching')?.disabled).toBe(false);
 
   const sample = root.querySelector<HTMLInputElement>('input[type="radio"]')!;
@@ -498,7 +506,7 @@ it('requires explicit confirmation of the inspected Event graph and clears it wh
   expect(button('Publish reviewed branching')).toBeUndefined();
   click('Preview this composition');
   expect(button('Publish reviewed branching')?.disabled).toBe(true);
-  confirm();
+  acknowledge(true);
   click('Publish reviewed branching');
   expect(command).toHaveBeenLastCalledWith('POST', publication, {
     binding, branchGraphVersionId: graph.id, snapshotDigest: frozen.digest,
