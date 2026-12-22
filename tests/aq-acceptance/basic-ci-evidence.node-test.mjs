@@ -259,8 +259,13 @@ test('reports the last allowlisted Event branch checkpoint for the failing WebKi
   assert.equal(validatedBrowserFailureSummary(summary, 'basic'), null);
 });
 
-test('retains bounded Event branch preview phases on authoring failures', () => {
-  for (const checkpoint of ['event-branch-preview-command', 'event-branch-preview-dispatched', 'event-branch-preview-response']) {
+test('retains bounded Event branch setup and preview phases on authoring failures', () => {
+  for (const checkpoint of [
+    'event-branch-seed-common-version', 'event-branch-seed-draft', 'event-branch-seed-review-snapshot',
+    'event-branch-seed-graph', 'event-branch-seed-presentation', 'event-branch-seed-campaign',
+    'event-branch-seed-target', 'event-branch-seed-follow-up',
+    'event-branch-preview-command', 'event-branch-preview-dispatched', 'event-branch-preview-response',
+  ]) {
     const r = report('authoring');
     const item = r.suites[0].specs.find(spec => spec.title.startsWith('publishes reviewed Event branching'));
     const webkit = item.tests.find(test => test.projectName === 'webkit-mobile-viewport');
