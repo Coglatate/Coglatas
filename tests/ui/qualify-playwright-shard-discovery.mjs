@@ -28,9 +28,14 @@ function* identities(suites) {
 
 function discover(shard = []) {
   const args = [playwright, 'test', ...staticSuiteFiles, '--config=playwright.config.ts', '--list', '--reporter=json', ...shard];
-  const output = JSON.parse(execFileSync(process.execPath, args, {
-    env: environment, encoding: 'utf8', timeout: 30_000, maxBuffer: 8 * 1024 * 1024,
-  }));
+  let output;
+  try {
+    output = JSON.parse(execFileSync(process.execPath, args, {
+      env: environment, encoding: 'utf8', timeout: 30_000, maxBuffer: 8 * 1024 * 1024,
+    }));
+  } catch {
+    throw new Error('Playwright shard discovery failed.');
+  }
   assert.equal(output.errors.length, 0);
   const ids = [...identities(output.suites)];
   const unique = new Set(ids);
