@@ -268,7 +268,9 @@ jobs:
           test -f "$runtime/Coglatas.Web.dll"
           mkdir -p artifacts/ci
           git rev-parse HEAD > artifacts/ci/security-openapi-sha
+          # This archive is consumed only by the Linux security runner.
           tar -cf "$RUNNER_TEMP/security-openapi-build.tar" \
+            --exclude='src/Coglatas.Web/bin/Release/net11.0/runtimes/win-*/native/*.pdb' \
             artifacts/ci/security-openapi-sha \
             artifacts/openapi/coglatas-openapi.json \
             "$runtime"
