@@ -41,7 +41,7 @@ export function collectVerificationTiming({ repository, tier, sha, triggeredAt, 
     if (tier === 'merge-queue' && run.event !== 'merge_group') {
       throw new Error(`Run ${id} was not triggered by a merge group.`);
     }
-    if (tier === 'push' && ['schedule', 'workflow_dispatch', 'merge_group'].includes(run.event)) {
+    if (tier === 'push' && !['push', 'pull_request'].includes(run.event)) {
       throw new Error(`Run ${id} with event ${run.event} cannot contribute to Push timing.`);
     }
     if (['nightly', 'weekly'].includes(tier) && run.event !== 'schedule') {

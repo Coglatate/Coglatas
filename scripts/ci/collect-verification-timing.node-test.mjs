@@ -56,12 +56,19 @@ test('a merge queue capture requires a native merge_group event', () => {
   assert.equal(reportVerificationTiming(capture).targetSeconds, null);
 });
 
-test('keeps scheduled, manual and protected events out of the Push cohort', () => {
-  for (const event of ['schedule', 'workflow_dispatch', 'merge_group']) {
+test('admits only native push and pull request events to a Push cohort', () => {
+  for (const event of ['schedule', 'workflow_dispatch', 'merge_group', 'workflow_run', undefined]) {
     const responses = nativeResponses().set(path, { ...run, event });
     assert.throws(() => collectVerificationTiming(inputs, key => responses.get(key)),
       /cannot contribute to Push timing/);
   }
+});
+
+test('includes native push alongside pull request validation', () => {
+  const responses = nativeResponses().set(path, { ...run, event: 'push' });
+  const capture = collectVerificationTiming(inputs, key => responses.get(key));
+  assert.equal(capture.runs[0].event, 'push');
+  assert.equal(reportVerificationTiming(capture).targetSeconds, 1800);
 });
 
 test('Nightly and Weekly captures require a scheduled event', () => {

@@ -254,8 +254,8 @@ The collector checks the supplied SHA and completed attempts, but it cannot
 infer missing workflows or group events on the same commit. It emits JSON
 for the timing reporter, retaining the repository, candidate SHA, event,
 workflow path and attempt count. A merge-queue capture requires native
-`merge_group` events. The Push collector rejects scheduled, manual dispatch and
-merge-group runs. Nightly and Weekly captures require the native `schedule` event,
+`merge_group` events. The Push collector requires native `push` or `pull_request` events.
+Nightly and Weekly captures require the native `schedule` event,
 with the caller responsible for identifying which cadence applies. The collector
 downloads no artifact contents. Optionally add
 `--step-classes FILE` with a JSON object mapping exact workflow step names to
