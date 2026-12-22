@@ -24,7 +24,7 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         timeout-minutes: 6
         with:
-          name: perf05-route
+          name: synthetic-missing-on-final-actor-retry
           run-id: 50939988741
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/actor-retry-inputs
@@ -35,14 +35,15 @@ jobs:
           set -euo pipefail
           test -n "$ACTOR_INPUT_DIRECTORY"
           printf 'ACTOR_ARTIFACT_ROOT=%s/%s\n' "$RUNNER_TEMP" "$ACTOR_INPUT_DIRECTORY" >> "$GITHUB_ENV"
-      - name: Check the isolated retry destination and receipt
+      - name: Verify both failures leave the actor root unset
+        if: always()
         env:
           FIRST_RESULT: ${{ steps.actor-runtime-download.outcome }}
           RETRY_RESULT: ${{ steps.actor-runtime-retry.outcome }}
         run: |
           set -euo pipefail
           test "$FIRST_RESULT" = failure
-          test "$RETRY_RESULT" = success
-          test "$ACTOR_ARTIFACT_ROOT" = "$RUNNER_TEMP/actor-retry-inputs"
-          test -s "$ACTOR_ARTIFACT_ROOT/route.json"
+          test "$RETRY_RESULT" = failure
+          test -z "${ACTOR_ARTIFACT_ROOT:-}"
           test ! -e "$RUNNER_TEMP/actor-inputs/route.json"
+          test ! -e "$RUNNER_TEMP/actor-retry-inputs/route.json"
