@@ -322,6 +322,10 @@ export async function runRecovery() {
   require(['/var/run/docker.sock', '/run/docker.sock'].includes(socketPath), 'LOCAL_DOCKER');
   const socket = lstatSync(socketPath); require(socket.isSocket() && socket.uid === 0, 'LOCAL_DOCKER');
   runnerDirectory(process.env.RUNNER_TEMP);
+  const packageCache = beneath(process.env.RUNNER_TEMP, process.env.COGLATAS_RECOVERY_TOOL_CACHE ?? '');
+  require(/^coglatas-recovery-tool-cache[.][A-Za-z0-9]{8}[/]packages$/.test(relative(process.env.RUNNER_TEMP, packageCache)),
+    'PRIVATE_PATH');
+  runnerDirectory(packageCache);
   require(realpathSync(process.env.GITHUB_WORKSPACE ?? '') === ROOT, 'SOURCE');
   const nonce = randomBytes(6).toString('hex'), names = resourceNames(identity.runId, nonce);
   const privateRoot = mkdtempSync(join(process.env.RUNNER_TEMP, 'coglatas-logical-recovery-')); chmodSync(privateRoot, 0o700);
@@ -486,8 +490,9 @@ export async function runRecovery() {
     mkdirSync(join(privateRoot, 'tools/home'), { mode: 0o700 });
     // Dependency preparation is separate from the subsequently internal-only
     // runtime network. It uses the existing pinned SDK and no production DSN.
-    const bundleArguments = ['run', '--rm', ...helperLabels, '--user', `${process.getuid()}:${process.getgid()}`,
+    const bundleArguments = ['--rm', ...helperLabels, '--user', `${process.getuid()}:${process.getgid()}`,
       '--mount', `type=bind,source=${ROOT},target=/src`, '--mount', `type=bind,source=${privateRoot}/tools,target=/tools`,
+      '--mount', `type=bind,source=${packageCache},target=/tools/packages`,
       '--workdir', '/src', '--env', 'HOME=/tools/home', '--env', 'DOTNET_CLI_HOME=/tools/home', '--env', 'NUGET_PACKAGES=/tools/packages',
       '--env', 'ASPNETCORE_ENVIRONMENT=Test', '--env', 'ConnectionStrings__DefaultConnection=Host=127.0.0.1;Database=unused;Username=unused;Password=unused',
       '--entrypoint', '/usr/share/dotnet/dotnet', SDK_IMAGE];
@@ -498,7 +503,8 @@ export async function runRecovery() {
         '--configuration', 'Release', '--output', '/tools/migrate']],
     ]) {
       enterStage(preparationStage);
-      docker([...bundleArguments, ...args], { timeout: 1800000 });
+      const network = preparationStage === 'migration-tool-restore' ? ['--network', 'none'] : [];
+      docker(['run', ...network, ...bundleArguments, ...args], { timeout: 1800000 });
     }
     receipt.migrationBundleSha256 = sha256(readFileSync(join(privateRoot, 'tools/migrate')));
     enterStage('source-seed'); configuration(names.source);
