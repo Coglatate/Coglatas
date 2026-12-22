@@ -366,3 +366,23 @@ test('rejects impossible UTC dates and hour rollovers before reporting elapsed t
     runs: [{ id: 1, completedAt: '2028-02-29T00:00:00.100000Z' }],
   }).elapsedSeconds, 1);
 });
+
+test('summarizes critical chains only for cohorts with complete dependency evidence', () => {
+  const observed = (runId, minutes) => ({
+    ...cohort,
+    runs: [{ id: runId, completedAt: '2026-12-20T00:30:00Z' }],
+    jobs: [{
+      id: runId * 100, runId, attempt: 1, dependencyJobIds: [],
+      createdAt: '2026-12-20T00:01:00Z', startedAt: '2026-12-20T00:02:00Z',
+      completedAt: `2026-12-20T00:${minutes}:00Z`,
+    }],
+  });
+  const withoutDependencies = { ...cohort, runs: [{ id: 3, completedAt: '2026-12-20T00:30:00Z' }] };
+  const summary = summarizeVerificationTiming([observed(1, '12'), observed(2, '22'), withoutDependencies]);
+  assert.deepEqual(summary.observedRunnerCriticalChainSeconds, {
+    elapsed: { count: 2, p50: 600, p95: 1200 },
+    execution: { count: 2, p50: 600, p95: 1200 },
+    betweenJobs: { count: 2, p50: 0, p95: 0 },
+  });
+  assert.equal(summarizeVerificationTiming([withoutDependencies]).observedRunnerCriticalChainSeconds, undefined);
+});
