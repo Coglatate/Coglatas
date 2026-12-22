@@ -585,6 +585,28 @@ await test('a PASS label cannot replace original restore, startup, rollback, cle
   assert.throws(() => validateRecoveryReceiptData(failed));
 });
 
+await test('every restore and startup comparison verdict is required for a PASS receipt', () => {
+  const fixture = {
+    identity: { runId: '123', attempt: 1, sourceSha: 'a'.repeat(40) },
+    env: { COGLATAS_RECOVERY_SOURCE_TREE: 'b'.repeat(40), GITHUB_JOB: 'synthetic-recovery' },
+  };
+  const passed = closedReceipt(fixture, 'PASS');
+  assert.deepEqual(validateRecoveryReceiptData(passed), passed);
+  for (const stage of ['strictCheckpointComparison', 'startupCheckpointComparison']) {
+    for (const group of ['components', 'catalog']) {
+      for (const key of Object.keys(passed[stage][group])) {
+        const mismatch = structuredClone(passed);
+        mismatch[stage][group][key] = false;
+        assert.throws(() => validateRecoveryReceiptData(mismatch), /evidence rejected/, `${stage}.${group}.${key} mismatch`);
+
+        const missing = structuredClone(passed);
+        delete missing[stage][group][key];
+        assert.throws(() => validateRecoveryReceiptData(missing), /evidence rejected/, `${stage}.${group}.${key} missing`);
+      }
+    }
+  }
+});
+
 await test('every original fixed failure stage remains representable without leaking arbitrary errors', t => {
   const fixture = receiptFixture(t), receipt = closedReceipt(fixture);
   const driver = readFileSync(resolve(root, 'scripts/ci/run-synthetic-logical-recovery.mjs'), 'utf8');

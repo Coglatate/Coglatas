@@ -235,6 +235,31 @@ applicable native run IDs and use the final result timestamp after any retry.
 Use `null` for an unfinished run's `completedAt`. Set `complete` to false
 when trigger or run applicability cannot be established. Separate new
 events for the same SHA, such as a later ready-for-review action.
+
+When a later event is recorded in the PR timeline, pass its UTC timestamp using
+`--next-trigger-at`. The collector preserves the timestamp and the reporter
+rejects the whole capture if any selected workflow was created at or after it.
+Workflows created before that boundary may finish afterward. If native metadata
+leaves membership uncertain, reconcile the run IDs before reporting a measured
+cohort. The option does not select or drop workflows.
+To collect the basic timing, jobs and retained artifact sizes from GitHub,
+use the read-only collector with an authenticated `gh` session.
+
+```text
+node scripts/ci/collect-verification-timing.mjs OWNER/REPO TIER SHA TRIGGERED_AT RUN_ID [RUN_ID ...]
+```
+
+First reconcile the applicable runs and UTC trigger timestamp independently.
+The collector checks the supplied SHA and completed attempts, but it cannot
+infer missing workflows or group events on the same commit. It emits JSON
+for the timing reporter, retaining the repository, candidate SHA, event,
+workflow path and attempt count. A merge-queue capture requires native
+`merge_group` events. The collector downloads no artifact contents. Optionally add
+`--step-classes FILE` with a JSON object mapping exact workflow step names to
+`artifact-transfer` or `dependency-setup`. Use the same mapping for comparison
+runs. Matching executed steps include failed attempts. Mapping job dependencies
+and classifying cache outcomes still require separate evidence.
+
 To measure first-attempt workflow reliability, supply
 `firstAttemptConclusion` for every captured run from its native attempt-one
 record. One failure or timeout classifies the cohort as a first-attempt

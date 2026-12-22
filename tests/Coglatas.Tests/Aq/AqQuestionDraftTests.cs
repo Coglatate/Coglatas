@@ -7,6 +7,14 @@ namespace Coglatas.Tests.Aq;
 [Trait("Feature", "AQ")]
 public sealed class AqQuestionDraftTests
 {
+    // The original draft writer stored a bare array before draft envelopes were introduced.
+    internal const string LegacyBareArray = """
+        [
+          { "Field": { "FieldKey": "first", "Label": "First", "Type": 0, "Required": false, "Options": [] }, "VersionNo": 2 },
+          { "Field": { "FieldKey": "second", "Label": "Second", "Type": 0, "Required": false, "Options": [] }, "VersionNo": 4 }
+        ]
+        """;
+
     private static readonly SurveyField First = new("first", "First", SurveyFieldType.Text, false, []);
     private static readonly SurveyField Second = new("second", "Second", SurveyFieldType.Text, false, []);
 
@@ -90,6 +98,84 @@ public sealed class AqQuestionDraftTests
         var storedHeader = stored.RootElement.GetProperty("Questions").GetProperty("Header");
         Assert.Equal(header.VersionId, storedHeader.GetProperty("VersionId").GetGuid());
         Assert.Equal(asset.FileObjectId, storedHeader.GetProperty("Asset").GetProperty("FileObjectId").GetGuid());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DraftReplayPreservesOrderAndQuestionVersionsAcrossStorageReloads(bool reloadAfterEachWrite)
+    {
+        // Replay fixture v1. Use one continuous run and one rehydration between writes.
+        var form = CreateForm();
+        var draft = SurveyQuestionDraft.Create(form);
+        draft.ReplaceQuestions([First, Second]);
+        draft = ReloadIfRequested(draft);
+        Assert.Equal(1, draft.Revision);
+
+        Assert.True(draft.TryUpdateQuestion(First with { Label = "Edited first" }, 1));
+        draft = ReloadIfRequested(draft);
+        Assert.Equal(2, draft.Revision);
+        Assert.Equal(("first", "Edited first", 2L), Project(draft.ReadQuestions()[0]));
+        Assert.Equal(("second", "Second", 1L), Project(draft.ReadQuestions()[1]));
+
+        draft.ReplaceQuestions([Second, First with { Label = "Edited first" }]);
+        draft = ReloadIfRequested(draft);
+        var persisted = draft.QuestionsJson;
+        Assert.False(draft.TryUpdateQuestion(First with { Label = "Stale edit" }, 2));
+        Assert.Equal(persisted, draft.QuestionsJson);
+        Assert.Equal(3, draft.Revision);
+        Assert.Equal(
+            new[] { ("second", "Second", 3L), ("first", "Edited first", 3L) },
+            draft.ReadQuestions().Select(Project));
+
+        Assert.True(draft.TryUpdateQuestion(First with { Label = "Final first" }, 3));
+        draft = ReloadIfRequested(draft);
+        Assert.Equal(4, draft.Revision);
+        Assert.Equal(
+            new[] { ("second", "Second", 3L), ("first", "Final first", 4L) },
+            draft.ReadQuestions().Select(Project));
+
+        SurveyQuestionDraft ReloadIfRequested(SurveyQuestionDraft source)
+        {
+            if (!reloadAfterEachWrite)
+                return source;
+
+            var restored = SurveyQuestionDraft.Create(form);
+            typeof(SurveyQuestionDraft).GetProperty(nameof(SurveyQuestionDraft.QuestionsJson))!
+                .SetValue(restored, source.QuestionsJson);
+            typeof(SurveyQuestionDraft).GetProperty(nameof(SurveyQuestionDraft.Revision))!
+                .SetValue(restored, source.Revision);
+            return restored;
+        }
+
+        static (string Key, string Label, long Version) Project(SurveyDraftQuestion question) =>
+            (question.Field.FieldKey, question.Field.Label, question.VersionNo);
+    }
+
+    [Fact]
+    public void LegacyBareArrayDraftRetainsQuestionVersionsAcrossSaveAndReload()
+    {
+        var form = CreateForm();
+        SurveyQuestionDraft Load(string questionsJson, long revision)
+        {
+            var draft = SurveyQuestionDraft.Create(form);
+            typeof(SurveyQuestionDraft).GetProperty(nameof(SurveyQuestionDraft.QuestionsJson))!.SetValue(draft, questionsJson);
+            typeof(SurveyQuestionDraft).GetProperty(nameof(SurveyQuestionDraft.Revision))!.SetValue(draft, revision);
+            return draft;
+        }
+
+        var legacyDraft = Load(LegacyBareArray, 4);
+        Assert.Equal([("first", "First", 2L), ("second", "Second", 4L)],
+            legacyDraft.ReadQuestions().Select(question => (question.Field.FieldKey, question.Field.Label, question.VersionNo)));
+        Assert.False(legacyDraft.TryUpdateQuestion(First with { Label = "Stale edit" }, 1));
+        Assert.Equal(LegacyBareArray, legacyDraft.QuestionsJson);
+        Assert.Equal(4, legacyDraft.Revision);
+
+        Assert.True(legacyDraft.TryUpdateQuestion(First with { Label = "Edited first" }, 2));
+        var reloaded = Load(legacyDraft.QuestionsJson, legacyDraft.Revision);
+        Assert.Equal(5, reloaded.Revision);
+        Assert.Equal([("first", "Edited first", 5L), ("second", "Second", 4L)],
+            reloaded.ReadQuestions().Select(question => (question.Field.FieldKey, question.Field.Label, question.VersionNo)));
     }
 
     [Fact]

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { profiles, verifySharedRegistrationReceipt } from './shared-registration-browser-evidence.mjs';
+import { phases, profiles, verifySharedRegistrationReceipt } from './shared-registration-browser-evidence.mjs';
 
 const sha = 'a'.repeat(40);
 function fixture() {
@@ -13,6 +14,13 @@ function fixture() {
 }
 test('requires two exact independent browser profile receipts on the same revision', () => {
   assert.equal(verifySharedRegistrationReceipt(fixture(), sha), 2);
+});
+
+test('host receipt admits every literal browser checkpoint', () => {
+  const journey = readFileSync(new URL('./shared-registration-journey.mjs', import.meta.url), 'utf8');
+  const checkpoints = [...journey.matchAll(/checkpoint\('([a-z-]+)'\)/gu)].map(match => match[1]);
+  assert.ok(checkpoints.length > 0);
+  assert.deepEqual([...new Set(checkpoints.filter(phase => !phases.includes(phase)))], []);
 });
 test('missing, duplicated, false, stale and unknown evidence cannot pass', () => {
   for (const mutate of [

@@ -113,6 +113,7 @@ jobs:
           python3 -B scripts/ci/test-main-dotnet-tests.py
           bash -n scripts/ci/run-frontend-parallel.sh
           bash -n scripts/ci/run-security-runtime-parallel.sh
+          bash scripts/ci/test-prepare-security-runtime-inputs.sh
           bash -n scripts/ci/restore-main-build-artifacts.sh
           bash -n scripts/performance/with-environment.sh
           node --check tests/ui/run-real-backend-smoke-compose.mjs
@@ -263,11 +264,14 @@ jobs:
         run: |
           set -euo pipefail
           test -f artifacts/openapi/coglatas-openapi.json
+          runtime=src/Coglatas.Web/bin/Release/net11.0
+          test -f "$runtime/Coglatas.Web.dll"
           mkdir -p artifacts/ci
           git rev-parse HEAD > artifacts/ci/security-openapi-sha
           tar -cf "$RUNNER_TEMP/security-openapi-build.tar" \
             artifacts/ci/security-openapi-sha \
-            artifacts/openapi/coglatas-openapi.json
+            artifacts/openapi/coglatas-openapi.json \
+            "$runtime"
           du -h "$RUNNER_TEMP/security-openapi-build.tar"
 
       - name: Publish PR security OpenAPI build artifact
@@ -368,22 +372,39 @@ jobs:
       - name: Install locked browser dependencies without scripts
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Download same-run canonical PR runtime
+        id: actor-runtime-download
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        timeout-minutes: 6
+        continue-on-error: true
         with:
           name: pr-functional-runtime
           path: ${{ runner.temp }}/actor-inputs
+      - name: Retry same-run canonical PR runtime download
+        id: actor-runtime-retry
+        if: steps.actor-runtime-download.outcome == 'failure'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        timeout-minutes: 6
+        with:
+          name: pr-functional-runtime
+          path: ${{ runner.temp }}/actor-retry-inputs
+      - name: Select successful actor runtime download
+        env:
+          ACTOR_INPUT_DIRECTORY: ${{ steps.actor-runtime-download.outcome == 'success' && 'actor-inputs' || steps.actor-runtime-retry.outcome == 'success' && 'actor-retry-inputs' || '' }}
+        run: |
+          set -euo pipefail
+          test -n "$ACTOR_INPUT_DIRECTORY"
+          printf 'ACTOR_ARTIFACT_ROOT=%s/%s\n' "$RUNNER_TEMP" "$ACTOR_INPUT_DIRECTORY" >> "$GITHUB_ENV"
       - name: Download same-run frontend provenance
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: frontend-build-artifacts
-          path: ${{ runner.temp }}/actor-inputs
+          path: ${{ env.ACTOR_ARTIFACT_ROOT }}
       - name: Restore exact producer runtime without rebuilding
-        run: bash scripts/ci/restore-main-build-artifacts.sh "$RUNNER_TEMP/actor-inputs" "$GITHUB_SHA" "$GITHUB_WORKSPACE"
+        run: bash scripts/ci/restore-main-build-artifacts.sh "$ACTOR_ARTIFACT_ROOT" "$GITHUB_SHA" "$GITHUB_WORKSPACE"
       - name: Prepare immutable browser image
         run: docker pull mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
       - name: Require the fixed real-browser actor journey
         env:
-          ACTOR_ARTIFACT_ROOT: ${{ runner.temp }}/actor-inputs
           MERGE_GROUP_HEAD_REF: ${{ github.event.merge_group.head_ref }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
         run: node tests/ui/run-real-backend-actor-replacement.mjs
@@ -732,18 +753,29 @@ jobs:
               --logger "trx;LogFileName=backend-tests.trx" \
               --results-directory artifacts/test-results/backend
           else
-            # Run the two test projects explicitly so each keeps its own TRX.
-            # The previous solution-level logger wrote both projects to the same
-            # backend-tests.trx and the second project overwrote the first.
-            dotnet test tests/Coglatas.Architecture.Tests/Coglatas.Architecture.Tests.csproj \
+            # The architecture suite needs no PostgreSQL service. Run it alongside
+            # the backend suite, retaining distinct TRX files and both exit results.
+            source scripts/ci/parallel-lane-lib.sh
+            ci_parallel_start backend-architecture \
+              dotnet test tests/Coglatas.Architecture.Tests/Coglatas.Architecture.Tests.csproj \
               "${common_args[@]}" \
               --logger "trx;LogFileName=architecture-tests.trx" \
               --results-directory artifacts/test-results/architecture
 
+            backend_status=0
             dotnet test tests/Coglatas.Tests/Coglatas.Tests.csproj \
               "${common_args[@]}" \
               --logger "trx;LogFileName=backend-tests.trx" \
-              --results-directory artifacts/test-results/backend
+              --results-directory artifacts/test-results/backend || backend_status=$?
+
+            architecture_status=0
+            ci_parallel_wait || architecture_status=$?
+            if (( backend_status != 0 )); then
+              exit "$backend_status"
+            fi
+            if (( architecture_status != 0 )); then
+              exit "$architecture_status"
+            fi
           fi
 
       - name: Verify backend TRX evidence
@@ -916,6 +948,7 @@ jobs:
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
         with:
           node-version: "26"
+          package-manager-cache: false
 
       - name: Use repository npm version without lifecycle scripts
         if: needs.changes.outputs.frontend == 'true'
@@ -1045,6 +1078,7 @@ jobs:
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
         with:
           node-version: "26"
+          package-manager-cache: false
 
       - name: Use repository npm version without lifecycle scripts
         if: needs.frontend-build.outputs.frontend == 'true'
@@ -1106,12 +1140,14 @@ jobs:
           FRONTEND_PLAYWRIGHT: ${{ needs.frontend-build.outputs.frontend_playwright }}
           COGLATAS_PLAYWRIGHT_REUSE_HOST_BUILD: "true"
           COGLATAS_FRONTEND_EXECUTION_EVIDENCE: "1"
+          COGLATAS_FRONTEND_STATIC_WORKERS: ${{ github.event_name == 'pull_request' && '2' || '1' }}
         run: bash scripts/ci/run-frontend-parallel.sh
 
       - name: Validate frontend execution observations
         id: collect-frontend-execution
         if: always() && needs.frontend-build.outputs.frontend == 'true' && steps.frontend-checks.outcome != 'skipped'
         env:
+          COGLATAS_FRONTEND_STATIC_WORKERS: ${{ github.event_name == 'pull_request' && '2' || '1' }}
           FRONTEND_BUILD: "false"
           FRONTEND_UNIT: ${{ needs.frontend-build.outputs.frontend_unit }}
           FRONTEND_ARCHITECTURE: ${{ needs.frontend-build.outputs.frontend_architecture }}
@@ -1210,28 +1246,6 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Download redistributed .NET build for security contract
-        if: needs.dotnet-build.outputs.avmig_contract == 'true'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: dotnet-release-build
-          path: ${{ runner.temp }}/security-dotnet-build
-
-      - name: Restore redistributed .NET build for security contract
-        if: needs.dotnet-build.outputs.avmig_contract == 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          archive="$RUNNER_TEMP/security-dotnet-build/dotnet-release-build.tar"
-          test -f "$archive"
-          tar -xf "$archive" -C "$GITHUB_WORKSPACE"
-          expected="$(git rev-parse HEAD)"
-          actual="$(tr -d '\r\n' < artifacts/ci/dotnet-build-sha)"
-          if [[ "$actual" != "$expected" ]]; then
-            echo "::error::Security .NET build artifact SHA $actual does not match analyzed revision $expected."
-            exit 1
-          fi
-
       - name: Download redistributed security OpenAPI build
         if: needs.dotnet-build.outputs.avmig_contract == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -1254,6 +1268,7 @@ jobs:
             exit 1
           fi
           test -f artifacts/openapi/coglatas-openapi.json
+          test -f src/Coglatas.Web/bin/Release/net11.0/Coglatas.Web.dll
       - name: Create masked SEC-03 synthetic credential
         if: needs.dotnet-build.outputs.security == 'true'
         shell: bash
@@ -1291,17 +1306,19 @@ jobs:
           fi
           exit "$status"
 
-      - name: Generate and verify SEC-01 / AV-MIG contract
-        if: needs.dotnet-build.outputs.avmig_contract == 'true'
+      - name: Prepare OpenAPI verification and the reusable runtime image
+        if: needs.dotnet-build.outputs.avmig_contract == 'true' || needs.dotnet-build.outputs.security_compose == 'true'
         shell: bash
         env:
+          SECURITY_OPENAPI_REQUIRED: ${{ needs.dotnet-build.outputs.avmig_contract == 'true' && 'true' || 'false' }}
+          SECURITY_IMAGE_REQUIRED: ${{ needs.dotnet-build.outputs.security_compose == 'true' && 'true' || 'false' }}
           # Pre-merge runs consume the contract from the same candidate build.
           COGLATAS_SECURITY_OPENAPI_DETERMINISM_RUNS: '1'
           COGLATAS_SECURITY_REUSE_PREBUILT_OPENAPI: '1'
           # Verifier mutation suites run on PR only when verifier/policy/toolchain
           # or their concrete Program/AppHub mutation targets changed.
           COGLATAS_SECURITY_AVMIG_SELFTESTS: ${{ needs.dotnet-build.outputs.avmig_selftests == 'true' && '1' || '0' }}
-        run: bash scripts/ci/generate-security-openapi-contract.sh
+        run: bash scripts/ci/prepare-security-runtime-inputs.sh "$SECURITY_OPENAPI_REQUIRED" "$SECURITY_IMAGE_REQUIRED"
 
       - name: Upload OpenAPI 3.1 contract
         if: needs.dotnet-build.outputs.avmig_contract == 'true'
@@ -1387,15 +1404,6 @@ jobs:
         run: |
           echo "Security runtime required for this candidate: $SECURITY_RUNTIME_REQUIRED (security runtime/API/harness inputs run Core, Schemathesis and ZAP before merge)."
           echo "Dependency scans when manifests change, Compose/SEC harness contracts, one-pass SEC-01/AV-MIG when routed, verifier self-tests when verifier inputs change, Trivy, and Gitleaks remain enforced."
-
-      - name: Build reusable security runtime image
-        if: needs.dotnet-build.outputs.security_compose == 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          image="coglatas-security-runtime:${GITHUB_SHA}"
-          docker build --file infra/docker/security-runtime.Dockerfile --tag "$image" .
-          printf 'COGLATAS_SECURITY_RUNTIME_IMAGE=%s\n' "$image" >> "$GITHUB_ENV"
 
       - name: Run isolated security runtime lanes in parallel
         if: needs.dotnet-build.outputs.security_compose == 'true'

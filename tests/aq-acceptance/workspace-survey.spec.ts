@@ -326,6 +326,7 @@ test('publishes and runs a Workspace Survey through the public response and CSV 
     checkpoint('workspace-archive-review');
     await page.getByRole('button', { name: `フォームをアーカイブ · ${title}`, exact: true }).click();
     const confirmation = page.getByRole('dialog', { name: `フォームをアーカイブ · ${title}`, exact: true });
+    checkpoint('workspace-archive-dialog');
     await expect(confirmation).toBeVisible();
     checkpoint('workspace-archive-command');
     const [archiving] = await Promise.all([
