@@ -159,6 +159,7 @@ while (( $# )); do
 done
 case "$command" in
   config) if [[ " $* " == *' --format json '* ]]; then printf '{"services":{"app":{"image":"%s"}}}\n' "$TEST_COMPOSE_IMAGE"; fi;;
+  pull) [[ "$*" == '--policy missing --quiet migrate' ]];;
   build) [[ "${COGLATAS_REUSE_PREBUILT_APP_IMAGE:-}" != 1 ]];;
   up)
     if [[ "${@: -1}" == app ]]; then
