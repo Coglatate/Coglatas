@@ -8,8 +8,17 @@ import { createHash, randomBytes } from 'node:crypto';
 import { Actor } from '../../scripts/ci/synthetic-logical-recovery-probe.mjs';
 import { fileURLToPath } from 'node:url';
 import { assertDisjoint, assertSameSnapshot, assertTruncatedArchiveFailure, awaitOutboxIdle, beneath, corruptCopy, disableSourceSeed,
-  hostedContract, resourceNames, restoreArchive, restoreCheckpointArchives, restoreDatabaseOnce, snapshotEquality, validateComposition, validateTar } from '../../scripts/ci/run-synthetic-logical-recovery.mjs';
+  hostedContract, resourceNames, restoreArchive, restoreCheckpointArchives, restoreDatabaseOnce, runBoundedRecoveryCommand, snapshotEquality, validateComposition, validateTar } from '../../scripts/ci/run-synthetic-logical-recovery.mjs';
 import { formatRecoveryStage, prepareRecoveryWorkflow, validateRecoveryReceipt, validateRecoveryReceiptData, writeRecoveryReceipt } from '../../scripts/ci/synthetic-logical-recovery-receipt.mjs';
+
+test('recovery returns control after a child ignores the soft timeout signal', () => {
+  const child = runBoundedRecoveryCommand(process.execPath, [
+    '-e', "process.on('SIGTERM', () => {}); process.stdout.write('ready'); setInterval(() => {}, 100);",
+  ], { timeout: 750, encoding: 'utf8' });
+  assert.equal(child.stdout, 'ready');
+  assert.equal(child.error?.code, 'ETIMEDOUT');
+  assert.equal(child.signal, 'SIGKILL');
+});
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const image = 'sha256:' + 'a'.repeat(64), project = 'coglatas-recovery-123-1-0123456789ab-target';
