@@ -20,7 +20,7 @@ jobs:
           type pull_migration_image >/dev/null
           docker compose version
           compose=(docker compose -p "coglatas-migration-pull-trial-$GITHUB_RUN_ID" -f "$DEFAULT_COMPOSE_FILE")
-          image="$("${compose[@]}" config --images migrate)"
+          image="$("${compose[@]}" config --format json | python3 -c 'import json, sys; print(json.load(sys.stdin)["services"]["migrate"]["image"])')"
           [[ "$image" =~ ^mcr\.microsoft\.com/dotnet/sdk:[[:alnum:].-]+@sha256:[0-9a-f]{64}$ ]]
           if docker image inspect "$image" >/dev/null 2>&1; then
             echo 'First acquisition cache state: present'
