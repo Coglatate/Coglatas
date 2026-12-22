@@ -24,6 +24,25 @@ public class FeedbackNumericStatisticsTests
         ], statistics.Frequencies);
     }
 
+    [Theory]
+    [InlineData("0", "-1", "2.5")]
+    [InlineData("-0.00", "-1.000", "2.500")]
+    [InlineData("0e0", "-10e-1", "25e-1")]
+    public void EquivalentJsonNumberEncodingsPreserveFeedbackFrequencyAndMode(string zero, string negative, string fraction)
+    {
+        var question = Summarize(zero, fraction, "-1", "0", "2.5", negative);
+
+        Assert.Equal(6, question.Denominator);
+        var statistics = Assert.IsType<FeedbackNumericStatistics>(question.Statistics);
+        Assert.Equal("0.5", statistics.Mean);
+        Assert.Equal(["-1", "0", "2.5"], statistics.Modes);
+        Assert.Equal([
+            new FeedbackNumericFrequency("-1", 2),
+            new FeedbackNumericFrequency("0", 2),
+            new FeedbackNumericFrequency("2.5", 2)
+        ], statistics.Frequencies);
+    }
+
     [Fact]
     public void QuartilesInterpolateAndAnEmptyNumericProjectionHasNoStatistics()
     {
