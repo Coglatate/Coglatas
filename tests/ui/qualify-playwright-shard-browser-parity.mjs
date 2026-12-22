@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { staticSuiteFiles } from './frontend-execution-evidence.mjs';
 import { groupKeyboardByteLimit, groupKeyboardInputDirectory, validateGroupKeyboardObservation } from './helpers/group-keyboard-observation.mjs';
@@ -112,10 +112,13 @@ function run(name, command, args) {
       const status = test.results[0]?.status ?? 'missing';
       firstAttemptCounts[status] = (firstAttemptCounts[status] ?? 0) + 1;
     }
-    console.log(JSON.stringify({
-      lane: name, cases: records.length, firstAttemptCounts, retried: retried.length,
-      retryCaseDigests: retried.map(([id]) => createHash('sha256').update(id).digest('hex')).sort().slice(0, 8),
-    }));
+    const retryCases = retried.map(([id, test]) => {
+      const location = test.results[0].errorLocation;
+      const sourceLine = location && resolve(location.file) === resolve(output.config.rootDir, test.file)
+        && Number.isSafeInteger(location.line) && location.line > 0 ? location.line : null;
+      return { digest: createHash('sha256').update(id).digest('hex'), sourceLine };
+    }).sort((left, right) => left.digest.localeCompare(right.digest)).slice(0, 8);
+    console.log(JSON.stringify({ lane: name, cases: records.length, firstAttemptCounts, retried: retried.length, retryCases }));
   }
   return indexed;
 }

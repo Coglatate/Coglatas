@@ -43,6 +43,7 @@ test('native shard comparison preserves audited skips and isolates repeatable ob
       '});',
       "test('independent case still must run', ({}, info) => {",
       "  test.skip(process.env.COGLATAS_SHARD_FIXTURE === 'unknown', 'unexpected dynamic skip');",
+      "  if (process.env.COGLATAS_SHARD_FIXTURE === 'retry' && info.retry === 0) throw new Error('controlled failure');",
       "  const directory = 'artifacts/group-keyboard-observation';",
       '  mkdirSync(directory, { recursive: true });',
       '  writeFileSync(directory + "/" + info.project.name + "-attempt-" + info.retry + ".json", JSON.stringify({',
@@ -57,6 +58,7 @@ test('native shard comparison preserves audited skips and isolates repeatable ob
       ['known', 0, /"full":4,"shards":\[2,2\],"outcomeSha256":/],
       ['reason', 1, /Profile exclusion mismatch:/],
       ['unknown', 1, /Discovery disposition mismatch:/],
+      ['retry', 1, /"sourceLine":[1-9][0-9]*/],
     ];
     for (const [kind, status, pattern] of controls) {
       const result = spawnSync(process.execPath, [join(scripts, 'qualify-playwright-shard-browser-parity.mjs')], {
@@ -69,7 +71,12 @@ test('native shard comparison preserves audited skips and isolates repeatable ob
       const output = result.stdout + result.stderr;
       assert.equal(result.status, status, output);
       assert.match(output, pattern);
-      assert.doesNotMatch(output, /"retried":[1-9]/);
+      if (kind === 'retry') {
+        assert.match(output, /"retried":[1-9]/);
+        assert.doesNotMatch(output, /controlled failure/);
+      } else {
+        assert.doesNotMatch(output, /"retried":[1-9]/);
+      }
     }
   } finally {
     rmSync(fixture, { recursive: true, force: true });
