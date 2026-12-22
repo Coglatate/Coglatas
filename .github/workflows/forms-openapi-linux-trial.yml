@@ -49,3 +49,13 @@ jobs:
           pilot="$GITHUB_WORKSPACE/scripts/ci/qualify-forms-oasdiff.py"
           python3 -B "$pilot" ./oasdiff coglatas-openapi.json
           python3 -B "$pilot" ./oasdiff coglatas-openapi.json --workspace-detail
+          python3 -B - <<'PY'
+          import json
+          from pathlib import Path
+          contract = json.loads(Path("coglatas-openapi.json").read_text(encoding="utf-8"))
+          contract["openapi"] = "2.0"
+          Path("unsupported-version.json").write_text(json.dumps(contract), encoding="utf-8")
+          PY
+          status=0
+          python3 -B "$pilot" ./oasdiff coglatas-openapi.json --candidate-contract unsupported-version.json || status=$?
+          test "$status" -eq 2
