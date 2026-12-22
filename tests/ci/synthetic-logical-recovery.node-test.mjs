@@ -585,6 +585,24 @@ await test('a PASS label cannot replace original restore, startup, rollback, cle
   assert.throws(() => validateRecoveryReceiptData(failed));
 });
 
+await test('a PASS receipt requires the observed runtime identities and no command failure', () => {
+  const fixture = {
+    identity: { runId: '123', attempt: 1, sourceSha: 'a'.repeat(40) },
+    env: { COGLATAS_RECOVERY_SOURCE_TREE: 'b'.repeat(40), GITHUB_JOB: 'synthetic-recovery' },
+  };
+  const passed = closedReceipt(fixture, 'PASS');
+  assert.deepEqual(validateRecoveryReceiptData(passed), passed);
+  for (const [field, invalid] of [
+    ['appImage', null],
+    ['postgresImage', null],
+    ['postgresVersionNum', null],
+    ['postgresVersionNum', 190000],
+    ['commandExitCode', 1],
+  ]) {
+    assert.throws(() => validateRecoveryReceiptData({ ...passed, [field]: invalid }), /evidence rejected/, field);
+  }
+});
+
 await test('every restore and startup comparison verdict is required for a PASS receipt', () => {
   const fixture = {
     identity: { runId: '123', attempt: 1, sourceSha: 'a'.repeat(40) },
