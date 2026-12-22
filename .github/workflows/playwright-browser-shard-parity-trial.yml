@@ -1,0 +1,35 @@
+name: Playwright Browser Shard Parity Trial
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  parity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: '26'
+      - name: Build the exact candidate frontend once
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          npm install --global npm@11.17.0 --ignore-scripts --no-audit --no-fund
+          bash scripts/ci/npm-ci-retry.sh . --ignore-scripts
+          bash scripts/ci/npm-ci-retry.sh frontend
+          npm --prefix frontend run build
+          test -f frontend/dist/coglatas-web/index.html
+          printf 'sourceSha=%s\nworkflowSha=%s\n' "$GITHUB_SHA" "$GITHUB_WORKFLOW_SHA"
+      - name: Compare full browser results with both native shards
+        run: |
+          docker run --rm --init --shm-size=1g --user "$(id -u):$(id -g)" \
+            --mount "type=bind,source=$GITHUB_WORKSPACE,target=/work" --workdir /work \
+            --env HOME=/tmp --env COGLATAS_FRONTEND_STATIC_WORKERS=2 \
+            mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f \
+            node tests/ui/qualify-playwright-shard-browser-parity.mjs
