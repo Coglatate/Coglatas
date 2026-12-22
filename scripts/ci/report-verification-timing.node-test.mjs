@@ -333,3 +333,15 @@ test('manual, merge queue, main and release keep separate elapsed samples', () =
     assert.equal(report.timing, 'observed');
   }
 });
+
+test('rejects impossible UTC dates and hour rollovers before reporting elapsed time', () => {
+  for (const completedAt of ['2026-02-29T00:00:00Z', '2026-04-31T00:00:00Z', '2026-12-20T24:00:00Z']) {
+    assert.throws(() => reportVerificationTiming({
+      ...cohort, triggeredAt: '2026-02-28T00:00:00Z', runs: [{ id: 1, completedAt }],
+    }), /Invalid UTC timestamp/);
+  }
+  assert.equal(reportVerificationTiming({
+    ...cohort, triggeredAt: '2028-02-28T23:59:59.100000Z',
+    runs: [{ id: 1, completedAt: '2028-02-29T00:00:00.100000Z' }],
+  }).elapsedSeconds, 1);
+});
