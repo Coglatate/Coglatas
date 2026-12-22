@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { chromium, expect, webkit } from '@playwright/test';
+import { dismissButtonFailurePhase } from './shared-registration-browser-evidence.mjs';
 
 function requireStatus(response, expected, label) {
   if (response.status() !== expected) throw new Error(label + ' returned an unexpected HTTP status.');
@@ -297,7 +298,13 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
         throw new Error('Approved loopback issuance lacked QR material.');
       }
       checkpoint('manager-share-dismiss-click');
-      await panel.getByTestId('shared-registration-dismiss').click();
+      const dismiss = panel.getByTestId('shared-registration-dismiss');
+      try {
+        await dismiss.click();
+      } catch (error) {
+        checkpoint(await dismissButtonFailurePhase(dismiss));
+        throw error;
+      }
       checkpoint('manager-share-dismiss-url');
       await expect(urlInput).toHaveCount(0);
       checkpoint('manager-share-dismiss-qr');
