@@ -137,8 +137,14 @@ def compare_coverage_shards(
     if expected != observed:
         missing = len(expected.keys() - observed.keys())
         extra = len(observed.keys() - expected.keys())
-        changed = sum(expected[key] != observed[key] for key in expected.keys() & observed.keys())
-        raise ValueError(f"Native coverage differs: {missing} missing, {extra} extra, {changed} changed hit states")
+        changed = sorted(key for key in expected.keys() & observed.keys() if expected[key] != observed[key])
+        details = [
+            f"  {key[0]} {key[4]}:{key[5]} {key[3]!r} {key[6:]}: "
+            f"control={int(expected[key])}, shards={int(observed[key])}"
+            for key in changed[:20]
+        ]
+        summary = f"Native coverage differs: {missing} missing, {extra} extra, {len(changed)} changed hit states"
+        raise ValueError("\n".join([summary, *details]))
 
     result = {"scope": "OFFLINE_COVERAGE_COMPARISON_ONLY", "shards": len(shards)}
     for tag in ("SequencePoint", "BranchPoint"):

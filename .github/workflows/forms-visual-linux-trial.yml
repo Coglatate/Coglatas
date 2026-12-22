@@ -74,7 +74,8 @@ jobs:
             sha256sum "${primary[0]}"
             reports+=("${primary[0]}")
           done
-          /usr/bin/time -f 'coverage comparison: %e sec, %M KiB' python3 -B scripts/ci/verify-sonar-dotnet-coverage.py --compare-shards "${reports[@]}"
+          parity_status=0
+          /usr/bin/time -f 'coverage comparison: %e sec, %M KiB' python3 -B scripts/ci/verify-sonar-dotnet-coverage.py --compare-shards "${reports[@]}" || parity_status=$?
           duplicate="$RUNNER_TEMP/duplicate-provider.xml"
           cp "${reports[1]}" "$duplicate"
           if python3 -B scripts/ci/verify-sonar-dotnet-coverage.py --compare-shards "${reports[0]}" "${reports[1]}" "${reports[2]}" "$duplicate" >"$RUNNER_TEMP/negative.log" 2>&1; then
@@ -82,3 +83,4 @@ jobs:
             exit 1
           fi
           grep -E 'Native coverage differs: [0-9]+ missing, [0-9]+ extra, [1-9][0-9]* changed hit states' "$RUNNER_TEMP/negative.log"
+          exit "$parity_status"
