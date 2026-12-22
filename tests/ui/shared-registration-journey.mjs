@@ -114,10 +114,12 @@ async function saveSharedLearnerDefault(page, policy, workspaceId, mode, templat
     checkpoint('workspace-default-template-version');
     await settings.getByLabel('Published template version').selectOption(template.versionId);
   }
-  checkpoint('workspace-default-template-save');
+  checkpoint('workspace-default-template-save-enabled');
   const save = settings.getByRole('button', { name: 'Save default template', exact: true });
   await expect(save).toBeEnabled({ timeout: 15_000 });
+  checkpoint('workspace-default-template-save-actionability');
   await save.click({ trial: true });
+  checkpoint('workspace-default-template-save-command');
   const [saved] = await Promise.all([observe(page, 'PUT', policy), save.click({ timeout: 10_000 })]);
   checkpoint('workspace-default-template-receipt');
   requireStatus(saved, 200, 'workspace default-template settings');
@@ -220,12 +222,14 @@ async function issueFromMembers(page, open, panel, path, checkpoint) {
       const authoring = panel.getByRole('checkbox', { name: 'Allow new members to create and publish their own surveys' });
       await expect(authoring).not.toBeChecked();
       await authoring.check();
-      checkpoint('manager-issue');
+      checkpoint('manager-issue-actionability');
       await save.click({ trial: true, timeout: 5_000 });
+      checkpoint('manager-issue-command');
       const [issued] = await Promise.all([observe(page, 'POST', path), save.click({ timeout: 5_000 })]);
       return issued;
     } catch (error) {
       // The manager panel can close during session reauthorization. Never repeat an issued POST.
+      if (dispatched) checkpoint('manager-issue-dispatched');
       if (dispatched || attempt === 2 || !(await open.isVisible())) throw error;
     } finally {
       page.off('request', trackIssue);
