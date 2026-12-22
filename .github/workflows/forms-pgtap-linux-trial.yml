@@ -77,11 +77,11 @@ jobs:
           psql -XAtq -v ON_ERROR_STOP=1 -c 'SHOW server_version_num'
           probe=(psql -XAtq -v ON_ERROR_STOP=1 -v "tap_sql=$work/pgtap.sql" -v use_migrated_scope=true -f tests/ci/pgtap-forms-scope.sql)
           "${probe[@]}" -v omit_scope_check=false | tee "$work/positive.log"
-          test "$(grep -c '^ok ' "$work/positive.log")" -eq 4
+          test "$(grep -c '^ok ' "$work/positive.log")" -eq 9
           grep -Fx 'native catalog: true' "$work/positive.log"
           status=0
           "${probe[@]}" -v omit_scope_check=true > "$work/negative.log" 2>&1 || status=$?
           test "$status" -eq 3
-          test "$(grep -c '^not ok ' "$work/negative.log")" -eq 3
+          test "$(grep -c '^not ok ' "$work/negative.log")" -eq 6
           grep -Fx 'native catalog: false' "$work/negative.log"
           test "$(psql -XAtq -v ON_ERROR_STOP=1 -c "SELECT to_regnamespace('pgtap_pilot') IS NULL AND to_regnamespace('forms_scope_pilot') IS NULL")" = t
