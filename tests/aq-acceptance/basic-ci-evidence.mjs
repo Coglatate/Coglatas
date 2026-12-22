@@ -125,6 +125,8 @@ const crossTenantCheckpoints = Object.freeze([
   'presentation-participants-save', 'presentation-participants-reopen', 'presentation-participants-remove',
   'presentation-participants-verify-removal', 'presentation-draft',
   'managed-survey-archive', 'managed-survey-restore', 'group-survey-create-from-event', 'group-survey-archive', 'group-survey-restore',
+  'group-survey-archive-dialog-open', 'group-survey-archive-cancel-focus',
+  'group-survey-archive-confirm-focus', 'group-survey-archive-receipt',
   'group-survey-archive-focus-missing', 'group-survey-archive-focus-ambiguous',
   'group-survey-archive-focus-disabled', 'group-survey-archive-focus-focused',
   'group-survey-archive-focus-unfocused', 'group-survey-archive-focus-unavailable',

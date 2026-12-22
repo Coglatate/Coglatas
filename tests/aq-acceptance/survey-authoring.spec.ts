@@ -632,12 +632,16 @@ test('authors and publishes a generic survey and Event common survey through the
     checkpoint('group-survey-archive-focus-' + state);
     throw cause;
   }
+  checkpoint('group-survey-archive-dialog-open');
   await page.keyboard.press('Enter');
   const groupArchiveReview = lifecycle.getByRole('dialog', { name: archiveName + ' · ' + groupTitle, exact: true });
   await expect(groupArchiveReview).toBeVisible();
+  checkpoint('group-survey-archive-cancel-focus');
   await expect(groupArchiveReview.getByRole('button', { name: 'キャンセル', exact: true })).toBeFocused();
+  checkpoint('group-survey-archive-confirm-focus');
   await page.keyboard.press('Tab');
   await expect(groupArchiveReview.getByRole('button', { name: archiveName, exact: true })).toBeFocused();
+  checkpoint('group-survey-archive-receipt');
   const [groupArchived] = await Promise.all([
     observe(page, 'PATCH', groupLifecyclePath),
     page.keyboard.press('Enter'),
