@@ -117,13 +117,7 @@ jobs:
           test "$(tar -xOf "$archive" artifacts/ci/dotnet-build-sha)" = "$GITHUB_SHA"
           tar -xf "$archive" -C "$GITHUB_WORKSPACE"
       - name: Restore consumer tools and NuGet packages
-        env:
-          COMPARE_NATIVE_COVERAGE: ${{ inputs.compare_native_coverage == true }}
         run: |
-          properties=()
-          if [[ "$COMPARE_NATIVE_COVERAGE" == true ]]; then
-            properties=(-p:ContinuousIntegrationBuild=true -p:DeterministicSourcePaths=true)
-          fi
           dotnet restore Coglatas.slnx --locked-mode --disable-parallel --verbosity minimal
           dotnet tool restore
       - name: Verify PostgreSQL diagnostic privacy
