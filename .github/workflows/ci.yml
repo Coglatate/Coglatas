@@ -113,6 +113,7 @@ jobs:
           python3 -B scripts/ci/test-main-dotnet-tests.py
           bash -n scripts/ci/run-frontend-parallel.sh
           bash -n scripts/ci/run-security-runtime-parallel.sh
+          bash scripts/ci/test-prepare-security-runtime-inputs.sh
           bash -n scripts/ci/restore-main-build-artifacts.sh
           bash -n scripts/performance/with-environment.sh
           node --check tests/ui/run-real-backend-smoke-compose.mjs
@@ -1324,17 +1325,19 @@ jobs:
           fi
           exit "$status"
 
-      - name: Generate and verify SEC-01 / AV-MIG contract
-        if: needs.dotnet-build.outputs.avmig_contract == 'true'
+      - name: Prepare OpenAPI verification and the reusable runtime image
+        if: needs.dotnet-build.outputs.avmig_contract == 'true' || needs.dotnet-build.outputs.security_compose == 'true'
         shell: bash
         env:
+          SECURITY_OPENAPI_REQUIRED: ${{ needs.dotnet-build.outputs.avmig_contract == 'true' && 'true' || 'false' }}
+          SECURITY_IMAGE_REQUIRED: ${{ needs.dotnet-build.outputs.security_compose == 'true' && 'true' || 'false' }}
           # Pre-merge runs consume the contract from the same candidate build.
           COGLATAS_SECURITY_OPENAPI_DETERMINISM_RUNS: '1'
           COGLATAS_SECURITY_REUSE_PREBUILT_OPENAPI: '1'
           # Verifier mutation suites run on PR only when verifier/policy/toolchain
           # or their concrete Program/AppHub mutation targets changed.
           COGLATAS_SECURITY_AVMIG_SELFTESTS: ${{ needs.dotnet-build.outputs.avmig_selftests == 'true' && '1' || '0' }}
-        run: bash scripts/ci/generate-security-openapi-contract.sh
+        run: bash scripts/ci/prepare-security-runtime-inputs.sh "$SECURITY_OPENAPI_REQUIRED" "$SECURITY_IMAGE_REQUIRED"
 
       - name: Upload OpenAPI 3.1 contract
         if: needs.dotnet-build.outputs.avmig_contract == 'true'
@@ -1420,15 +1423,6 @@ jobs:
         run: |
           echo "Security runtime required for this candidate: $SECURITY_RUNTIME_REQUIRED (security runtime/API/harness inputs run Core, Schemathesis and ZAP before merge)."
           echo "Dependency scans when manifests change, Compose/SEC harness contracts, one-pass SEC-01/AV-MIG when routed, verifier self-tests when verifier inputs change, Trivy, and Gitleaks remain enforced."
-
-      - name: Build reusable security runtime image
-        if: needs.dotnet-build.outputs.security_compose == 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          image="coglatas-security-runtime:${GITHUB_SHA}"
-          docker build --file infra/docker/security-runtime.Dockerfile --tag "$image" .
-          printf 'COGLATAS_SECURITY_RUNTIME_IMAGE=%s\n' "$image" >> "$GITHUB_ENV"
 
       - name: Run isolated security runtime lanes in parallel
         if: needs.dotnet-build.outputs.security_compose == 'true'

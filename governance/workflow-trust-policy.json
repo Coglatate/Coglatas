@@ -21,27 +21,11 @@
     ],
     "github_hosted_groups": [],
     "approved_dynamic_expressions": [
-      "${{ (matrix.language == 'swift' && 'macos-latest') || 'ubuntu-24.04' }}",
       "${{ (matrix.os == 'windows-latest' && 'windows-latest') || (matrix.os == 'macos-latest' && 'macos-latest') || 'ubuntu-latest' }}",
       "${{ (matrix.os == 'ubuntu-26.04' && 'ubuntu-26.04') || 'ubuntu-24.04' }}"
     ]
   },
   "write_permissions": [
-    {
-      "workflow": ".github/workflows/codeql.yml",
-      "jobs": [
-        "analyze"
-      ],
-      "events": [
-        "pull_request",
-        "push",
-        "schedule"
-      ],
-      "permissions": [
-        "security-events:write"
-      ],
-      "reason": "Publish CodeQL SARIF for pull requests, trusted main pushes, and the scheduled scan. On fork pull_request runs GitHub downgrades GITHUB_TOKEN writes while Code Scanning still permits PR result upload."
-    },
     {
       "workflow": ".github/workflows/qodana_cloud_quality.yml",
       "jobs": [
