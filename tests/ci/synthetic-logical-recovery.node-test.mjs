@@ -617,14 +617,17 @@ await test('every restore and startup comparison verdict is required for a PASS 
 await test('every original fixed failure stage remains representable without leaking arbitrary errors', t => {
   const fixture = receiptFixture(t), receipt = closedReceipt(fixture);
   const driver = readFileSync(resolve(root, 'scripts/ci/run-synthetic-logical-recovery.mjs'), 'utf8');
-  const stages = new Set([...driver.matchAll(/stage = '([a-z-]+)'/g)].map(match => match[1]));
+  const stages = new Set([...driver.matchAll(/enterStage\('([a-z-]+)'\)/g)].map(match => match[1]));
   for (const match of driver.matchAll(/\['(migration-[a-z-]+)', \[/g)) stages.add(match[1]);
   const archiveStages = [];
   restoreCheckpointArchives(() => {}, [], ['uploads', 'keys'], [Buffer.from('uploads'), Buffer.from('keys')],
     stage => { archiveStages.push(stage); stages.add(stage); });
   assert.deepEqual(archiveStages, ['restore-uploads', 'restore-keys']);
   assert.ok(stages.size >= 18);
-  for (const failedStage of stages) assert.doesNotThrow(() => validateRecoveryReceiptData({ ...receipt, failedStage, failureCode: 'COMMAND_FAILED' }));
+  for (const failedStage of stages) {
+    assert.doesNotThrow(() => validateRecoveryReceiptData({ ...receipt, failedStage, failureCode: 'COMMAND_FAILED' }));
+    assert.equal(formatRecoveryStage(failedStage), 'Synthetic logical recovery stage: ' + failedStage + '\n');
+  }
   assert.throws(() => validateRecoveryReceiptData({ ...receipt, failedStage: 'PRIVATE_EXCEPTION_CANARY' }));
 });
 
