@@ -1403,5 +1403,45 @@ exit 1
         self.assertEqual(hashlib.sha256(self.proof.read_bytes()).hexdigest(), records[0]["bindingSha256"])
 
 
+class MainFrontendArtifactTests(unittest.TestCase):
+    def test_restore_requires_stamp_and_outputs_in_the_archive(self):
+        stamp = "artifacts/ci/frontend-build-sha"
+        outputs = (
+            "frontend/dist/coglatas-web/index.html",
+            "frontend/dist/coglatas-web/angular-app.marker",
+            "frontend/storybook-static/index.html",
+        )
+        for missing, archive_sha in [(None, SHA), (None, "c" * 40),
+                                     *((member, SHA) for member in (stamp, *outputs))]:
+            with self.subTest(missing=missing, archive_sha=archive_sha), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                artifact = root / "artifact"
+                artifact.mkdir()
+                (artifact / "source-sha").write_text(SHA + "\n")
+                workspace = root / "workspace"
+                for member in (stamp, *outputs):
+                    destination = workspace / member
+                    destination.parent.mkdir(parents=True, exist_ok=True)
+                    destination.write_text(SHA + "\n" if member == stamp else "existing output")
+                with tarfile.open(artifact / "frontend-build-artifacts.tar", "w") as archive:
+                    for member in (stamp, *outputs):
+                        if member == missing:
+                            continue
+                        content = (archive_sha + "\n" if member == stamp else "archive output").encode()
+                        entry = tarfile.TarInfo(member)
+                        entry.size = len(content)
+                        archive.addfile(entry, io.BytesIO(content))
+                result = subprocess.run(
+                    ["bash", (ROOT / "scripts/ci/restore-main-frontend-build.sh").as_posix(),
+                     "artifact", SHA, "workspace"], cwd=root, capture_output=True, text=True,
+                )
+                if missing is None and archive_sha == SHA:
+                    self.assertEqual(0, result.returncode, result.stderr)
+                    self.assertEqual("archive output", (workspace / outputs[0]).read_text())
+                else:
+                    self.assertNotEqual(0, result.returncode)
+                    self.assertEqual("existing output", (workspace / outputs[0]).read_text())
+
+
 if __name__ == "__main__":
     unittest.main()
