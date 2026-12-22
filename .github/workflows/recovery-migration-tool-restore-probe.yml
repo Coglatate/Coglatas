@@ -18,6 +18,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6
+        with:
+          global-json-file: global.json
       - name: Isolate the pinned SDK pull and tool restore
         shell: bash
         run: |
@@ -42,6 +45,14 @@ jobs:
           }
           trap cleanup EXIT
           printf 'sourceSha=%s\nworkflowSha=%s\nrunId=%s\nattempt=%s\n' "$GITHUB_SHA" "$GITHUB_WORKFLOW_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+          host_cache="$(mktemp -d "$RUNNER_TEMP/recovery-host-probe.XXXXXXXX")"
+          start=$SECONDS
+          if DOTNET_CLI_HOME="$host_cache/home" NUGET_PACKAGES="$host_cache/packages" \
+            timeout --signal=KILL 180s dotnet tool restore >"$host_cache/restore.log" 2>&1; then
+            printf 'hostToolRestoreSeconds=%s\n' "$((SECONDS - start))"
+          else
+            printf 'hostToolRestoreExit=%s elapsedSeconds=%s\n' "$?" "$((SECONDS - start))"
+          fi
           start=$SECONDS
           timeout --signal=KILL 300s "${docker_cmd[@]}" pull "$sdk" >"$tools/pull.log" 2>&1 || { echo "sdk-pull failed"; exit 1; }
           printf 'sdkPullSeconds=%s\n' "$((SECONDS - start))"
@@ -50,7 +61,7 @@ jobs:
             --user "$(id -u):$(id -g)" --mount "type=bind,source=$GITHUB_WORKSPACE,target=/src,readonly" \
             --mount "type=bind,source=$tools,target=/tools" --workdir /src \
             --env HOME=/tools/home --env DOTNET_CLI_HOME=/tools/home --env NUGET_PACKAGES=/tools/packages \
-            --entrypoint /usr/share/dotnet/dotnet "$sdk" tool restore >"$tools/restore.log" 2>&1 || { echo "tool-restore failed"; exit 1; }
+            --entrypoint /usr/share/dotnet/dotnet "$sdk" tool restore >"$tools/restore.log" 2>&1 || { printf 'containerToolRestoreExit=%s elapsedSeconds=%s\n' "$?" "$((SECONDS - start))"; exit 1; }
           printf 'toolRestoreSeconds=%s\n' "$((SECONDS - start))"
           cleanup
           trap - EXIT
