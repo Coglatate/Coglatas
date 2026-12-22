@@ -4,7 +4,8 @@ export const profiles = Object.freeze(['chromium-desktop', 'webkit-narrow']);
 export const phases = Object.freeze(['manager', 'manager-open', 'manager-configure', 'manager-issue',
   'manager-issue-actionability', 'manager-issue-command', 'manager-issue-dispatched',
   'manager-share', 'manager-share-response', 'manager-share-url', 'manager-share-qr', 'manager-share-dismiss',
-  'manager-share-dismiss-click', 'manager-share-dismiss-url', 'manager-share-dismiss-qr',
+  'manager-share-dismiss-click', 'manager-share-dismiss-missing', 'manager-share-dismiss-ambiguous',
+  'manager-share-dismiss-hidden', 'manager-share-dismiss-disabled', 'manager-share-dismiss-url', 'manager-share-dismiss-qr',
   'separate-browser-registrations',
   'workspace-survey-authoring', 'workspace-survey-response', 'manager-settings', 'manager-settings-panel', 'manager-settings-edit',
   'manager-settings-save', 'manager-settings-revoke', 'manager-settings-metadata', 'existing-account-login', 'existing-account-reentry',
@@ -20,6 +21,24 @@ const exactKeys = (value, keys) => {
   assert.ok(value && typeof value === 'object' && !Array.isArray(value));
   assert.deepEqual(Object.keys(value).sort(), [...keys].sort());
 };
+
+export async function dismissButtonFailurePhase(locator) {
+  try {
+    return await locator.evaluateAll(buttons => {
+      if (buttons.length === 0) return 'manager-share-dismiss-missing';
+      if (buttons.length > 1) return 'manager-share-dismiss-ambiguous';
+      const [button] = buttons;
+      const visibility = button.ownerDocument.defaultView.getComputedStyle(button).visibility;
+      if (button.getClientRects().length === 0 || visibility === 'hidden' || visibility === 'collapse') {
+        return 'manager-share-dismiss-hidden';
+      }
+      if (button.matches(':disabled')) return 'manager-share-dismiss-disabled';
+      return 'manager-share-dismiss-click';
+    });
+  } catch {
+    return 'manager-share-dismiss-click';
+  }
+}
 
 export function verifySharedRegistrationReceipt(report, source) {
   assert.match(source, /^[a-f0-9]{40}$/u);
