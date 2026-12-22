@@ -404,12 +404,16 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
       phase = 'manager-settings';
       onPhase(profile.name, phase);
       await page.goto('/app/workspaces/' + workspaceId + '/members', { waitUntil: 'domcontentloaded' });
-      checkpoint('manager-settings-panel');
+      checkpoint('manager-settings-open-enabled');
       await expect(open).toBeEnabled();
+      checkpoint('manager-settings-open-click');
       await open.click();
+      checkpoint('manager-settings-share-url-absent');
       await expect(urlInput).toHaveCount(0);
+      checkpoint('manager-settings-share-qr-absent');
       await expect(panel.getByTestId('shared-registration-qr')).toHaveCount(0);
       const row = panel.getByTestId('shared-registration-row-' + linkId);
+      checkpoint('manager-settings-row-ready');
       await expect(row).toContainText('Registered: 3 / 3');
       checkpoint('manager-settings-edit');
       await row.getByTestId('shared-registration-edit').click();
