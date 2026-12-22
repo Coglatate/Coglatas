@@ -18,12 +18,21 @@ export POSTGRES_TEST_CONNECTION_STRING='Host=127.0.0.1;Port=5432;Database=coglat
 export ConnectionStrings__DefaultConnection="$POSTGRES_TEST_CONNECTION_STRING"
 dotnet ef database update --project src/Coglatas.Infrastructure --startup-project src/Coglatas.Web --configuration Release --no-build
 
+coverage=()
+if [[ "${BACKEND_TRIAL_COVERAGE:-false}" == true ]]; then
+  coverage=(--collect 'XPlat Code Coverage;Format=opencover')
+fi
+
 started="$SECONDS"
 status=0
 dotnet test tests/Coglatas.Tests/Coglatas.Tests.csproj --configuration Release --no-build --no-restore --disable-build-servers -m:1 \
-  --logger 'trx;LogFileName=results.trx' --results-directory "$reports" "${selection[@]}" || status=$?
+  --logger 'trx;LogFileName=results.trx' --results-directory "$reports" "${selection[@]}" "${coverage[@]}" || status=$?
 printf 'Backend execution %s: %ds, exit %d\n' "$BACKEND_TRIAL_LANE" "$((SECONDS - started))" "$status"
 if (( status != 0 )); then exit "$status"; fi
 bash scripts/ci/verify-trx-results.sh "$reports/results.trx" --minimum-total 1
 python3 -B scripts/ci/reconcile-backend-shard-results.py --emit-receipt "$BACKEND_TRIAL_LANE" "$reports/results.trx" \
   >"$reports/receipt.json"
+
+if (( ${#coverage[@]} > 0 )); then
+  python3 -B scripts/ci/backend-native-coverage.py capture "$reports" "$RUNNER_TEMP/backend-native-coverage"
+fi
