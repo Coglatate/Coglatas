@@ -8,6 +8,7 @@ using Coglatas.Domain.Enums;
 using Coglatas.Infrastructure.Audit;
 using Coglatas.Infrastructure.Persistence;
 using Coglatas.Infrastructure.Security;
+using Coglatas.Tests.Aq;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
@@ -406,6 +407,14 @@ public sealed class InviteAcceptancePostgreSqlTests
             var token = new string('a', 64);
             var link = await SeedSharedLinkAsync(database, graph, token, 2);
 
+            await using var blocker = new NpgsqlConnection(database);
+            await blocker.OpenAsync();
+            await using var transaction = await blocker.BeginTransactionAsync();
+            await using var hold = new NpgsqlCommand(
+                """SELECT "Id" FROM shared_registration_links WHERE "Id" = @link FOR UPDATE""", blocker, transaction);
+            hold.Parameters.AddWithValue("link", link.Id);
+            Assert.Equal(link.Id, Assert.IsType<Guid>(await hold.ExecuteScalarAsync()));
+
             async Task<Result<LoginResponse>> RegisterAsync(string email)
             {
                 await using var scope = CreateTenantScope(database, graph.Tenant);
@@ -413,9 +422,22 @@ public sealed class InviteAcceptancePostgreSqlTests
                     new SharedRegistrationRequest(token, "Student", email, InvitePassword));
             }
 
-            var results = await Task.WhenAll(RegisterAsync("shared-first@example.invalid"),
+            var requests = Task.WhenAll(RegisterAsync("shared-first@example.invalid"),
                 RegisterAsync("shared-second@example.invalid"), RegisterAsync("shared-third@example.invalid"));
+            bool observedAllWaiters;
+            try
+            {
+                observedAllWaiters = await AqPublicSurveyHostedPostgreSqlTests.ObservePostgreSqlWaitersAsync(
+                    database, blocker.ProcessID, requests, minimumWaiters: 3);
+            }
+            finally
+            {
+                await transaction.RollbackAsync();
+                await requests;
+            }
 
+            Assert.True(observedAllWaiters, "All three registrations must contend for the same link before releasing the barrier.");
+            var results = await requests;
             Assert.Equal(2, results.Count(result => result.IsSuccess));
             await using var verify = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
             Assert.Equal(2, (await verify.SharedRegistrationLinks.SingleAsync(row => row.Id == link.Id)).RegistrationCount);
@@ -545,6 +567,42 @@ public sealed class InviteAcceptancePostgreSqlTests
             Assert.Equal(500, persisted.RegistrationLimit);
             Assert.Equal(500, persisted.RegistrationCount);
             Assert.Equal(2L, persisted.VersionNo);
+        });
+    }
+
+    [PostgreSqlFact]
+    public async Task SharedRegistrationPreviewUsesExclusiveExpiryAtPostgreSqlPrecision()
+    {
+        var connectionString = PostgreSqlTestEnvironment.RequireConnectionString();
+        await PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(connectionString, async database =>
+        {
+            var graph = await SeedInviteAsync(database);
+            var expiry = new DateTimeOffset(await PostgreSqlMigrationTestDatabase.ScalarAsync<DateTime>(
+                database, "SELECT clock_timestamp()"));
+            await using var scope = CreateTenantScope(database, graph.Tenant);
+            var context = scope.Context;
+            var link = Assert.IsType<SharedRegistrationLink>(SharedRegistrationLink.Create(
+                graph.Tenant.Id, graph.Workspace.Id, graph.Inviter.Id, new string('C', 64), 2, 1, expiry.AddDays(-1)));
+            context.SharedRegistrationLinks.Add(link);
+            await context.SaveChangesAsync();
+            context.ChangeTracker.Clear();
+
+            var persistedExpiry = await context.SharedRegistrationLinks.AsNoTracking().Where(row => row.Id == link.Id)
+                .Select(row => row.ExpiresAtUtc).SingleAsync();
+            Assert.Equal(expiry, persistedExpiry);
+
+            var unitOfWork = new EfUnitOfWork(context);
+            var beforeExpiry = new SharedRegistrationLinkRepository(context, unitOfWork,
+                new FixedClock(expiry.AddTicks(-TimeSpan.TicksPerMicrosecond)));
+            var atExpiry = new SharedRegistrationLinkRepository(context, unitOfWork, new FixedClock(expiry));
+            var afterExpiry = new SharedRegistrationLinkRepository(context, unitOfWork,
+                new FixedClock(expiry.AddTicks(TimeSpan.TicksPerMicrosecond)));
+
+            var preview = await beforeExpiry.FindPreviewAsync(link.TokenHash, CancellationToken.None);
+            Assert.NotNull(preview);
+            Assert.Equal(expiry, preview.ExpiresAtUtc);
+            Assert.Null(await atExpiry.FindPreviewAsync(link.TokenHash, CancellationToken.None));
+            Assert.Null(await afterExpiry.FindPreviewAsync(link.TokenHash, CancellationToken.None));
         });
     }
 

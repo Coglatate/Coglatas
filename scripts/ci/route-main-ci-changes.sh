@@ -474,6 +474,10 @@ while IFS= read -r -d '' path; do
     scripts/ci/configure-persistent-caches.sh|scripts/ci/verify-trx-results.sh)
       mark_backend_full
       ;;
+    tests/Coglatas.Architecture.Tests/*)
+      # The architecture test project runs only in the full backend lane.
+      mark_backend_full
+      ;;
     scripts/ci/task-pr07b-required-tests.txt)
       backend=true
       backend_pr07b=true
@@ -680,7 +684,7 @@ while IFS= read -r -d '' path; do
   # AV-MIG contract routing. Source/build inputs require the SEC-01 contract,
   # but do not imply the NuGet dependency graph changed.
   case "$path" in
-    global.json|NuGet.config|Directory.Build.*|src/*.csproj|src/*/packages.lock.json|docs/migration/avalonia/*|scripts/ci/*av_mig*|scripts/ci/generate-security-openapi-contract.sh|src/Coglatas.Web/*|src/Coglatas.Application/*|tests/Coglatas.Tests/OpenApi/*|tools/AvMig.SourceInspector/*)
+    global.json|NuGet.config|Directory.Build.*|src/*.csproj|src/*/packages.lock.json|docs/migration/avalonia/*|scripts/ci/*av_mig*|scripts/ci/generate-security-openapi-contract.sh|scripts/ci/prepare-security-runtime-inputs.sh|src/Coglatas.Web/*|src/Coglatas.Application/*|tests/Coglatas.Tests/OpenApi/*|tools/AvMig.SourceInspector/*)
       avmig_contract=true
       security=true
       ;;
@@ -701,7 +705,7 @@ while IFS= read -r -d '' path; do
   # Runtime/API/harness changes require both deterministic contracts and the
   # live authenticated Core/Schemathesis/ZAP stacks before PR merge.
   case "$path" in
-    src/Coglatas.Application/*|src/Coglatas.Domain/*|src/Coglatas.Infrastructure/*|src/Coglatas.Web/*|scripts/security/*|scripts/ci/run-security-runtime-smoke.sh|scripts/ci/run-security-runtime-parallel.sh|scripts/ci/generate-security-openapi-contract.sh|infra/docker/security-runtime.Dockerfile|.dockerignore|.config/*)
+    src/Coglatas.Application/*|src/Coglatas.Domain/*|src/Coglatas.Infrastructure/*|src/Coglatas.Web/*|scripts/security/*|scripts/ci/run-security-runtime-smoke.sh|scripts/ci/run-security-runtime-parallel.sh|scripts/ci/generate-security-openapi-contract.sh|scripts/ci/prepare-security-runtime-inputs.sh|infra/docker/security-runtime.Dockerfile|.dockerignore|.config/*)
       security=true
       security_compose=true
       ;;
