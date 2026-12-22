@@ -418,6 +418,20 @@ class QueueMetricsTests(unittest.TestCase):
         self.assertEqual(report["episodes"], [])
         self.assertEqual(report["metrics"]["unjoined_groups"], 1)
 
+    def test_unjoined_groups_distinguish_available_membership(self):
+        self.snapshot["timeline"] = []
+        report = analyze(self.snapshot)
+        self.assertEqual(report["metrics"]["unjoined_groups"], 1)
+        self.assertEqual(report["metrics"]["unjoined_with_membership"], 1)
+        self.assertEqual(report["metrics"]["unjoined_without_membership"], 0)
+
+        self.snapshot["commit_pulls"][0]["pr_numbers"] = []
+        report = analyze(self.snapshot)
+        self.assertEqual(report["metrics"]["unjoined_groups"], 1)
+        self.assertEqual(report["metrics"]["unjoined_with_membership"], 0)
+        self.assertEqual(report["metrics"]["unjoined_without_membership"], 1)
+        self.assertIn("| Unjoined groups without PR membership evidence | 1 |", render_markdown(report))
+
     def test_missing_enqueue_time_is_not_invented(self):
         self.snapshot["timeline"][0]["created_at"] = None
         report = analyze(self.snapshot)
