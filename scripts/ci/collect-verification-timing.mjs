@@ -6,6 +6,15 @@ import { reportVerificationTiming } from './report-verification-timing.mjs';
 
 const terminalJob = new Set(['success', 'failure', 'timed_out', 'cancelled']);
 
+function matchesCandidate(run, sha) {
+  if (run.head_sha !== sha) return false;
+  const commit = run.head_commit;
+  if (commit == null) return true;
+  if (typeof commit !== 'object' || Array.isArray(commit)) return false;
+  const identities = ['id', 'sha'].filter(key => Object.hasOwn(commit, key));
+  return identities.length > 0 && identities.every(key => commit[key] === sha);
+}
+
 function listFromPages(pages, key) {
   if (!Array.isArray(pages) || !pages.length || pages.some(page => !Array.isArray(page[key]))) {
     throw new Error(`Incomplete native ${key} response.`);
@@ -34,7 +43,7 @@ export function collectVerificationTiming({ repository, tier, sha, triggeredAt, 
     const path = `repos/${repository}/actions/runs/${id}`;
     const run = read(path);
     const attemptCount = run.run_attempt;
-    if (run.id !== id || run.head_sha !== sha || run.status !== 'completed' ||
+    if (run.id !== id || !matchesCandidate(run, sha) || run.status !== 'completed' ||
         !Number.isSafeInteger(attemptCount) || attemptCount < 1) {
       throw new Error(`Run ${id} is unfinished or does not match the exact candidate.`);
     }
@@ -49,7 +58,7 @@ export function collectVerificationTiming({ repository, tier, sha, triggeredAt, 
     }
     snapshots.set(path, run);
     const first = attemptCount === 1 ? run : read(`${path}/attempts/1`);
-    if (first.id !== id || first.head_sha !== sha || first.status !== 'completed' || first.run_attempt !== 1) {
+    if (first.id !== id || !matchesCandidate(first, sha) || first.status !== 'completed' || first.run_attempt !== 1) {
       throw new Error(`Run ${id} lacks its original attempt.`);
     }
     runs.push({ id, event: run.event, workflowPath: run.path, attemptCount,
@@ -57,7 +66,7 @@ export function collectVerificationTiming({ repository, tier, sha, triggeredAt, 
     for (let attempt = 1; attempt <= attemptCount; attempt++) {
       const rows = listFromPages(read(`${path}/attempts/${attempt}/jobs?per_page=100`, true), 'jobs');
       for (const row of rows) {
-        if (row.run_id !== id || row.run_attempt !== attempt || row.status !== 'completed') {
+        if (row.run_id !== id || row.run_attempt !== attempt || row.head_sha !== sha || row.status !== 'completed') {
           throw new Error(`Job ${row.id} does not match the requested completed attempt.`);
         }
         if (!row.runner_id) continue;
@@ -76,13 +85,16 @@ export function collectVerificationTiming({ repository, tier, sha, triggeredAt, 
       }
     }
     const receipts = listFromPages(read(`${path}/artifacts?per_page=100`, true), 'artifacts');
+    if (receipts.some(row => row.workflow_run?.id !== id || row.workflow_run.head_sha !== sha)) {
+      throw new Error(`Artifact inventory for run ${id} does not match the exact candidate.`);
+    }
     artifacts.push(...receipts.filter(row => row.expired === false)
       .map(row => ({ id: row.id, runId: id, sizeBytes: row.size_in_bytes })));
   }
   for (const [path, run] of snapshots) {
     const check = read(path);
     if (check.id !== run.id || check.status !== 'completed' || check.run_attempt !== run.run_attempt ||
-        check.updated_at !== run.updated_at || check.head_sha !== sha || check.conclusion !== run.conclusion) {
+        check.updated_at !== run.updated_at || !matchesCandidate(check, sha) || check.conclusion !== run.conclusion) {
       throw new Error(`Run ${run.id} changed during capture.`);
     }
     if (check.created_at !== run.created_at) {
