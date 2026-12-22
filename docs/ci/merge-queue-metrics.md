@@ -235,6 +235,13 @@ applicable native run IDs and use the final result timestamp after any retry.
 Use `null` for an unfinished run's `completedAt`. Set `complete` to false
 when trigger or run applicability cannot be established. Separate new
 events for the same SHA, such as a later ready-for-review action.
+
+When a later event is recorded in the PR timeline, pass its UTC timestamp using
+`--next-trigger-at`. The collector preserves the timestamp and the reporter
+rejects the whole capture if any selected workflow was created at or after it.
+Workflows created before that boundary may finish afterward. If native metadata
+leaves membership uncertain, reconcile the run IDs before reporting a measured
+cohort. The option does not select or drop workflows.
 To collect the basic timing, jobs and retained artifact sizes from GitHub,
 use the read-only collector with an authenticated `gh` session.
 
@@ -247,7 +254,10 @@ The collector checks the supplied SHA and completed attempts, but it cannot
 infer missing workflows or group events on the same commit. It emits JSON
 for the timing reporter, retaining the repository, candidate SHA, event,
 workflow path and attempt count. A merge-queue capture requires native
-`merge_group` events. The collector downloads no artifact contents. Optionally add
+`merge_group` events. The Push collector rejects scheduled, manual dispatch and
+merge-group runs. Nightly and Weekly captures require the native `schedule` event,
+with the caller responsible for identifying which cadence applies. The collector
+downloads no artifact contents. Optionally add
 `--step-classes FILE` with a JSON object mapping exact workflow step names to
 `artifact-transfer` or `dependency-setup`. Use the same mapping for comparison
 runs. Matching executed steps include failed attempts. Mapping job dependencies
@@ -271,6 +281,10 @@ An optional `jobs` array adds runner accounting for a completed cohort.
 Supply the complete paginated set of runner-backed jobs across all attempts
 with `id`, `runId`, `attempt`, `createdAt`, `startedAt`, and `completedAt`.
 Supply `conclusion` for every captured job to report first-attempt reliability.
+The failure feedback time measures the interval from the trigger to completion of
+the earliest failed or timed-out job on attempt one. Cancellations and later
+attempts are excluded. Cohorts without a first-attempt failure do not enter the
+failure feedback percentiles. Total cohort elapsed time is reported separately.
 Failures and timeouts count against completed first attempts. Cancellations
 are reported separately, and a later successful attempt leaves the original
 failure count intact.

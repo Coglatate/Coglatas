@@ -1,63 +1,16 @@
 #!/usr/bin/env python3
-"""Regression controls for the credentialed SonarCloud push/PR routing boundary."""
+"""Regression controls for independent native coverage and historical source scope."""
 
 from __future__ import annotations
 
 import ast
-import json
 import os
 import subprocess
-import tempfile
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-WORKFLOW = ROOT / ".github" / "workflows" / "sonarcloud-ci.yml"
-REPOSITORY = "Coglatate/Coglatas"
-REPOSITORY_ID = "1261244608"
-OWNER_ID = "362703801"
-MAINTAINER_ID = "285141121"
-BRANCH = "fix/sonarcloud-ci-based-20261027"
-SHA = "a" * 40
-
-
-def routing_shell() -> str:
-    """Read the *actual* inline routing shell rather than a duplicated fixture."""
-    lines = WORKFLOW.read_text(encoding="utf-8").splitlines()
-    anchor = "      - name: Resolve main or exact same-repository PR"
-    index = lines.index(anchor)
-    start = next(
-        i for i in range(index + 1, len(lines)) if lines[i] == "        run: |"
-    )
-    script = []
-    for line in lines[start + 1 :]:
-        if line.startswith("          "):
-            script.append(line[10:])
-        elif not line.strip():
-            script.append("")
-        else:
-            break
-    if not script or not any("jq -c" in line for line in script):
-        raise AssertionError("Could not find the canonical GH API/JQ routing block")
-    return "\n".join(script) + "\n"
-
-
-def pull(*, number: int = 1470, head_repo: str = REPOSITORY,
-         base_repo: str = REPOSITORY, head_branch: str = BRANCH,
-         head_sha: str = SHA, base_branch: str = "main",
-         state: str = "open", head_repo_id: int = int(REPOSITORY_ID),
-         base_repo_id: int = int(REPOSITORY_ID)) -> dict:
-    return {
-        "number": number,
-        "state": state,
-        "base": {"ref": base_branch, "repo": {"full_name": base_repo, "id": base_repo_id}},
-        "head": {
-            "ref": head_branch,
-            "sha": head_sha,
-            "repo": {"full_name": head_repo, "id": head_repo_id},
-        },
-    }
-
+WORKFLOW = ROOT / ".github" / "workflows" / "coverage-quality.yml"
 
 
 def python_unit_body(tree):
@@ -80,184 +33,22 @@ def python_import_stems(tree):
 
 
 
-class SonarCloudRoutingTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls) -> None:
-        cls.script = routing_shell()
-
-    def invoke(self, prs: list[dict] | str, *, branch: str = BRANCH,
-               sha: str = SHA, actor_id: str = MAINTAINER_ID,
-               repository: str = REPOSITORY, repository_id: str = REPOSITORY_ID,
-               owner_id: str = OWNER_ID,
-               project_key: str = "test_project",
-               organization_key: str = "test-org") -> tuple[subprocess.CompletedProcess[str], dict[str, str]]:
-        with tempfile.TemporaryDirectory() as work:
-            folder = Path(work)
-            payload = folder / "prs.json"
-            payload.write_text(
-                prs if isinstance(prs, str) else json.dumps(prs),
-                encoding="utf-8",
-            )
-            output = folder / "github-output"
-            command = folder / "gh"
-            command.write_text(
-                '#!/usr/bin/env bash\nset -euo pipefail\n'
-                'printf "%s\\n" "$@" | grep -Fxq -- "/repos/$TARGET_REPOSITORY/pulls"\n'
-                'printf "%s\\n" "$@" | grep -Fxq -- "head=$GITHUB_REPOSITORY_OWNER:$TARGET_BRANCH"\n'
-                'cat "$MOCK_PR_DATA"\n',
-                encoding="utf-8",
-            )
-            command.chmod(0o755)
-            env = os.environ | {
-                "PATH": f"{folder}:{os.environ['PATH']}",
-                "MOCK_PR_DATA": str(payload),
-                "TARGET_REPOSITORY": repository,
-                "GITHUB_REPOSITORY_OWNER": repository.split("/", 1)[0],
-                "GITHUB_REPOSITORY_ID": repository_id,
-                "GITHUB_REPOSITORY_OWNER_ID": owner_id,
-                "TARGET_BRANCH": branch,
-                "TARGET_SHA": sha,
-                "GITHUB_ACTOR_ID": actor_id,
-                "PROJECT_KEY": project_key,
-                "ORGANIZATION_KEY": organization_key,
-                "GITHUB_OUTPUT": str(output),
-            }
-            result = subprocess.run(
-                ["bash", "-euo", "pipefail", "-c", self.script],
-                text=True,
-                capture_output=True,
-                env=env,
-                timeout=15,
-                check=False,
-            )
-            values = {}
-            if output.exists():
-                for line in output.read_text(encoding="utf-8").splitlines():
-                    key, value = line.split("=", 1)
-                    values[key] = value
-            return result, values
-
-    def test_main_push_is_scanned_without_pr_lookup(self) -> None:
-        result, values = self.invoke("not json", branch="main", actor_id="900000001")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(values, {"should_scan": "true", "analysis_kind": "main"})
-
-    def test_designated_maintainer_pushed_matching_org_pr(self) -> None:
-        result, values = self.invoke([pull()])
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(
-            values,
-            {
-                "should_scan": "true",
-                "analysis_kind": "pull_request",
-                "pr_number": "1470",
-                "pr_branch": BRANCH,
-                "pr_base": "main",
-            },
-        )
-
-    def test_no_pr_is_not_a_scan(self) -> None:
-        result, values = self.invoke([])
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(values, {"should_scan": "false"})
-
-    def test_fork_head_is_excluded(self) -> None:
-        result, values = self.invoke([pull(head_repo="someone/fork")])
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(values, {"should_scan": "false"})
-
-    def test_stale_revision_is_excluded(self) -> None:
-        result, values = self.invoke([pull(head_sha="b" * 40)])
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(values, {"should_scan": "false"})
-
-    def test_different_pr_branch_is_excluded(self) -> None:
-        result, values = self.invoke([pull(head_branch="wrong-branch")])
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(values, {"should_scan": "false"})
-
-    def test_wrong_base_branch_and_repo_are_excluded(self) -> None:
-        for item in (
-            pull(base_branch="develop"),
-            pull(base_repo="someone/other"),
-            pull(state="closed"),
-        ):
-            with self.subTest(item=item):
-                result, values = self.invoke([item])
-                self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertEqual(values, {"should_scan": "false"})
-
-    def test_bot_pushed_pr_is_not_given_analysis_credentials(self) -> None:
-        result, values = self.invoke([pull()], actor_id="900000001")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(values, {"should_scan": "false"})
-
-    def test_wrong_repo_fails_closed(self) -> None:
-        result, values = self.invoke([pull()], repository_id="900000002")
-        self.assertNotEqual(result.returncode, 0)
-        self.assertEqual(values, {})
-
-    def test_other_actor_branch_push_skips_before_pr_lookup(self) -> None:
-        result, values = self.invoke("not json", actor_id="900000001")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(values, {"should_scan": "false"})
-
-    def test_wrong_repo_or_owner_fails_closed_even_on_main(self) -> None:
-        for identity in ({"repository_id": "1"}, {"owner_id": "1"}):
-            with self.subTest(identity=identity):
-                result, values = self.invoke("not json", branch="main", **identity)
-                self.assertNotEqual(result.returncode, 0)
-                self.assertEqual(values, {})
-
-    def test_matching_names_with_wrong_repository_ids_are_excluded(self) -> None:
-        for key in ("base", "head"):
-            for identity in (1, True, REPOSITORY_ID, None):
-                with self.subTest(key=key, identity=identity):
-                    item = pull()
-                    item[key]["repo"]["id"] = identity
-                    result, values = self.invoke([item])
-                    self.assertEqual(result.returncode, 0, result.stderr)
-                    self.assertEqual(values, {"should_scan": "false"})
-
-    def test_removed_pr_head_repository_is_excluded(self) -> None:
-        item = pull()
-        item["head"]["repo"] = None
-        result, values = self.invoke([item])
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(values, {"should_scan": "false"})
-
-    def test_downstream_jobs_pin_repository_and_owner_ids(self) -> None:
+class NativeCoverageWorkflowTests(unittest.TestCase):
+    def test_only_opt_in_coverage_runs_without_scanner_credentials(self) -> None:
         workflow = WORKFLOW.read_text(encoding="utf-8")
-        for job in ("windows-dotnet", "sonarcloud"):
-            with self.subTest(job=job):
-                block = workflow.split(f"\n  {job}:\n", 1)[1].split("\n    runs-on:", 1)[0]
-                self.assertIn(
-                    f"if: needs.target.outputs.should_scan == 'true' && github.repository_id == '{REPOSITORY_ID}'"
-                    f" && github.repository_owner_id == '{OWNER_ID}'",
-                    block,
-                )
-
-    def test_two_matching_prs_fail_closed(self) -> None:
-        result, values = self.invoke([pull(), pull(number=1471)])
-        self.assertNotEqual(result.returncode, 0)
-        self.assertEqual(values, {})
-
-    def test_invalid_api_response_fails_closed(self) -> None:
-        result, values = self.invoke("not-json")
-        self.assertNotEqual(result.returncode, 0)
-        self.assertEqual(values, {})
-
-    def test_main_without_project_key_fails_closed(self) -> None:
-        result, values = self.invoke([], branch="main", project_key="")
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("SONAR_PROJECT_KEY", result.stdout)
-        self.assertEqual(values, {})
-
-    def test_pr_without_organization_key_fails_closed(self) -> None:
-        result, values = self.invoke([pull()], organization_key="")
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("SONAR_ORGANIZATION", result.stdout)
-        self.assertEqual(values, {})
+        events = workflow.split("\non:\n", 1)[1].split("\nconcurrency:", 1)[0].strip()
+        self.assertEqual(
+            events,
+            "workflow_dispatch:\n  pull_request:\n    types: [labeled]\n"
+            "    paths:\n      - '.github/workflows/coverage-quality.yml'",
+        )
+        for forbidden in ("secrets.", "sonarcloud.io", "dotnet-sonarscanner", "needs.target", "environment:"):
+            self.assertNotIn(forbidden, workflow)
+        for job in ("windows-dotnet", "linux-coverage"):
+            block = workflow.split(f"\n  {job}:\n", 1)[1].split("\n    runs-on:", 1)[0]
+            self.assertIn("github.repository_id == '1261244608'", block)
+            self.assertIn("github.repository_owner_id == '362703801'", block)
+            self.assertIn("github.event.label.name == 'ci' && github.event.pull_request.head.repo.full_name == github.repository", block)
 
     def test_coverage_exclusions_are_limited_to_ci_test_code(self) -> None:
         properties = (ROOT / ".sonarcloud.properties").read_text(encoding="utf-8")
@@ -321,13 +112,6 @@ class SonarCloudRoutingTests(unittest.TestCase):
         )
         self.assertIn("/work/" + relative, runner)
 
-    def test_scanner_imports_the_narrow_coverage_scope(self) -> None:
-        workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn(
-            "sonar.sourceEncoding|sonar.exclusions|sonar.cpd.exclusions"
-            "|sonar.coverage.exclusions)", workflow
-        )
-
 
 class SonarSourceScopeTests(unittest.TestCase):
     def ignored(self, paths: list[str], *, ignore_case: bool = False) -> set[str]:
@@ -362,9 +146,9 @@ class SonarSourceScopeTests(unittest.TestCase):
             with self.subTest(ignore_case=ignore_case):
                 self.assertEqual(self.ignored(paths, ignore_case=ignore_case), set(paths))
 
-    def test_regression_dependencies_and_measurement_precede_credentials(self) -> None:
+    def test_regression_dependencies_and_measurement_precede_product_build(self) -> None:
         workflow = WORKFLOW.read_text(encoding="utf-8")
-        begin = workflow.index("      - name: Begin pinned SonarCloud analysis")
+        begin = workflow.index("      - name: Build deterministic production binaries")
         for name in (
             "Measure existing CI regression controls without analysis credentials",
             "Install existing reporter dependencies without analysis credentials",
@@ -419,7 +203,7 @@ class SonarSourceScopeTests(unittest.TestCase):
         self.assertIn('Native source reports must be disjoint.', pilot)
         self.assertIn('relative(root, resolve(root, source))', pilot)
         self.assertIn('artifacts/sonar-pilot-helper/lcov.info', workflow)
-        self.assertLess(workflow.index('- name: Retain original Pilot helper native coverage'), workflow.index('- name: Begin pinned SonarCloud analysis'))
+        self.assertLess(workflow.index('- name: Retain original Pilot helper native coverage'), workflow.index('- name: Build deterministic production binaries'))
         self.assertIn('tests/ci/test_restore_data_dependency_advisor.mjs', block)
         self.assertIn("--test-coverage-exclude='**/tests/ci/test_restore_data_dependency_advisor.mjs'", block)
         self.assertNotIn("--test-coverage-exclude='**/scripts/ci/restore-data-dependency-advisor.mjs'", block)

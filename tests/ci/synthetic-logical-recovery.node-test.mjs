@@ -9,7 +9,7 @@ import { Actor } from '../../scripts/ci/synthetic-logical-recovery-probe.mjs';
 import { fileURLToPath } from 'node:url';
 import { assertDisjoint, assertSameSnapshot, assertTruncatedArchiveFailure, awaitOutboxIdle, beneath, corruptCopy, disableSourceSeed,
   hostedContract, resourceNames, restoreArchive, restoreCheckpointArchives, restoreDatabaseOnce, snapshotEquality, validateComposition, validateTar } from '../../scripts/ci/run-synthetic-logical-recovery.mjs';
-import { prepareRecoveryWorkflow, validateRecoveryReceipt, validateRecoveryReceiptData, writeRecoveryReceipt } from '../../scripts/ci/synthetic-logical-recovery-receipt.mjs';
+import { formatRecoveryStage, prepareRecoveryWorkflow, validateRecoveryReceipt, validateRecoveryReceiptData, writeRecoveryReceipt } from '../../scripts/ci/synthetic-logical-recovery-receipt.mjs';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const image = 'sha256:' + 'a'.repeat(64), project = 'coglatas-recovery-123-1-0123456789ab-target';
@@ -484,6 +484,13 @@ function closedReceipt(fixture, status = 'ERROR') {
   return receipt;
 }
 
+await test('recovery stage progress emits only fixed names and rejects arbitrary text', () => {
+  assert.equal(formatRecoveryStage('source'), 'Synthetic logical recovery stage: source\n');
+  assert.equal(formatRecoveryStage('migration-bundle-build'), 'Synthetic logical recovery stage: migration-bundle-build\n');
+  assert.equal(formatRecoveryStage('cleanup'), 'Synthetic logical recovery stage: cleanup\n');
+  assert.throws(() => formatRecoveryStage('source\nPRIVATE_PROGRESS_CANARY'), /evidence rejected/);
+});
+
 await test('selected unsupported workflow identities fail before admission output or receipt selection', t => {
   const fixture = receiptFixture(t);
   for (const change of [{ GITHUB_EVENT_NAME: 'schedule' }, { GITHUB_EVENT_NAME: 'workflow_call' },
@@ -585,6 +592,24 @@ await test('a PASS label cannot replace original restore, startup, rollback, cle
   assert.throws(() => validateRecoveryReceiptData(failed));
 });
 
+await test('a PASS receipt requires the observed runtime identities and no command failure', () => {
+  const fixture = {
+    identity: { runId: '123', attempt: 1, sourceSha: 'a'.repeat(40) },
+    env: { COGLATAS_RECOVERY_SOURCE_TREE: 'b'.repeat(40), GITHUB_JOB: 'synthetic-recovery' },
+  };
+  const passed = closedReceipt(fixture, 'PASS');
+  assert.deepEqual(validateRecoveryReceiptData(passed), passed);
+  for (const [field, invalid] of [
+    ['appImage', null],
+    ['postgresImage', null],
+    ['postgresVersionNum', null],
+    ['postgresVersionNum', 190000],
+    ['commandExitCode', 1],
+  ]) {
+    assert.throws(() => validateRecoveryReceiptData({ ...passed, [field]: invalid }), /evidence rejected/, field);
+  }
+});
+
 await test('every restore and startup comparison verdict is required for a PASS receipt', () => {
   const fixture = {
     identity: { runId: '123', attempt: 1, sourceSha: 'a'.repeat(40) },
@@ -610,14 +635,17 @@ await test('every restore and startup comparison verdict is required for a PASS 
 await test('every original fixed failure stage remains representable without leaking arbitrary errors', t => {
   const fixture = receiptFixture(t), receipt = closedReceipt(fixture);
   const driver = readFileSync(resolve(root, 'scripts/ci/run-synthetic-logical-recovery.mjs'), 'utf8');
-  const stages = new Set([...driver.matchAll(/stage = '([a-z-]+)'/g)].map(match => match[1]));
+  const stages = new Set([...driver.matchAll(/enterStage\('([a-z-]+)'\)/g)].map(match => match[1]));
   for (const match of driver.matchAll(/\['(migration-[a-z-]+)', \[/g)) stages.add(match[1]);
   const archiveStages = [];
   restoreCheckpointArchives(() => {}, [], ['uploads', 'keys'], [Buffer.from('uploads'), Buffer.from('keys')],
     stage => { archiveStages.push(stage); stages.add(stage); });
   assert.deepEqual(archiveStages, ['restore-uploads', 'restore-keys']);
   assert.ok(stages.size >= 18);
-  for (const failedStage of stages) assert.doesNotThrow(() => validateRecoveryReceiptData({ ...receipt, failedStage, failureCode: 'COMMAND_FAILED' }));
+  for (const failedStage of stages) {
+    assert.doesNotThrow(() => validateRecoveryReceiptData({ ...receipt, failedStage, failureCode: 'COMMAND_FAILED' }));
+    assert.equal(formatRecoveryStage(failedStage), 'Synthetic logical recovery stage: ' + failedStage + '\n');
+  }
   assert.throws(() => validateRecoveryReceiptData({ ...receipt, failedStage: 'PRIVATE_EXCEPTION_CANARY' }));
 });
 

@@ -23,11 +23,21 @@ build_runtime_image() {
   docker build --file "$context/infra/docker/security-runtime.Dockerfile" --tag "$image" "$context"
 }
 
+run_timed_preparation() (
+  local lane="$1" started="$SECONDS" status
+  shift
+  trap 'status=$?; trap - EXIT
+    printf "Security preparation %s: elapsed_seconds=%d exit_code=%d\n" \
+      "$lane" "$((SECONDS - started))" "$status" || true
+    exit "$status"' EXIT
+  "$@"
+)
+
 if [[ "$1" == true ]]; then
-  ci_parallel_start security-openapi bash scripts/ci/generate-security-openapi-contract.sh
+  ci_parallel_start security-openapi run_timed_preparation openapi bash scripts/ci/generate-security-openapi-contract.sh
 fi
 if [[ "$2" == true ]]; then
-  ci_parallel_start security-image build_runtime_image
+  ci_parallel_start security-image run_timed_preparation image build_runtime_image
 fi
 
 ci_parallel_wait

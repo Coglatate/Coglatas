@@ -1,13 +1,17 @@
+using System.IO.Compression;
 using System.Text.Json;
+using Coglatas.Application.Common.Interfaces;
 using Coglatas.Application.Common.Tenancy;
 using Coglatas.Application.SurveyFeedback;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
+using Coglatas.Infrastructure.Files;
 using Coglatas.Infrastructure.Persistence;
 using Coglatas.Infrastructure.Persistence.SurveyFeedback;
 using Coglatas.Tests.PostgreSql;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using AdmissionHost = Coglatas.Tests.PostgreSql.ConversationAdmissionHostedHttpTests.AdmissionHost;
 
 namespace Coglatas.Tests.Aq;
@@ -16,14 +20,17 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
 {
     private const string FixtureHideReason = "Synthetic recovery fixture hide";
     private const string FixtureRevokeReason = "Synthetic recovery fixture revoke";
+    private static ReadOnlySpan<byte> FixtureFileContents => "AQ recovery\n"u8;
 
     [PostgreSqlFact]
     public Task RestoredFixtureRequiresReconciliationBeforePreservingHideAndRevocation()
     {
         var server = PostgreSqlTestEnvironment.RequireConnectionString();
+        var logicalTools = Environment.GetEnvironmentVariable("COGLATAS_TEST_LOGICAL_RESTORE_PG_BIN");
         return PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(server, async original =>
         {
             RestoreScope scope;
+            byte[] fileArchive;
             await using (var host = await AdmissionHost.CreateAsync(original, configurationOverrides:
                              new Dictionary<string, string?> { ["AQ:EnablePublicSurveys"] = "true" }))
             {
@@ -36,6 +43,10 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
                 await ReadMinimalReceiptAsync(acceptedThenVoided);
                 scope = await SeedRestoreScopeAsync(original, host, project, activity.Id, survey);
                 await using var services = host.Services.CreateAsyncScope();
+                var storage = services.ServiceProvider.GetRequiredService<IFileStorageService>();
+                await using var fileContent = new MemoryStream(FixtureFileContents.ToArray(), writable: false);
+                Assert.True((await storage.SaveAsync(scope.StorageKey, fileContent, "text/plain")).IsSuccess);
+                fileArchive = await ArchiveFixtureFileAsync(storage, scope.StorageKey);
                 services.ServiceProvider.GetRequiredService<CurrentTenantService>().SetTenant(host.Tenant.Id, host.Tenant.Slug);
                 var authorization = services.ServiceProvider.GetRequiredService<SurveyFeedbackAuthorization>();
                 var access = await authorization.ReadAccessAsync(new FeedbackActor(scope.TenantId, scope.RecipientId),
@@ -44,16 +55,18 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             }
 
             await AssertRestoreProjectionAsync(original, scope, restricted: false);
+            await AssertRestoreStateAsync(original, scope, restricted: false);
             // The source is quiesced before PostgreSQL makes the snapshot copy.
-            await PostgreSqlMigrationTestDatabase.WithTemporarySnapshotCloneAsync(server, original, async snapshot =>
+            await CopyFixtureAsync(original, async snapshot =>
             {
                 var receipt = await MakeFixtureDecisionsAsync(original, scope);
                 await AssertRestoreProjectionAsync(original, scope, restricted: true);
 
-                await PostgreSqlMigrationTestDatabase.WithTemporarySnapshotCloneAsync(server, snapshot, async restored =>
+                await CopyFixtureAsync(snapshot, async restored =>
                 {
                     // No application host is reopened over the stale copy.
                     await AssertRestoreStateAsync(restored, scope, restricted: false);
+                    await AssertRestoredFileAsync(fileArchive, scope.StorageKey);
                     Assert.False(await TryReconcileFixtureAsync(restored, scope, null));
                     Assert.False(await TryReconcileFixtureAsync(restored, scope, receipt with
                     {
@@ -77,6 +90,11 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
                 });
             });
         });
+
+        Task CopyFixtureAsync(string source, Func<string, Task> scenario) =>
+            string.IsNullOrWhiteSpace(logicalTools)
+                ? PostgreSqlMigrationTestDatabase.WithTemporarySnapshotCloneAsync(server, source, scenario)
+                : PostgreSqlMigrationTestDatabase.WithTemporaryLogicalRestoreAsync(server, source, logicalTools, scenario);
     }
 
     private static async Task<RestoreScope> SeedRestoreScopeAsync(string database, AdmissionHost host, Project project,
@@ -114,10 +132,35 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
                 CapabilityKey = capability, GrantedAt = now.AddMinutes(-1), ExpiresAt = now.AddHours(1)
             });
         }
+        var file = new FileObject
+        {
+            TenantId = project.TenantId, WorkspaceId = project.WorkspaceId, UploadedByUserId = host.Actor.Id,
+            OriginalFileName = "synthetic-recovery-reference.txt",
+            StorageKey = $"synthetic/{Guid.NewGuid():N}/recovery-reference.txt",
+            ContentType = "text/plain", SizeBytes = FixtureFileContents.Length, Classification = DataClassification.Private,
+        };
+        var attachment = new Attachment
+        {
+            TenantId = project.TenantId, WorkspaceId = project.WorkspaceId,
+            FileObject = file, FileObjectId = file.Id, OwnerType = AttachmentOwnerType.Workspace,
+            OwnerId = project.WorkspaceId, OwnerUserId = host.Actor.Id, UploadedByUserId = host.Actor.Id,
+            FileName = file.OriginalFileName, StoredFileName = file.Id.ToString("N"),
+            FilePath = file.StorageKey, StorageKey = file.StorageKey, StorageProvider = "Configured",
+            ContentType = file.ContentType, Extension = ".txt", SizeBytes = file.SizeBytes,
+        };
+        var audit = new AuditLog
+        {
+            TenantId = project.TenantId, WorkspaceId = project.WorkspaceId, ProjectId = project.Id,
+            ActorUserId = host.Actor.Id, EntityId = submission.Id, EntityType = nameof(FormSubmission),
+            Action = "synthetic.restore.fixture", CreatedAt = now,
+            MetadataJson = JsonSerializer.Serialize(new { attachmentId = attachment.Id }),
+        };
+        db.AddRange(attachment, audit);
         await db.SaveChangesAsync();
 
         return new RestoreScope(host.Tenant.Id, host.Actor.Id, host.Recipient.Id, survey.PresentationId,
-            survey.TargetId, submission.Id, answer.Id, toVoid.Id, voidedAnswer.Id, toVoid.VersionNo, grant.Id, grant.VersionNo);
+            survey.TargetId, submission.Id, answer.Id, toVoid.Id, voidedAnswer.Id, toVoid.VersionNo, grant.Id, grant.VersionNo,
+            attachment.Id, file.Id, file.StorageKey, audit.Id);
     }
 
     private static async Task<RestoreReceipt> MakeFixtureDecisionsAsync(string database, RestoreScope scope)
@@ -214,6 +257,22 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
         var campaign = await db.Set<SurveyCampaign>().AsNoTracking().SingleAsync(row => row.Id == target.CampaignId);
         Assert.Equal(2, target.AcceptedResponseCount);
         Assert.Equal(2, campaign.AcceptedResponseCount);
+
+        var attachment = await db.Set<Attachment>().AsNoTracking()
+            .Include(row => row.FileObject).SingleAsync(row => row.Id == scope.AttachmentId);
+        Assert.Equal(scope.FileId, attachment.FileObjectId);
+        Assert.Equal(scope.StorageKey, attachment.StorageKey);
+        Assert.NotNull(attachment.FileObject);
+        Assert.Equal(scope.StorageKey, attachment.FileObject.StorageKey);
+        Assert.Equal(FixtureFileContents.Length, attachment.FileObject.SizeBytes);
+        Assert.Equal(scope.TenantId, attachment.FileObject.TenantId);
+        var audit = await db.Set<AuditLog>().AsNoTracking().SingleAsync(row => row.Id == scope.AuditId);
+        Assert.Equal(scope.SubmissionId, audit.EntityId);
+        Assert.Equal(scope.TenantId, audit.TenantId);
+        Assert.Equal("synthetic.restore.fixture", audit.Action);
+        Assert.NotNull(audit.MetadataJson);
+        using var metadata = JsonDocument.Parse(audit.MetadataJson);
+        Assert.Equal(scope.AttachmentId, metadata.RootElement.GetProperty("attachmentId").GetGuid());
         var saved = await db.Set<FormSubmission>().AsNoTracking().SingleAsync(row => row.Id == scope.SubmissionId);
         Assert.Equal(FormSubmissionStatus.Submitted, saved.Status);
         var value = await db.Set<FormSubmissionValue>().AsNoTracking().SingleAsync(row => row.Id == scope.AnswerId);
@@ -239,6 +298,53 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
         {
             Assert.Empty(decisions);
         }
+    }
+
+    private static async Task<byte[]> ArchiveFixtureFileAsync(IFileStorageService storage, string key)
+    {
+        await using var content = await storage.OpenReadAsync(key);
+        using var output = new MemoryStream();
+        await using (var archive = await ZipArchive.CreateAsync(output, ZipArchiveMode.Create, leaveOpen: true, entryNameEncoding: null))
+        {
+            await using var entry = await archive.CreateEntry("fixture.txt").OpenAsync();
+            await content.CopyToAsync(entry);
+        }
+        return output.ToArray();
+    }
+
+    private static async Task AssertRestoredFileAsync(byte[] archiveBytes, string key)
+    {
+        var directory = Directory.CreateTempSubdirectory("coglatas-restore-file-");
+        try
+        {
+            var storage = new LocalFileStorageService(Options.Create(new FileStorageOptions { RootPath = directory.FullName }));
+            Assert.False(await storage.ExistsAsync(key));
+
+            // A same-length payload from the wrong backup must fail the content comparison.
+            await using var mismatched = new MemoryStream("AQ Recovery\n"u8.ToArray(), writable: false);
+            Assert.True((await storage.SaveAsync(key, mismatched, "text/plain")).IsSuccess);
+            Assert.False(await RestoredFileMatchesAsync(storage, key));
+
+            using var input = new MemoryStream(archiveBytes, writable: false);
+            await using var archive = await ZipArchive.CreateAsync(input, ZipArchiveMode.Read, leaveOpen: false, entryNameEncoding: null);
+            var entry = Assert.Single(archive.Entries);
+            Assert.Equal("fixture.txt", entry.FullName);
+            await using var contents = await entry.OpenAsync();
+            Assert.True((await storage.SaveAsync(key, contents, "text/plain")).IsSuccess);
+            Assert.True(await RestoredFileMatchesAsync(storage, key));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    private static async Task<bool> RestoredFileMatchesAsync(IFileStorageService storage, string key)
+    {
+        await using var stream = await storage.OpenReadAsync(key);
+        using var output = new MemoryStream();
+        await stream.CopyToAsync(output);
+        return FixtureFileContents.SequenceEqual(output.ToArray());
     }
 
     private static async Task AssertRestoreProjectionAsync(string database, RestoreScope scope, bool restricted)
@@ -275,7 +381,7 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
 
     private sealed record RestoreScope(Guid TenantId, Guid ActorId, Guid RecipientId, Guid PresentationId, Guid TargetId,
         Guid SubmissionId, Guid AnswerId, Guid VoidedSubmissionId, Guid VoidedAnswerId, long OriginalVoidVersion,
-        Guid GrantId, long OriginalGrantVersion);
+        Guid GrantId, long OriginalGrantVersion, Guid AttachmentId, Guid FileId, string StorageKey, Guid AuditId);
     private sealed record RestoreReceipt(RestoreScope Scope, Guid VisibilityDecisionId, long VisibilityVersion,
         long GrantVersion, long VoidVersion, DateTimeOffset DecisionsAtUtc, Guid[] AcceptedSubmissionIds);
 }

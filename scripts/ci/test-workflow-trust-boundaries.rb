@@ -77,7 +77,7 @@ class WorkflowTrustBoundaryTests < Minitest::Test
     assert_empty validate('valid-untrusted.yml')
   end
 
-  def test_codeql_pull_request_security_events_write_is_narrowly_allowed
+  def test_retired_codeql_pull_request_write_is_rejected_even_with_legacy_allowlist
     allow = [{
       'workflow' => '.github/workflows/codeql.yml',
       'permissions' => ['security-events:write'],
@@ -85,7 +85,9 @@ class WorkflowTrustBoundaryTests < Minitest::Test
       'jobs' => ['analyze'],
       'reason' => 'publish CodeQL findings on pull requests and trusted scans'
     }]
-    assert_empty validate('codeql.yml', allowlist: allow)
+    result = validate('codeql.yml', allowlist: allow)
+    assert_includes messages(result), 'must not receive write permissions'
+    assert_includes messages(result), CONTROL_TRUST
   end
 
   def test_write_all_fails

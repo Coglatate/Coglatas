@@ -34,6 +34,11 @@ function require(condition) {
   if (!condition) throw new Error('Synthetic logical recovery evidence rejected.');
 }
 
+export function formatRecoveryStage(stage) {
+  require(stages.includes(stage) || stage === 'cleanup');
+  return 'Synthetic logical recovery stage: ' + stage + '\n';
+}
+
 /** Accept only the existing writer's closed metadata, including genuine failure receipts. */
 export function validateRecoveryReceiptData(value) {
   const schema = {
@@ -78,6 +83,8 @@ export function validateRecoveryReceiptData(value) {
 }
 
 function validatePassedReceipt(value) {
+  require(image(value.appImage) && image(value.postgresImage) && Math.trunc(value.postgresVersionNum / 10000) === 18);
+  require(!Object.hasOwn(value, 'commandExitCode'));
   require(['migrationBundleSha256', 'databaseDumpSha256', 'checkpointDigest', 'restoreList', 'componentDigests', 'tableCount']
     .every(key => Object.hasOwn(value, key)));
   require(value.restoreCalls.target === 1 && value.restoreCalls.fault === 1 && value.strictCheckpoint === 'PASS' &&

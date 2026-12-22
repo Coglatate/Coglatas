@@ -18,6 +18,12 @@ const rows = Object.entries(factors).reduce((partial, [factor, values]) =>
 const columns = Object.keys(factors);
 const pairs = columns.flatMap((left, position) => columns.slice(position + 1).map(right => [left, right]));
 const targeted = [...pairs, ['profile', 'locale', 'theme']];
+const triples = columns.map(omitted => columns.filter(column => column !== omitted));
+
+// With four binary factors, every triple determines the omitted value
+// uniquely when the number of second-level values must be even.
+const globalThreeWay = rows.filter(row =>
+  columns.filter(column => row[column] === factors[column][1]).length % 2 === 0);
 
 function interactions(row, groups) {
   return groups.map(group => JSON.stringify(group.map(key => [key, row[key]])));
@@ -71,6 +77,15 @@ test('removing any expanded row leaves an uncovered feasible triple', () => {
   }
 });
 
+test('eight editor rows cover every feasible three-factor interaction', () => {
+  assert.equal(globalThreeWay.length, 8);
+  verifyCoverage(globalThreeWay, triples);
+  for (const removed of globalThreeWay) {
+    assert.throws(() => verifyCoverage(globalThreeWay.filter(row => row !== removed), triples),
+      /Missing editor interaction/);
+  }
+});
+
 const storybook = process.env.COGLATAS_FORMS_MATRIX_STORYBOOK;
 test('executes the full and reduced editor matrices in Chromium', { skip: !storybook }, async () => {
   const { chromium, expect } = await import('@playwright/test');
@@ -78,7 +93,13 @@ test('executes the full and reduced editor matrices in Chromium', { skip: !story
   const origin = 'http://storybook.fixture.test';
   const browser = await chromium.launch();
   try {
-    for (const [selection, cases] of [['full', rows], ['pairwise', selectRows(pairs)], ['targeted', selectRows(targeted)]]) {
+    const selections = [
+      ['full', rows],
+      ['pairwise', selectRows(pairs)],
+      ['targeted', selectRows(targeted)],
+      ['global-three-way', globalThreeWay],
+    ];
+    for (const [selection, cases] of selections) {
       const started = performance.now();
       for (const row of cases) {
         const mobile = row.profile === 'chromium-mobile';

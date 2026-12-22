@@ -4,14 +4,18 @@ export const profiles = Object.freeze(['chromium-desktop', 'webkit-narrow']);
 export const phases = Object.freeze(['manager', 'manager-open', 'manager-configure', 'manager-issue',
   'manager-issue-actionability', 'manager-issue-command', 'manager-issue-dispatched',
   'manager-share', 'manager-share-response', 'manager-share-url', 'manager-share-qr', 'manager-share-dismiss',
+  'manager-share-dismiss-click', 'manager-share-dismiss-url', 'manager-share-dismiss-qr',
   'separate-browser-registrations',
-  'workspace-survey-authoring', 'workspace-survey-response', 'manager-settings', 'existing-account-login', 'existing-account-reentry',
+  'workspace-survey-authoring', 'workspace-survey-response', 'manager-settings', 'manager-settings-panel', 'manager-settings-edit',
+  'manager-settings-save', 'manager-settings-revoke', 'manager-settings-metadata', 'existing-account-login', 'existing-account-reentry',
   'workspace-template-manager-grants', 'workspace-template-source-csrf', 'workspace-template-source-draft',
   'workspace-template-source-publish', 'workspace-template-library-publish', 'workspace-default-template-open',
   'workspace-default-template-read', 'workspace-default-template-mode', 'workspace-default-template-select',
   'workspace-default-template-version', 'workspace-default-template-save-enabled',
   'workspace-default-template-save-actionability', 'workspace-default-template-save-command',
-  'workspace-default-template-save-dispatched', 'workspace-default-template-receipt']);
+  'workspace-default-template-save-dispatched', 'workspace-default-template-save-request-failed',
+  'workspace-default-template-receipt',
+  'manager-share-qr-projection', 'manager-share-qr-visible', 'manager-share-qr-decoded']);
 const flags = Object.freeze(['fullLinkDenied', 'settingsChanged', 'revokedLinkDenied',
   'metadataPrivacyVerified', 'qrVerified', 'actionDisablementVerified', 'ownSurveysPublishedAndAnswered', 'otherAuthorDenied', 'defaultTemplateProvisioned', 'existingAccountReentered']);
 const exactKeys = (value, keys) => {
