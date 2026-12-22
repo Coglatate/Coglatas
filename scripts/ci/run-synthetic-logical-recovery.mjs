@@ -313,6 +313,15 @@ function runnerDirectory(path) {
   require(info.isDirectory() && !info.isSymbolicLink() && info.uid === process.getuid() && (info.mode & 0o022) === 0, 'PRIVATE_ROOT');
 }
 
+export function recoveryToolCachePath(runnerRoot, path) {
+  require(isAbsolute(path ?? '') && resolve(path) === path, 'PRIVATE_PATH');
+  beneath(runnerRoot, path);
+  const [name, directory, extra] = relative(runnerRoot, path).split(sep);
+  require(/^coglatas-recovery-tool-cache[.][A-Za-z0-9]{8}$/.test(name) &&
+    directory === 'packages' && extra === undefined, 'PRIVATE_PATH');
+  return path;
+}
+
 export async function runRecovery() {
   const identity = hostedContract(process.env);
   require(process.env.COGLATAS_RECOVERY_REUSE_MAIN_ARTIFACTS === 'false' &&
@@ -322,9 +331,7 @@ export async function runRecovery() {
   require(['/var/run/docker.sock', '/run/docker.sock'].includes(socketPath), 'LOCAL_DOCKER');
   const socket = lstatSync(socketPath); require(socket.isSocket() && socket.uid === 0, 'LOCAL_DOCKER');
   runnerDirectory(process.env.RUNNER_TEMP);
-  const packageCache = beneath(process.env.RUNNER_TEMP, process.env.COGLATAS_RECOVERY_TOOL_CACHE ?? '');
-  require(/^coglatas-recovery-tool-cache[.][A-Za-z0-9]{8}[/]packages$/.test(relative(process.env.RUNNER_TEMP, packageCache)),
-    'PRIVATE_PATH');
+  const packageCache = recoveryToolCachePath(process.env.RUNNER_TEMP, process.env.COGLATAS_RECOVERY_TOOL_CACHE);
   runnerDirectory(packageCache);
   require(realpathSync(process.env.GITHUB_WORKSPACE ?? '') === ROOT, 'SOURCE');
   const nonce = randomBytes(6).toString('hex'), names = resourceNames(identity.runId, nonce);

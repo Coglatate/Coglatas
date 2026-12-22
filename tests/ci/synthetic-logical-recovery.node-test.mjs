@@ -8,8 +8,22 @@ import { createHash, randomBytes } from 'node:crypto';
 import { Actor } from '../../scripts/ci/synthetic-logical-recovery-probe.mjs';
 import { fileURLToPath } from 'node:url';
 import { assertDisjoint, assertSameSnapshot, assertTruncatedArchiveFailure, awaitOutboxIdle, beneath, corruptCopy, disableSourceSeed,
-  hostedContract, resourceNames, restoreArchive, restoreCheckpointArchives, restoreDatabaseOnce, runBoundedRecoveryCommand, snapshotEquality, validateComposition, validateTar } from '../../scripts/ci/run-synthetic-logical-recovery.mjs';
+  hostedContract, resourceNames, restoreArchive, restoreCheckpointArchives, restoreDatabaseOnce, recoveryToolCachePath, runBoundedRecoveryCommand, snapshotEquality, validateComposition, validateTar } from '../../scripts/ci/run-synthetic-logical-recovery.mjs';
 import { formatRecoveryStage, prepareRecoveryWorkflow, validateRecoveryReceipt, validateRecoveryReceiptData, writeRecoveryReceipt } from '../../scripts/ci/synthetic-logical-recovery-receipt.mjs';
+
+test('recovery accepts only the dedicated package cache beneath the runner directory', () => {
+  const runner = resolve(tmpdir(), 'synthetic-runner');
+  const cache = join(runner, 'coglatas-recovery-tool-cache.Ab123456', 'packages');
+  assert.equal(recoveryToolCachePath(runner, cache), cache);
+  for (const path of [
+    undefined, 'packages', join(runner, 'packages'), join(cache, 'unexpected'),
+    join(runner + '-other', 'coglatas-recovery-tool-cache.Ab123456', 'packages'),
+    join(runner, 'coglatas-recovery-tool-cache.Ab123456', 'home'),
+    cache + sep + '..' + sep + 'packages',
+  ]) {
+    assert.throws(() => recoveryToolCachePath(runner, path), { code: 'PRIVATE_PATH' });
+  }
+});
 
 test('recovery reports a fixed timeout when a child ignores the soft signal', () => {
   const workspace = mkdtempSync(join(tmpdir(), 'recovery-timeout-fixture-'));
