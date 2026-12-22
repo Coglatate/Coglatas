@@ -8,8 +8,22 @@ import { createHash, randomBytes } from 'node:crypto';
 import { Actor } from '../../scripts/ci/synthetic-logical-recovery-probe.mjs';
 import { fileURLToPath } from 'node:url';
 import { assertDisjoint, assertSameSnapshot, assertTruncatedArchiveFailure, awaitOutboxIdle, beneath, corruptCopy, disableSourceSeed,
-  hostedContract, resourceNames, restoreArchive, restoreCheckpointArchives, restoreDatabaseOnce, snapshotEquality, validateComposition, validateTar } from '../../scripts/ci/run-synthetic-logical-recovery.mjs';
+  hostedContract, resourceNames, restoreArchive, restoreCheckpointArchives, restoreDatabaseOnce, runBoundedRecoveryCommand, snapshotEquality, validateComposition, validateTar } from '../../scripts/ci/run-synthetic-logical-recovery.mjs';
 import { formatRecoveryStage, prepareRecoveryWorkflow, validateRecoveryReceipt, validateRecoveryReceiptData, writeRecoveryReceipt } from '../../scripts/ci/synthetic-logical-recovery-receipt.mjs';
+
+test('recovery reports a fixed timeout when a child ignores the soft signal', () => {
+  const workspace = mkdtempSync(join(tmpdir(), 'recovery-timeout-fixture-'));
+  try {
+    const marker = join(workspace, 'ready');
+    assert.throws(() => runBoundedRecoveryCommand(process.execPath, [
+      '-e', "process.on('SIGTERM', () => {}); require('node:fs').writeFileSync(process.argv[1], 'ready'); setInterval(() => {}, 100);",
+      marker,
+    ], { timeout: 1000 }), { code: 'COMMAND_TIMEOUT' });
+    assert.equal(readFileSync(marker, 'utf8'), 'ready');
+  } finally {
+    rmSync(workspace, { recursive: true, force: true });
+  }
+});
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const image = 'sha256:' + 'a'.repeat(64), project = 'coglatas-recovery-123-1-0123456789ab-target';
