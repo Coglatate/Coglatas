@@ -8,11 +8,17 @@ import hashlib
 import io
 import json
 from pathlib import Path
+import re
 import zipfile
 
 MAX_BYTES = 16 * 1024 * 1024
 REQUIRED = {"summary.json", "rule-debt.json", "eslint-native.json", "stylelint.json", "fatal-errors.json"}
-ALLOWED = REQUIRED | {"eslint.sarif"}
+ALLOWED = REQUIRED | {"eslint.sarif", "provenance.txt"}
+PROVENANCE_REPORTS = REQUIRED - {"fatal-errors.json"}
+PROVENANCE_INPUTS = {
+    "package-lock.json", "frontend/package-lock.json",
+    "tools/frontend-inspections/package-lock.json", "tools/frontend-inspections/baseline.json",
+}
 ANALYZERS = ("eslint", "stylelint")
 
 
@@ -65,6 +71,30 @@ def native_counts(eslint, stylelint):
     return counts, sizes
 
 
+def read_provenance(raw: bytes, reports: dict) -> dict:
+    lines = raw.decode("utf-8").splitlines()
+    expected = PROVENANCE_INPUTS | {f"artifacts/frontend-inspections/{name}" for name in PROVENANCE_REPORTS}
+    if (len(lines) != 5 + len(expected)
+            or not re.fullmatch(r"sourceSha=[0-9a-f]{40}", lines[0])
+            or not re.fullmatch(r"runId=[1-9][0-9]*", lines[1])
+            or not re.fullmatch(r"attempt=[1-9][0-9]*", lines[2])
+            or not re.fullmatch(r"v[0-9]+[.][0-9]+[.][0-9]+", lines[3])
+            or not re.fullmatch(r"[0-9]+[.][0-9]+[.][0-9]+", lines[4])):
+        raise ValueError("Malformed lint provenance identity")
+    digests = {}
+    for line in lines[5:]:
+        match = re.fullmatch(r"([0-9a-f]{64})  (.+)", line)
+        if not match or match[2] not in expected or match[2] in digests:
+            raise ValueError("Unexpected or duplicate lint provenance path")
+        digests[match[2]] = match[1]
+    for name in PROVENANCE_REPORTS:
+        if digests[f"artifacts/frontend-inspections/{name}"] != hashlib.sha256(reports[name]).hexdigest():
+            raise ValueError("Lint report differs from its provenance digest")
+    return {"sourceSha": lines[0].split("=")[1], "runId": lines[1].split("=")[1],
+            "attempt": lines[2].split("=")[1], "node": lines[3], "npm": lines[4],
+            "inputSha256": {path: digests[path] for path in sorted(PROVENANCE_INPUTS)}}
+
+
 def read_archive(path: Path, expected_sha256: str) -> dict:
     with path.open("rb") as stream:
         raw = stream.read(MAX_BYTES + 1)
@@ -75,7 +105,7 @@ def read_archive(path: Path, expected_sha256: str) -> dict:
         if len(names) != len(set(names)) or not REQUIRED <= set(names) <= ALLOWED:
             raise ValueError("Unexpected or duplicate lint archive member")
         payloads = {}
-        for name in sorted(REQUIRED):
+        for name in sorted(REQUIRED | ({"provenance.txt"} & set(names))):
             info = archive.getinfo(name)
             if info.file_size > MAX_BYTES or info.is_dir():
                 raise ValueError("Lint JSON member exceeds budget or is not a file")
@@ -84,7 +114,10 @@ def read_archive(path: Path, expected_sha256: str) -> dict:
             if len(data) != info.file_size or len(data) > MAX_BYTES:
                 raise ValueError("Truncated or oversized lint JSON member")
             payloads[name] = data
-    data = {name: strict_json(value) for name, value in payloads.items()}
+    provenance = None
+    if "provenance.txt" in payloads:
+        provenance = read_provenance(payloads["provenance.txt"], payloads)
+    data = {name: strict_json(payloads[name]) for name in sorted(REQUIRED)}
     summary, debt = data["summary.json"], data["rule-debt.json"]
     if (summary.get("mode") != "enforce" or data["fatal-errors.json"] != []
             or type(summary.get("eslintFatalErrors")) is not int or summary["eslintFatalErrors"] != 0
@@ -121,7 +154,7 @@ def read_archive(path: Path, expected_sha256: str) -> dict:
         raise ValueError("Lint regression counts differ from summary")
     return {"archiveSha256": expected_sha256, "archiveBytes": len(raw),
             "memberSha256": {name: hashlib.sha256(value).hexdigest() for name, value in payloads.items()},
-            "rules": rules, "summary": summary}
+            "rules": rules, "summary": summary, "provenance": provenance}
 
 
 def compare(reference: dict, candidate: dict) -> dict:

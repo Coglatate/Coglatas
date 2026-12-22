@@ -21,7 +21,7 @@ class ComparisonTests(unittest.TestCase):
         self.root = Path(temp.name)
         self.serial = 0
 
-    def archive(self, rules=None, mutate=None, duplicate=False):
+    def archive(self, rules=None, mutate=None, duplicate=False, provenance=None):
         if rules is None:
             rules = {"a": (3, 2), "b": (1, 0)}
         rows = [{"rule": rule, "current": count, "baseline": ceiling, "delta": count - ceiling}
@@ -47,6 +47,13 @@ class ComparisonTests(unittest.TestCase):
         with zipfile.ZipFile(path, "w") as archive:
             for name, value in data.items():
                 archive.writestr(name, json.dumps(value))
+            if provenance is not None:
+                lines = [f"sourceSha={'a' * 40}", "runId=123", "attempt=1", "v26.13.1", "11.17.0"]
+                lines.extend(f"{'b' * 64}  {name}" for name in sorted(module.PROVENANCE_INPUTS))
+                for name in sorted(module.PROVENANCE_REPORTS):
+                    digest = hashlib.sha256(json.dumps(data[name]).encode()).hexdigest()
+                    lines.append(f"{digest}  artifacts/frontend-inspections/{name}")
+                archive.writestr("provenance.txt", "\n".join(provenance(lines)) + "\n")
             if duplicate:
                 with warnings.catch_warnings():
                     warnings.simplefilter("ignore", UserWarning)
@@ -79,6 +86,20 @@ class ComparisonTests(unittest.TestCase):
         self.assertEqual(result["status"], "BASELINE_MISMATCH")
         self.assertEqual(result["ceilingMismatchCount"], 1)
         self.assertIsNone(result["resolvedOverCeilingRuleCount"])
+
+    def test_current_artifact_provenance_is_reconciled(self):
+        result = self.read(provenance=lambda lines: lines)
+        self.assertEqual(result["provenance"]["runId"], "123")
+        self.assertEqual(result["provenance"]["sourceSha"], "a" * 40)
+        self.assertIn("provenance.txt", result["memberSha256"])
+        self.assertIsNone(self.read()["provenance"])
+
+    def test_provenance_rejects_report_digest_drift(self):
+        def change(lines):
+            lines[-1] = "0" * 64 + lines[-1][64:]
+            return lines
+        with self.assertRaisesRegex(ValueError, "provenance digest"):
+            self.read(provenance=change)
 
     def test_wrong_hash_refused(self):
         path, _ = self.archive()
