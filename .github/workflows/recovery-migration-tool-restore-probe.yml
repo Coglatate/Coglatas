@@ -2,12 +2,16 @@ name: Recovery Migration Tool Restore Probe
 
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/recovery-migration-tool-restore-probe.yml'
 
 permissions:
   contents: read
 
 jobs:
   migration-tool-restore:
+    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'codex/3233-migration-tool-restore-probe')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
