@@ -1,0 +1,41 @@
+name: Toxiproxy Linux Trial
+
+on:
+  pull_request:
+    types: [labeled]
+    paths:
+      - '.github/workflows/toxiproxy-linux-trial.yml'
+      - 'tests/ci/toxiproxy-recovery-pilot.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    name: Verify a disposable loopback TCP interruption
+    if: github.event_name == 'workflow_dispatch' || (github.event.label.name == 'ci' && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Verify interruption, recovery and the missing-outage control
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d "$RUNNER_TEMP/toxiproxy-trial.XXXXXXXX")"
+          package="$work/toxiproxy.deb"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 60 \
+            https://github.com/Shopify/toxiproxy/releases/download/v2.13.0/toxiproxy_2.13.0_linux_amd64.deb --output "$package"
+          printf '%s  %s\n' ec8f80a668b3d62dde42f7bd7690f6819fa2776268ab622eabdef18d8c58b67b "$package" | sha256sum --check -
+          dpkg-deb --extract "$package" "$work"
+          binary="$work/usr/bin/toxiproxy-server"
+          "$binary" -version
+          python3 --version
+          /usr/bin/time --format='Toxiproxy positive elapsed=%e seconds, peak RSS=%M KiB' \
+            python3 tests/ci/toxiproxy-recovery-pilot.py "$binary"
+          status=0
+          python3 tests/ci/toxiproxy-recovery-pilot.py "$binary" --leave-enabled > "$work/negative.log" 2>&1 || status=$?
+          test "$status" -eq 1
+          grep -Fx 'AssertionError: The proxy accepted traffic during the expected outage' "$work/negative.log"

@@ -14,7 +14,8 @@ trap 'rm -rf -- "$runtime_root"' EXIT
 CI_PARALLEL_LOG_DIR="${CI_PARALLEL_LOG_DIR:-$runtime_root}"
 
 run_runtime_lane() {
-  local kind="$1" started="$SECONDS"
+  local kind="$1"
+  local started="$SECONDS"
   export COGLATAS_SECURITY_CI_PROJECT="coglatas-security-${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-0}-${kind}"
   COGLATAS_SECURITY_RUNTIME_STATE_DIR="$(mktemp -d "$runtime_root/${kind}.XXXXXXXX")"
   export COGLATAS_SECURITY_RUNTIME_STATE_DIR
@@ -24,8 +25,7 @@ run_runtime_lane() {
     local status="$1"
     COGLATAS_SECURITY_RUNTIME_FAILED="$failed" \
       bash scripts/ci/run-security-runtime-smoke.sh cleanup || true
-    printf 'Security runtime lane %s: elapsed_seconds=%d exit_code=%d\n' \
-      "$kind" "$((SECONDS - started))" "$status" || true
+    printf 'Security runtime lane %s: elapsed_seconds=%d failed=%s exit_code=%d\n' "$kind" "$((SECONDS - started))" "$failed" "$status" || true
   }
   trap 'cleanup "$?"' EXIT
 

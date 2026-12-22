@@ -343,14 +343,20 @@ test('authors and publishes a generic survey and Event common survey through the
   checkpoint('event-draft-create-ready');
   await eventFormTitle.fill(eventTitle);
   const createEventForm = page.getByRole('button', { name: '共通フォームを追加', exact: true });
+  checkpoint('event-draft-create-enabled');
   await expect(createEventForm).toBeEnabled();
+  checkpoint('event-draft-create-focus');
   await createEventForm.focus();
   await expect(createEventForm).toBeFocused();
   checkpoint('event-draft-create-command');
   const eventCreate = observe(page, 'POST', formPath);
   await createEventForm.press('Enter');
+  checkpoint('event-draft-create-await-response');
   const eventCreated = await eventCreate;
   checkpoint('event-draft-create-receipt');
+  if (eventCreated.status() !== 201) {
+    testInfo.annotations.push({ type: 'aq-event-draft-http-status', description: String(eventCreated.status()) });
+  }
   const eventForm = await readData<{ id: string }>(eventCreated, 201);
   expect(eventCreated.request().postDataJSON()).toEqual({
     owner: { scopeType: 'project', scopeId: projectId }, purpose: 'survey', title: eventTitle,
