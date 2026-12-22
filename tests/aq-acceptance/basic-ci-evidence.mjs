@@ -141,7 +141,8 @@ const eventFirstUseCheckpoints = Object.freeze([
 ]);
 
 const eventBranchCheckpoints = Object.freeze([
-  'event-branch-authenticate', 'event-branch-seed', 'event-branch-publication', 'event-branch-header-draft',
+  'event-branch-authenticate', 'event-branch-seed', 'event-branch-preview-command',
+  'event-branch-preview-dispatched', 'event-branch-preview-response', 'event-branch-publication', 'event-branch-header-draft',
   'event-branch-header-publication', 'event-branch-short-response', 'event-branch-long-response',
   'event-branch-prepare-replacement', 'event-branch-repin', 'event-branch-replacement-response',
   'event-branch-review-replacement-header', 'event-branch-revoke-header',

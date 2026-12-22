@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { inflateSync } from 'node:zlib';
-import { devices, expect, test, type APIRequestContext, type Browser, type ElementHandle, type Locator, type Page, type Response, type WebSocket } from '@playwright/test';
+import { devices, expect, test, type APIRequestContext, type Browser, type ElementHandle, type Locator, type Page, type Request, type Response, type WebSocket } from '@playwright/test';
 import { loginViaApi } from '../functional/helpers/auth';
 import { csrfAwareRequest } from '../functional/helpers/csrf';
 
@@ -1031,7 +1031,6 @@ test('publishes reviewed Event branching and submits both pinned respondent path
   }, 201);
   await write('PATCH', campaignPath, { expectedVersionNo: campaign.versionNo, enabled: true, published: true }, 200);
 
-  checkpoint('event-branch-publication');
   await page.reload();
   await page.getByTestId('aq-campaign').selectOption(campaign.id);
   await page.getByTestId('aq-target').selectOption(target.id);
@@ -1041,9 +1040,26 @@ test('publishes reviewed Event branching and submits both pinned respondent path
   await review.locator('summary').click();
   await review.getByRole('button', { name: '関連付け済みの分岐グラフを読み込む', exact: true }).click();
   await review.getByRole('button', { name: /分岐グラフをプレビュー/ }).click();
-  await review.getByRole('button', { name: 'この構成をプレビュー', exact: true }).click();
-  await expect(review.getByRole('heading', { name: 'レビュー済みの分岐ルール' })).toBeVisible();
-  await expect(review.getByText('追加設問へ進む', { exact: false })).toBeVisible();
+  const previewPath = targetPath + '/branch-review-composition';
+  const matchesPreview = (request: Request) => request.method() === 'POST' && new URL(request.url()).pathname === previewPath;
+  const onPreviewRequest = (request: Request) => {
+    if (matchesPreview(request)) checkpoint('event-branch-preview-dispatched');
+  };
+  const onPreviewResponse = (response: Response) => {
+    if (matchesPreview(response.request())) checkpoint('event-branch-preview-response');
+  };
+  checkpoint('event-branch-preview-command');
+  page.on('request', onPreviewRequest);
+  page.on('response', onPreviewResponse);
+  try {
+    await review.getByRole('button', { name: 'この構成をプレビュー', exact: true }).click();
+    await expect(review.getByRole('heading', { name: 'レビュー済みの分岐ルール' })).toBeVisible();
+    await expect(review.getByText('追加設問へ進む', { exact: false })).toBeVisible();
+  } finally {
+    page.off('request', onPreviewRequest);
+    page.off('response', onPreviewResponse);
+  }
+  checkpoint('event-branch-publication');
   const publish = review.getByRole('button', { name: 'レビュー済みの分岐を公開する', exact: true });
   await expect(publish).toBeDisabled();
   await review.getByRole('checkbox', { name: 'レビューしたルールをこの発表の回答者に公開します。' }).check();
