@@ -304,9 +304,9 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
     {
         await using var content = await storage.OpenReadAsync(key);
         using var output = new MemoryStream();
-        using (var archive = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true))
+        await using (var archive = await ZipArchive.CreateAsync(output, ZipArchiveMode.Create, leaveOpen: true, entryNameEncoding: null))
         {
-            await using var entry = archive.CreateEntry("fixture.txt").Open();
+            await using var entry = await archive.CreateEntry("fixture.txt").OpenAsync();
             await content.CopyToAsync(entry);
         }
         return output.ToArray();
@@ -326,10 +326,10 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             Assert.False(await RestoredFileMatchesAsync(storage, key));
 
             using var input = new MemoryStream(archiveBytes, writable: false);
-            using var archive = new ZipArchive(input, ZipArchiveMode.Read);
+            await using var archive = await ZipArchive.CreateAsync(input, ZipArchiveMode.Read, leaveOpen: false, entryNameEncoding: null);
             var entry = Assert.Single(archive.Entries);
             Assert.Equal("fixture.txt", entry.FullName);
-            await using var contents = entry.Open();
+            await using var contents = await entry.OpenAsync();
             Assert.True((await storage.SaveAsync(key, contents, "text/plain")).IsSuccess);
             Assert.True(await RestoredFileMatchesAsync(storage, key));
         }

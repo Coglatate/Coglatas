@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/coyote-linux-trial.yml'
       - 'tests/ci/coyote-terminal-race.cs'
+      - 'tests/ci/coyote-terminal-race.packages.lock.json'
   workflow_dispatch:
 
 permissions:
@@ -32,6 +33,7 @@ jobs:
           set -euo pipefail
           work="$(mktemp -d "$RUNNER_TEMP/coyote-trial.XXXXXX")"
           cp tests/ci/coyote-terminal-race.cs "$work/Program.cs"
+          cp tests/ci/coyote-terminal-race.packages.lock.json "$work/packages.lock.json"
           cp global.json "$work/"
           cd "$work"
           cat > CoyotePilot.csproj <<'EOF'
@@ -49,7 +51,7 @@ jobs:
           EOF
           dotnet --version
           dotnet tool install Microsoft.Coyote.CLI --version 1.8.0 --framework net11.0 --tool-path "$work/tools"
-          dotnet restore
+          dotnet restore --locked-mode --source https://api.nuget.org/v3/index.json
           dotnet build --configuration Release --no-restore
           assembly="$work/bin/Release/net11.0/CoyotePilot.dll"
           coyote="$work/tools/coyote"

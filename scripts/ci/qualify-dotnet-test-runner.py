@@ -38,7 +38,41 @@ public sealed class RunnerControls
 """
 
 
-def create_project(directory, version):
+POSTGRES_CONTROL = '''
+using Npgsql;
+
+namespace Qualification;
+public sealed class PostgreSqlRunnerControls
+{
+    [Fact]
+    public async Task SavepointRollbackPreservesOnlyTheEarlierResponse()
+    {
+        var connectionString = new NpgsqlConnectionStringBuilder(
+            Environment.GetEnvironmentVariable("COGLATAS_RUNNER_PILOT_POSTGRES")
+                ?? throw new InvalidOperationException("The PostgreSQL trial requires a connection string."));
+        Assert.Equal("127.0.0.1", connectionString.Host);
+
+        await using var connection = new NpgsqlConnection(connectionString.ConnectionString);
+        await connection.OpenAsync();
+        await using var transaction = await connection.BeginTransactionAsync();
+        await using var write = new NpgsqlCommand("""
+            CREATE TEMP TABLE pilot_responses (id integer PRIMARY KEY) ON COMMIT DROP;
+            INSERT INTO pilot_responses VALUES (1);
+            SAVEPOINT before_second_response;
+            INSERT INTO pilot_responses VALUES (2);
+            ROLLBACK TO SAVEPOINT before_second_response;
+            """, connection, transaction);
+        await write.ExecuteNonQueryAsync();
+        await using var read = new NpgsqlCommand("SELECT id FROM pilot_responses ORDER BY id", connection, transaction);
+        await using var rows = await read.ExecuteReaderAsync();
+        Assert.True(await rows.ReadAsync());
+        Assert.Equal(1, rows.GetInt32(0));
+        Assert.False(await rows.ReadAsync());
+    }
+}
+'''
+
+def create_project(directory, version, postgres):
     directory.mkdir()
     packages = (
         '<PackageReference Include="xunit" Version="2.9.3" />'
@@ -52,6 +86,9 @@ def create_project(directory, version):
             '<PackageReference Include="Microsoft.Testing.Extensions.TrxReport" Version="2.5.3" />'
             '<PackageReference Include="coverlet.MTP" Version="10.1.1" />'
         )
+    if postgres:
+        packages += '<PackageReference Include="Npgsql" Version="10.0.4" />'
+        (directory / "PostgreSqlRunnerControls.cs").write_text(POSTGRES_CONTROL, encoding="utf-8")
     domain = REPO / "src/Coglatas.Domain/Coglatas.Domain.csproj"
     fixture = REPO / "tests/Coglatas.Tests/Auth/SharedRegistrationLinkTests.cs"
     (directory / "Pilot.csproj").write_text(f"""<Project Sdk="Microsoft.NET.Sdk">
@@ -105,7 +142,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bash", default="bash", help="Bash executable for the existing CI TRX verifier")
     parser.add_argument("--linux-sigint", action="store_true", help="Exercise isolated Linux process-group cancellation")
+    parser.add_argument("--postgres", action="store_true", help="Compare a transaction fixture on disposable loopback PostgreSQL")
     args = parser.parse_args()
+    if args.postgres and not os.environ.get("COGLATAS_RUNNER_PILOT_POSTGRES"):
+        parser.error("--postgres requires COGLATAS_RUNNER_PILOT_POSTGRES")
     if args.linux_sigint and sys.platform != "linux":
         parser.error("--linux-sigint requires a Linux host")
     root = Path(mkdtemp(prefix="coglatas-runner-pilot-3237-"))
@@ -137,7 +177,7 @@ def main():
             raise RuntimeError(f"Expected exit {expect} for {args[0]}")
 
     for version in ("v2", "v3"):
-        create_project(root / version, version)
+        create_project(root / version, version, args.postgres)
         dotnet("build", f"{version}/Pilot.csproj", "--nologo", "-v:q")
 
     def v2(name, *selection, directory=results, **expected):
@@ -163,6 +203,11 @@ def main():
                       for node in report.findall(".//{*}UnitTestResult"))
 
     expected = outcomes("v2-vstest")
+    if args.postgres and not any(
+        name.endswith(".SavepointRollbackPreservesOnlyTheEarlierResponse") and outcome == "Passed"
+        for name, outcome in expected
+    ):
+        raise RuntimeError("The PostgreSQL control must be discovered and pass.")
     if not expected or sum(outcome == "NotExecuted" for _, outcome in expected) != 1:
         raise RuntimeError("The baseline did not retain the test and skip controls.")
     for name in ("v3-vstest", "v3-mtp"):

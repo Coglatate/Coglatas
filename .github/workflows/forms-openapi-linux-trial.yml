@@ -1,0 +1,51 @@
+name: Forms OpenAPI Linux Trial
+
+on:
+  pull_request:
+    types: [labeled]
+    paths:
+      - '.github/workflows/forms-openapi-linux-trial.yml'
+      - 'scripts/ci/qualify-forms-oasdiff.py'
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  compare:
+    name: Compare Forms contract controls on Linux
+    if: github.event_name == 'workflow_dispatch' || (github.event.label.name == 'ci' && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Verify reviewed contract fixture from the completed native run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/forms-openapi-trial"
+          mkdir "$work"
+          gh run download 50789756459 --name openapi-3.1-contract --dir "$work"
+          cd "$work"
+          printf '%s  %s\n' c609cc00e1cddc2a99c697b4583663a0a4dba6de2d198abfd2efc6a7040f6f93 coglatas-openapi.json |
+            sha256sum --check --strict
+      - name: Run the pinned local comparison on Linux
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/forms-openapi-trial"
+          cd "$work"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 60 \
+            https://github.com/oasdiff/oasdiff/releases/download/v1.46.0/oasdiff_1.46.0_linux_amd64.tar.gz \
+            --output oasdiff.tar.gz
+          printf '%s  %s\n' f426537c8798109d096d2b72e63b02bfcc1de03f3b732c215032b872f76b39c9 oasdiff.tar.gz |
+            sha256sum --check --strict
+          tar -xzf oasdiff.tar.gz oasdiff
+          ./oasdiff --version
+          pilot="$GITHUB_WORKSPACE/scripts/ci/qualify-forms-oasdiff.py"
+          python3 -B "$pilot" ./oasdiff coglatas-openapi.json
+          python3 -B "$pilot" ./oasdiff coglatas-openapi.json --workspace-detail

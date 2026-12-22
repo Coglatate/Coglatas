@@ -254,7 +254,10 @@ The collector checks the supplied SHA and completed attempts, but it cannot
 infer missing workflows or group events on the same commit. It emits JSON
 for the timing reporter, retaining the repository, candidate SHA, event,
 workflow path and attempt count. A merge-queue capture requires native
-`merge_group` events. The collector downloads no artifact contents. Optionally add
+`merge_group` events. The Push collector rejects scheduled, manual dispatch and
+merge-group runs. Nightly and Weekly captures require the native `schedule` event,
+with the caller responsible for identifying which cadence applies. The collector
+downloads no artifact contents. Optionally add
 `--step-classes FILE` with a JSON object mapping exact workflow step names to
 `artifact-transfer` or `dependency-setup`. Use the same mapping for comparison
 runs. Matching executed steps include failed attempts. Mapping job dependencies
@@ -278,6 +281,10 @@ An optional `jobs` array adds runner accounting for a completed cohort.
 Supply the complete paginated set of runner-backed jobs across all attempts
 with `id`, `runId`, `attempt`, `createdAt`, `startedAt`, and `completedAt`.
 Supply `conclusion` for every captured job to report first-attempt reliability.
+The failure feedback time measures the interval from the trigger to completion of
+the earliest failed or timed-out job on attempt one. Cancellations and later
+attempts are excluded. Cohorts without a first-attempt failure do not enter the
+failure feedback percentiles. Total cohort elapsed time is reported separately.
 Failures and timeouts count against completed first attempts. Cancellations
 are reported separately, and a later successful attempt leaves the original
 failure count intact.

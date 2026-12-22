@@ -2,12 +2,14 @@
 
 import copy
 import importlib.util
+import io
 import json
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlsplit
 
@@ -418,6 +420,20 @@ class QueueMetricsTests(unittest.TestCase):
         self.assertEqual(report["episodes"], [])
         self.assertEqual(report["metrics"]["unjoined_groups"], 1)
 
+    def test_unjoined_groups_distinguish_available_membership(self):
+        self.snapshot["timeline"] = []
+        report = analyze(self.snapshot)
+        self.assertEqual(report["metrics"]["unjoined_groups"], 1)
+        self.assertEqual(report["metrics"]["unjoined_with_membership"], 1)
+        self.assertEqual(report["metrics"]["unjoined_without_membership"], 0)
+
+        self.snapshot["commit_pulls"][0]["pr_numbers"] = []
+        report = analyze(self.snapshot)
+        self.assertEqual(report["metrics"]["unjoined_groups"], 1)
+        self.assertEqual(report["metrics"]["unjoined_with_membership"], 0)
+        self.assertEqual(report["metrics"]["unjoined_without_membership"], 1)
+        self.assertIn("| Unjoined groups without PR membership evidence | 1 |", render_markdown(report))
+
     def test_missing_enqueue_time_is_not_invented(self):
         self.snapshot["timeline"][0]["created_at"] = None
         report = analyze(self.snapshot)
@@ -681,6 +697,26 @@ class CaptureTests(unittest.TestCase):
         report = analyze(snapshot)
         self.assertEqual(report["runner_usage"]["total_minutes"], 1)
         self.assertEqual(report["runner_usage"]["unknown_base_minutes"], 0)
+
+
+class CliLivePrerequisiteTests(unittest.TestCase):
+    def test_missing_workflow_parser_fails_before_github_requests_or_output(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            report = Path(temporary) / "report.json"
+            markdown = Path(temporary) / "report.md"
+            with patch.object(capture, "_jobs", side_effect=FileNotFoundError("ruby")), \
+                    patch.object(capture, "GitHubApi") as github, \
+                    patch("sys.stderr", new_callable=io.StringIO) as stderr:
+                status = capture.main([
+                    "--repository", "Coglatate/Coglatas", "--from", "2026-01-01T00:00:00Z",
+                    "--to", "2026-01-01T00:01:00Z", "--json-out", str(report),
+                    "--markdown-out", str(markdown),
+                ])
+            self.assertEqual(status, 1)
+            self.assertIn("Ruby/Psych workflow parser on PATH", stderr.getvalue())
+            github.assert_not_called()
+            self.assertFalse(report.exists())
+            self.assertFalse(markdown.exists())
 
 
 class CliReplayTests(unittest.TestCase):

@@ -13,7 +13,8 @@ export const phases = Object.freeze(['manager', 'manager-open', 'manager-configu
   'workspace-default-template-read', 'workspace-default-template-mode', 'workspace-default-template-select',
   'workspace-default-template-version', 'workspace-default-template-save-enabled',
   'workspace-default-template-save-actionability', 'workspace-default-template-save-command',
-  'workspace-default-template-receipt']);
+  'workspace-default-template-receipt',
+  'manager-share-qr-projection', 'manager-share-qr-visible', 'manager-share-qr-decoded']);
 const flags = Object.freeze(['fullLinkDenied', 'settingsChanged', 'revokedLinkDenied',
   'metadataPrivacyVerified', 'qrVerified', 'actionDisablementVerified', 'ownSurveysPublishedAndAnswered', 'otherAuthorDenied', 'defaultTemplateProvisioned', 'existingAccountReentered']);
 const exactKeys = (value, keys) => {

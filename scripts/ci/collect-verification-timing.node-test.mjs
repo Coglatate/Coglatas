@@ -10,8 +10,9 @@ const inputs = { repository: 'owner/repo', tier: 'push', sha, triggeredAt: start
 const path = 'repos/owner/repo/actions/runs/7';
 const run = { id: 7, head_sha: sha, status: 'completed', run_attempt: 2,
   created_at: start, updated_at: end, conclusion: 'success', event: 'pull_request', path: '.github/workflows/ci.yml' };
-const row = { id: 13, run_id: 7, run_attempt: 1, runner_id: 14, status: 'completed',
+const row = { id: 13, run_id: 7, run_attempt: 1, head_sha: sha, runner_id: 14, status: 'completed',
   conclusion: 'failure', created_at: start, started_at: start, completed_at: end };
+const artifactRun = { id: 7, head_sha: sha };
 const firstPath = `${path}/attempts/1/jobs?per_page=100`;
 
 function nativeResponses() {
@@ -25,8 +26,8 @@ function nativeResponses() {
       total_count: 1, jobs: [{ ...row, id: 16, run_attempt: 2, conclusion: 'success' }],
     }]],
     [`${path}/artifacts?per_page=100`, [{
-      total_count: 2, artifacts: [{ id: 17, size_in_bytes: 40, expired: false },
-        { id: 18, size_in_bytes: 80, expired: true }],
+      total_count: 2, artifacts: [{ id: 17, size_in_bytes: 40, expired: false, workflow_run: artifactRun },
+        { id: 18, size_in_bytes: 80, expired: true, workflow_run: artifactRun }],
     }]],
   ]);
 }
@@ -56,6 +57,27 @@ test('a merge queue capture requires a native merge_group event', () => {
   assert.equal(reportVerificationTiming(capture).targetSeconds, null);
 });
 
+test('keeps scheduled, manual and protected events out of the Push cohort', () => {
+  for (const event of ['schedule', 'workflow_dispatch', 'merge_group']) {
+    const responses = nativeResponses().set(path, { ...run, event });
+    assert.throws(() => collectVerificationTiming(inputs, key => responses.get(key)),
+      /cannot contribute to Push timing/);
+  }
+});
+
+test('Nightly and Weekly captures require a scheduled event', () => {
+  for (const tier of ['nightly', 'weekly']) {
+    const request = { ...inputs, tier };
+    const responses = nativeResponses().set(path, { ...run, event: 'workflow_dispatch' });
+    assert.throws(() => collectVerificationTiming(request, key => responses.get(key)),
+      /requires a native schedule event/);
+    responses.set(path, { ...run, event: 'schedule' });
+    const capture = collectVerificationTiming(request, key => responses.get(key));
+    assert.equal(capture.runs[0].event, 'schedule');
+    assert.equal(reportVerificationTiming(capture).targetSeconds, tier === 'nightly' ? 21600 : null);
+  }
+});
+
 test('rejects wrong SHA, incomplete pages, wrong attempts and changes during capture', () => {
   const read = responses => key => responses.get(key);
   for (const [key, value, message] of [
@@ -74,6 +96,46 @@ test('rejects wrong SHA, incomplete pages, wrong attempts and changes during cap
     checked = true;
     return run;
   }), /changed during capture/);
+});
+
+test('requires every supplied native commit identity to match the candidate', () => {
+  const originalAttempt = `${path}/attempts/1`;
+  const responses = nativeResponses();
+  responses.set(path, { ...run, head_commit: { id: sha, sha } });
+  responses.set(originalAttempt, { ...responses.get(originalAttempt), head_commit: { sha } });
+  const capture = collectVerificationTiming(inputs, key => responses.get(key));
+  assert.equal(capture.sourceSha, sha);
+
+  const other = 'b'.repeat(40);
+  for (const head_commit of [{ id: sha, sha: other }, { id: other, sha }, {}, []]) {
+    const contradictory = new Map(responses).set(path, { ...run, head_commit });
+    assert.throws(() => collectVerificationTiming(inputs, key => contradictory.get(key)), /exact candidate/);
+  }
+  const first = responses.get(originalAttempt);
+  responses.set(originalAttempt, { ...first, head_commit: { id: other } });
+  assert.throws(() => collectVerificationTiming(inputs, key => responses.get(key)), /original attempt/);
+  responses.set(originalAttempt, first);
+
+  let runReads = 0;
+  assert.throws(() => collectVerificationTiming(inputs, key => {
+    if (key === path && ++runReads === 2) return { ...run, head_commit: { id: other } };
+    return responses.get(key);
+  }), /changed during capture/);
+});
+
+test('accepts job and artifact records only from the requested candidate', () => {
+  const other = 'b'.repeat(40);
+  const wrongJob = nativeResponses().set(firstPath, [{
+    total_count: 1, jobs: [{ ...row, head_sha: other }],
+  }]);
+  assert.throws(() => collectVerificationTiming(inputs, key => wrongJob.get(key)), /requested completed attempt/);
+
+  for (const workflow_run of [{ id: 8, head_sha: sha }, { id: 7, head_sha: other }, undefined]) {
+    const wrongArtifact = nativeResponses().set(`${path}/artifacts?per_page=100`, [{
+      total_count: 1, artifacts: [{ id: 17, size_in_bytes: 40, expired: false, workflow_run }],
+    }]);
+    assert.throws(() => collectVerificationTiming(inputs, key => wrongArtifact.get(key)), /Artifact inventory.*exact candidate/);
+  }
 });
 
 test('rechecks earlier workflows after the final workflow has been collected', () => {
