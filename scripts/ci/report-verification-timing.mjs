@@ -319,6 +319,16 @@ export function summarizeVerificationTiming(cohorts) {
       failureRate: completed === 0 ? null : failed / completed,
     },
   };
+  const cacheSetup = new Map();
+  for (const item of usage) {
+    for (const [outcome, measurement] of Object.entries(item.cacheSetup ?? {})) {
+      const total = cacheSetup.get(outcome) ?? { count: 0, runnerSeconds: 0 };
+      total.count += measurement.count;
+      total.runnerSeconds += measurement.runnerSeconds;
+      cacheSetup.set(outcome, total);
+    }
+  }
+  if (cacheSetup.size > 0) summary.cacheSetup = Object.fromEntries(cacheSetup);
   if (timed.length > 0) {
     summary.timedStepRunnerSeconds = Object.fromEntries(
       ['artifact-transfer', 'dependency-setup'].map(kind => [
