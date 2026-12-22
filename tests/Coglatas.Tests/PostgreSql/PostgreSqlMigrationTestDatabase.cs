@@ -111,9 +111,11 @@ internal static class PostgreSqlMigrationTestDatabase
         var executable = Path.Combine(Path.GetFullPath(postgresBin), OperatingSystem.IsWindows() ? name + ".exe" : name);
         var start = new ProcessStartInfo(executable)
         {
-            UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true,
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            Environment = { ["PGPASSWORD"] = database.Password ?? string.Empty },
         };
-        start.Environment["PGPASSWORD"] = database.Password ?? string.Empty;
         foreach (var argument in new[]
         {
             "--host", database.Host!, "--port", database.Port.ToString(System.Globalization.CultureInfo.InvariantCulture),
@@ -133,7 +135,7 @@ internal static class PostgreSqlMigrationTestDatabase
         {
             if (!process.HasExited)
                 process.Kill(entireProcessTree: true);
-            await process.WaitForExitAsync();
+            await process.WaitForExitAsync(CancellationToken.None);
             throw new TimeoutException($"{name} did not complete within two minutes.");
         }
         finally

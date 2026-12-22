@@ -28,8 +28,7 @@ public sealed class FileFolderModelTests
         Assert.True(root.FindProperty(nameof(FileFolderRootState.Version))!.IsConcurrencyToken);
         Assert.Contains(root.GetIndexes(), index =>
             index.IsUnique &&
-            index.Properties.Count == 1 &&
-            index.Properties[0].Name == nameof(FileFolderRootState.WorkspaceId));
+            index.Properties is [{ Name: nameof(FileFolderRootState.WorkspaceId) }]);
         Assert.Equal(DeleteBehavior.Restrict,
             root.FindNavigation(nameof(FileFolderRootState.Workspace))!.ForeignKey.DeleteBehavior);
 
@@ -38,8 +37,7 @@ public sealed class FileFolderModelTests
         Assert.True(placement.FindProperty(nameof(FileFolderPlacement.Version))!.IsConcurrencyToken);
         Assert.Contains(placement.GetIndexes(), index =>
             index.IsUnique &&
-            index.Properties.Count == 1 &&
-            index.Properties[0].Name == nameof(FileFolderPlacement.FileObjectId));
+            index.Properties is [{ Name: nameof(FileFolderPlacement.FileObjectId) }]);
         Assert.Equal(DeleteBehavior.Restrict,
             placement.FindNavigation(nameof(FileFolderPlacement.Folder))!.ForeignKey.DeleteBehavior);
     }

@@ -8,6 +8,11 @@ on:
       - 'scripts/ci/run-forms-visual-linux-trial.sh'
       - 'tests/visual/forms-editor.*'
   workflow_dispatch:
+    inputs:
+      accessibility_matrix:
+        description: Replay keyboard and accessible-name tests in all three browser engines
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -43,3 +48,9 @@ jobs:
             --build-arg "PLAYWRIGHT_UID=$(id -u)" --build-arg "PLAYWRIGHT_GID=$(id -g)" .
           docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
             --volume "$PWD:/work" coglatas-forms-visual-trial bash scripts/ci/run-forms-visual-linux-trial.sh
+      - name: Replay accessibility tests across browser engines
+        if: github.event_name == 'workflow_dispatch' && inputs.accessibility_matrix
+        run: |
+          set -euo pipefail
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --volume "$PWD:/work" coglatas-forms-visual-trial bash scripts/ci/run-forms-accessibility-browser-matrix.sh

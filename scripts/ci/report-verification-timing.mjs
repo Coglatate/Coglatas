@@ -9,7 +9,9 @@ function timestamp(value) {
     throw new Error('Expected a UTC timestamp.');
   }
   const parsed = Date.parse(value);
-  if (!Number.isFinite(parsed)) throw new Error('Invalid UTC timestamp.');
+  if (!Number.isFinite(parsed) || new Date(parsed).toISOString().slice(0, 19) !== value.slice(0, 19)) {
+    throw new Error('Invalid UTC timestamp.');
+  }
   return parsed;
 }
 
@@ -202,24 +204,31 @@ function reportRunnerUsage(jobs, start, end, runEnds, runStarts) {
       throw new Error('Expected a terminal execution conclusion for every captured runner job.');
     }
     const firstAttempt = jobs.filter(job => job.attempt === 1);
-    const failed = firstAttempt.filter(job => job.conclusion === 'failure' || job.conclusion === 'timed_out').length;
+    const failures = firstAttempt.filter(job => job.conclusion === 'failure' || job.conclusion === 'timed_out');
+    const failed = failures.length;
     const cancelled = firstAttempt.filter(job => job.conclusion === 'cancelled').length;
     const completed = firstAttempt.length - cancelled;
     usage.firstAttempt = { completed, failed, cancelled, failureRate: completed === 0 ? null : failed / completed };
+    usage.firstAttemptFailureFeedbackSeconds = failed === 0 ? null :
+      (failures.reduce((earliest, job) => Math.min(earliest, timestamp(job.completedAt)), end) - start) / 1000;
   }
   return usage;
 }
 
 // Inputs describe one admitted trigger cohort. Callers reconcile applicable runs
 // before setting complete, including separating later ready-for-review events.
-export function reportVerificationTiming({ tier, triggeredAt, complete, runs, jobs, artifacts }) {
+export function reportVerificationTiming({ tier, triggeredAt, complete, runs, jobs, artifacts, nextTriggerAt }) {
   if (!Object.hasOwn(elapsedTargetsSeconds, tier)) throw new Error('Unknown verification tier.');
   if (typeof complete !== 'boolean' || !Array.isArray(runs)) throw new Error('Invalid cohort.');
   const start = timestamp(triggeredAt);
+  const nextTrigger = nextTriggerAt === undefined ? null : timestamp(nextTriggerAt);
+  if (nextTrigger !== null && nextTrigger <= start) {
+    throw new Error('The next trigger must follow the measured trigger.');
+  }
   const targetSeconds = elapsedTargetsSeconds[tier];
   const runEnds = new Map();
   const runStarts = new Map();
-  const captureRunStarts = runs.some(run => run.createdAt !== undefined);
+  const captureRunStarts = nextTrigger !== null || runs.some(run => run.createdAt !== undefined);
   const completions = runs.map(run => {
     if (!Number.isSafeInteger(run.id) || run.id <= 0 || runEnds.has(run.id)) {
       throw new Error('Expected unique native run IDs.');
@@ -227,6 +236,9 @@ export function reportVerificationTiming({ tier, triggeredAt, complete, runs, jo
     if (captureRunStarts) {
       const created = timestamp(run.createdAt);
       if (created < start) throw new Error('A workflow was created before its trigger.');
+      if (nextTrigger !== null && created >= nextTrigger) {
+        throw new Error('A workflow was created at or after the next trigger. Reconcile cohort membership.');
+      }
       runStarts.set(run.id, created);
     }
     if (run.completedAt === null) {
@@ -296,6 +308,8 @@ export function summarizeVerificationTiming(cohorts) {
     laterAttemptRunnerSeconds: summarizeValues(usage.map(item => item.laterAttemptRunnerSeconds)),
     jobCreationToStartSeconds: summarizeValues(usage.map(item => item.jobCreationToStartSeconds)),
     peakConcurrentRunnerJobs: summarizeValues(usage.map(item => item.peakConcurrentRunnerJobs)),
+    firstAttemptFailureFeedbackSeconds: summarizeValues(usage.flatMap(item =>
+      typeof item.firstAttemptFailureFeedbackSeconds === 'number' ? [item.firstAttemptFailureFeedbackSeconds] : [])),
     retainedArtifactBytes: summarizeValues(measured.flatMap(item => item.retainedArtifacts ? [item.retainedArtifacts.bytes] : [])),
     firstAttempt: {
       cohortCount: firstAttempts.length,

@@ -6,6 +6,15 @@ import { reportVerificationTiming } from './report-verification-timing.mjs';
 
 const terminalJob = new Set(['success', 'failure', 'timed_out', 'cancelled']);
 
+function matchesCandidate(run, sha) {
+  if (run.head_sha !== sha) return false;
+  const commit = run.head_commit;
+  if (commit == null) return true;
+  if (typeof commit !== 'object' || Array.isArray(commit)) return false;
+  const identities = ['id', 'sha'].filter(key => Object.hasOwn(commit, key));
+  return identities.length > 0 && identities.every(key => commit[key] === sha);
+}
+
 function listFromPages(pages, key) {
   if (!Array.isArray(pages) || !pages.length || pages.some(page => !Array.isArray(page[key]))) {
     throw new Error(`Incomplete native ${key} response.`);
@@ -17,7 +26,7 @@ function listFromPages(pages, key) {
   return rows;
 }
 
-export function collectVerificationTiming({ repository, tier, sha, triggeredAt, runIds, stepClasses }, read) {
+export function collectVerificationTiming({ repository, tier, sha, triggeredAt, runIds, stepClasses, nextTriggerAt }, read) {
   if (!/^[\w.-]+\/[\w.-]+$/.test(repository) || !/^[0-9a-f]{40}$/.test(sha) ||
       !Array.isArray(runIds) || !runIds.length || new Set(runIds).size !== runIds.length ||
       runIds.some(id => !Number.isSafeInteger(id) || id <= 0)) {
@@ -34,16 +43,22 @@ export function collectVerificationTiming({ repository, tier, sha, triggeredAt, 
     const path = `repos/${repository}/actions/runs/${id}`;
     const run = read(path);
     const attemptCount = run.run_attempt;
-    if (run.id !== id || run.head_sha !== sha || run.status !== 'completed' ||
+    if (run.id !== id || !matchesCandidate(run, sha) || run.status !== 'completed' ||
         !Number.isSafeInteger(attemptCount) || attemptCount < 1) {
       throw new Error(`Run ${id} is unfinished or does not match the exact candidate.`);
     }
     if (tier === 'merge-queue' && run.event !== 'merge_group') {
       throw new Error(`Run ${id} was not triggered by a merge group.`);
     }
+    if (tier === 'push' && ['schedule', 'workflow_dispatch', 'merge_group'].includes(run.event)) {
+      throw new Error(`Run ${id} with event ${run.event} cannot contribute to Push timing.`);
+    }
+    if (['nightly', 'weekly'].includes(tier) && run.event !== 'schedule') {
+      throw new Error(`Run ${id} requires a native schedule event for ${tier} timing.`);
+    }
     snapshots.set(path, run);
     const first = attemptCount === 1 ? run : read(`${path}/attempts/1`);
-    if (first.id !== id || first.head_sha !== sha || first.status !== 'completed' || first.run_attempt !== 1) {
+    if (first.id !== id || !matchesCandidate(first, sha) || first.status !== 'completed' || first.run_attempt !== 1) {
       throw new Error(`Run ${id} lacks its original attempt.`);
     }
     runs.push({ id, event: run.event, workflowPath: run.path, attemptCount,
@@ -51,7 +66,7 @@ export function collectVerificationTiming({ repository, tier, sha, triggeredAt, 
     for (let attempt = 1; attempt <= attemptCount; attempt++) {
       const rows = listFromPages(read(`${path}/attempts/${attempt}/jobs?per_page=100`, true), 'jobs');
       for (const row of rows) {
-        if (row.run_id !== id || row.run_attempt !== attempt || row.status !== 'completed') {
+        if (row.run_id !== id || row.run_attempt !== attempt || row.head_sha !== sha || row.status !== 'completed') {
           throw new Error(`Job ${row.id} does not match the requested completed attempt.`);
         }
         if (!row.runner_id) continue;
@@ -70,17 +85,24 @@ export function collectVerificationTiming({ repository, tier, sha, triggeredAt, 
       }
     }
     const receipts = listFromPages(read(`${path}/artifacts?per_page=100`, true), 'artifacts');
+    if (receipts.some(row => row.workflow_run?.id !== id || row.workflow_run.head_sha !== sha)) {
+      throw new Error(`Artifact inventory for run ${id} does not match the exact candidate.`);
+    }
     artifacts.push(...receipts.filter(row => row.expired === false)
       .map(row => ({ id: row.id, runId: id, sizeBytes: row.size_in_bytes })));
   }
   for (const [path, run] of snapshots) {
     const check = read(path);
     if (check.id !== run.id || check.status !== 'completed' || check.run_attempt !== run.run_attempt ||
-        check.updated_at !== run.updated_at || check.head_sha !== sha || check.conclusion !== run.conclusion) {
+        check.updated_at !== run.updated_at || !matchesCandidate(check, sha) || check.conclusion !== run.conclusion) {
       throw new Error(`Run ${run.id} changed during capture.`);
+    }
+    if (check.created_at !== run.created_at) {
+      throw new Error(`Run ${run.id} creation timestamp changed during capture.`);
     }
   }
   const capture = { repository, sourceSha: sha, tier, triggeredAt, complete: true, runs, artifacts };
+  if (nextTriggerAt !== undefined) capture.nextTriggerAt = nextTriggerAt;
   if (jobs.length) capture.jobs = jobs;
   reportVerificationTiming(capture);
   return capture;
@@ -88,11 +110,15 @@ export function collectVerificationTiming({ repository, tier, sha, triggeredAt, 
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
-    const { positionals, values } = parseArgs({ options: { 'step-classes': { type: 'string' } }, allowPositionals: true });
+    const { positionals, values } = parseArgs({ options: {
+      'step-classes': { type: 'string' },
+      'next-trigger-at': { type: 'string' },
+    }, allowPositionals: true });
     const [repository, tier, sha, triggeredAt, ...ids] = positionals;
     const stepClasses = values['step-classes'] === undefined
       ? undefined : JSON.parse(readFileSync(values['step-classes'], 'utf8'));
-    const capture = collectVerificationTiming({ repository, tier, sha, triggeredAt, runIds: ids.map(Number), stepClasses },
+    const capture = collectVerificationTiming({ repository, tier, sha, triggeredAt, runIds: ids.map(Number), stepClasses,
+      nextTriggerAt: values['next-trigger-at'] },
       (path, paginated) => JSON.parse(execFileSync('gh', [
         'api', ...(paginated ? ['--paginate', '--slurp'] : []), path,
       ], { encoding: 'utf8', timeout: 30_000, maxBuffer: 16 * 1024 * 1024 })));

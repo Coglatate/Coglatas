@@ -21,6 +21,17 @@ if [[ "$source_sha" != "$expected_sha" ]]; then
   exit 1
 fi
 
+# Read the producer's first archive member without scanning the full build.
+stamp_member="artifacts/ci/dotnet-build-sha"
+if ! archive_stamp="$(tar --occurrence=1 -xOf "$dotnet_archive" "$stamp_member" | tr -d '\r\n')"; then
+  echo "Redistributed .NET archive is missing its SHA stamp." >&2
+  exit 1
+fi
+if [[ "$archive_stamp" != "$expected_sha" ]]; then
+  echo "Redistributed .NET archive SHA does not match expected revision." >&2
+  exit 1
+fi
+
 tar -xf "$dotnet_archive" -C "$repo_root"
 
 stamp="$repo_root/artifacts/ci/dotnet-build-sha"

@@ -1356,6 +1356,74 @@ describe('Workspace survey draft editor', () => {
     });
   });
 
+  it('saves generated choice-option moves and their inverses without changing option data', () => {
+    vi.useFakeTimers();
+    const cases = fc.record({
+      type: fc.constantFrom('singleChoice' as const, 'multipleChoice' as const),
+      count: fc.integer({ min: 2, max: 6 }),
+      position: fc.nat(15),
+    });
+    let initial: SurveyField = field;
+    const command = vi.fn((_method: string, _path: string, body: {
+      expectedVersionNo: number;
+      fields: SurveyField[];
+    }) => of(draft(body.expectedVersionNo + 1, ...body.fields)));
+    configureEditor(vi.fn(() => of(draft(3, initial))), command);
+
+    const verifyOptionMoves = ({ type, count, position }: {
+      type: 'singleChoice' | 'multipleChoice';
+      count: number;
+      position: number;
+    }): void => {
+      const options = Array.from({ length: count }, (_, index) => ({
+        optionKey: `option-${index}`,
+        label: `Choice ${index}`,
+        labelTranslations: { ja: `選択肢 ${index}` },
+      }));
+      const baseline = structuredClone(options);
+      initial = { ...field, type, options };
+      command.mockClear();
+      const fixture = mountEditor();
+      try {
+        const root: HTMLElement = fixture.nativeElement;
+        const move = (index: number, direction: 'up' | 'down') => {
+          const button = root.querySelector<HTMLButtonElement>(
+            `[aria-label="Question 1 Option ${index + 1} Move ${direction}"]`,
+          );
+          expect(button?.disabled).toBe(false);
+          button!.click();
+          fixture.detectChanges();
+          vi.advanceTimersByTime(650);
+          fixture.detectChanges();
+        };
+
+        const from = 1 + position % (count - 1);
+        const expected = [...baseline];
+        const [moved] = expected.splice(from, 1);
+        expected.splice(from - 1, 0, moved);
+
+        move(from, 'up');
+        expect(command).toHaveBeenNthCalledWith(1, 'PUT', path, {
+          expectedVersionNo: 3,
+          fields: [{ ...field, type, options: expected }],
+        });
+
+        move(from - 1, 'down');
+        expect(command).toHaveBeenNthCalledWith(2, 'PUT', path, {
+          expectedVersionNo: 4,
+          fields: [{ ...field, type, options: baseline }],
+        });
+        expect(command).toHaveBeenCalledTimes(2);
+        expect(options).toEqual(baseline);
+      } finally {
+        fixture.destroy();
+        vi.clearAllTimers();
+      }
+    };
+    fc.assert(fc.property(cases, verifyOptionMoves), { seed: 3263, numRuns: 24 });
+    verifyOptionMoves({ type: 'singleChoice', count: 3, position: 1 });
+  }, 15_000);
+
   it('keeps choice keys and translations while undo and redo save against the latest revision', () => {
     vi.useFakeTimers();
     const first = { optionKey: 'first', label: 'First', labelTranslations: { ja: '最初' } };

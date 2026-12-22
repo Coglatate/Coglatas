@@ -34,7 +34,9 @@ GITHUB_SHA="$(git rev-parse HEAD)"
 export GITHUB_ENV="$work/github-env" PATH="$work/bin:$PATH"
 script=scripts/ci/prepare-security-runtime-inputs.sh
 
-bash "$script" true true
+bash "$script" true true > "$work/preparation.log"
+grep -Ex 'Security preparation openapi: elapsed_seconds=[0-9]+ exit_code=0' "$work/preparation.log"
+grep -Ex 'Security preparation image: elapsed_seconds=[0-9]+ exit_code=0' "$work/preparation.log"
 grep -Fx "COGLATAS_SECURITY_RUNTIME_IMAGE=coglatas-security-runtime:$GITHUB_SHA" "$GITHUB_ENV"
 test -f openapi.generated
 rm -- "$GITHUB_ENV" openapi.generated
@@ -48,11 +50,14 @@ test ! -e openapi.generated
 test -s "$GITHUB_ENV"
 rm -- "$GITHUB_ENV"
 
-if FAIL_OPENAPI=1 bash "$script" true true || FAIL_IMAGE=1 bash "$script" true true; then
-  echo 'Failed preparation must reject image admission.' >&2
-  exit 1
-fi
-test ! -e "$GITHUB_ENV"
+for lane in OPENAPI IMAGE; do
+  if env "FAIL_$lane=1" bash "$script" true true > "$work/preparation.log"; then
+    echo 'Failed preparation must reject image admission.' >&2
+    exit 1
+  fi
+  grep -Ex "Security preparation ${lane,,}: elapsed_seconds=[0-9]+ exit_code=1" "$work/preparation.log"
+  test ! -e "$GITHUB_ENV"
+done
 if GITHUB_SHA=0000000000000000000000000000000000000000 bash "$script" true true; then
   echo 'Wrong candidate must fail before preparation.' >&2
   exit 1

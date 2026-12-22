@@ -253,6 +253,20 @@ jobs:
           retention-days: 1
           compression-level: 0
 
+      - name: Package Functional source project build outputs
+        if: steps.scope.outputs.built == 'true' && needs.changes.outputs.functional == 'true'
+        run: bash scripts/ci/package-functional-dotnet-build.sh "$RUNNER_TEMP/functional-dotnet-build"
+
+      - name: Publish Functional source project build artifact
+        if: steps.scope.outputs.built == 'true' && needs.changes.outputs.functional == 'true'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: functional-dotnet-build
+          path: ${{ runner.temp }}/functional-dotnet-build/dotnet-release-build.tar
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
       - name: Generate PR security OpenAPI from shared build
         if: needs.changes.outputs.avmig_contract == 'true'
         shell: bash
@@ -264,11 +278,16 @@ jobs:
         run: |
           set -euo pipefail
           test -f artifacts/openapi/coglatas-openapi.json
+          runtime=src/Coglatas.Web/bin/Release/net11.0
+          test -f "$runtime/Coglatas.Web.dll"
           mkdir -p artifacts/ci
           git rev-parse HEAD > artifacts/ci/security-openapi-sha
+          # This archive is consumed only by the Linux security runner.
           tar -cf "$RUNNER_TEMP/security-openapi-build.tar" \
+            --exclude='src/Coglatas.Web/bin/Release/net11.0/runtimes/win-*/native/*.pdb' \
             artifacts/ci/security-openapi-sha \
-            artifacts/openapi/coglatas-openapi.json
+            artifacts/openapi/coglatas-openapi.json \
+            "$runtime"
           du -h "$RUNNER_TEMP/security-openapi-build.tar"
 
       - name: Publish PR security OpenAPI build artifact
@@ -296,10 +315,10 @@ jobs:
         uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6
         with:
           global-json-file: global.json
-      - name: Download shared .NET build
+      - name: Download Functional source project build
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: dotnet-release-build
+          name: functional-dotnet-build
           path: ${{ runner.temp }}/functional-inputs
       - name: Download shared frontend build
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -567,12 +586,14 @@ jobs:
             *) exit 1 ;;
           esac
 
-  build-test:
-    name: build-test
-    if: ${{ always() }}
+  backend-execution:
+    name: Backend validation execution
+    if: ${{ !cancelled() }}
     needs: dotnet-build
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    outputs:
+      completed_sha: ${{ steps.complete.outputs.sha }}
 
     services:
       postgres:
@@ -750,18 +771,29 @@ jobs:
               --logger "trx;LogFileName=backend-tests.trx" \
               --results-directory artifacts/test-results/backend
           else
-            # Run the two test projects explicitly so each keeps its own TRX.
-            # The previous solution-level logger wrote both projects to the same
-            # backend-tests.trx and the second project overwrote the first.
-            dotnet test tests/Coglatas.Architecture.Tests/Coglatas.Architecture.Tests.csproj \
+            # The architecture suite needs no PostgreSQL service. Run it alongside
+            # the backend suite, retaining distinct TRX files and both exit results.
+            source scripts/ci/parallel-lane-lib.sh
+            ci_parallel_start backend-architecture \
+              dotnet test tests/Coglatas.Architecture.Tests/Coglatas.Architecture.Tests.csproj \
               "${common_args[@]}" \
               --logger "trx;LogFileName=architecture-tests.trx" \
               --results-directory artifacts/test-results/architecture
 
+            backend_status=0
             dotnet test tests/Coglatas.Tests/Coglatas.Tests.csproj \
               "${common_args[@]}" \
               --logger "trx;LogFileName=backend-tests.trx" \
-              --results-directory artifacts/test-results/backend
+              --results-directory artifacts/test-results/backend || backend_status=$?
+
+            architecture_status=0
+            ci_parallel_wait || architecture_status=$?
+            if (( backend_status != 0 )); then
+              exit "$backend_status"
+            fi
+            if (( architecture_status != 0 )); then
+              exit "$architecture_status"
+            fi
           fi
 
       - name: Verify backend TRX evidence
@@ -873,6 +905,27 @@ jobs:
           path: artifacts/test-results
           if-no-files-found: warn
           retention-days: 7
+
+      - name: Record completed backend validation
+        id: complete
+        run: printf 'sha=%s\n' "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+
+  build-test:
+    name: build-test
+    if: ${{ always() }}
+    needs: backend-execution
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Require completed backend validation for this candidate
+        env:
+          EXECUTION_RESULT: ${{ needs.backend-execution.result }}
+          COMPLETED_SHA: ${{ needs.backend-execution.outputs.completed_sha }}
+        run: |
+          if [[ "$EXECUTION_RESULT" != success || "$COMPLETED_SHA" != "$GITHUB_SHA" ]]; then
+            echo "::error::Backend validation did not complete successfully for this candidate."
+            exit 1
+          fi
 
   specification-contract:
     name: specification-contract
@@ -1100,18 +1153,22 @@ jobs:
         if: needs.frontend-build.outputs.frontend == 'true'
         run: bash scripts/ci/npm-ci-retry.sh .
 
-      - name: Install Angular dependencies with reviewed lifecycle policy
-        if: needs.frontend-build.outputs.frontend == 'true'
-        run: bash scripts/ci/npm-ci-retry.sh frontend
-
       - name: Test frontend execution evidence contracts
         if: needs.frontend-build.outputs.frontend == 'true'
         shell: bash
         run: |
-          python3 -B scripts/ci/test-frontend-lane-evidence.py
-          python3 -B scripts/ci/test-frontend-execution-workflow.py
-          python3 -B scripts/ci/test-mvp-a-required-a11y-tests.py
-          node --test tests/ui/frontend-execution-evidence.node-test.mjs tests/ui/frontend-execution-reporter.node-test.mjs tests/ui/frontend-execution-collection.node-test.mjs
+          source scripts/ci/parallel-lane-lib.sh
+
+          test_contracts() {
+            python3 -B scripts/ci/test-frontend-lane-evidence.py
+            python3 -B scripts/ci/test-frontend-execution-workflow.py
+            python3 -B scripts/ci/test-mvp-a-required-a11y-tests.py
+            node --test tests/ui/frontend-execution-evidence.node-test.mjs tests/ui/frontend-execution-reporter.node-test.mjs tests/ui/frontend-execution-collection.node-test.mjs
+          }
+
+          ci_parallel_start frontend-angular-install bash scripts/ci/npm-ci-retry.sh frontend
+          ci_parallel_start frontend-evidence-contracts test_contracts
+          ci_parallel_wait
 
       - name: Run frontend checks in parallel
         id: frontend-checks
@@ -1126,12 +1183,14 @@ jobs:
           FRONTEND_PLAYWRIGHT: ${{ needs.frontend-build.outputs.frontend_playwright }}
           COGLATAS_PLAYWRIGHT_REUSE_HOST_BUILD: "true"
           COGLATAS_FRONTEND_EXECUTION_EVIDENCE: "1"
+          COGLATAS_FRONTEND_STATIC_WORKERS: ${{ github.event_name == 'pull_request' && '2' || '1' }}
         run: bash scripts/ci/run-frontend-parallel.sh
 
       - name: Validate frontend execution observations
         id: collect-frontend-execution
         if: always() && needs.frontend-build.outputs.frontend == 'true' && steps.frontend-checks.outcome != 'skipped'
         env:
+          COGLATAS_FRONTEND_STATIC_WORKERS: ${{ github.event_name == 'pull_request' && '2' || '1' }}
           FRONTEND_BUILD: "false"
           FRONTEND_UNIT: ${{ needs.frontend-build.outputs.frontend_unit }}
           FRONTEND_ARCHITECTURE: ${{ needs.frontend-build.outputs.frontend_architecture }}
@@ -1230,28 +1289,6 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Download redistributed .NET build for security contract
-        if: needs.dotnet-build.outputs.avmig_contract == 'true'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: dotnet-release-build
-          path: ${{ runner.temp }}/security-dotnet-build
-
-      - name: Restore redistributed .NET build for security contract
-        if: needs.dotnet-build.outputs.avmig_contract == 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          archive="$RUNNER_TEMP/security-dotnet-build/dotnet-release-build.tar"
-          test -f "$archive"
-          tar -xf "$archive" -C "$GITHUB_WORKSPACE"
-          expected="$(git rev-parse HEAD)"
-          actual="$(tr -d '\r\n' < artifacts/ci/dotnet-build-sha)"
-          if [[ "$actual" != "$expected" ]]; then
-            echo "::error::Security .NET build artifact SHA $actual does not match analyzed revision $expected."
-            exit 1
-          fi
-
       - name: Download redistributed security OpenAPI build
         if: needs.dotnet-build.outputs.avmig_contract == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -1274,6 +1311,7 @@ jobs:
             exit 1
           fi
           test -f artifacts/openapi/coglatas-openapi.json
+          test -f src/Coglatas.Web/bin/Release/net11.0/Coglatas.Web.dll
       - name: Create masked SEC-03 synthetic credential
         if: needs.dotnet-build.outputs.security == 'true'
         shell: bash

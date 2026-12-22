@@ -3,12 +3,14 @@
 from pathlib import Path, PureWindowsPath
 from shutil import copyfile
 from tempfile import mkdtemp
-from time import perf_counter
+from time import perf_counter, sleep
 from xml.etree import ElementTree
 from xml.sax.saxutils import quoteattr
 import argparse
 import os
+import signal
 import subprocess
+import sys
 
 
 REPO = Path(__file__).resolve().parents[2]
@@ -36,7 +38,41 @@ public sealed class RunnerControls
 """
 
 
-def create_project(directory, version):
+POSTGRES_CONTROL = '''
+using Npgsql;
+
+namespace Qualification;
+public sealed class PostgreSqlRunnerControls
+{
+    [Fact]
+    public async Task SavepointRollbackPreservesOnlyTheEarlierResponse()
+    {
+        var connectionString = new NpgsqlConnectionStringBuilder(
+            Environment.GetEnvironmentVariable("COGLATAS_RUNNER_PILOT_POSTGRES")
+                ?? throw new InvalidOperationException("The PostgreSQL trial requires a connection string."));
+        Assert.Equal("127.0.0.1", connectionString.Host);
+
+        await using var connection = new NpgsqlConnection(connectionString.ConnectionString);
+        await connection.OpenAsync();
+        await using var transaction = await connection.BeginTransactionAsync();
+        await using var write = new NpgsqlCommand("""
+            CREATE TEMP TABLE pilot_responses (id integer PRIMARY KEY) ON COMMIT DROP;
+            INSERT INTO pilot_responses VALUES (1);
+            SAVEPOINT before_second_response;
+            INSERT INTO pilot_responses VALUES (2);
+            ROLLBACK TO SAVEPOINT before_second_response;
+            """, connection, transaction);
+        await write.ExecuteNonQueryAsync();
+        await using var read = new NpgsqlCommand("SELECT id FROM pilot_responses ORDER BY id", connection, transaction);
+        await using var rows = await read.ExecuteReaderAsync();
+        Assert.True(await rows.ReadAsync());
+        Assert.Equal(1, rows.GetInt32(0));
+        Assert.False(await rows.ReadAsync());
+    }
+}
+'''
+
+def create_project(directory, version, postgres):
     directory.mkdir()
     packages = (
         '<PackageReference Include="xunit" Version="2.9.3" />'
@@ -50,6 +86,9 @@ def create_project(directory, version):
             '<PackageReference Include="Microsoft.Testing.Extensions.TrxReport" Version="2.5.3" />'
             '<PackageReference Include="coverlet.MTP" Version="10.1.1" />'
         )
+    if postgres:
+        packages += '<PackageReference Include="Npgsql" Version="10.0.4" />'
+        (directory / "PostgreSqlRunnerControls.cs").write_text(POSTGRES_CONTROL, encoding="utf-8")
     domain = REPO / "src/Coglatas.Domain/Coglatas.Domain.csproj"
     fixture = REPO / "tests/Coglatas.Tests/Auth/SharedRegistrationLinkTests.cs"
     (directory / "Pilot.csproj").write_text(f"""<Project Sdk="Microsoft.NET.Sdk">
@@ -72,10 +111,43 @@ def create_project(directory, version):
     (directory / "RunnerControls.cs").write_text(CONTROL, encoding="utf-8")
 
 
+def interrupt_runner(command, root, env, marker):
+    command_env = {**env, "COGLATAS_RUNNER_PILOT_FAIL": "0",
+                   "COGLATAS_RUNNER_PILOT_HANG_PATH": str(marker)}
+    with subprocess.Popen(command, cwd=root, env=command_env, start_new_session=True) as runner:
+        try:
+            deadline = perf_counter() + 15
+            while not marker.is_file() or marker.read_text(encoding="utf-8") != "started":
+                if runner.poll() is not None or perf_counter() >= deadline:
+                    raise RuntimeError("The cancellation control did not reach its start marker.")
+                sleep(0.05)
+            start = perf_counter()
+            os.killpg(runner.pid, signal.SIGINT)
+            try:
+                exit_code = runner.wait(timeout=8)
+            except subprocess.TimeoutExpired:
+                print(f"{marker.stem}: did not exit within the eight-second cancellation window", flush=True)
+            else:
+                print(f"{marker.stem}: exit {exit_code}, {perf_counter() - start:.3f}s after SIGINT", flush=True)
+        finally:
+            try:
+                os.killpg(runner.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            runner.wait(timeout=5)
+    print(f"{marker.stem}: fixture marker {marker.read_text(encoding='utf-8')}", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bash", default="bash", help="Bash executable for the existing CI TRX verifier")
+    parser.add_argument("--linux-sigint", action="store_true", help="Exercise isolated Linux process-group cancellation")
+    parser.add_argument("--postgres", action="store_true", help="Compare a transaction fixture on disposable loopback PostgreSQL")
     args = parser.parse_args()
+    if args.postgres and not os.environ.get("COGLATAS_RUNNER_PILOT_POSTGRES"):
+        parser.error("--postgres requires COGLATAS_RUNNER_PILOT_POSTGRES")
+    if args.linux_sigint and sys.platform != "linux":
+        parser.error("--linux-sigint requires a Linux host")
     root = Path(mkdtemp(prefix="coglatas-runner-pilot-3237-"))
     copyfile(REPO / "global.json", root / "global.json")
     results = root / "results"
@@ -105,7 +177,7 @@ def main():
             raise RuntimeError(f"Expected exit {expect} for {args[0]}")
 
     for version in ("v2", "v3"):
-        create_project(root / version, version)
+        create_project(root / version, version, args.postgres)
         dotnet("build", f"{version}/Pilot.csproj", "--nologo", "-v:q")
 
     def v2(name, *selection, directory=results, **expected):
@@ -131,6 +203,11 @@ def main():
                       for node in report.findall(".//{*}UnitTestResult"))
 
     expected = outcomes("v2-vstest")
+    if args.postgres and not any(
+        name.endswith(".SavepointRollbackPreservesOnlyTheEarlierResponse") and outcome == "Passed"
+        for name, outcome in expected
+    ):
+        raise RuntimeError("The PostgreSQL control must be discovered and pass.")
     if not expected or sum(outcome == "NotExecuted" for _, outcome in expected) != 1:
         raise RuntimeError("The baseline did not retain the test and skip controls.")
     for name in ("v3-vstest", "v3-mtp"):
@@ -153,6 +230,25 @@ def main():
     mtp("v3-timeout", "--filter-trait", "Pilot=KnownFailure", "--timeout", "3s",
         hang_marker=root / "v3-timeout.marker")
     verifier = REPO / "scripts/ci/verify-trx-results.sh"
+    if args.linux_sigint:
+        for runner, command in (
+            ("v2", ["dotnet", "test", "v2/Pilot.csproj", "--no-build", "--filter", "Pilot=KnownFailure",
+                    "--logger", "trx;LogFileName=v2-sigint.trx", "--results-directory", str(results)]),
+            ("v3", ["dotnet", "v3/bin/Debug/net11.0/Pilot.dll", "--filter-trait", "Pilot=KnownFailure",
+                    "--report-trx", "--report-trx-filename", "v3-sigint.trx", "--results-directory", str(results)]),
+        ):
+            name = f"{runner}-sigint"
+            interrupt_runner(command, root, env, root / f"{name}.marker")
+            report = results / f"{name}.trx"
+            if not report.is_file():
+                print(f"{name}: no TRX report", flush=True)
+                continue
+            verified = subprocess.run(
+                [args.bash, verifier.as_posix(), report.as_posix(), "--minimum-total", "1",
+                 "--required-tests", manifest.as_posix()], cwd=root, timeout=15, capture_output=True, text=True)
+            print(f"{name}: TRX {report.stat().st_size} bytes, verifier exit {verified.returncode}", flush=True)
+            if verified.returncode == 0:
+                raise RuntimeError(f"The CI result verifier accepted the cancelled {runner} fixture.")
     for runner in ("v2", "v3"):
         for case, expected_exit, diagnostic in (
             ("gate-pass", 0, None),

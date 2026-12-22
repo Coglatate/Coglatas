@@ -32,7 +32,7 @@ SHA = "a" * 40
 INVALID_STATES = ("failure", "cancelled", "skipped", "", "unknown")
 INVALID_FLAGS = ("", "unknown", "TRUE", "false ", None)
 GUARDS = {
-    "build-test": ("dotnet-build", "Require successful build producer", (
+    "backend-execution": ("dotnet-build", "Require successful build producer", (
         "backend", "backend_ef", "backend_tests",
         "backend_pr07b", "backend_pr07c", "backend_pr07d",
     )),
@@ -132,7 +132,7 @@ class ProducerGateTests(WorkflowBashTests):
         # Functional reuse can need a build without unit tests; a manifest can
         # need one security lane without the live scanner/contract lanes.
         for context, selected in {
-            "build-test": ("backend",),
+            "backend-execution": ("backend",),
             "frontend-test": ("frontend", "frontend_build"),
             "security-scan": ("security", "security_dotnet"),
         }.items():
@@ -141,10 +141,10 @@ class ProducerGateTests(WorkflowBashTests):
                 self.assert_exit(workflow_step(CI, context, GUARDS[context][1]), values, success=True)
 
     def test_pr07_selection_requires_the_backend_and_test_producer_routes(self) -> None:
-        step = workflow_step(CI, "build-test", GUARDS["build-test"][1])
+        step = workflow_step(CI, "backend-execution", GUARDS["backend-execution"][1])
         for flag in ("ROUTE_BACKEND_PR07B", "ROUTE_BACKEND_PR07C", "ROUTE_BACKEND_PR07D"):
             with self.subTest(flag=flag):
-                values = self.guard_inputs("build-test", "false") | {
+                values = self.guard_inputs("backend-execution", "false") | {
                     flag: "true", "ROUTE_BACKEND": "true", "ROUTE_BACKEND_TESTS": "true",
                 }
                 self.assert_exit(step, values, success=True)
@@ -183,6 +183,34 @@ class ProducerGateTests(WorkflowBashTests):
                                           json.dumps(job["steps"][1:])))
                 consumed -= {"backend_test_scope", "backend_test_filter"}
                 self.assertEqual(set(flags), consumed)
+
+
+class BackendVerdictTests(WorkflowBashTests):
+    def test_only_successful_execution_for_this_candidate_can_pass(self) -> None:
+        step = workflow_step(CI, "build-test", "Require completed backend validation for this candidate")
+        observed = {"EXECUTION_RESULT": "success", "COMPLETED_SHA": SHA}
+        self.assert_exit(step, observed, success=True)
+        for result in (*INVALID_STATES, None):
+            with self.subTest(result=result):
+                self.assert_exit(step, observed | {"EXECUTION_RESULT": result}, success=False)
+        for completed_sha in ("b" * 40, "", None):
+            with self.subTest(completed_sha=completed_sha):
+                self.assert_exit(step, observed | {"COMPLETED_SHA": completed_sha}, success=False)
+
+    def test_receipt_is_emitted_after_validation_and_bound_to_the_verdict(self) -> None:
+        jobs = workflow_jobs(CI)
+        execution = jobs["backend-execution"]
+        self.assertEqual("dotnet-build", execution["needs"])
+        receipt = execution["steps"][-1]
+        self.assertEqual("complete", receipt["id"])
+        self.assertNotIn("if", receipt)
+        self.assertNotIn("continue-on-error", receipt)
+        self.assert_exit(receipt, {}, success=True)
+        self.assertEqual(f"sha={SHA}\n", (self.work / "outputs").read_text())
+        self.assertEqual({"completed_sha": "${{ steps.complete.outputs.sha }}"}, execution["outputs"])
+        self.assertEqual({"EXECUTION_RESULT": "${{ needs.backend-execution.result }}",
+                          "COMPLETED_SHA": "${{ needs.backend-execution.outputs.completed_sha }}"},
+                         jobs["build-test"]["steps"][0]["env"])
 
 
 class FunctionalGateTests(WorkflowBashTests):

@@ -285,18 +285,22 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
       if (parsed.origin !== new URL(baseURL).origin || parsed.pathname !== '/app/register/invite' ||
           parsed.search || parsed.hash !== '#shared=' + token)
         throw new Error('Invalid shared URL projection.');
-      checkpoint('manager-share-qr');
+      checkpoint('manager-share-qr-projection');
       if (data.share) {
         if (data.share.url !== sharedUrl) throw new Error('QR and shared URL differ.');
         const image = panel.getByTestId('shared-registration-qr');
+        checkpoint('manager-share-qr-visible');
         await expect(image).toBeVisible();
+        checkpoint('manager-share-qr-decoded');
         await expect.poll(() => image.evaluate(node => node.complete && node.naturalWidth > 0)).toBe(true);
       } else if (['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname)) {
         throw new Error('Approved loopback issuance lacked QR material.');
       }
-      checkpoint('manager-share-dismiss');
+      checkpoint('manager-share-dismiss-click');
       await panel.getByTestId('shared-registration-dismiss').click();
+      checkpoint('manager-share-dismiss-url');
       await expect(urlInput).toHaveCount(0);
+      checkpoint('manager-share-dismiss-qr');
       await expect(panel.getByTestId('shared-registration-qr')).toHaveCount(0);
 
       phase = 'separate-browser-registrations';
@@ -402,12 +406,14 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
       phase = 'manager-settings';
       onPhase(profile.name, phase);
       await page.goto('/app/workspaces/' + workspaceId + '/members', { waitUntil: 'domcontentloaded' });
+      checkpoint('manager-settings-panel');
       await expect(open).toBeEnabled();
       await open.click();
       await expect(urlInput).toHaveCount(0);
       await expect(panel.getByTestId('shared-registration-qr')).toHaveCount(0);
       const row = panel.getByTestId('shared-registration-row-' + linkId);
       await expect(row).toContainText('Registered: 3 / 3');
+      checkpoint('manager-settings-edit');
       await row.getByTestId('shared-registration-edit').click();
       await expect(row.getByTestId('shared-registration-edit')).toBeDisabled();
       await expect(row.getByTestId('shared-registration-revoke')).toBeDisabled();
@@ -415,11 +421,13 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
       await authoring.uncheck();
       await panel.locator('input[name="limit"]').fill('4');
       await panel.locator('input[name="days"]').fill('10');
+      checkpoint('manager-settings-save');
       const update = page.waitForResponse(response => response.request().method() === 'PATCH' &&
         new URL(response.url()).pathname === path + '/' + linkId);
       await save.click();
       requireStatus(await update, 200, 'shared browser settings');
       await expect(row).toContainText('Registered: 3 / 4');
+      checkpoint('manager-settings-revoke');
       await row.getByTestId('shared-registration-revoke').click();
       const revocation = page.waitForResponse(response => response.request().method() === 'POST' &&
         new URL(response.url()).pathname === path + '/' + linkId + '/revoke');
@@ -430,6 +438,7 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
       await expect(row.getByTestId('shared-registration-revoke')).toBeDisabled();
       await register('mbj02-shared-' + randomUUID() + '@example.test', 404);
 
+      checkpoint('manager-settings-metadata');
       const listing = await api.get(path + '?page=1&pageSize=25');
       requireStatus(listing, 200, 'shared registration metadata');
       const metadata = await readJson(listing, 'shared registration metadata');

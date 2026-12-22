@@ -178,6 +178,27 @@ test('first-attempt reliability preserves failures after retries and reports can
   assert.throws(() => reportVerificationTiming({ ...cohort, jobs: [job, jobs[1]] }), /terminal execution conclusion/);
 });
 
+test('reports time to first failed job independently of total wall time and retry', () => {
+  const job = {
+    runId: 1, attempt: 1, createdAt: '2026-12-20T00:00:00Z',
+    startedAt: '2026-12-20T00:00:00Z',
+  };
+  const jobs = [
+    { ...job, id: 100, conclusion: 'cancelled', completedAt: '2026-12-20T00:00:01Z' },
+    { ...job, id: 101, conclusion: 'failure', attempt: 2, completedAt: '2026-12-20T00:00:10Z' },
+    { ...job, id: 102, conclusion: 'failure', completedAt: '2026-12-20T00:03:00Z' },
+    { ...job, id: 103, conclusion: 'timed_out', completedAt: '2026-12-20T00:02:00Z' },
+  ];
+  const report = reportVerificationTiming({ ...cohort, jobs });
+  assert.equal(report.runnerUsage.firstAttemptFailureFeedbackSeconds, 120);
+  assert.equal(report.elapsedSeconds, 1800);
+  const withoutFailure = { ...cohort, runs: [{ ...cohort.runs[0], id: 3 }],
+    jobs: [{ ...jobs[0], runId: 3 }] };
+  assert.equal(reportVerificationTiming(withoutFailure).runnerUsage.firstAttemptFailureFeedbackSeconds, null);
+  assert.deepEqual(summarizeVerificationTiming([{ ...cohort, jobs }, withoutFailure]).firstAttemptFailureFeedbackSeconds,
+    { count: 1, p50: 120, p95: 120 });
+});
+
 test('parallel runner cost and later attempts are independent of wall-clock compliance', () => {
   const job = {
     id: 100, runId: 1, attempt: 1,
@@ -332,4 +353,16 @@ test('manual, merge queue, main and release keep separate elapsed samples', () =
     assert.equal(report.targetSeconds, null);
     assert.equal(report.timing, 'observed');
   }
+});
+
+test('rejects impossible UTC dates and hour rollovers before reporting elapsed time', () => {
+  for (const completedAt of ['2026-02-29T00:00:00Z', '2026-04-31T00:00:00Z', '2026-12-20T24:00:00Z']) {
+    assert.throws(() => reportVerificationTiming({
+      ...cohort, triggeredAt: '2026-02-28T00:00:00Z', runs: [{ id: 1, completedAt }],
+    }), /Invalid UTC timestamp/);
+  }
+  assert.equal(reportVerificationTiming({
+    ...cohort, triggeredAt: '2028-02-28T23:59:59.100000Z',
+    runs: [{ id: 1, completedAt: '2028-02-29T00:00:00.100000Z' }],
+  }).elapsedSeconds, 1);
 });

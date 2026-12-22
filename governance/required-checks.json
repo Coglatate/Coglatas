@@ -38,8 +38,11 @@
         "migration_issue": null
       },
       "prerequisites": [
-        "dotnet-build"
-      ]
+        "backend-execution"
+      ],
+      "conditional_prerequisites": {
+        "backend-execution": "${{ !cancelled() }}"
+      }
     },
     {
       "gate_id": "GOV-GATE-FRONTEND-001",
