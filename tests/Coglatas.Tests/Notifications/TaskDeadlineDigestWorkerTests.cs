@@ -32,16 +32,22 @@ public sealed class TaskDeadlineDigestWorkerTests
         var logger = new RecordingLogger<TaskDeadlineDigestWorker>();
         var worker = CreateWorker(provider, logger, new TaskDeadlineDigestWorkerOptions
         {
-            TenantPageSize = 10
+            TenantPageSize = 10,
+            SchedulePageSize = 17
         });
 
         await worker.RunOnceAsync();
 
         Assert.Equal([failedTenantId, processingTenantId], state.SchedulerCalls.Select(call => call.TenantId));
+        Assert.All(state.SchedulerCalls, call => Assert.Equal(17, call.Settings.SchedulePageSize));
         Assert.Equal(
             new[] { failedClaim.JobId, succeedingClaim.JobId }.Order(),
             state.GenerationCalls.Select(call => call.JobId).Order());
-        Assert.Equal([failedClaim.JobId], state.FailureCalls.Select(call => call.JobId));
+        Assert.All(state.GenerationCalls, call => Assert.Equal(processingTenantId, call.TenantId));
+        var failure = Assert.Single(state.FailureCalls);
+        Assert.Equal(failedClaim.JobId, failure.JobId);
+        Assert.Equal(processingTenantId, failure.TenantId);
+        Assert.Equal(TaskDeadlineDigestErrorCodes.GenerationTimeout, failure.ErrorCode);
         Assert.Equal([succeedingClaim.JobId], state.SucceededGenerationJobIds);
     }
 
@@ -163,7 +169,7 @@ public sealed class TaskDeadlineDigestWorkerTests
         Assert.Equal(
             [(scheduleHeavyTenantId, 500), (scheduleHeavyTenantId, 1)],
             state.UpsertRequests);
-        Assert.Equal(101, state.ClaimRequests.Count);
+        Assert.Equal(tenantIds, state.ClaimRequests.Select(request => request.TenantId));
         Assert.All(state.ClaimRequests, request =>
         {
             Assert.Equal(100, request.BatchSize);
@@ -196,7 +202,7 @@ public sealed class TaskDeadlineDigestWorkerTests
 
         await worker.RunOnceAsync();
 
-        Assert.Equal(3, logger.Entries.Count);
+        Assert.Equal([LogLevel.Warning, LogLevel.Warning, LogLevel.Error], logger.Entries.Select(entry => entry.Level));
         Assert.All(logger.Entries, entry => Assert.Null(entry.Exception));
         var errorCodes = logger.Entries
             .SelectMany(entry => entry.Properties)
