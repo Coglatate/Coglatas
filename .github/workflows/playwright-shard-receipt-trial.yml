@@ -8,6 +8,7 @@ on:
       - '.github/workflows/playwright-shard-receipt-trial.yml'
       - 'scripts/ci/*playwright*shard*.py'
       - 'tests/ui/playwright-shard-evidence*.mjs'
+      - 'tests/ui/qualify-playwright-shard-discovery.mjs'
 
 permissions:
   contents: read
@@ -29,3 +30,9 @@ jobs:
           node --test tests/ui/playwright-shard-evidence.node-test.mjs
           python3 -B scripts/ci/test-playwright-shard-interop.py
           python3 -B scripts/ci/test-playwright-shard-reconcile.py
+
+      - name: Compare native full and sharded Playwright discovery
+        run: |
+          npm install --global npm@11.17.0 --ignore-scripts --no-audit --no-fund
+          bash scripts/ci/npm-ci-retry.sh . --ignore-scripts
+          node tests/ui/qualify-playwright-shard-discovery.mjs
