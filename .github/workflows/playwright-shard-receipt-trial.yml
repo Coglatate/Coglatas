@@ -10,6 +10,7 @@ on:
       - 'tests/ui/playwright-shard-evidence*.mjs'
       - 'tests/ui/playwright-shard-capture*.mjs'
       - 'tests/ui/qualify-playwright-shard-discovery.mjs'
+      - 'tests/ui/qualify-playwright-shard-reporter.mjs'
 
 permissions:
   contents: read
@@ -37,3 +38,4 @@ jobs:
           npm install --global npm@11.17.0 --ignore-scripts --no-audit --no-fund
           bash scripts/ci/npm-ci-retry.sh . --ignore-scripts
           node tests/ui/qualify-playwright-shard-discovery.mjs
+          node tests/ui/qualify-playwright-shard-reporter.mjs
