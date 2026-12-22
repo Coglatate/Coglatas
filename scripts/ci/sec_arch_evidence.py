@@ -157,6 +157,7 @@ CATALOG = {
         "StructurallyBoundSyntheticLinkHasExplicitMetadataOnlyPassingCount": 1,
         "SevenSyntheticExecutionLinksCannotApproveFortyOneMappings": 1,
         "UnsupportedEvidenceSchemaCannotRetainPassingLinkCredit": 3,
+        "MissingStaleOrRepeatedExecutionReceiptsDoNotQualify": 3,
         "InvalidStructuralBindingsCannotKeepSelfReportedPassingLinkCredit": 8,
     },
     "SecurityArchitectureOwnerReviewTests": {
