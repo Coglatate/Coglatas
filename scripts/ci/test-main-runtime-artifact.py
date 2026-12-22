@@ -154,7 +154,7 @@ if [[ "$1" == inspect ]]; then
 fi
 [[ "$1" == compose ]] || exit 1
 while (( $# )); do
-  case "$1" in config|build|up|ps|run|down|logs) command="$1"; shift; break;; esac
+  case "$1" in config|build|up|ps|run|down|logs|pull) command="$1"; shift; break;; esac
   shift
 done
 case "$command" in
