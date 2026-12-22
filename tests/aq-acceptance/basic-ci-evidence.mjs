@@ -119,8 +119,8 @@ const crossTenantCheckpoints = Object.freeze([
   'workspace-editor-reset', 'workspace-reopen', 'workspace-sections', 'workspace-publish',
   'event-draft', 'event-draft-route-ready', 'event-draft-reception-configure', 'event-draft-reception-confirm',
   'event-draft-create-ready', 'event-draft-create-enabled', 'event-draft-create-focus',
-  'event-draft-create-command', 'event-draft-create-await-response', 'event-draft-create-no-request-observed',
-  'event-draft-create-request-failed', 'event-draft-create-no-response-observed',
+  'event-draft-create-command', 'event-draft-create-await-response', 'event-draft-create-request-not-observed',
+  'event-draft-create-request-failed', 'event-draft-create-request-without-response',
   'event-draft-create-receipt', 'event-draft-edit-questions',
   'event-draft-save-command', 'event-draft-save-receipt', 'foreign-denials', 'event-publish', 'campaign-target',
   'campaign-create-command',
@@ -128,6 +128,9 @@ const crossTenantCheckpoints = Object.freeze([
   'presentation-participants-save', 'presentation-participants-reopen', 'presentation-participants-remove',
   'presentation-participants-verify-removal', 'presentation-draft',
   'managed-survey-archive', 'managed-survey-restore', 'group-survey-create-from-event', 'group-survey-archive', 'group-survey-restore',
+  'group-survey-archive-focus-missing', 'group-survey-archive-focus-ambiguous',
+  'group-survey-archive-focus-disabled', 'group-survey-archive-focus-focused',
+  'group-survey-archive-focus-unfocused', 'group-survey-archive-focus-unavailable',
 ]);
 
 const eventFirstUseCheckpoints = Object.freeze([
@@ -143,7 +146,8 @@ const eventFirstUseCheckpoints = Object.freeze([
 ]);
 
 const eventBranchCheckpoints = Object.freeze([
-  'event-branch-authenticate', 'event-branch-seed', 'event-branch-publication', 'event-branch-header-draft',
+  'event-branch-authenticate', 'event-branch-seed', 'event-branch-preview-command',
+  'event-branch-preview-dispatched', 'event-branch-preview-response', 'event-branch-publication', 'event-branch-header-draft',
   'event-branch-header-publication', 'event-branch-short-response', 'event-branch-long-response',
   'event-branch-prepare-replacement', 'event-branch-repin', 'event-branch-replacement-response',
   'event-branch-review-replacement-header', 'event-branch-revoke-header',

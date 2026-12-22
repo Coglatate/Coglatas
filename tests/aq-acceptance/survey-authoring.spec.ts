@@ -370,8 +370,8 @@ test('authors and publishes a generic survey and Event common survey through the
     checkpoint('event-draft-create-await-response');
     eventCreated = await eventCreate.catch((error: unknown) => {
       checkpoint(eventCreateFailed ? 'event-draft-create-request-failed'
-        : eventCreateRequested ? 'event-draft-create-no-response-observed'
-          : 'event-draft-create-no-request-observed');
+        : eventCreateRequested ? 'event-draft-create-request-without-response'
+          : 'event-draft-create-request-not-observed');
       throw error;
     });
   } finally {
@@ -644,7 +644,19 @@ test('authors and publishes a generic survey and Event common survey through the
   checkpoint('group-survey-archive');
   await expect(archive).toBeEnabled();
   await archive.focus();
-  await expect(archive).toBeFocused();
+  try {
+    await expect(archive).toBeFocused();
+  } catch (cause) {
+    const state = await archive.evaluateAll(elements => {
+      if (elements.length === 0) return 'missing';
+      if (elements.length !== 1) return 'ambiguous';
+      const [button] = elements;
+      if (button.matches(':disabled, [aria-disabled="true"]')) return 'disabled';
+      return button === button.ownerDocument.activeElement ? 'focused' : 'unfocused';
+    }).catch(() => 'unavailable');
+    checkpoint('group-survey-archive-focus-' + state);
+    throw cause;
+  }
   await page.keyboard.press('Enter');
   const groupArchiveReview = lifecycle.getByRole('dialog', { name: archiveName + ' · ' + groupTitle, exact: true });
   await expect(groupArchiveReview).toBeVisible();
@@ -1056,7 +1068,6 @@ test('publishes reviewed Event branching and submits both pinned respondent path
   }, 201);
   await write('PATCH', campaignPath, { expectedVersionNo: campaign.versionNo, enabled: true, published: true }, 200);
 
-  checkpoint('event-branch-publication');
   await page.reload();
   await page.getByTestId('aq-campaign').selectOption(campaign.id);
   await page.getByTestId('aq-target').selectOption(target.id);
@@ -1066,9 +1077,26 @@ test('publishes reviewed Event branching and submits both pinned respondent path
   await review.locator('summary').click();
   await review.getByRole('button', { name: '関連付け済みの分岐グラフを読み込む', exact: true }).click();
   await review.getByRole('button', { name: /分岐グラフをプレビュー/ }).click();
-  await review.getByRole('button', { name: 'この構成をプレビュー', exact: true }).click();
-  await expect(review.getByRole('heading', { name: 'レビュー済みの分岐ルール' })).toBeVisible();
-  await expect(review.getByText('追加設問へ進む', { exact: false })).toBeVisible();
+  const previewPath = targetPath + '/branch-review-composition';
+  const matchesPreview = (request: Request) => request.method() === 'POST' && new URL(request.url()).pathname === previewPath;
+  const onPreviewRequest = (request: Request) => {
+    if (matchesPreview(request)) checkpoint('event-branch-preview-dispatched');
+  };
+  const onPreviewResponse = (response: Response) => {
+    if (matchesPreview(response.request())) checkpoint('event-branch-preview-response');
+  };
+  checkpoint('event-branch-preview-command');
+  page.on('request', onPreviewRequest);
+  page.on('response', onPreviewResponse);
+  try {
+    await review.getByRole('button', { name: 'この構成をプレビュー', exact: true }).click();
+    await expect(review.getByRole('heading', { name: 'レビュー済みの分岐ルール' })).toBeVisible();
+    await expect(review.getByText('追加設問へ進む', { exact: false })).toBeVisible();
+  } finally {
+    page.off('request', onPreviewRequest);
+    page.off('response', onPreviewResponse);
+  }
+  checkpoint('event-branch-publication');
   const publish = review.getByRole('button', { name: 'レビュー済みの分岐を公開する', exact: true });
   await expect(publish).toBeDisabled();
   await review.getByRole('checkbox', { name: 'レビューしたルールをこの発表の回答者に公開します。' }).check();

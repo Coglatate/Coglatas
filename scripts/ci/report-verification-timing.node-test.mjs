@@ -178,6 +178,27 @@ test('first-attempt reliability preserves failures after retries and reports can
   assert.throws(() => reportVerificationTiming({ ...cohort, jobs: [job, jobs[1]] }), /terminal execution conclusion/);
 });
 
+test('reports time to first failed job independently of total wall time and retry', () => {
+  const job = {
+    runId: 1, attempt: 1, createdAt: '2026-12-20T00:00:00Z',
+    startedAt: '2026-12-20T00:00:00Z',
+  };
+  const jobs = [
+    { ...job, id: 100, conclusion: 'cancelled', completedAt: '2026-12-20T00:00:01Z' },
+    { ...job, id: 101, conclusion: 'failure', attempt: 2, completedAt: '2026-12-20T00:00:10Z' },
+    { ...job, id: 102, conclusion: 'failure', completedAt: '2026-12-20T00:03:00Z' },
+    { ...job, id: 103, conclusion: 'timed_out', completedAt: '2026-12-20T00:02:00Z' },
+  ];
+  const report = reportVerificationTiming({ ...cohort, jobs });
+  assert.equal(report.runnerUsage.firstAttemptFailureFeedbackSeconds, 120);
+  assert.equal(report.elapsedSeconds, 1800);
+  const withoutFailure = { ...cohort, runs: [{ ...cohort.runs[0], id: 3 }],
+    jobs: [{ ...jobs[0], runId: 3 }] };
+  assert.equal(reportVerificationTiming(withoutFailure).runnerUsage.firstAttemptFailureFeedbackSeconds, null);
+  assert.deepEqual(summarizeVerificationTiming([{ ...cohort, jobs }, withoutFailure]).firstAttemptFailureFeedbackSeconds,
+    { count: 1, p50: 120, p95: 120 });
+});
+
 test('parallel runner cost and later attempts are independent of wall-clock compliance', () => {
   const job = {
     id: 100, runId: 1, attempt: 1,

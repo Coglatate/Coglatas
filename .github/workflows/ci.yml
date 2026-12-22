@@ -268,7 +268,9 @@ jobs:
           test -f "$runtime/Coglatas.Web.dll"
           mkdir -p artifacts/ci
           git rev-parse HEAD > artifacts/ci/security-openapi-sha
+          # This archive is consumed only by the Linux security runner.
           tar -cf "$RUNNER_TEMP/security-openapi-build.tar" \
+            --exclude='src/Coglatas.Web/bin/Release/net11.0/runtimes/win-*/native/*.pdb' \
             artifacts/ci/security-openapi-sha \
             artifacts/openapi/coglatas-openapi.json \
             "$runtime"
@@ -570,12 +572,14 @@ jobs:
             *) exit 1 ;;
           esac
 
-  build-test:
-    name: build-test
-    if: ${{ always() }}
+  backend-execution:
+    name: Backend validation execution
+    if: ${{ !cancelled() }}
     needs: dotnet-build
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    outputs:
+      completed_sha: ${{ steps.complete.outputs.sha }}
 
     services:
       postgres:
@@ -887,6 +891,27 @@ jobs:
           path: artifacts/test-results
           if-no-files-found: warn
           retention-days: 7
+
+      - name: Record completed backend validation
+        id: complete
+        run: printf 'sha=%s\n' "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+
+  build-test:
+    name: build-test
+    if: ${{ always() }}
+    needs: backend-execution
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Require completed backend validation for this candidate
+        env:
+          EXECUTION_RESULT: ${{ needs.backend-execution.result }}
+          COMPLETED_SHA: ${{ needs.backend-execution.outputs.completed_sha }}
+        run: |
+          if [[ "$EXECUTION_RESULT" != success || "$COMPLETED_SHA" != "$GITHUB_SHA" ]]; then
+            echo "::error::Backend validation did not complete successfully for this candidate."
+            exit 1
+          fi
 
   specification-contract:
     name: specification-contract
