@@ -37,13 +37,15 @@ class FunctionalEvidenceTests(unittest.TestCase):
         return validate_manifest(data, SHA, "functional-full", "100", "1")
 
     def execute_extended_producer(self, runs, *, snapshots=None, request_seconds=0, target_sha=SHA,
-                                  monotonic_advances=()):
+                                  monotonic_advances=(), scheduled=False):
         workflow = Path(__file__).resolve().parents[2] / ".github/workflows/functional-extended.yml"
         source = workflow.read_text(encoding="utf-8").split("          python3 - <<'PY'\n", 1)[1].split("          PY", 1)[0]
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "producer-output"
             environment = {"GITHUB_API_URL": "https://api.github.com", "GITHUB_REPOSITORY": "Coglatate/Coglatas",
-                           "TARGET_SHA": target_sha, "GITHUB_TOKEN": "synthetic-token", "GITHUB_OUTPUT": str(output)}
+                           "TARGET_SHA": target_sha, "GITHUB_TOKEN": "synthetic-token", "GITHUB_OUTPUT": str(output),
+                           "GITHUB_EVENT_NAME": "schedule" if scheduled else "workflow_dispatch",
+                           "PRODUCER_WAIT_SECONDS": "1500" if scheduled else "300"}
             clock = [0]
             observations = snapshots or [runs]
             advances = iter(monotonic_advances)
@@ -186,10 +188,30 @@ class FunctionalEvidenceTests(unittest.TestCase):
         self.assertEqual(self.producer_requests, [])
         self.assertEqual(self.producer_output, "")
 
-    def test_extended_prerequisite_preserves_candidate_guards_and_five_minute_job_budget(self):
+    def test_scheduled_extended_waits_past_manual_limit_for_the_same_producer(self):
+        active = self.main_producer(status="in_progress", conclusion=None)
+        observations = [[active]] * 22 + [[self.main_producer()]]
+        with self.assertRaisesRegex(AssertionError, "budget expired"):
+            self.execute_extended_producer([], snapshots=observations, request_seconds=20)
+        self.assertEqual(self.producer_output, "")
+
+        result = self.execute_extended_producer([], snapshots=observations, scheduled=True)
+        self.assertEqual(result, "run_id=100\n")
+        self.assertEqual(self.producer_elapsed, 330)
+        self.assertEqual(self.producer_sleeps, [15] * 22)
+
+    def test_scheduled_extended_expires_without_publishing_a_producer(self):
+        active = self.main_producer(status="in_progress", conclusion=None)
+        with self.assertRaisesRegex(AssertionError, "budget expired"):
+            self.execute_extended_producer([active], scheduled=True)
+        self.assertEqual(self.producer_elapsed, 1500)
+        self.assertEqual(len(self.producer_requests), 100)
+        self.assertEqual(self.producer_output, "")
+
+    def test_extended_prerequisite_preserves_candidate_guards_and_tier_budgets(self):
         workflow = (Path(__file__).resolve().parents[2] / ".github/workflows/functional-extended.yml").read_text()
-        self.assertIn("timeout-minutes: 5", workflow)
-        self.assertIn("deadline = time.monotonic() + 5 * 60", workflow)
+        self.assertIn("timeout-minutes: ${{ github.event_name == 'schedule' && 30 || 5 }}", workflow)
+        self.assertIn("PRODUCER_WAIT_SECONDS: ${{ github.event_name == 'schedule' && 1500 || 300 }}", workflow)
         self.assertIn('test "$GITHUB_REF" = refs/heads/main', workflow)
         self.assertIn('git merge-base --is-ancestor "$candidate" origin/main || exit 1', workflow)
         self.assertIn('[[ "$candidate" =~ ^[0-9a-f]{40}$ ]] || exit 1', workflow)
