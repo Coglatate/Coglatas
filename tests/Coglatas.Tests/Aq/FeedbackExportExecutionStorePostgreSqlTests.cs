@@ -351,6 +351,40 @@ public sealed partial class FeedbackExportExecutionStorePostgreSqlTests
         });
 
     [PostgreSqlFact]
+    public Task ClaimExpiryAtReservationFenceRollsBackTheCheckpointAndArtifacts() =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, _, activity) =>
+        {
+            var token = CancellationToken.None;
+            var key = await SeedAsync(database, host, activity, Now.AddMinutes(30));
+            var clock = new TestClock();
+            await using var writer = CreateTenantContext(database, key.TenantId);
+            var executions = new EfFeedbackExportExecutionStore(writer, clock);
+            var queued = Assert.IsType<SurveyFeedbackExportExecution>(await executions.TryQueueAsync(key, token));
+            var claimed = Assert.IsType<SurveyFeedbackExportExecution>(await executions.TryClaimAsync(
+                key, queued.VersionNo, TimeSpan.FromMinutes(2), token));
+            var claim = claimed.ClaimToken!.Value;
+
+            // The claim is live at admission and expires at the first check after the fence write.
+            var expiringClock = new ExpiringReservationClock(Now, claimed.ClaimExpiresAtUtc!.Value);
+            var stagedReservations = new List<SurveyFeedbackExportArtifactReservation>();
+            writer.ChangeTracker.Tracked += (_, entry) =>
+            {
+                if (entry.Entry.Entity is SurveyFeedbackExportArtifactReservation reservation)
+                    stagedReservations.Add(reservation);
+            };
+            var reservations = new EfFeedbackExportReservationStore(writer, expiringClock);
+            Assert.Null(await reservations.TryReserveAsync(key, claimed.VersionNo, claim, Manifest(claimed), token));
+            Assert.Empty(stagedReservations);
+
+            await using var reader = CreateTenantContext(database, key.TenantId);
+            var restored = Assert.IsType<SurveyFeedbackExportExecution>(
+                await new EfFeedbackExportExecutionStore(reader, clock).ReadAsync(key, token));
+            Assert.Equal(claimed.VersionNo, restored.VersionNo);
+            Assert.Equal(claim, restored.ClaimToken);
+            Assert.Empty(await new EfFeedbackExportReservationStore(reader, clock).ReadAsync(key, claim, token));
+        });
+
+    [PostgreSqlFact]
     public Task RecordedArtifactReservationsPreventDestructiveDowngradeAndReadyRequiresCompletion() =>
         AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, _, activity) =>
         {
@@ -414,6 +448,13 @@ public sealed partial class FeedbackExportExecutionStorePostgreSqlTests
         var current = new CurrentTenantService();
         current.SetTenant(tenantId, "synthetic-export-execution");
         return new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(database).Options, current);
+    }
+
+    private sealed class ExpiringReservationClock(DateTimeOffset beforeFence, DateTimeOffset expiry) : IClock
+    {
+        public int Reads { get; private set; }
+
+        public DateTimeOffset UtcNow => ++Reads == 1 ? beforeFence : expiry;
     }
 
     private sealed class TestClock : IClock
