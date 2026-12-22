@@ -1023,6 +1023,7 @@ test('publishes reviewed Event branching and submits both pinned respondent path
     fieldKey: 'route', label: 'Continue to the follow-up?', type: 'boolean', required: true,
     constraints: { section: { sectionKey: 'branch-start', label: 'Start' } },
   }];
+  checkpoint('event-branch-seed-common-version');
   const common = await write<{ id: string; versionNo: number }>('POST', route + '/versions',
     { expectedVersionNo: form.versionNo, action: 'publish', fields }, 201);
   const rules = [{
@@ -1031,27 +1032,34 @@ test('publishes reviewed Event branching and submits both pinned respondent path
       destination: { kind: 'complete' },
     }],
   }];
+  checkpoint('event-branch-seed-draft');
   const draft = await write<{ revision: number }>('PUT', route + '/question-draft',
     { expectedVersionNo: 0, fields, branch: { rules } }, 200);
+  checkpoint('event-branch-seed-review-snapshot');
   const snapshot = await write<{ id: string; digest: string }>('POST', route + '/branch-review-snapshots',
     { expectedDraftRevision: draft.revision }, 200);
+  checkpoint('event-branch-seed-graph');
   const graph = await write<{ id: string }>('POST', route + '/versions/' + common.id + '/branch-graphs', {
     expectedFormVersionNo: common.versionNo + 1, expectedDraftRevision: draft.revision,
     snapshotId: snapshot.id, snapshotDigest: snapshot.digest,
   }, 200);
 
   const now = Date.now();
+  checkpoint('event-branch-seed-presentation');
   const presentation = await write<{ presentation: { id: string } }>('POST', eventPath + '/presentations', {
     schedule: { title, startAt: new Date(now).toISOString(), endAt: new Date(now + 60_000).toISOString() },
   }, 201);
+  checkpoint('event-branch-seed-campaign');
   const campaign = await write<{ id: string; versionNo: number }>('POST', eventPath + '/survey-campaigns',
     { formDefinitionId: form.id }, 201);
   const campaignPath = core + '/survey-campaigns/' + campaign.id;
+  checkpoint('event-branch-seed-target');
   const target = await write<{ id: string; versionNo: number; surveyEntryRef: string }>('POST', campaignPath + '/targets', {
     presentationId: presentation.presentation.id, commonVersionId: common.id, settings: { enabled: true, resultsStopped: false },
   }, 201);
   const targetPath = core + '/survey-targets/' + target.id;
   const followUp = 'Required presentation follow-up';
+  checkpoint('event-branch-seed-follow-up');
   await write('POST', targetPath + '/question-set-versions', {
     expectedVersionNo: target.versionNo, action: 'publish', fields: [{
       fieldKey: 'follow-up', label: followUp, type: 'text', required: true,
