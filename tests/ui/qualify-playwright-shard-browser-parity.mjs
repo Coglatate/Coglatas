@@ -9,6 +9,7 @@ import { staticSuiteFiles } from './frontend-execution-evidence.mjs';
 
 const files = mkdtempSync(join(tmpdir(), 'coglatas-static-parity-'));
 const cli = fileURLToPath(new URL('../../node_modules/@playwright/test/cli.js', import.meta.url));
+const workers = 2;
 const env = {
   ...process.env,
   CI: 'true',
@@ -31,11 +32,11 @@ function* cases(suites) {
 function run(name, command, args) {
   const report = join(files, name + '.json');
   const start = performance.now();
-  const result = spawnSync(process.execPath, [command, ...args, '--reporter=json', '--workers=1'], {
+  const result = spawnSync(process.execPath, [command, ...args, '--reporter=json', '--workers=' + workers], {
     env: { ...env, PLAYWRIGHT_JSON_OUTPUT_FILE: report },
     stdio: 'ignore', timeout: 20 * 60 * 1000, killSignal: 'SIGKILL',
   });
-  console.log(JSON.stringify({ lane: name, seconds: Math.round((performance.now() - start) / 1000), exit: result.status }));
+  console.log(JSON.stringify({ lane: name, workers, seconds: Math.round((performance.now() - start) / 1000), exit: result.status }));
   if (result.error || result.status !== 0) throw new Error('Static browser trial failed in ' + name);
   const output = JSON.parse(readFileSync(report, 'utf8'));
   if (output.errors.length !== 0) throw new Error('Static browser reporter returned errors in ' + name);
