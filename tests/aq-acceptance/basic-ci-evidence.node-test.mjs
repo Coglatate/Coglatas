@@ -160,7 +160,10 @@ test('reports only fixed Group archive dialog phases on cross-tenant failures', 
   item.tests[0].status = 'unexpected';
   const annotation = { type: 'aq-journey-checkpoint', description: '', extra: 'PRIVATE' };
   item.tests[0].results[0] = { status: 'failed', retry: 0, annotations: [annotation] };
-  for (const phase of ['dialog-open', 'cancel-focus', 'confirm-focus', 'receipt']) {
+  for (const phase of [
+    'dialog-open', 'cancel-focus', 'confirm-focus', 'confirm-focus-closed',
+    'confirm-focus-inside', 'confirm-focus-outside', 'confirm-focus-unavailable', 'receipt',
+  ]) {
     const checkpoint = 'group-survey-archive-' + phase;
     annotation.description = checkpoint;
     const summary = browserFailureSummary('cross-tenant', r);

@@ -640,7 +640,18 @@ test('authors and publishes a generic survey and Event common survey through the
   await expect(groupArchiveReview.getByRole('button', { name: 'キャンセル', exact: true })).toBeFocused();
   checkpoint('group-survey-archive-confirm-focus');
   await page.keyboard.press('Tab');
-  await expect(groupArchiveReview.getByRole('button', { name: archiveName, exact: true })).toBeFocused();
+  try {
+    await expect(groupArchiveReview.getByRole('button', { name: archiveName, exact: true })).toBeFocused();
+  } catch (cause) {
+    const observation = await lifecycle.locator('dialog').evaluateAll(dialogs => {
+      const [dialog] = dialogs;
+      if (dialogs.length !== 1 || !(dialog instanceof HTMLDialogElement)) return 'unavailable';
+      if (!dialog.open) return 'closed';
+      return dialog.contains(dialog.ownerDocument.activeElement) ? 'inside' : 'outside';
+    }).catch(() => 'unavailable');
+    checkpoint('group-survey-archive-confirm-focus-' + observation);
+    throw cause;
+  }
   checkpoint('group-survey-archive-receipt');
   const [groupArchived] = await Promise.all([
     observe(page, 'PATCH', groupLifecyclePath),
