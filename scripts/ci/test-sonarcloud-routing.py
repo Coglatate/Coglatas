@@ -34,6 +34,23 @@ def python_import_stems(tree):
 
 
 class NativeCoverageWorkflowTests(unittest.TestCase):
+    def test_retired_scanner_entrypoints_are_absent(self) -> None:
+        workflows = WORKFLOW.parent
+        for retired in ("codeql.yml", "sonarcloud-ci.yml"):
+            with self.subTest(workflow=retired):
+                self.assertFalse((workflows / retired).exists())
+
+        scanner_invocation = (
+            r"(?i)github/codeql-action/(?:init|autobuild|analyze|start-proxy)@"
+            r"|sonarsource/sonarqube-scan-action@|dotnet-sonarscanner"
+        )
+        config_paths = list(workflows.glob("*.yml")) + list(workflows.glob("*.yaml"))
+        actions = ROOT / ".github" / "actions"
+        config_paths += list(actions.rglob("action.yml")) + list(actions.rglob("action.yaml"))
+        for path in sorted(config_paths):
+            with self.subTest(configuration=path.relative_to(ROOT)):
+                self.assertNotRegex(path.read_text(encoding="utf-8"), scanner_invocation)
+
     def test_only_opt_in_coverage_runs_without_scanner_credentials(self) -> None:
         workflow = WORKFLOW.read_text(encoding="utf-8")
         events = workflow.split("\non:\n", 1)[1].split("\nconcurrency:", 1)[0].strip()
