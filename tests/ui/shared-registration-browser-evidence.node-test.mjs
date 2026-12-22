@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { dismissButtonFailurePhase, phases, profiles, verifySharedRegistrationReceipt } from './shared-registration-browser-evidence.mjs';
+import { dismissButtonFailurePhase, observeManagerIssue, phases, profiles, verifySharedRegistrationReceipt } from './shared-registration-browser-evidence.mjs';
 
 const sha = 'a'.repeat(40);
 function fixture() {
@@ -55,4 +56,25 @@ test('reports only fixed dismiss-button observations after a failed click', asyn
   }
   const unavailable = { evaluateAll: () => Promise.reject(new Error('PRIVATE_PATH')) };
   assert.equal(await dismissButtonFailurePhase(unavailable), 'manager-share-dismiss-click');
+});
+
+test('separates dispatched, response-observed and failed manager issue requests', () => {
+  const page = new EventEmitter();
+  const path = '/api/workspaces/synthetic/registration-links';
+  const request = { method: () => 'POST', url: () => 'http://localhost' + path };
+  const unrelated = { method: () => 'GET', url: request.url };
+  const observer = observeManagerIssue(page, path);
+
+  page.emit('response', { request: () => unrelated });
+  assert.equal(observer.failurePhase(), undefined);
+  page.emit('request', request);
+  assert.equal(observer.failurePhase(), 'manager-issue-dispatched');
+  page.emit('response', { request: () => request });
+  assert.equal(observer.failurePhase(), 'manager-issue-response-observed');
+  page.emit('requestfailed', request);
+  assert.equal(observer.failurePhase(), 'manager-issue-transport-failed');
+  observer.stop();
+  for (const event of ['request', 'response', 'requestfailed']) {
+    assert.equal(page.listenerCount(event), 0);
+  }
 });

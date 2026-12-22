@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 export const profiles = Object.freeze(['chromium-desktop', 'webkit-narrow']);
 export const phases = Object.freeze(['manager', 'manager-open', 'manager-configure', 'manager-issue',
   'manager-issue-actionability', 'manager-issue-command', 'manager-issue-dispatched',
+  'manager-issue-response-observed', 'manager-issue-transport-failed',
   'manager-share', 'manager-share-response', 'manager-share-url', 'manager-share-qr', 'manager-share-dismiss',
   'manager-share-dismiss-click', 'manager-share-dismiss-missing', 'manager-share-dismiss-ambiguous',
   'manager-share-dismiss-hidden', 'manager-share-dismiss-disabled', 'manager-share-dismiss-url', 'manager-share-dismiss-qr',
@@ -24,6 +25,33 @@ const exactKeys = (value, keys) => {
   assert.ok(value && typeof value === 'object' && !Array.isArray(value));
   assert.deepEqual(Object.keys(value).sort(), [...keys].sort());
 };
+
+export function observeManagerIssue(page, path) {
+  let phase;
+  const matches = request => request.method() === 'POST' && new URL(request.url()).pathname === path;
+  const onRequest = request => {
+    if (matches(request)) phase ??= 'manager-issue-dispatched';
+  };
+  const onResponse = response => {
+    if (matches(response.request()) && phase !== 'manager-issue-transport-failed') {
+      phase = 'manager-issue-response-observed';
+    }
+  };
+  const onFailure = request => {
+    if (matches(request)) phase = 'manager-issue-transport-failed';
+  };
+  page.on('request', onRequest);
+  page.on('response', onResponse);
+  page.on('requestfailed', onFailure);
+  return {
+    failurePhase: () => phase,
+    stop: () => {
+      page.off('request', onRequest);
+      page.off('response', onResponse);
+      page.off('requestfailed', onFailure);
+    },
+  };
+}
 
 export async function dismissButtonFailurePhase(locator) {
   try {
