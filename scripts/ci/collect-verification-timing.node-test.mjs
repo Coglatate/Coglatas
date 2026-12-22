@@ -56,6 +56,27 @@ test('a merge queue capture requires a native merge_group event', () => {
   assert.equal(reportVerificationTiming(capture).targetSeconds, null);
 });
 
+test('keeps scheduled, manual and protected events out of the Push cohort', () => {
+  for (const event of ['schedule', 'workflow_dispatch', 'merge_group']) {
+    const responses = nativeResponses().set(path, { ...run, event });
+    assert.throws(() => collectVerificationTiming(inputs, key => responses.get(key)),
+      /cannot contribute to Push timing/);
+  }
+});
+
+test('Nightly and Weekly captures require a scheduled event', () => {
+  for (const tier of ['nightly', 'weekly']) {
+    const request = { ...inputs, tier };
+    const responses = nativeResponses().set(path, { ...run, event: 'workflow_dispatch' });
+    assert.throws(() => collectVerificationTiming(request, key => responses.get(key)),
+      /requires a native schedule event/);
+    responses.set(path, { ...run, event: 'schedule' });
+    const capture = collectVerificationTiming(request, key => responses.get(key));
+    assert.equal(capture.runs[0].event, 'schedule');
+    assert.equal(reportVerificationTiming(capture).targetSeconds, tier === 'nightly' ? 21600 : null);
+  }
+});
+
 test('rejects wrong SHA, incomplete pages, wrong attempts and changes during capture', () => {
   const read = responses => key => responses.get(key);
   for (const [key, value, message] of [

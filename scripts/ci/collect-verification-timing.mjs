@@ -41,6 +41,12 @@ export function collectVerificationTiming({ repository, tier, sha, triggeredAt, 
     if (tier === 'merge-queue' && run.event !== 'merge_group') {
       throw new Error(`Run ${id} was not triggered by a merge group.`);
     }
+    if (tier === 'push' && ['schedule', 'workflow_dispatch', 'merge_group'].includes(run.event)) {
+      throw new Error(`Run ${id} with event ${run.event} cannot contribute to Push timing.`);
+    }
+    if (['nightly', 'weekly'].includes(tier) && run.event !== 'schedule') {
+      throw new Error(`Run ${id} requires a native schedule event for ${tier} timing.`);
+    }
     snapshots.set(path, run);
     const first = attemptCount === 1 ? run : read(`${path}/attempts/1`);
     if (first.id !== id || first.head_sha !== sha || first.status !== 'completed' || first.run_attempt !== 1) {
