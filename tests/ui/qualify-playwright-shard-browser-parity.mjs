@@ -31,7 +31,7 @@ function* cases(suites) {
 function run(name, command, args) {
   const report = join(files, name + '.json');
   const start = performance.now();
-  const result = spawnSync(process.execPath, [command, ...args, '--reporter=json'], {
+  const result = spawnSync(process.execPath, [command, ...args, '--reporter=json', '--workers=1'], {
     env: { ...env, PLAYWRIGHT_JSON_OUTPUT_FILE: report },
     stdio: 'ignore', timeout: 20 * 60 * 1000, killSignal: 'SIGKILL',
   });
@@ -64,7 +64,8 @@ try {
     throw new Error('Native browser roster counts differ.');
   }
   for (const [id, test] of full) {
-    if (!discovered.has(id) || first.has(id) === second.has(id)
+    const expectedStatus = discovered.get(id)?.expectedStatus;
+    if (test.expectedStatus !== expectedStatus || first.has(id) === second.has(id)
         || outcome(test) !== outcome(first.get(id) ?? second.get(id))) {
       throw new Error('Native browser roster or outcomes differ.');
     }
