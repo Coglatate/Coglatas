@@ -9,7 +9,7 @@ import { Actor } from '../../scripts/ci/synthetic-logical-recovery-probe.mjs';
 import { fileURLToPath } from 'node:url';
 import { assertDisjoint, assertSameSnapshot, assertTruncatedArchiveFailure, awaitOutboxIdle, beneath, corruptCopy, disableSourceSeed,
   hostedContract, resourceNames, restoreArchive, restoreCheckpointArchives, restoreDatabaseOnce, snapshotEquality, validateComposition, validateTar } from '../../scripts/ci/run-synthetic-logical-recovery.mjs';
-import { prepareRecoveryWorkflow, validateRecoveryReceipt, validateRecoveryReceiptData, writeRecoveryReceipt } from '../../scripts/ci/synthetic-logical-recovery-receipt.mjs';
+import { formatRecoveryStage, prepareRecoveryWorkflow, validateRecoveryReceipt, validateRecoveryReceiptData, writeRecoveryReceipt } from '../../scripts/ci/synthetic-logical-recovery-receipt.mjs';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const image = 'sha256:' + 'a'.repeat(64), project = 'coglatas-recovery-123-1-0123456789ab-target';
@@ -483,6 +483,13 @@ function closedReceipt(fixture, status = 'ERROR') {
   }
   return receipt;
 }
+
+await test('recovery stage progress emits only fixed names and rejects arbitrary text', () => {
+  assert.equal(formatRecoveryStage('source'), 'Synthetic logical recovery stage: source\n');
+  assert.equal(formatRecoveryStage('migration-bundle-build'), 'Synthetic logical recovery stage: migration-bundle-build\n');
+  assert.equal(formatRecoveryStage('cleanup'), 'Synthetic logical recovery stage: cleanup\n');
+  assert.throws(() => formatRecoveryStage('source\nPRIVATE_PROGRESS_CANARY'), /evidence rejected/);
+});
 
 await test('selected unsupported workflow identities fail before admission output or receipt selection', t => {
   const fixture = receiptFixture(t);

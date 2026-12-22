@@ -34,6 +34,11 @@ function require(condition) {
   if (!condition) throw new Error('Synthetic logical recovery evidence rejected.');
 }
 
+export function formatRecoveryStage(stage) {
+  require(stages.includes(stage) || stage === 'cleanup');
+  return 'Synthetic logical recovery stage: ' + stage + '\n';
+}
+
 /** Accept only the existing writer's closed metadata, including genuine failure receipts. */
 export function validateRecoveryReceiptData(value) {
   const schema = {
