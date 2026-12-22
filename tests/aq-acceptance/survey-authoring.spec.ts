@@ -619,7 +619,19 @@ test('authors and publishes a generic survey and Event common survey through the
   checkpoint('group-survey-archive');
   await expect(archive).toBeEnabled();
   await archive.focus();
-  await expect(archive).toBeFocused();
+  try {
+    await expect(archive).toBeFocused();
+  } catch (cause) {
+    const state = await archive.evaluateAll(elements => {
+      if (elements.length === 0) return 'missing';
+      if (elements.length !== 1) return 'ambiguous';
+      const [button] = elements;
+      if (button.matches(':disabled, [aria-disabled="true"]')) return 'disabled';
+      return button === button.ownerDocument.activeElement ? 'focused' : 'unfocused';
+    }).catch(() => 'unavailable');
+    checkpoint('group-survey-archive-focus-' + state);
+    throw cause;
+  }
   await page.keyboard.press('Enter');
   const groupArchiveReview = lifecycle.getByRole('dialog', { name: archiveName + ' · ' + groupTitle, exact: true });
   await expect(groupArchiveReview).toBeVisible();

@@ -137,6 +137,23 @@ test('publishes a fixed cross-Tenant timeout checkpoint without exposing report 
   assert.equal(validatedBrowserFailureSummary(summary, 'cross-tenant'), null);
 });
 
+test('retains only bounded archive focus observations on cross-tenant failures', () => {
+  const r = report('cross-tenant');
+  const item = r.suites[0].specs[0];
+  item.tests[0].status = 'unexpected';
+  const observation = { type: 'aq-journey-checkpoint', description: '', extra: 'PRIVATE' };
+  item.tests[0].results[0] = { status: 'failed', retry: 0, annotations: [observation] };
+  for (const state of ['missing', 'ambiguous', 'disabled', 'focused', 'unfocused', 'unavailable']) {
+    const checkpoint = 'group-survey-archive-focus-' + state;
+    observation.description = checkpoint;
+    const summary = browserFailureSummary('cross-tenant', r);
+    assert.deepEqual(summary.failures, [{ title: item.title, project: projects[0], status: 'failed', checkpoint }]);
+    assert.deepEqual(validatedBrowserFailureSummary(summary, 'cross-tenant'), summary);
+  }
+  observation.description = 'group-survey-archive-focus-PRIVATE';
+  assert.equal(browserFailureSummary('cross-tenant', r).failures[0].checkpoint, undefined);
+});
+
 test('accepts only fixed Workspace lifecycle and Event first-use diagnostics', () => {
   for (const [suite, profile, checkpoint, file] of [
     ['workspace-survey', 'workspace-survey', 'distribute', 'workspace-survey.spec.ts'],
