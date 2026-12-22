@@ -1,45 +1,18 @@
-name: Forms Visual Linux Trial
-
-on:
-  pull_request:
-    types: [labeled]
-    paths:
-      - '.github/workflows/forms-visual-linux-trial.yml'
-      - 'scripts/ci/run-forms-visual-linux-trial.sh'
-      - 'tests/visual/forms-editor.*'
-  workflow_dispatch:
-
+name: Manual OpenCover Comparator Contract
+on: workflow_dispatch
 permissions:
   contents: read
-
 jobs:
-  compare:
-    name: Compare Forms editor visual results on Linux
-    if: github.event_name == 'workflow_dispatch' || (github.event.label.name == 'ci' && github.event.pull_request.head.repo.full_name == github.repository)
+  verify:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
-        with:
-          node-version: '26'
-      - name: Build the synthetic Storybook input
-        env:
-          NODE_OPTIONS: --max-old-space-size=4096
-          STORYBOOK_DISABLE_TELEMETRY: '1'
+      - name: Run OpenCover provenance and comparison controls
         run: |
-          set -euo pipefail
-          npm install --global npm@11.17.0 --ignore-scripts --no-audit --no-fund
-          bash scripts/ci/npm-ci-retry.sh .
-          bash scripts/ci/npm-ci-retry.sh frontend
-          npm --prefix frontend run build-storybook
-      - name: Compare temporary screenshots in the repository browser image
-        run: |
-          set -euo pipefail
+          python3 --version
           git rev-parse HEAD
-          docker build --file infra/docker/playwright.Dockerfile --tag coglatas-forms-visual-trial \
-            --build-arg "PLAYWRIGHT_UID=$(id -u)" --build-arg "PLAYWRIGHT_GID=$(id -g)" .
-          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
-            --volume "$PWD:/work" coglatas-forms-visual-trial bash scripts/ci/run-forms-visual-linux-trial.sh
+          sha256sum scripts/ci/{test,verify}-sonar-dotnet-coverage.py
+          python3 -B scripts/ci/test-sonar-dotnet-coverage.py -v
