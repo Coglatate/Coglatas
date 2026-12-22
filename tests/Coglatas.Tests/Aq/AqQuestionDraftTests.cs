@@ -125,14 +125,14 @@ public sealed class AqQuestionDraftTests
         Assert.Equal(persisted, draft.QuestionsJson);
         Assert.Equal(3, draft.Revision);
         Assert.Equal(
-            new[] { ("second", "Second", 3L), ("first", "Edited first", 3L) },
+            [("second", "Second", 3L), ("first", "Edited first", 3L)],
             draft.ReadQuestions().Select(Project));
 
         Assert.True(draft.TryUpdateQuestion(First with { Label = "Final first" }, 3));
         draft = ReloadIfRequested(draft);
         Assert.Equal(4, draft.Revision);
         Assert.Equal(
-            new[] { ("second", "Second", 3L), ("first", "Final first", 4L) },
+            [("second", "Second", 3L), ("first", "Final first", 4L)],
             draft.ReadQuestions().Select(Project));
 
         SurveyQuestionDraft ReloadIfRequested(SurveyQuestionDraft source)
