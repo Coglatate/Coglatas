@@ -16,6 +16,30 @@ public sealed partial class FormServiceTests
     public Task SingleChoiceSummaryMatchesReferenceAndPreservesCountsWhenReordered(string responses) =>
         CheckSingleChoiceSummary(responses);
 
+    [Theory]
+    [InlineData("", "")]
+    [InlineData("", "A")]
+    [InlineData("", "CAB")]
+    [InlineData("AAB", "ABCC")]
+    public Task SingleChoiceSummaryCombinesDisjointRespondentGroups(string first, string second) =>
+        CheckSingleChoicePartition(first, second);
+
+    [Property(MaxTest = 40, EndSize = 12, Replay = "3255,3239")]
+    public Task GeneratedSingleChoiceGroupsCombinePerOption(int[] first, int[] second) =>
+        CheckSingleChoicePartition(ChoiceResponses(first), ChoiceResponses(second));
+
+    private static async Task CheckSingleChoicePartition(string first, string second)
+    {
+        var firstGroup = await ReadChoiceSummary(first);
+        var secondGroup = await ReadChoiceSummary(second);
+        var combined = await ReadChoiceSummary(first + second);
+
+        var expected = firstGroup
+            .Zip(secondGroup, (left, right) => new KeyValuePair<string, int>(left.Key, left.Value + right.Value))
+            .ToArray();
+        Assert.Equal(expected, combined);
+    }
+
     private static async Task CheckSingleChoiceSummary(string responses)
     {
         var expected = new[] { 'A', 'B', 'C' }
@@ -30,17 +54,20 @@ public sealed partial class FormServiceTests
     }
 
     [Property(MaxTest = 60, EndSize = 16, Replay = "3239,3255")]
-    public Task GeneratedSingleChoiceSummariesMatchReference(int[] choices)
+    public Task GeneratedSingleChoiceSummariesMatchReference(int[] choices) =>
+        CheckSingleChoiceSummary(ChoiceResponses(choices));
+
+    private static string ChoiceResponses(int[] choices)
     {
         const string options = "ABC";
-        var responses = new string(choices.Select(choice => options[(int)((uint)choice % (uint)options.Length)]).ToArray());
-        return CheckSingleChoiceSummary(responses);
+        return new string(choices.Select(choice => options[(int)((uint)choice % (uint)options.Length)]).ToArray());
     }
 
     [Theory]
     [InlineData("")]
     [InlineData("A")]
     [InlineData("AB")]
+    [InlineData("|AB")]
     [InlineData("AB|B||ABC")]
     [InlineData("B|AC|AC|ABC|A")]
     public Task MultipleChoiceSummaryCountsRespondentMembershipRegardlessOfOrder(string submissions) =>

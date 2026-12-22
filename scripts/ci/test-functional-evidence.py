@@ -208,6 +208,22 @@ class FunctionalEvidenceTests(unittest.TestCase):
         self.assertEqual(len(self.producer_requests), 100)
         self.assertEqual(self.producer_output, "")
 
+    def test_extended_rejects_invalid_active_state_with_bounded_diagnostic(self):
+        for status, conclusion, diagnostic in (
+            ("waiting", "synthetic-private-conclusion", "status=waiting, conclusion_present=True"),
+            ("requested", "synthetic-private-conclusion", "status=requested, conclusion_present=True"),
+            ("in_progress", "synthetic-private-conclusion", "status=in_progress, conclusion_present=True"),
+            ("synthetic-private-status", None, "status=unrecognized, conclusion_present=False"),
+        ):
+            with self.subTest(diagnostic=diagnostic):
+                runs = [self.main_producer(), self.main_producer(id=101, status=status, conclusion=conclusion)]
+                with self.assertRaises(AssertionError) as failure:
+                    self.execute_extended_producer(runs)
+                self.assertIn(diagnostic, str(failure.exception))
+                self.assertNotIn("synthetic-private", str(failure.exception))
+                self.assertEqual(self.producer_sleeps, [])
+                self.assertEqual(self.producer_output, "")
+
     def test_extended_prerequisite_preserves_candidate_guards_and_tier_budgets(self):
         workflow = (Path(__file__).resolve().parents[2] / ".github/workflows/functional-extended.yml").read_text()
         self.assertIn("timeout-minutes: ${{ github.event_name == 'schedule' && 30 || 5 }}", workflow)

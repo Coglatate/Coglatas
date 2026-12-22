@@ -7,24 +7,29 @@ public sealed class SharedRegistrationReplayTests
 {
     private static readonly ReplayFixture Fixture = LoadFixture();
 
-    public static IEnumerable<object[]> SequenceNames() =>
-        Fixture.Sequences.Select(sequence => new object[] { sequence.Name });
+    public static IEnumerable<object[]> SequenceRepresentations() =>
+        from sequence in Fixture.Sequences
+        from offsetMinutes in new[] { 0, -210, 345 }
+        select new object[] { sequence.Name, offsetMinutes };
 
     [Theory]
-    [MemberData(nameof(SequenceNames))]
-    public void SharedRegistrationReplaysVersionedStateSequence(string sequenceName)
+    [MemberData(nameof(SequenceRepresentations))]
+    public void SharedRegistrationReplaysVersionedStateSequence(string sequenceName, int offsetMinutes)
     {
         var sequence = Assert.Single(Fixture.Sequences, sequence => sequence.Name == sequenceName);
+        var inputOffset = TimeSpan.FromMinutes(offsetMinutes);
+        var issuedAt = Fixture.IssuedAtUtc.ToOffset(inputOffset);
         var link = Assert.IsType<SharedRegistrationLink>(SharedRegistrationLink.Create(
             Guid.Parse("10000000-0000-4000-8000-000000000001"),
             Guid.Parse("10000000-0000-4000-8000-000000000002"),
             Guid.Parse("10000000-0000-4000-8000-000000000003"), new string('A', 64),
-            Fixture.InitialLimit, Fixture.InitialValidityDays, Fixture.IssuedAtUtc));
+            Fixture.InitialLimit, Fixture.InitialValidityDays, issuedAt));
+        Assert.True(Fixture.IssuedAtUtc.EqualsExact(link.IssuedAtUtc));
 
         for (var index = 0; index < sequence.Actions.Length; index++)
         {
             var action = sequence.Actions[index];
-            var now = Fixture.IssuedAtUtc.AddHours(action.ElapsedHours);
+            var now = issuedAt.AddHours(action.ElapsedHours);
             var accepted = action.Operation switch
             {
                 "consume" => link.TryConsume(now),
@@ -38,19 +43,44 @@ public sealed class SharedRegistrationReplayTests
                 Fixture.IssuedAtUtc.AddHours(action.ExpiryHour),
                 action.RevocationHour is { } revocationHour ? Fixture.IssuedAtUtc.AddHours(revocationHour) : null);
 
+            Assert.True(expected.ExpiresAtUtc.EqualsExact(observed.ExpiresAtUtc));
+            if (expected.RevokedAtUtc is { } expectedRevocation && observed.RevokedAtUtc is { } observedRevocation)
+                Assert.True(expectedRevocation.EqualsExact(observedRevocation));
+
             Assert.True(expected == observed,
-                $"Fixture v{Fixture.Version}, {sequenceName}, action {index + 1} ({action.Operation}): expected {expected}; observed {observed}.");
+                $"Fixture v{Fixture.Version}, {sequenceName}, offset {inputOffset}, action {index + 1} ({action.Operation}): expected {expected}; observed {observed}.");
         }
     }
 
     private static ReplayFixture LoadFixture()
     {
         var path = Path.Combine(AppContext.BaseDirectory, "Auth", "Fixtures", "shared-registration-replay-v1.json");
-        var fixture = JsonSerializer.Deserialize<ReplayFixture>(File.ReadAllText(path), JsonSerializerOptions.Web);
-        return fixture is { Version: 1, Sequences.Length: > 0 }
-            ? fixture
-            : throw new InvalidDataException("Unsupported or empty shared registration replay fixture.");
+        using var document = JsonDocument.Parse(File.ReadAllText(path));
+        var root = document.RootElement;
+        var version = root.GetProperty("version").GetInt32();
+        var sequences = root.GetProperty("sequences");
+        if (version != 1 || sequences.GetArrayLength() == 0)
+            throw new InvalidDataException("Unsupported or empty shared registration replay fixture.");
+
+        return new ReplayFixture(version, root.GetProperty("issuedAtUtc").GetDateTimeOffset(),
+            root.GetProperty("initialLimit").GetInt32(), root.GetProperty("initialValidityDays").GetInt32(),
+            sequences.EnumerateArray().Select(sequence => new ReplaySequence(
+                sequence.GetProperty("name").GetString() ?? throw new InvalidDataException("Missing replay sequence name."),
+                sequence.GetProperty("actions").EnumerateArray().Select(ReadAction).ToArray())).ToArray());
     }
+
+    private static ReplayAction ReadAction(JsonElement action) =>
+        new(action.GetProperty("operation").GetString() ?? throw new InvalidDataException("Missing replay operation."),
+            action.GetProperty("elapsedHours").GetInt32(),
+            action.TryGetProperty("expectedVersion", out var expectedVersion) ? expectedVersion.GetInt64() : 0,
+            action.TryGetProperty("newLimit", out var newLimit) ? newLimit.GetInt32() : 0,
+            action.TryGetProperty("validityDays", out var validityDays) ? validityDays.GetInt32() : 0,
+            action.GetProperty("accepted").GetBoolean(), action.GetProperty("count").GetInt32(),
+            action.GetProperty("version").GetInt64(), action.GetProperty("limit").GetInt32(),
+            action.GetProperty("expiryHour").GetInt32(),
+            action.TryGetProperty("revocationHour", out var revocationHour) && revocationHour.ValueKind != JsonValueKind.Null
+                ? revocationHour.GetInt32()
+                : null);
 
     private sealed record ReplayFixture(int Version, DateTimeOffset IssuedAtUtc, int InitialLimit,
         int InitialValidityDays, ReplaySequence[] Sequences);
