@@ -9,6 +9,10 @@ on:
       - 'tests/visual/forms-editor.*'
   workflow_dispatch:
     inputs:
+      editor_matrix:
+        description: Replay full, pairwise, and three-way Forms editor selections
+        type: boolean
+        default: false
       accessibility_matrix:
         description: Replay keyboard and accessible-name tests in all three browser engines
         type: boolean
@@ -54,3 +58,13 @@ jobs:
           set -euo pipefail
           docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
             --volume "$PWD:/work" coglatas-forms-visual-trial bash scripts/ci/run-forms-accessibility-browser-matrix.sh
+      - name: Compare Forms editor interaction coverage
+        if: github.event_name == 'workflow_dispatch' && inputs.editor_matrix
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -s frontend/storybook-static/iframe.html
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --env COGLATAS_FORMS_MATRIX_STORYBOOK=/work/frontend/storybook-static \
+            --volume "$PWD:/work:ro" coglatas-forms-visual-trial \
+            node --test tests/ci/forms-editor-combinations.node-test.mjs
