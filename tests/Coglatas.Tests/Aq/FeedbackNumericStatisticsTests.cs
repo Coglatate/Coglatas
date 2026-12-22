@@ -30,8 +30,10 @@ public class FeedbackNumericStatisticsTests
         Assert.Equal(original.Denominator * copies, replicated.Denominator);
         Assert.Equal(original.Mean, replicated.Mean);
         Assert.Equal(originalStatistics.PopulationStandardDeviation, replicatedStatistics.PopulationStandardDeviation, 10);
-        Assert.Equal(originalStatistics.Frequencies.Select(frequency => new FeedbackNumericFrequency(
-            frequency.Value, frequency.Responses * copies)), replicatedStatistics.Frequencies);
+        Assert.Equal(originalStatistics.Frequencies.Select(frequency => frequency with
+        {
+            Responses = frequency.Responses * copies
+        }), replicatedStatistics.Frequencies);
     }
 
     [Fact]
