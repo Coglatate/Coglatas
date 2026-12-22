@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { chromium, expect, webkit } from '@playwright/test';
+import { dismissButtonFailurePhase } from './shared-registration-browser-evidence.mjs';
 
 function requireStatus(response, expected, label) {
   if (response.status() !== expected) throw new Error(label + ' returned an unexpected HTTP status.');
@@ -114,10 +115,12 @@ async function saveSharedLearnerDefault(page, policy, workspaceId, mode, templat
     checkpoint('workspace-default-template-version');
     await settings.getByLabel('Published template version').selectOption(template.versionId);
   }
-  checkpoint('workspace-default-template-save');
+  checkpoint('workspace-default-template-save-enabled');
   const save = settings.getByRole('button', { name: 'Save default template', exact: true });
   await expect(save).toBeEnabled({ timeout: 15_000 });
+  checkpoint('workspace-default-template-save-actionability');
   await save.click({ trial: true });
+  checkpoint('workspace-default-template-save-command');
   const [saved] = await Promise.all([observe(page, 'PUT', policy), save.click({ timeout: 10_000 })]);
   checkpoint('workspace-default-template-receipt');
   requireStatus(saved, 200, 'workspace default-template settings');
@@ -220,12 +223,14 @@ async function issueFromMembers(page, open, panel, path, checkpoint) {
       const authoring = panel.getByRole('checkbox', { name: 'Allow new members to create and publish their own surveys' });
       await expect(authoring).not.toBeChecked();
       await authoring.check();
-      checkpoint('manager-issue');
+      checkpoint('manager-issue-actionability');
       await save.click({ trial: true, timeout: 5_000 });
+      checkpoint('manager-issue-command');
       const [issued] = await Promise.all([observe(page, 'POST', path), save.click({ timeout: 5_000 })]);
       return issued;
     } catch (error) {
       // The manager panel can close during session reauthorization. Never repeat an issued POST.
+      if (dispatched) checkpoint('manager-issue-dispatched');
       if (dispatched || attempt === 2 || !(await open.isVisible())) throw error;
     } finally {
       page.off('request', trackIssue);
@@ -281,18 +286,28 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
       if (parsed.origin !== new URL(baseURL).origin || parsed.pathname !== '/app/register/invite' ||
           parsed.search || parsed.hash !== '#shared=' + token)
         throw new Error('Invalid shared URL projection.');
-      checkpoint('manager-share-qr');
+      checkpoint('manager-share-qr-projection');
       if (data.share) {
         if (data.share.url !== sharedUrl) throw new Error('QR and shared URL differ.');
         const image = panel.getByTestId('shared-registration-qr');
+        checkpoint('manager-share-qr-visible');
         await expect(image).toBeVisible();
+        checkpoint('manager-share-qr-decoded');
         await expect.poll(() => image.evaluate(node => node.complete && node.naturalWidth > 0)).toBe(true);
       } else if (['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname)) {
         throw new Error('Approved loopback issuance lacked QR material.');
       }
-      checkpoint('manager-share-dismiss');
-      await panel.getByTestId('shared-registration-dismiss').click();
+      checkpoint('manager-share-dismiss-click');
+      const dismiss = panel.getByTestId('shared-registration-dismiss');
+      try {
+        await dismiss.click();
+      } catch (error) {
+        checkpoint(await dismissButtonFailurePhase(dismiss));
+        throw error;
+      }
+      checkpoint('manager-share-dismiss-url');
       await expect(urlInput).toHaveCount(0);
+      checkpoint('manager-share-dismiss-qr');
       await expect(panel.getByTestId('shared-registration-qr')).toHaveCount(0);
 
       phase = 'separate-browser-registrations';
@@ -398,12 +413,18 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
       phase = 'manager-settings';
       onPhase(profile.name, phase);
       await page.goto('/app/workspaces/' + workspaceId + '/members', { waitUntil: 'domcontentloaded' });
+      checkpoint('manager-settings-open-enabled');
       await expect(open).toBeEnabled();
+      checkpoint('manager-settings-open-click');
       await open.click();
+      checkpoint('manager-settings-share-url-absent');
       await expect(urlInput).toHaveCount(0);
+      checkpoint('manager-settings-share-qr-absent');
       await expect(panel.getByTestId('shared-registration-qr')).toHaveCount(0);
       const row = panel.getByTestId('shared-registration-row-' + linkId);
+      checkpoint('manager-settings-row-ready');
       await expect(row).toContainText('Registered: 3 / 3');
+      checkpoint('manager-settings-edit');
       await row.getByTestId('shared-registration-edit').click();
       await expect(row.getByTestId('shared-registration-edit')).toBeDisabled();
       await expect(row.getByTestId('shared-registration-revoke')).toBeDisabled();
@@ -411,11 +432,13 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
       await authoring.uncheck();
       await panel.locator('input[name="limit"]').fill('4');
       await panel.locator('input[name="days"]').fill('10');
+      checkpoint('manager-settings-save');
       const update = page.waitForResponse(response => response.request().method() === 'PATCH' &&
         new URL(response.url()).pathname === path + '/' + linkId);
       await save.click();
       requireStatus(await update, 200, 'shared browser settings');
       await expect(row).toContainText('Registered: 3 / 4');
+      checkpoint('manager-settings-revoke');
       await row.getByTestId('shared-registration-revoke').click();
       const revocation = page.waitForResponse(response => response.request().method() === 'POST' &&
         new URL(response.url()).pathname === path + '/' + linkId + '/revoke');
@@ -426,6 +449,7 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
       await expect(row.getByTestId('shared-registration-revoke')).toBeDisabled();
       await register('mbj02-shared-' + randomUUID() + '@example.test', 404);
 
+      checkpoint('manager-settings-metadata');
       const listing = await api.get(path + '?page=1&pageSize=25');
       requireStatus(listing, 200, 'shared registration metadata');
       const metadata = await readJson(listing, 'shared registration metadata');

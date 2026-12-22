@@ -148,6 +148,8 @@ void test('closed schemas reject private fields, forged qualification and change
 void test('full static invocation rejects selection arguments and conflicting protected modes before execution', () => {
   const env = { CI: 'true', COGLATAS_FRONTEND_EXECUTION_EVIDENCE: '1', PLAYWRIGHT_BASE_URL: 'http://127.0.0.1:4173' };
   assert.doesNotThrow(() => assertStaticEvidenceInvocation(env));
+  assert.doesNotThrow(() => assertStaticEvidenceInvocation({ ...env, COGLATAS_FRONTEND_STATIC_WORKERS: '2' }));
+  assert.throws(() => assertStaticEvidenceInvocation({ ...env, COGLATAS_FRONTEND_STATIC_WORKERS: '3' }));
   for (const args of [['--grep', 'subset'], ['--project=chromium-desktop'], ['--workers=2'], ['--shard=1/2'], ['--list'], ['--update-snapshots']]) {
     assert.throws(() => assertStaticEvidenceInvocation(env, args));
   }
@@ -161,6 +163,17 @@ void test('full static invocation rejects selection arguments and conflicting pr
     assert.throws(() => assertStaticEvidenceInvocation({ ...env, PLAYWRIGHT_BASE_URL: url }));
   }
   assert.throws(() => assertStaticEvidenceInvocation({ ...env, CI: '' }));
+});
+
+void test('two-worker observations require the configured count and bound both parallel slots', () => {
+  const value = observation();
+  value.settings.workers = 2;
+  value.execution.tests[0].attempts[0].parallelIndex = 1;
+  assert.deepEqual(validateObservation(value, metadata, 2), value);
+  assert.throws(() => validateObservation(value, metadata));
+  value.execution.tests[0].attempts[0].parallelIndex = 2;
+  assert.throws(() => validateObservation(value, metadata, 2));
+  assert.throws(() => validateObservation(observation(), metadata, 2));
 });
 
 void test('one bounded JSON snapshot rejects truncation, duplicate keys, padding, symlinks and oversized input', () => {
