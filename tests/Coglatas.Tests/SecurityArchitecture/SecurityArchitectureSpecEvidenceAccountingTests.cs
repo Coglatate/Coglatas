@@ -7,7 +7,7 @@ public sealed class SecurityArchitectureSpecEvidenceAccountingTests
 {
     private static readonly string Candidate = new('a', 40);
     private static readonly string SpecificationRevision = new('c', 40);
-    private static readonly DateTimeOffset Now = DateTimeOffset.Parse("2026-10-10T00:00:00Z");
+    private static readonly DateTimeOffset Now = new(2026, 10, 10, 0, 0, 0, TimeSpan.Zero);
     private const string Identity = "SPEC-AUTH-SYNTHETIC-ACCOUNTING-001";
     private const string Statement = "Synthetic foreign-scope access must be rejected.";
     private const string Declaration = """
