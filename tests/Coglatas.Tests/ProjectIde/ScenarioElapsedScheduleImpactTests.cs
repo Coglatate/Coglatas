@@ -185,6 +185,41 @@ public sealed class ScenarioElapsedScheduleImpactTests
         Assert.Equal(impact.ModeledFinishDeltaTicks, reorderedImpact.ModeledFinishDeltaTicks);
     }
 
+    [Theory]
+    [InlineData(2)]
+    [InlineData(4)]
+    public void ScalingElapsedDurationsAndLagsScalesScheduleOffsetsAndFloat(int scale)
+    {
+        var (scenario, before, after) = Pair(ProjectSimulationTests.Plan(3, 1, 2, 1, 2), 6);
+        var (scaledScenario, scaledBefore, scaledAfter) =
+            Pair(ProjectSimulationTests.Plan(3 * scale, scale, 2 * scale, scale, 2 * scale), 6 * scale);
+
+        var impact = Compare(scenario, before, after);
+        var scaledImpact = Compare(scaledScenario, scaledBefore, scaledAfter);
+
+        Assert.Equal(ScenarioElapsedScheduleImpactState.Complete, impact.State);
+        Assert.Equal(ScenarioElapsedScheduleImpactState.Complete, scaledImpact.State);
+        Assert.Equal(3, impact.ModeledFinishDeltaTicks);
+        Assert.Equal(impact.ModeledFinishDeltaTicks * scale, scaledImpact.ModeledFinishDeltaTicks);
+        AssertScaled(Assert.IsType<ElapsedRunSchedule>(impact.Baseline),
+            Assert.IsType<ElapsedRunSchedule>(scaledImpact.Baseline));
+        AssertScaled(Assert.IsType<ElapsedRunSchedule>(impact.Hypothesis),
+            Assert.IsType<ElapsedRunSchedule>(scaledImpact.Hypothesis));
+
+        void AssertScaled(ElapsedRunSchedule original, ElapsedRunSchedule scaled)
+        {
+            Assert.Equal(original.FinishOffsetTicks * scale, scaled.FinishOffsetTicks);
+            foreach (var taskId in new[] { 7, 8, 9 })
+            {
+                var originalTask = Task(original, taskId);
+                var scaledTask = Task(scaled, taskId);
+                Assert.Equal(originalTask.StartOffsetTicks * scale, scaledTask.StartOffsetTicks);
+                Assert.Equal(originalTask.FinishOffsetTicks * scale, scaledTask.FinishOffsetTicks);
+                Assert.Equal(originalTask.TotalFloatTicks * scale, scaledTask.TotalFloatTicks);
+            }
+        }
+    }
+
     // Enumerate nonnegative integer start assignments for the two roots and their join.
     // The serial sum including both lags supplies a feasible upper bound.
     private static (long Finish, long FirstFloat, long SecondFloat) EnumerateJoinSchedules(
