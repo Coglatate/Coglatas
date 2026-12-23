@@ -1,0 +1,27 @@
+# Read-only PR classification prototype
+
+This deterministic prototype proposes labels from a small set of observed source
+boundaries and trusted author metadata. It makes no GitHub calls or mutations,
+and does not remove or replace manual labels. A trusted caller must fetch all
+changed paths with pagination and set `filesComplete` truthfully. Partial,
+unmapped, or empty file lists are marked for investigation. Title and body text
+are intentionally not used. Dependabot provenance is proposed only when an
+adapter verifies GitHub's author type and login.
+
+```sh
+python3 -B scripts/label-classification/classify.py evidence.json
+python3 -B -m unittest discover -s scripts/label-classification -p 'test_*.py' -v
+```
+
+Example input shape:
+
+```json
+{"paths":[".github/workflows/ci.yml"],"filesComplete":true,"author":{"metadata_verified":true,"type":"User","login":"example"}}
+```
+
+Each path-derived candidate carries the specific evidence paths. The rules are
+incomplete: issue forms, Issue Types, Projects, PR links, dependency changes,
+historical processing, manual-label reconciliation, review state, and GitHub
+integration remain unimplemented. Nothing infers priority, severity, risk,
+approval, exemptions, or protected operational controls from untrusted text.
+No output is executable or authorized for live assignment.
