@@ -61,3 +61,7 @@ filtered timeline `totalCount` can reflect unfiltered timeline items while
 `hasNextPage` tracks the filtered connection. Matching counts reduce, but do not
 remove, concurrency and access-coverage uncertainty. No review decision or
 label was derived from these totals.
+
+Of the 121 open PRs observed in that traversal, 71 were drafts, five had five
+current review requests in total, and 11 contained 75 unresolved threads.
+These figures do not establish policy-required reviews or overdue obligations.
