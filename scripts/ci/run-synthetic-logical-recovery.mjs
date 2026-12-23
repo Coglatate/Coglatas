@@ -503,10 +503,14 @@ export async function runRecovery() {
     env.COGLATAS_APP_IMAGE = built; receipt.appImage = built;
     mkdirSync(join(privateRoot, 'tools'), { mode: 0o700 });
     mkdirSync(join(privateRoot, 'tools/home'), { mode: 0o700 });
+    const migrationSource = join(privateRoot, 'migration-source');
+    mkdirSync(migrationSource, { mode: 0o700 });
+    // Export the admitted clean index so restore and bundle build cannot modify the source checkout.
+    git(['checkout-index', '--all', '--prefix=' + migrationSource + '/']);
     // Dependency preparation is separate from the subsequently internal-only
     // runtime network. It uses the existing pinned SDK and no production DSN.
     const bundleArguments = ['--rm', ...helperLabels, '--user', `${process.getuid()}:${process.getgid()}`,
-      '--mount', `type=bind,source=${ROOT},target=/src`, '--mount', `type=bind,source=${privateRoot}/tools,target=/tools`,
+      '--mount', `type=bind,source=${migrationSource},target=/src`, '--mount', `type=bind,source=${privateRoot}/tools,target=/tools`,
       '--mount', `type=bind,source=${packageCache},target=/tools/packages`,
       '--workdir', '/src', '--env', 'HOME=/tools/home', '--env', 'DOTNET_CLI_HOME=/tools/home', '--env', 'NUGET_PACKAGES=/tools/packages',
       '--env', 'ASPNETCORE_ENVIRONMENT=Test', '--env', 'ConnectionStrings__DefaultConnection=Host=127.0.0.1;Database=unused;Username=unused;Password=unused',
@@ -600,8 +604,9 @@ export async function runRecovery() {
     enterStage('rollback');
     require(inspect(sourceApp).Image === receipt.appImage, 'ROLLBACK_IMAGE');
     await started(sourceApp); probe(names.source, 'rollback'); receipt.originalSourceRollback = true;
-    require(git(['rev-parse', 'HEAD']) === identity.sourceSha && git(['rev-parse', 'HEAD^{tree}']) === receipt.testedCombinedTree &&
-      !git(['status', '--porcelain', '--untracked-files=all']), 'SOURCE_CHANGED');
+    require(git(['rev-parse', 'HEAD']) === identity.sourceSha &&
+      git(['rev-parse', 'HEAD^{tree}']) === receipt.testedCombinedTree, 'SOURCE_REVISION_CHANGED');
+    require(!git(['status', '--porcelain', '--untracked-files=all']), 'SOURCE_WORKTREE_CHANGED');
     receipt.checkpointDigest = sha256(JSON.stringify(sourceSnapshot));
     receipt.componentDigests = Object.fromEntries(Object.entries(sourceSnapshot).map(([key, value]) =>
       [key, key === 'schema' ? value : sha256(JSON.stringify(value))]));
