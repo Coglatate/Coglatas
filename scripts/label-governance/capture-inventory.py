@@ -83,9 +83,11 @@ def next_link(headers):
     return matches[0] if matches else None
 
 
-def capture(directory, repository, repo_id, category, fetch=request):
+def capture(directory, repository, repo_id, category, fetch=request, max_pages=200):
     if category not in ('issues', 'labels'):
         raise ValueError('unsupported category')
+    if type(max_pages) is not int or max_pages < 1:
+        raise ValueError('page budget must be a positive integer')
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
     if directory.is_symlink() or stat.S_IMODE(directory.stat().st_mode) & 0o077:
         raise ValueError('checkpoint directory must not be a symlink or accessible by group or others')
@@ -101,12 +103,19 @@ def capture(directory, repository, repo_id, category, fetch=request):
             expected_name = f'{category}-{index:05d}.json'
             if page['file'] != expected_name or digest(directory / expected_name) != page['sha256']:
                 raise ValueError('checkpoint page is missing, out of sequence, or modified')
+            data = read_json(directory / expected_name)
+            if not isinstance(data, list) or len(data) != page['count']:
+                raise ValueError('checkpoint page count does not match its manifest')
+            check_url(page['url'], repository, repo_id, category)
     else:
         manifest = {'schemaVersion': 1, 'repository': repository, 'repositoryId': repo_id,
                     'category': category, 'startedAt': now(), 'pages': [], 'next': initial, 'complete': False}
         atomic_json(manifest_path, manifest)
     seen_urls = {page['url'] for page in manifest['pages']}
+    pages_this_run = 0
     while manifest['next']:
+        if pages_this_run >= max_pages:
+            raise RuntimeError('page budget reached; checkpoint saved for resumption')
         url = manifest['next']
         check_url(url, repository, repo_id, category)
         if url in seen_urls:
@@ -129,6 +138,7 @@ def capture(directory, repository, repo_id, category, fetch=request):
             manifest['finishedAt'] = now()
         atomic_json(manifest_path, manifest)
         seen_urls.add(url)
+        pages_this_run += 1
         if following and headers.get('x-ratelimit-remaining') == '0':
             raise RuntimeError('API rate limit exhausted; checkpoint saved for resumption')
     return manifest
@@ -138,6 +148,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--repo', required=True, help='owner/name')
     parser.add_argument('--output', required=True, type=Path, help='private checkpoint directory')
+    parser.add_argument('--max-pages', type=int, default=200, help='maximum pages per category per invocation')
     args = parser.parse_args()
     if not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', args.repo):
         parser.error('invalid repository name')
@@ -145,9 +156,11 @@ def main():
         _, repository = response_parts(request(f'https://api.github.com/repos/{args.repo}'))
         if not isinstance(repository, dict) or type(repository.get('id')) is not int:
             raise ValueError('repository identity could not be verified')
+        if not isinstance(repository.get('full_name'), str) or repository['full_name'].casefold() != args.repo.casefold():
+            raise ValueError('repository identity does not match the requested repository')
         repo_id = repository['id']
         for category in ('labels', 'issues'):
-            manifest = capture(args.output, args.repo, repo_id, category)
+            manifest = capture(args.output, args.repo, repo_id, category, max_pages=args.max_pages)
             pages = manifest['pages']
             items = []
             for page in pages:

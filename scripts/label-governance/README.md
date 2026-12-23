@@ -29,6 +29,8 @@ policy, project, and external dependency evidence needed for a complete audit.
 An alternative read-only collector follows each API `next` link, stores each
 page and its checksum, and resumes from the last completed page after an
 interruption. It uses sequential requests and bounded retry handling. Its output
+has a configurable page budget per invocation (`--max-pages`, default 200); a
+budget stop saves progress for a later run. Its output
 directory must not be accessible to other users because issue bodies and other
 metadata may be sensitive.
 

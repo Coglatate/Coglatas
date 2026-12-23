@@ -50,6 +50,13 @@ class CaptureTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             capture.capture(self.directory, 'org/repo', 123, 'issues', lambda _: response([]))
 
+    def test_page_budget_leaves_a_resumable_checkpoint(self):
+        with self.assertRaises(RuntimeError):
+            capture.capture(self.directory, 'org/repo', 123, 'issues', lambda _: response([1], NEXT), max_pages=1)
+        self.assertEqual(capture.read_json(self.directory / 'issues-manifest.json')['next'], NEXT)
+        result = capture.capture(self.directory, 'org/repo', 123, 'issues', lambda _: response([2]), max_pages=1)
+        self.assertTrue(result['complete'])
+
     def test_external_or_repeating_pagination_is_rejected(self):
         with self.assertRaises(ValueError):
             capture.capture(self.directory, 'org/repo', 123, 'issues', lambda _: response([], 'https://evil.example/x'))
