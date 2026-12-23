@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Text.Json;
 using Coglatas.Application.Common;
 using Coglatas.Application.Common.Interfaces;
@@ -11,6 +12,7 @@ using Coglatas.Infrastructure.Persistence;
 using Coglatas.Infrastructure.Persistence.SurveyFeedback;
 using Coglatas.Tests.PostgreSql;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using AdmissionHost = Coglatas.Tests.PostgreSql.ConversationAdmissionHostedHttpTests.AdmissionHost;
 
 namespace Coglatas.Tests.Aq;
@@ -83,6 +85,40 @@ public sealed partial class FeedbackExportWorkExecutorPostgreSqlTests
             }
             await using var platform = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
             Assert.Equal(0, await platform.Set<SurveyFeedbackExportGrant>().CountAsync(row => row.ExportRequestId == key.ExportRequestId));
+        });
+
+    [PostgreSqlFact]
+    public Task WorkerWithStaleClaimVersionStopsBeforeStoringArtifacts() =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
+        {
+            var input = await SeedAsync(database, host, project, activity);
+            var key = Key(input);
+            var clock = new TestClock();
+            var winnerStorage = new FeedbackExportArtifactStorageTests.TestStorage();
+            var loserStorage = new FeedbackExportArtifactStorageTests.TestStorage();
+            await using var winnerDb = CreateTenantContext(database, key.TenantId);
+            var winner = CreateExecutor(winnerDb, new SyntheticSource(input), winnerStorage, clock);
+            Assert.True(await winner.TryQueueAuthorizedAsync(key, CancellationToken.None));
+
+            // Run the other worker after the contender reads Queued and before it writes its claim.
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+            var claimBoundary = new ClaimTransactionBoundary(async token =>
+                Assert.Equal(FeedbackExportAttemptOutcome.Ready, await winner.RunOnceAsync(key, Lease, 3, token)));
+            await using var loserDb = CreateTenantContext(database, key.TenantId, claimBoundary);
+            var loser = CreateExecutor(loserDb, new SyntheticSource(input), loserStorage, clock);
+
+            Assert.Equal(FeedbackExportAttemptOutcome.Contended, await loser.RunOnceAsync(key, Lease, 3, deadline.Token));
+            Assert.Equal(1, claimBoundary.Calls);
+            Assert.Equal(0, loserStorage.Saves);
+            Assert.Empty(loserStorage.Files);
+            Assert.Equal(4, winnerStorage.Saves);
+
+            await using var readDb = CreateTenantContext(database, key.TenantId);
+            var stored = Assert.IsType<SurveyFeedbackExportExecution>(
+                await new EfFeedbackExportExecutionStore(readDb, clock).ReadAsync(key, deadline.Token));
+            Assert.Equal(SurveyFeedbackExportExecutionState.Ready, stored.State);
+            Assert.Equal(1, stored.AttemptCount);
+            Assert.Equal(4, stored.Artifacts.Count);
         });
 
     [PostgreSqlFact]
@@ -266,11 +302,25 @@ public sealed partial class FeedbackExportWorkExecutorPostgreSqlTests
         return new FeedbackExportWorkInput(request, scope, snapshot, context);
     }
 
-    private static AppDbContext CreateTenantContext(string database, Guid tenantId)
+    private static AppDbContext CreateTenantContext(string database, Guid tenantId, params IInterceptor[] interceptors)
     {
         var current = new CurrentTenantService();
         current.SetTenant(tenantId, "synthetic-export-worker");
-        return new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(database).Options, current);
+        return new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(database).AddInterceptors(interceptors).Options, current);
+    }
+
+    private sealed class ClaimTransactionBoundary(Func<CancellationToken, Task> releaseWinner) : DbTransactionInterceptor
+    {
+        public int Calls { get; private set; }
+
+        public override async ValueTask<InterceptionResult<DbTransaction>> TransactionStartingAsync(
+            DbConnection connection, TransactionStartingEventData eventData, InterceptionResult<DbTransaction> result,
+            CancellationToken cancellationToken = default)
+        {
+            Calls++;
+            await releaseWinner(cancellationToken);
+            return result;
+        }
     }
 
     private sealed class TestClock : IClock
