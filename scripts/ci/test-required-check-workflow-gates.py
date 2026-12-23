@@ -638,7 +638,7 @@ class CanonicalArtifactOwnershipTests(unittest.TestCase):
             "security-openapi-build": "dotnet-build",
             "frontend-build-artifacts": "frontend-build",
             "pr-functional-runtime": "functional-runtime",
-            "sec06-zap-evidence": "security-scan",
+            "sec06-zap-evidence": "security-execution",
         }
         uploads = {name: [] for name in expected_owners}
         for job_id, job in workflow_jobs(CI).items():
