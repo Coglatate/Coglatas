@@ -185,6 +185,83 @@ public sealed class ScenarioElapsedScheduleImpactTests
         Assert.Equal(impact.ModeledFinishDeltaTicks, reorderedImpact.ModeledFinishDeltaTicks);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(7)]
+    [InlineData(15)]
+    public void IndependentTaskWithinTheBaselineHorizonPreservesTheJoinSchedule(long independentDuration)
+    {
+        var originalPlan = ProjectSimulationTests.Plan();
+        var input = originalPlan.Input;
+        var tasks = JsonNode.Parse(input.Source.Declarations.CanonicalText)!.AsArray();
+        var independent = tasks.Single(node => node!["entityId"]!.GetValue<string>() == Id(9))!.DeepClone();
+        independent["entityId"] = Id(10);
+        independent["payload"]!["duration"]!["value"] = independentDuration.ToString(CultureInfo.InvariantCulture);
+        tasks.Add(independent);
+
+        var source = ProjectSource.Create(input.Source.Context, input.Source.Documents, Json(tasks), input.Source.Relations);
+        var (originalScenario, originalBefore, originalAfter) = Pair(originalPlan, 14);
+        var (expandedScenario, expandedBefore, expandedAfter) = Pair(Plan(new(source, input.Settings)), 14);
+        var original = Compare(originalScenario, originalBefore, originalAfter);
+        var expanded = Compare(expandedScenario, expandedBefore, expandedAfter);
+
+        Assert.Equal(ScenarioElapsedScheduleImpactState.Complete, original.State);
+        Assert.Equal(ScenarioElapsedScheduleImpactState.Complete, expanded.State);
+        Assert.Equal(3, original.ModeledFinishDeltaTicks);
+        Assert.Equal(original.ModeledFinishDeltaTicks, expanded.ModeledFinishDeltaTicks);
+        AssertPreservedSchedule(Assert.IsType<ElapsedRunSchedule>(original.Baseline),
+            Assert.IsType<ElapsedRunSchedule>(expanded.Baseline), independentDuration);
+        AssertPreservedSchedule(Assert.IsType<ElapsedRunSchedule>(original.Hypothesis),
+            Assert.IsType<ElapsedRunSchedule>(expanded.Hypothesis), independentDuration);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(10_000)]
+    public void ACommonVirtualStartShiftPreservesElapsedScheduleOffsets(long shiftedStart)
+    {
+        var plan = ProjectSimulationTests.Plan();
+        var (scenario, before, after) = Pair(plan, 14);
+        var original = Compare(scenario, before, after);
+        var shifted = Compare(scenario, Run(plan, 823, shiftedStart), Run(Plan(scenario.Input), 824, shiftedStart));
+
+        Assert.Equal(ScenarioElapsedScheduleImpactState.Complete, original.State);
+        Assert.Equal(ScenarioElapsedScheduleImpactState.Complete, shifted.State);
+        Assert.Equal(original.ModeledFinishDeltaTicks, shifted.ModeledFinishDeltaTicks);
+
+        var originalBaseline = Assert.IsType<ElapsedRunSchedule>(original.Baseline);
+        var shiftedBaseline = Assert.IsType<ElapsedRunSchedule>(shifted.Baseline);
+        var originalHypothesis = Assert.IsType<ElapsedRunSchedule>(original.Hypothesis);
+        var shiftedHypothesis = Assert.IsType<ElapsedRunSchedule>(shifted.Hypothesis);
+
+        Assert.Equal(originalBaseline.FinishOffsetTicks, shiftedBaseline.FinishOffsetTicks);
+        Assert.Equal(originalHypothesis.FinishOffsetTicks, shiftedHypothesis.FinishOffsetTicks);
+        foreach (var entityId in new[] { 7, 8, 9 })
+        {
+            AssertOffsets(Task(originalBaseline, entityId), Task(shiftedBaseline, entityId));
+            AssertOffsets(Task(originalHypothesis, entityId), Task(shiftedHypothesis, entityId));
+        }
+    }
+
+    private static void AssertOffsets(ElapsedTaskSchedule expected, ElapsedTaskSchedule actual) =>
+        Assert.Equal((expected.StartOffsetTicks, expected.FinishOffsetTicks, expected.TotalFloatTicks),
+            (actual.StartOffsetTicks, actual.FinishOffsetTicks, actual.TotalFloatTicks));
+
+    private static void AssertPreservedSchedule(ElapsedRunSchedule original, ElapsedRunSchedule expanded, long independentDuration)
+    {
+        Assert.Equal(original.FinishOffsetTicks, expanded.FinishOffsetTicks);
+        Assert.Equal(original.Tasks.Count + 1, expanded.Tasks.Count);
+        var independent = Task(expanded, 10);
+        Assert.Equal(0, independent.StartOffsetTicks);
+        Assert.Equal(independentDuration, independent.FinishOffsetTicks);
+        Assert.Equal(expanded.FinishOffsetTicks - independentDuration, independent.TotalFloatTicks);
+
+        foreach (var entityId in new[] { 7, 8, 9 })
+        {
+            AssertOffsets(Task(original, entityId), Task(expanded, entityId));
+        }
+    }
+
     // Enumerate nonnegative integer start assignments for the two roots and their join.
     // The serial sum including both lags supplies a feasible upper bound.
     private static (long Finish, long FirstFloat, long SecondFloat) EnumerateJoinSchedules(
