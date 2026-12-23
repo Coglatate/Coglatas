@@ -64,6 +64,17 @@ class VerifiedCaptureProposalTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'mismatched'):
             VERIFY.read_verified(self.directory, 'owner/repo', 124)
 
+    def test_retained_baseline_excludes_issue_bodies_and_other_unused_fields(self):
+        self.items[0]['body'] = 'private test content'
+        self.items[0]['title'] = 'private title'
+        self.items[0]['labels'][0]['url'] = 'unneeded label URL'
+        self.write_category('issues', self.items)
+        result = self.proposal()
+        self.assertNotIn('private test content', json.dumps(result))
+        self.assertNotIn('private title', json.dumps(result))
+        self.assertNotIn('unneeded label URL', json.dumps(result))
+        self.assertEqual(result['projectedBaseline']['issues'][0]['labels'], [{'name': 'bug'}])
+
 
 if __name__ == '__main__':
     unittest.main()
