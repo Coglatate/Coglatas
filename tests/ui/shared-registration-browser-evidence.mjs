@@ -2,18 +2,48 @@ import assert from 'node:assert/strict';
 
 export const profiles = Object.freeze(['chromium-desktop', 'webkit-narrow']);
 export const phases = Object.freeze(['manager', 'manager-open', 'manager-configure', 'manager-issue',
-  'manager-share', 'separate-browser-registrations',
-  'workspace-survey-authoring', 'workspace-survey-response', 'manager-settings', 'existing-account-login', 'existing-account-reentry',
+  'manager-issue-actionability', 'manager-issue-command', 'manager-issue-dispatched',
+  'manager-issue-dispatched-response', 'manager-issue-dispatched-click',
+  'manager-share', 'manager-share-response', 'manager-share-url', 'manager-share-qr', 'manager-share-dismiss',
+  'manager-share-dismiss-click', 'manager-share-dismiss-missing', 'manager-share-dismiss-ambiguous',
+  'manager-share-dismiss-hidden', 'manager-share-dismiss-disabled', 'manager-share-dismiss-url', 'manager-share-dismiss-qr',
+  'separate-browser-registrations',
+  'workspace-survey-authoring', 'workspace-survey-response', 'manager-settings', 'manager-settings-panel',
+  'manager-settings-open-enabled', 'manager-settings-open-click', 'manager-settings-share-url-absent',
+  'manager-settings-share-qr-absent', 'manager-settings-row-ready', 'manager-settings-edit',
+  'manager-settings-save', 'manager-settings-revoke', 'manager-settings-metadata', 'existing-account-login', 'existing-account-reentry',
   'workspace-template-manager-grants', 'workspace-template-source-csrf', 'workspace-template-source-draft',
   'workspace-template-source-publish', 'workspace-template-library-publish', 'workspace-default-template-open',
   'workspace-default-template-read', 'workspace-default-template-mode', 'workspace-default-template-select',
-  'workspace-default-template-version', 'workspace-default-template-save', 'workspace-default-template-receipt']);
+  'workspace-default-template-version', 'workspace-default-template-save-enabled',
+  'workspace-default-template-save-actionability', 'workspace-default-template-save-command',
+  'workspace-default-template-save-dispatched', 'workspace-default-template-save-request-failed',
+  'workspace-default-template-receipt',
+  'manager-share-qr-projection', 'manager-share-qr-visible', 'manager-share-qr-decoded']);
 const flags = Object.freeze(['fullLinkDenied', 'settingsChanged', 'revokedLinkDenied',
   'metadataPrivacyVerified', 'qrVerified', 'actionDisablementVerified', 'ownSurveysPublishedAndAnswered', 'otherAuthorDenied', 'defaultTemplateProvisioned', 'existingAccountReentered']);
 const exactKeys = (value, keys) => {
   assert.ok(value && typeof value === 'object' && !Array.isArray(value));
   assert.deepEqual(Object.keys(value).sort(), [...keys].sort());
 };
+
+export async function dismissButtonFailurePhase(locator) {
+  try {
+    return await locator.evaluateAll(buttons => {
+      if (buttons.length === 0) return 'manager-share-dismiss-missing';
+      if (buttons.length > 1) return 'manager-share-dismiss-ambiguous';
+      const [button] = buttons;
+      const visibility = button.ownerDocument.defaultView.getComputedStyle(button).visibility;
+      if (button.getClientRects().length === 0 || visibility === 'hidden' || visibility === 'collapse') {
+        return 'manager-share-dismiss-hidden';
+      }
+      if (button.matches(':disabled')) return 'manager-share-dismiss-disabled';
+      return 'manager-share-dismiss-click';
+    });
+  } catch {
+    return 'manager-share-dismiss-click';
+  }
+}
 
 export function verifySharedRegistrationReceipt(report, source) {
   assert.match(source, /^[a-f0-9]{40}$/u);

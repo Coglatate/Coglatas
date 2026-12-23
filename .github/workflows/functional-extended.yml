@@ -55,6 +55,8 @@ jobs:
           # The unchanged five-minute job timeout also includes checkout and candidate validation.
           deadline = time.monotonic() + 5 * 60
           producer_id = None
+          previous_status = None
+          active_states = ('queued', 'in_progress', 'requested', 'waiting', 'pending')
           while True:
               remaining = deadline - time.monotonic()
               assert remaining > 0, 'Exact-candidate producer prerequisite budget expired'
@@ -68,14 +70,22 @@ jobs:
               assert producer_id in (None, latest['id']), 'Latest main producer changed during prerequisite wait'
               producer_id = latest['id']
               assert time.monotonic() < deadline, 'Exact-candidate producer prerequisite budget expired'
-              if latest.get('status') == 'completed':
+              status = latest.get('status')
+              has_conclusion = latest.get('conclusion') is not None
+              if status not in (*active_states, 'completed'):
+                  status = 'unrecognized'
+              if (status, has_conclusion) != previous_status:
+                  print(f'Trusted Main producer {producer_id}: status={status}, conclusion_present={has_conclusion}', flush=True)
+                  previous_status = (status, has_conclusion)
+              if status == 'completed':
                   assert latest.get('conclusion') not in (None, 'cancelled'), \
                       'Latest trusted exact-candidate main producer is incomplete or cancelled; older runs cannot substitute'
                   with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as destination:
                       destination.write('run_id=' + str(producer_id) + '\n')
                   break
-              assert latest.get('status') in ('queued', 'in_progress') and latest.get('conclusion') is None, \
-                  'Latest trusted exact-candidate main producer has an invalid active state'
+              assert status in active_states and not has_conclusion, (
+                  f'Latest trusted exact-candidate main producer has an invalid active state '
+                  f'(run {producer_id}, status={status}, conclusion_present={has_conclusion})')
               # Poll only the observed active prerequisite, within the existing job budget.
               remaining = deadline - time.monotonic()
               assert remaining > 0, 'Exact-candidate producer prerequisite budget expired'

@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
@@ -13,6 +13,7 @@
 
   <ItemGroup>
     <PackageReference Include="coverlet.collector" Version="10.1.1" />
+    <PackageReference Include="FsCheck.Xunit" Version="3.6.0" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.InMemory" Version="10.0.16" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
@@ -26,6 +27,8 @@
 
   <ItemGroup>
     <None Update="ProjectIde/Fixtures/*" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Auth/Fixtures/shared-registration-replay-v1.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../frontend/src/app/features/aq/aq-draft-order.vectors.json" Link="aq-draft-order.vectors.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../frontend/src/app/features/aq/aq-attempt-order.vectors.json" Link="aq-attempt-order.vectors.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

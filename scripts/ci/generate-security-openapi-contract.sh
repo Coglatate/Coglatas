@@ -94,14 +94,25 @@ if [[ "$generate_only" == "1" ]]; then
   exit 0
 fi
 
+run_timed_check() {
+  local phase="$1" started="$SECONDS" status=0
+  shift
+  "$@" || status=$?
+  printf 'OpenAPI verification %s: elapsed_seconds=%d exit_code=%d\n' \
+    "$phase" "$((SECONDS - started))" "$status" || true
+  return "$status"
+}
+
 # Mutation tests prove the verifier itself fails closed before it is trusted as
 # a CI boundary. Fast PRs may defer these expensive verifier/tooling self-tests;
 # the real generated contract is still verified below on every routed SEC-01 PR.
 if [[ "$selftests" == "1" ]]; then
-  python3 scripts/ci/test_av_mig_contract_boundary.py
-  python3 scripts/ci/test_av_mig_contract_boundary_hardening.py
-  python3 scripts/ci/test_av_mig_contract_boundary_adversarial.py
-  python3 scripts/ci/test_av_mig_production_cli.py
+  run_timed_check boundary-selftests python3 scripts/ci/test_av_mig_contract_boundary.py
+  run_timed_check hardening-selftests python3 scripts/ci/test_av_mig_contract_boundary_hardening.py
+  run_timed_check adversarial-selftests python3 scripts/ci/test_av_mig_contract_boundary_adversarial.py
+  if [[ "$reuse_prebuilt" == "0" ]]; then
+    run_timed_check production-cli-selftests python3 scripts/ci/test_av_mig_production_cli.py
+  fi
 else
   echo "AV-MIG verifier mutation self-tests deferred by fast PR routing."
 fi
@@ -121,15 +132,15 @@ else
   rm -f "$spec"
   generate_openapi
 fi
-python3 scripts/ci/verify-openapi.py "$spec"
-python3 scripts/ci/verify_av_mig_contract_boundary.py "$spec"
+run_timed_check contract-shape python3 scripts/ci/verify-openapi.py "$spec"
+run_timed_check source-boundary python3 scripts/ci/verify_av_mig_contract_boundary.py "$spec"
 
 if [[ "$determinism_runs" == "2" ]]; then
   cp "$spec" "$first"
   rm "$spec"
   generate_openapi
-  python3 scripts/ci/verify-openapi.py "$spec"
-  python3 scripts/ci/verify_av_mig_contract_boundary.py "$spec"
+  run_timed_check contract-shape python3 scripts/ci/verify-openapi.py "$spec"
+  run_timed_check source-boundary python3 scripts/ci/verify_av_mig_contract_boundary.py "$spec"
   if ! cmp --silent "$first" "$spec"; then
     echo "SEC-01 OpenAPI output is not deterministic across repeated builds." >&2
     diff -u "$first" "$spec" || true
@@ -139,12 +150,29 @@ else
   echo "SEC-01 deterministic repeat generation deferred by fast PR mode."
 fi
 
-dotnet src/Coglatas.Web/bin/Release/net11.0/Coglatas.Web.dll \
+run_timed_check runtime-boundary dotnet src/Coglatas.Web/bin/Release/net11.0/Coglatas.Web.dll \
   --AvMigContractVerify true \
   --AvMigContractPolicy "$repo_root/docs/migration/avalonia/p0-api-boundary.json"
 
 if [[ "$selftests" == "1" ]]; then
-  python3 scripts/ci/test_av_mig_runtime_cli.py
+  if [[ "$reuse_prebuilt" == "1" ]]; then
+    # Each CLI suite has its own temporary source tree and report paths.
+    # Wait for both before accepting the prebuilt contract.
+    run_timed_check production-cli-selftests python3 scripts/ci/test_av_mig_production_cli.py &
+    production_pid=$!
+    runtime_status=0
+    run_timed_check runtime-cli-selftests python3 scripts/ci/test_av_mig_runtime_cli.py || runtime_status=$?
+    production_status=0
+    wait "$production_pid" || production_status=$?
+    if (( production_status != 0 )); then
+      exit "$production_status"
+    fi
+    if (( runtime_status != 0 )); then
+      exit "$runtime_status"
+    fi
+  else
+    run_timed_check runtime-cli-selftests python3 scripts/ci/test_av_mig_runtime_cli.py
+  fi
 else
   echo "AV-MIG runtime mutation self-tests deferred by fast PR routing."
 fi

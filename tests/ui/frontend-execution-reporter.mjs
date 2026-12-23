@@ -1,7 +1,7 @@
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { identityKey, readReporterContext, settingsFromConfig, skipReasonDigests,
-  sortedRoster, testIdentity, writeEvidenceJson } from './frontend-execution-evidence.mjs';
+  sortedRoster, staticBrowserWorkers, testIdentity, writeEvidenceJson } from './frontend-execution-evidence.mjs';
 
 const require = createRequire(import.meta.url);
 
@@ -22,7 +22,7 @@ export default class FrontendExecutionReporter {
     const kind = this.phase === 'discovery' ? 'discovery' : 'execution-begin';
     writeEvidenceJson(join(this.directory, `${kind}.json`), {
       schemaVersion: 1, sessionId: this.context.sessionId, kind, observedAtUtc: this.startedAtUtc,
-      settings: settingsFromConfig(config), tests: sortedRoster(suite.allTests()),
+      settings: settingsFromConfig(config, staticBrowserWorkers()), tests: sortedRoster(suite.allTests()),
     });
   }
 

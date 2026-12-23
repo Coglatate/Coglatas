@@ -18,6 +18,7 @@ FLAGS = {
     "FRONTEND_LICENSE_GUARD": "${{ needs.frontend-build.outputs.frontend_license_guard }}",
     "FRONTEND_STORYBOOK": "false",
     "FRONTEND_PLAYWRIGHT": "${{ needs.frontend-build.outputs.frontend_playwright }}",
+    "COGLATAS_FRONTEND_STATIC_WORKERS": "${{ github.event_name == 'pull_request' && '2' || '1' }}",
 }
 UPLOAD = "Upload validated frontend execution observations"
 
@@ -65,6 +66,13 @@ def errors(job):
     ]
     if any(path not in contracts.get("run", "") for path in required_tests):
         result.append("native process and negative controls must execute in CI")
+    preparation = contracts.get("run", "").strip().splitlines()
+    if preparation[-3:] != [
+        "ci_parallel_start frontend-angular-install bash scripts/ci/npm-ci-retry.sh frontend",
+        "ci_parallel_start frontend-evidence-contracts test_contracts",
+        "ci_parallel_wait",
+    ]:
+        result.append("both preparation lanes must complete before the full frontend suite")
     if contracts.get("if") != checks.get("if") or checks.get("if") != "needs.frontend-build.outputs.frontend == 'true'":
         result.append("contracts and existing execution must share the producer route")
     positions = [steps.index(step) for step in (contracts, checks, collect, upload) if step in steps]
@@ -102,7 +110,8 @@ class FrontendExecutionWorkflowTests(unittest.TestCase):
                 self.assertTrue(errors(job))
 
     def test_missing_collector_or_selected_scope_mismatch_is_detected(self):
-        for mutation in ("missing", "selection", "failure-skipped", "ignored", "missing-native-control"):
+        for mutation in ("missing", "selection", "failure-skipped", "ignored", "missing-native-control",
+                         "missing-install", "missing-wait"):
             with self.subTest(mutation=mutation):
                 job = deepcopy(self.job)
                 collect = next(step for step in job["steps"] if step.get("id") == "collect-frontend-execution")
@@ -116,7 +125,12 @@ class FrontendExecutionWorkflowTests(unittest.TestCase):
                     collect["continue-on-error"] = True
                 else:
                     contracts = next(step for step in job["steps"] if step.get("name") == "Test frontend execution evidence contracts")
-                    contracts["run"] = contracts["run"].replace("tests/ui/frontend-execution-reporter.node-test.mjs", "")
+                    omitted = {
+                        "missing-native-control": "tests/ui/frontend-execution-reporter.node-test.mjs",
+                        "missing-install": "ci_parallel_start frontend-angular-install bash scripts/ci/npm-ci-retry.sh frontend",
+                        "missing-wait": "ci_parallel_wait",
+                    }
+                    contracts["run"] = contracts["run"].replace(omitted[mutation], "")
                 self.assertTrue(errors(job))
 
     def test_existing_group_search_and_browser_failure_evidence_remains_owned(self):
@@ -139,6 +153,14 @@ class FrontendExecutionWorkflowTests(unittest.TestCase):
                   if "COGLATAS_FRONTEND_EXECUTION_EVIDENCE" in step.get("env", {})]
         self.assertEqual(owners, [("frontend-execution", "Run frontend checks in parallel")])
 
+    def test_browser_runner_and_collector_cannot_disagree_on_worker_count(self):
+        for step_id in ("frontend-checks", "collect-frontend-execution"):
+            with self.subTest(step_id=step_id):
+                job = deepcopy(self.job)
+                step = next(step for step in job["steps"] if step.get("id") == step_id)
+                step["env"]["COGLATAS_FRONTEND_STATIC_WORKERS"] = "1"
+                self.assertIn("producer and collector must bind the same routed selection", errors(job))
+
     def test_compose_forwards_only_source_run_and_job_metadata_with_opt_in_default_off(self):
         parser = ROOT / "scripts/ci/workflow-trust-boundaries-lib.rb"
         value = subprocess.run([
@@ -149,11 +171,13 @@ class FrontendExecutionWorkflowTests(unittest.TestCase):
         service = json.loads(value.stdout)["services"]["angular-playwright"]
         environment = service["environment"]
         self.assertEqual(environment["COGLATAS_FRONTEND_EXECUTION_EVIDENCE"], "${COGLATAS_FRONTEND_EXECUTION_EVIDENCE:-0}")
+        self.assertEqual(environment["COGLATAS_FRONTEND_STATIC_WORKERS"], "${COGLATAS_FRONTEND_STATIC_WORKERS:-1}")
         for name in ("GITHUB_SHA", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "GITHUB_JOB"):
             self.assertEqual(environment[name], "${" + name + ":-}")
         self.assertEqual(set(environment), {
             "CI", "PLAYWRIGHT_SKIP_BUILD", "NPM_CI_ATTEMPTS", "COGLATAS_PLAYWRIGHT_REUSE_HOST_BUILD",
-            "COGLATAS_FRONTEND_EXECUTION_EVIDENCE", "GITHUB_SHA", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "GITHUB_JOB",
+            "COGLATAS_FRONTEND_EXECUTION_EVIDENCE", "COGLATAS_FRONTEND_STATIC_WORKERS",
+            "GITHUB_SHA", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "GITHUB_JOB",
         })
         self.assertIn("npm run test:ui:angular", service["command"])
         self.assertEqual(service["network_mode"], "bridge")

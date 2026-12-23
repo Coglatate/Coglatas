@@ -1,6 +1,8 @@
+using System.Globalization;
 using Coglatas.Application.Forms;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
+using FsCheck.Xunit;
 
 namespace Coglatas.Tests.Forms;
 
@@ -198,6 +200,36 @@ public sealed partial class FormServiceTests
 
         Assert.False(result.IsSuccess);
         Assert.Equal($"Answer for '{second.QuestionText}' must be true or false.", result.Error);
+        Assert.Empty(fixture.StoredResponses);
+        Assert.Empty(form.Responses);
+        Assert.Equal(0, fixture.AuditCalls);
+        Assert.Equal(0, fixture.SaveCalls);
+    }
+
+    [Property(MaxTest = 40, EndSize = 8, Replay = "3235,3239")]
+    public Task GeneratedMalformedAnswerRejectsTheWholeSubmission(int[] values, int position) =>
+        AssertMalformedAnswerRejectsTheWholeSubmission(values, position);
+
+    [Fact]
+    public Task MalformedMiddleAnswerRejectsWithoutSaving() =>
+        AssertMalformedAnswerRejectsTheWholeSubmission([0, 0], 1);
+
+    private static async Task AssertMalformedAnswerRejectsTheWholeSubmission(int[] values, int position)
+    {
+        var (fixture, form, invalid, _) = CreateAnswerFixture(FormQuestionType.Boolean);
+        var answers = new List<SubmitFormAnswerRequest>();
+        foreach (var value in values)
+        {
+            var question = fixture.AddQuestion(form, FormQuestionType.ShortText, isRequired: true);
+            answers.Add(new SubmitFormAnswerRequest(question.Id, value.ToString(CultureInfo.InvariantCulture)));
+        }
+
+        var invalidIndex = (int)((uint)position % (uint)(answers.Count + 1));
+        answers.Insert(invalidIndex, new SubmitFormAnswerRequest(invalid.Id, AnswerJson: "{}"));
+        var result = await fixture.Service.SubmitResponseAsync(form.Id, new SubmitFormResponseRequest(answers));
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal($"Answer for '{invalid.QuestionText}' must be true or false.", result.Error);
         Assert.Empty(fixture.StoredResponses);
         Assert.Empty(form.Responses);
         Assert.Equal(0, fixture.AuditCalls);

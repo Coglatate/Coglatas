@@ -683,6 +683,20 @@ assert_routes "$output" "newline source path" backend_tests=true backend_test_sc
   backend_pr07b=true security_compose=true functional=true
 assert_contains "$(cat "$output.summary")" "$(printf '%q' "$unusual_path")" "escaped summary path"
 
+repo="$tmp_root/architecture-test-source"
+init_repo "$repo"
+mkdir -p "$repo/tests/Coglatas.Architecture.Tests"
+path=tests/Coglatas.Architecture.Tests/LayerDependencyTests.cs
+printf 'public class OriginalRule {}\n' > "$repo/$path"
+base="$(commit_all "$repo" base)"
+printf 'public class UpdatedRule {}\n' > "$repo/$path"
+head="$(commit_all "$repo" head)"
+for event in pull_request merge_group push; do
+  output="$(route_repo "$repo" "$base" "$head" "$event" main topic/architecture)"
+  assert_routes "$output" "architecture test source on $event" backend=true backend_tests=true \
+    backend_test_scope=full backend_test_filter=
+done
+
 # A successful name diff is not enough: content-based selectors must also fail
 # safe if an object needed for their patch is unavailable. The real Git diff
 # fails after both endpoint commits and trees have resolved successfully.
@@ -843,6 +857,22 @@ git -C "$repo" mv tests/aq-acceptance/probe.txt docs/probe.txt
 head="$(commit_all "$repo" rename)"
 output="$(route_repo "$repo" "$base" "$head" merge_group)"
 assert_routes "$output" "AQ browser rename out" functional=true aq_browser=true
+
+# A change to the shared Functional build packager must retain both browser routes.
+repo="$tmp_root/functional-dotnet-build-scope"
+init_repo "$repo"
+mkdir -p "$repo/scripts/ci"
+printf 'Original\n' > "$repo/scripts/ci/package-functional-dotnet-build.sh"
+base="$(commit_all "$repo" base)"
+printf 'Changed\n' > "$repo/scripts/ci/package-functional-dotnet-build.sh"
+head="$(commit_all "$repo" packager)"
+output="$(route_repo "$repo" "$base" "$head" merge_group)"
+assert_routes "$output" "Functional build packager queue scope" \
+  backend=true frontend_build=true functional=true aq_browser_required=true shared_registration_browser=true \
+  'aq_pr_profiles=["basic","cross-tenant","workspace-survey"]'
+output="$(route_repo "$repo" "$base" "$head" pull_request main topic/packager)"
+assert_routes "$output" "Functional build packager PR scope" \
+  backend=true frontend_build=true functional=true aq_browser_required=false 'aq_pr_profiles=[]'
 
 # Shared registration selection must include both integration directions and direct owners.
 repo="$tmp_root/shared-registration-scope"

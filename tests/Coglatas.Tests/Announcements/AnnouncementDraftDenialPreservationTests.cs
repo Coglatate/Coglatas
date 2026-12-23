@@ -7,6 +7,39 @@ namespace Coglatas.Tests.Announcements;
 public sealed partial class AnnouncementDraftServiceTests
 {
     [Theory]
+    [InlineData(2026, 11, 1, 1, "America/New_York", -240, 2026, 11, 1, 5)]
+    [InlineData(2026, 11, 1, 1, "America/New_York", -300, 2026, 11, 1, 6)]
+    [InlineData(2028, 2, 29, 0, "Asia/Tokyo", null, 2028, 2, 28, 15)]
+    public async Task LocalScheduleIsClaimableAtTheSelectedUtcInstant(
+        int localYear, int localMonth, int localDay, int localHour, string zoneId, int? offsetMinutes,
+        int utcYear, int utcMonth, int utcDay, int utcHour)
+    {
+        await using var fixture = await Fixture.CreateAsync(zoneId);
+        var local = new DateTime(localYear, localMonth, localDay, localHour, 30, 0, DateTimeKind.Unspecified);
+        var due = new DateTimeOffset(utcYear, utcMonth, utcDay, utcHour, 30, 0, TimeSpan.Zero);
+        var created = await fixture.Service.CreateAsync(fixture.Request(), "temporal-draft-create");
+        Assert.True(created.IsSuccess, created.Error);
+        var scheduled = await fixture.Service.ScheduleAsync(
+            created.Value!.Id,
+            new ScheduleAnnouncementDraftRequest(created.Value.Version, local, zoneId, offsetMinutes),
+            "temporal-draft-schedule");
+        Assert.True(scheduled.IsSuccess, scheduled.Error);
+
+        var persisted = await fixture.Db.AnnouncementDrafts.AsNoTracking().SingleAsync();
+        Assert.Equal(due, persisted.ScheduledForUtc);
+        Assert.Equal(local, persisted.ScheduleLocalDateTime);
+        Assert.Equal(zoneId, persisted.ScheduleTimeZoneId);
+        Assert.Equal(offsetMinutes, persisted.ScheduleUtcOffsetMinutes);
+
+        fixture.Clock.UtcNow = due.AddTicks(-1);
+        var lease = TimeSpan.FromMinutes(2);
+        Assert.Empty(await fixture.Service.ClaimDueAsync("temporal-worker", fixture.Clock.UtcNow, 1, lease));
+        fixture.Clock.UtcNow = due;
+        var claim = Assert.Single(await fixture.Service.ClaimDueAsync("temporal-worker", fixture.Clock.UtcNow, 1, lease));
+        Assert.Equal(persisted.Id, claim.DraftId);
+    }
+
+    [Theory]
     [InlineData("empty-title")]
     [InlineData("long-title")]
     [InlineData("empty-body")]
