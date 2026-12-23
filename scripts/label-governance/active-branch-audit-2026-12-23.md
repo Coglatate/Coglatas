@@ -86,3 +86,12 @@ Examples of verified selectors:
 
 - [Penpot selector on SecurityTestImplimation](https://github.com/Coglatate/Coglatas/blob/c754fcc9dc0d271f0984a447826af969cb77a129/.github/workflows/ci.yml#L1134).
 - [Penpot and axe selectors on PR #1565 head](https://github.com/Coglatate/Coglatas/blob/539ff038dc4be090b484dee9e23c5b7c13d88651/.github/workflows/ci.yml#L986).
+## Project and issue-type visibility
+
+A GraphQL query on 2026-12-23 returned zero Projects V2 visible to this
+integration on both the repository and the organization, with no further pages.
+This does not cover inaccessible or personal Projects or external integrations.
+The organization Issue Types query returned `FORBIDDEN`, and the main branch
+protection REST endpoint returned HTTP 403. Issue Type policy and all branch
+protection settings therefore remain unverified. The separate active rulesets
+are not proof that every other policy source has been observed.
