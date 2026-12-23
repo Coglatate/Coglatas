@@ -8,6 +8,10 @@ on:
       - 'scripts/ci/run-backend-shard-trial.sh'
   workflow_dispatch:
     inputs:
+      discovery_only:
+        description: Qualify native VSTest discovery on one exact shared build without executing tests
+        type: boolean
+        default: false
       compare_native_coverage:
         description: Compare original OpenCover sequence and branch coverage
         type: boolean
@@ -65,8 +69,77 @@ jobs:
           retention-days: 1
           compression-level: 3
 
+  discover:
+    name: Reconcile native discovery identities
+    if: inputs.discovery_only == true
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:19.0@sha256:a3b48114862b375a73475637947e96ac529f8833eb805f85e9b3c7257e5f03e8 # Same pin as PR CI
+        env:
+          POSTGRES_DB: coglatas_ci
+          POSTGRES_USER: coglatas_ci
+          POSTGRES_PASSWORD: coglatas_ci_password
+          POSTGRES_INITDB_ARGS: >-
+            --set=log_error_verbosity=terse
+            --set=log_min_error_statement=panic
+            --set=log_parameter_max_length=0
+            --set=log_parameter_max_length_on_error=0
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U coglatas_ci -d coglatas_ci"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      ASPNETCORE_ENVIRONMENT: Test
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      COGLATAS_TEST_USE_MIGRATED_TEMPLATE: "true"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6
+        with:
+          global-json-file: global.json
+      - name: Download same-run build outputs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: shared-backend-trial-build
+          path: ${{ runner.temp }}/backend-trial-build
+      - name: Restore exact-candidate build outputs
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          archive="$RUNNER_TEMP/backend-trial-build/backend-trial-build.tar"
+          test "$(tar -xOf "$archive" artifacts/ci/dotnet-build-sha)" = "$GITHUB_SHA"
+          tar -xf "$archive" -C "$GITHUB_WORKSPACE"
+      - name: Restore consumer tools and NuGet packages
+        run: |
+          dotnet restore Coglatas.slnx --locked-mode --disable-parallel --verbosity minimal
+          dotnet tool restore
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: '26'
+      - name: Verify exact native discovery roster
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d "$RUNNER_TEMP/backend-native-discovery.XXXXXXXX")"
+          for lane in control provider architecture remaining; do
+            BACKEND_TRIAL_LANE="$lane" bash scripts/ci/run-backend-shard-trial.sh --list-tests > "$work/$lane.log"
+          done
+          node --test scripts/ci/reconcile-backend-shard-discovery.node-test.mjs
+          node scripts/ci/reconcile-backend-shard-discovery.mjs \
+            "$work/control.log" "$work/provider.log" "$work/architecture.log" "$work/remaining.log"
+
   execute:
     name: Backend shard trial (${{ matrix.lane }})
+    if: inputs.discovery_only != true
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ inputs.compare_native_coverage == true && 120 || 60 }}
