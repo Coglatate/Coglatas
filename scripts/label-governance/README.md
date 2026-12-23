@@ -23,3 +23,52 @@ repository updates can also make the two snapshots inconsistent. Unknown labels
 and duplicate item numbers are signals to investigate, not permission to remove
 labels. REST issue listings do not supply the review, conversation, branch
 policy, project, and external dependency evidence needed for a complete audit.
+
+## Checkpointed capture
+
+An alternative read-only collector follows each API `next` link, stores each
+page and its checksum, and resumes from the last completed page after an
+interruption. It uses sequential requests and bounded retry handling. Its output
+has a configurable page budget per invocation (`--max-pages`, default 200); a
+budget stop saves progress for a later run. Its output
+directory must not be accessible to other users because issue bodies and other
+metadata may be sensitive.
+
+```bash
+python3 -B scripts/label-governance/capture-inventory.py \
+  --repo Coglatate/Coglatas --output /path/to/private/inventory
+python3 -B scripts/label-governance/summarize-inventory.py \
+  /path/to/private/inventory/issues.json /path/to/private/inventory/labels.json
+```
+
+Each category has a manifest with page URLs, counts, capture times, checksums,
+and whether a terminal page was observed. A completed traversal is not a
+transactional snapshot: independently compare counts, investigate duplicate
+items, and account for concurrent changes. This captures only issue/PR listing
+and labels, not the per-PR review, review request, conversation, ruleset,
+Projects, or dependency evidence needed for the full audit. Store and retain
+raw snapshots according to repository policy; do not commit them.
+
+## PR review metadata capture
+
+`capture-pr-reviews.py` reads paginated GraphQL PR records and bounded nested
+review, current request, thread and filtered request/dismissal timeline
+connections. It records page checksums and a
+query fingerprint and resumes only when the repository and query still match.
+A rate budget and `--max-pages` stop preserve the checkpoint. For example:
+
+```sh
+python3 -B scripts/label-governance/capture-pr-reviews.py \
+  --repo Coglatate/Coglatas --output /path/to/private/pr-reviews --max-pages 200
+```
+
+The summary reports outer-page traversal, count agreement and every nested
+connection that needs additional pagination. Exit status 2 indicates incomplete
+queried connections or a count mismatch; it does not imply any GitHub mutation.
+Even when those queried connections are complete, the capture is not atomic and
+does not reconstruct review-request history or establish authorized reviewer
+eligibility, branch-policy requirements, approval validity, or historical
+review outcomes. GitHub's filtered timeline `totalCount` can include other event
+types, so timeline coverage uses `hasNextPage` rather than comparing that count
+to filtered nodes.
+Do not assign labels or make merge decisions from raw submission counts.
