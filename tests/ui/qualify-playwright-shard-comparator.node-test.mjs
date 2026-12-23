@@ -78,6 +78,28 @@ test('native shard comparison preserves audited skips and isolates repeatable ob
         assert.doesNotMatch(output, /"retried":[1-9]/);
       }
     }
+
+    const evidence = join(fixture, 'evidence');
+    const env = { ...process.env, COGLATAS_SHARD_FIXTURE: 'known', CANDIDATE_SHA: 'a'.repeat(40),
+      FRONTEND_SHA: 'b'.repeat(64), GITHUB_RUN_ID: '123', GITHUB_RUN_ATTEMPT: '1' };
+    const trial = (...args) => spawnSync(process.execPath, [join(scripts, 'qualify-playwright-shard-browser-parity.mjs'), ...args], {
+      cwd: fixture, env, encoding: 'utf8', timeout: 45_000,
+    });
+    for (const lane of ['full', 'shard-1', 'shard-2']) {
+      const directory = join(evidence, lane);
+      mkdirSync(directory, { recursive: true });
+      const run = trial('lane', lane, join(directory, 'evidence.json'));
+      assert.ifError(run.error);
+      assert.equal(run.status, 0, run.stdout + run.stderr);
+    }
+    const compared = trial('compare', evidence);
+    assert.ifError(compared.error);
+    assert.equal(compared.status, 0, compared.stdout + compared.stderr);
+    assert.match(compared.stdout, /"full":4,"shards":\[2,2\]/);
+    env.GITHUB_RUN_ATTEMPT = '2';
+    const wrongAttempt = trial('compare', evidence);
+    assert.ifError(wrongAttempt.error);
+    assert.equal(wrongAttempt.status, 1, wrongAttempt.stdout + wrongAttempt.stderr);
   } finally {
     rmSync(fixture, { recursive: true, force: true });
   }

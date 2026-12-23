@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -45,6 +45,9 @@ const expectedProfileSkips = new Map(profileSkips.map(([file, projectId, title, 
   [profile({ file, projectId, title }), reason]));
 let observationRoot;
 const workers = 2;
+const lanes = ['full', 'shard-1', 'shard-2'];
+const provenance = [process.env.CANDIDATE_SHA, process.env.GITHUB_RUN_ID,
+  process.env.GITHUB_RUN_ATTEMPT, process.env.FRONTEND_SHA, process.platform, workers];
 const env = {
   ...process.env,
   CI: 'true',
@@ -93,8 +96,10 @@ function run(name, command, args) {
     env: { ...env, PLAYWRIGHT_JSON_OUTPUT_FILE: report },
     stdio: 'ignore', timeout: 20 * 60 * 1000, killSignal: 'SIGKILL',
   });
-  console.log(JSON.stringify({ lane: name, workers, seconds: Math.round((performance.now() - start) / 1000), exit: result.status }));
-  if (name !== 'discover') {
+  const elapsedMs = Math.round(performance.now() - start);
+  const discovery = args.includes('--list');
+  console.log(JSON.stringify({ lane: name, workers, elapsedMs, exit: result.status }));
+  if (!discovery) {
     const archived = join(observationRoot, name);
     mkdirSync(archived, { mode: 0o700 });
     collectObservationState(name, archived);
@@ -105,7 +110,7 @@ function run(name, command, args) {
   const records = [...cases(output.suites)];
   const indexed = new Map(records);
   assert.ok(indexed.size > 0 && records.length === indexed.size);
-  if (name !== 'discover') {
+  if (!discovery) {
     const retried = records.filter(([, test]) => test.results.some(result => result.retry > 0));
     const firstAttemptCounts = Object.create(null);
     for (const [, test] of records) {
@@ -120,7 +125,7 @@ function run(name, command, args) {
     }).sort((left, right) => left.digest.localeCompare(right.digest)).slice(0, 8);
     console.log(JSON.stringify({ lane: name, cases: records.length, firstAttemptCounts, retried: retried.length, retryCases }));
   }
-  return indexed;
+  return { records: indexed, elapsedMs };
 }
 
 const outcome = test => {
@@ -132,22 +137,28 @@ const outcome = test => {
   return JSON.stringify([test.expectedStatus, result.status, test.status]);
 };
 
-try {
+function prepareObservers() {
   if (observers.some(([directory]) => existsSync(directory))) {
     throw new Error('Browser observer output must be absent before the trial starts.');
   }
   mkdirSync('artifacts', { recursive: true });
   observationRoot = mkdtempSync(join('artifacts', 'playwright-shard-parity-'));
-  const discovered = run('discover', cli, ['test', ...staticSuiteFiles, '--list']);
+}
+
+function execute(lane, args = []) {
+  return run(lane, 'tests/ui/run-angular-playwright.mjs', args);
+}
+
+function discover(lane, args = []) {
+  return run('discover-' + lane, cli, ['test', ...staticSuiteFiles, '--list', ...args]).records;
+}
+
+function compare(discovered, full, first, second) {
   for (const test of discovered.values()) {
     if (expectedProfileSkips.has(profile(test)) && test.expectedStatus !== 'passed') {
       throw new Error('Explicit browser profile exclusions must be runnable at native discovery.');
     }
   }
-  const runner = 'tests/ui/run-angular-playwright.mjs';
-  const full = run('full', runner, []);
-  const first = run('shard-1', runner, ['--shard=1/2']);
-  const second = run('shard-2', runner, ['--shard=2/2']);
   if (full.size !== discovered.size || first.size + second.size !== full.size) {
     throw new Error('Native browser roster counts differ.');
   }
@@ -179,6 +190,79 @@ try {
     [id, outcome(test)]).sort())).digest('hex');
   console.log(JSON.stringify({ discovery: discovered.size, full: full.size,
     shards: [first.size, second.size], outcomeSha256: digest }));
+}
+
+function writeLane(lane, path) {
+  const [source, runId, attempt, frontend] = provenance;
+  assert.match(source ?? '', /^[a-f0-9]{40}$/);
+  assert.match(frontend ?? '', /^[a-f0-9]{64}$/);
+  assert.match(runId ?? '', /^[1-9][0-9]*$/);
+  assert.match(attempt ?? '', /^[1-9][0-9]*$/);
+  assert.ok(lanes.includes(lane) && path);
+  const args = lane === 'full' ? [] : ['--shard=' + (lanes.indexOf(lane)) + '/2'];
+  const discovered = discover(lane, args);
+  const { records, elapsedMs } = execute(lane, args);
+  const discovery = Array.from(discovered, ([id, { file, projectId, title, expectedStatus }]) =>
+    [id, { file, projectId, title, expectedStatus }]);
+  const cases = Array.from(records, ([id, test]) => [id, {
+    status: test.status,
+    expectedStatus: test.expectedStatus,
+    results: test.results.map(({ retry, status, annotations }) => ({
+      retry,
+      status,
+      annotations: annotations?.filter(({ type }) => type === 'skip').map(({ type, description }) => ({
+        type, description: expectedProfileSkips.get(profile(test)) === description ? description : null,
+      })),
+    })),
+  }]);
+  writeFileSync(path, JSON.stringify({ provenance, lane, elapsedMs, discovery, cases }), { flag: 'wx' });
+}
+
+function readLane(root, lane) {
+  const data = JSON.parse(readFileSync(join(root, lane, 'evidence.json'), 'utf8'));
+  assert.equal(data.lane, lane);
+  assert.ok(Number.isSafeInteger(data.elapsedMs) && data.elapsedMs > 0);
+  const discovered = new Map(data.discovery);
+  const records = new Map(data.cases);
+  assert.equal(discovered.size, data.discovery.length, 'Duplicate discovery identity.');
+  assert.equal(records.size, data.cases.length, 'Duplicate execution identity.');
+  assert.equal(records.size, discovered.size, 'Discovery and execution roster sizes differ.');
+  for (const id of records.keys()) {
+    assert.ok(discovered.has(id), 'Execution identity absent from native lane discovery.');
+  }
+  return { ...data, discovered, records };
+}
+
+try {
+  const [mode, laneOrRoot, path] = process.argv.slice(2);
+  if (mode === 'compare') {
+    const [full, first, second] = lanes.map(lane => readLane(laneOrRoot, lane));
+    const [source, runId, attempt, frontend, platform, laneWorkers] = full.provenance;
+    assert.match(frontend, /^[a-f0-9]{64}$/);
+    assert.deepEqual([source, runId, attempt, platform, laneWorkers],
+      [provenance[0], provenance[1], provenance[2], process.platform, workers]);
+    for (const shard of [first, second]) {
+      assert.deepEqual(shard.provenance, full.provenance, 'Browser artifact provenance differs.');
+      for (const [id, test] of shard.discovered) {
+        assert.equal(test.expectedStatus, full.discovered.get(id)?.expectedStatus, 'Shard discovery disposition differs.');
+      }
+    }
+    compare(full.discovered, full.records, first.records, second.records);
+    console.log(JSON.stringify({
+      fullExecutionMs: full.elapsedMs,
+      longestShardExecutionMs: Math.max(first.elapsedMs, second.elapsedMs),
+      aggregateShardExecutionMs: first.elapsedMs + second.elapsedMs,
+    }));
+  } else {
+    prepareObservers();
+    if (mode === 'lane') {
+      writeLane(laneOrRoot, path);
+    } else {
+      assert.equal(mode, undefined);
+      compare(discover('full'), execute('full').records,
+        execute('shard-1', ['--shard=1/2']).records, execute('shard-2', ['--shard=2/2']).records);
+    }
+  }
 } finally {
   rmSync(files, { recursive: true, force: true });
   if (observationRoot) rmSync(observationRoot, { recursive: true, force: true });
