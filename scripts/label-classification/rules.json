@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "rules": [
+    {"prefix": ".github/workflows/", "labels": ["ci: pipeline", "tech: github-actions"]},
+    {"prefix": "scripts/ci/", "labels": ["ci: workflow-maintenance"]},
+    {"prefix": "frontend/", "labels": ["layer: frontend"]},
+    {"prefix": "src/Coglatas.Domain/", "labels": ["layer: backend"]},
+    {"prefix": "src/Coglatas.Application/", "labels": ["layer: backend"]},
+    {"prefix": "src/Coglatas.Infrastructure/", "labels": ["layer: backend"]},
+    {"prefix": "src/Coglatas.Web/", "labels": ["layer: backend"]},
+    {"prefix": "src/Coglatas.Web/Controllers/", "labels": ["layer: api"]},
+    {"prefix": "src/Coglatas.Infrastructure/Persistence/", "labels": ["layer: database"]},
+    {"prefix": "src/Coglatas.Domain/ProjectIde/", "labels": ["area: project-ide"]},
+    {"prefix": "src/Coglatas.Application/ProjectIde/", "labels": ["area: project-ide"]},
+    {"prefix": "src/Coglatas.Application/Forms/", "labels": ["area: forms"]},
+    {"prefix": "src/Coglatas.Infrastructure/Files/", "labels": ["area: files"]}
+  ]
+}

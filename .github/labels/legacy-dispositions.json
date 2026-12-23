@@ -1,0 +1,472 @@
+{
+  "schemaVersion": 1,
+  "snapshotDate": "2026-12-23",
+  "status": "proposed",
+  "entries": [
+    {
+      "name": ".NET",
+      "disposition": "investigate",
+      "suggestedTargets": [
+        "tech: dotnet"
+      ],
+      "condition": "dependency-audit-required",
+      "mutationApproved": false
+    },
+    {
+      "name": "accessibility",
+      "disposition": "investigate",
+      "suggestedTargets": [
+        "quality: accessibility"
+      ],
+      "condition": "dependency-audit-required",
+      "mutationApproved": false
+    },
+    {
+      "name": "audit",
+      "disposition": "investigate",
+      "suggestedTargets": [],
+      "condition": "manual-investigation-required",
+      "mutationApproved": false
+    },
+    {
+      "name": "Auth",
+      "disposition": "investigate",
+      "suggestedTargets": [
+        "area: iam"
+      ],
+      "condition": "dependency-audit-required",
+      "mutationApproved": false
+    },
+    {
+      "name": "authorization",
+      "disposition": "investigate",
+      "suggestedTargets": [
+        "area: iam",
+        "component: authorization"
+      ],
+      "condition": "dependency-audit-required",
+      "mutationApproved": false
+    },
+    {
+      "name": "bug",
+      "disposition": "investigate",
+      "suggestedTargets": [
+        "type: bug"
+      ],
+      "condition": "dependency-audit-required",
+      "mutationApproved": false
+    },
+    {
+      "name": "Build",
+      "disposition": "investigate",
+      "suggestedTargets": [],
+      "condition": "manual-investigation-required",
+      "mutationApproved": false
+    },
+    {
+      "name": "ci",
+      "disposition": "retain-compatibility",
+      "suggestedTargets": [],
+      "condition": "manual-investigation-required",
+      "mutationApproved": false
+    },
+    {
+      "name": "ci-axe-single-frame-shadow",
+      "disposition": "retain-compatibility",
+      "suggestedTargets": [],
+      "condition": "dependency-audit-required",
+      "mutationApproved": false
+    },
+    {
+      "name": "ci-penpot-phase-profile",
+      "disposition": "retain-compatibility",
+      "suggestedTargets": [],
+      "condition": "dependency-audit-required",
+      "mutationApproved": false
+    },
+    {
+      "name": "ci-security-prebuilt-shadow",
+      "disposition": "retain-compatibility",
+      "suggestedTargets": [],
+      "condition": "dependency-audit-required",
+      "mutationApproved": false
+    },
+    {
+      "name": "ci-static-asset-cache-shadow",
+      "disposition": "retain-compatibility",
+      "suggestedTargets": [],
+      "condition": "dependency-audit-required",
+      "mutationApproved": false
+    },
+    {
+      "name": "codex",
+      "disposition": "investigate",
+      "suggestedTargets": [
+        "automation: codex"
+      ],
+      "condition": "dependency-audit-required",
+      "mutationApproved": false
+    },
+    {
+      "name": "communication",
+      "disposition": "investigate",
+      "suggestedTargets": [],
+      "condition": "manual-investigation-required",
+      "mutationApproved": false
+    },
+    {
+      "name": "conversation",
+      "disposition": "investigate",
+      "suggestedTargets": [
+        "area: conversation"
+      ],
+      "condition": "dependency-audit-required",
+      "mutationApproved": false
+    },
+    {
+      "name": "Data",
+      "disposition": "investigate",
+      "suggestedTargets": [],
+      "condition": "manual-investigation-required",
+      "mutationApproved": false
+    },
+    {
+      "name": "data-classification",
+      "disposition": "investigate",
+      "suggestedTargets": [
+        "component: data-classification"
+      ],
+      "condition": "dependency-audit-required",
+      "mutationApproved": false
+    },
+    {
+      "name": "data-model",
+      "disposition": "investigate",
+      "suggestedTargets": [
+        "architecture: data-model"
+      ],
+      "condition": "dependency-audit-required",
+      "mutationApproved": false
+    },
+    {
+      "name": "dependencies",
+      "disposition": "investigate",
+      "suggestedTargets": [
+        "type: dependency"
+      ],
+      "condition": "dependency-audit-required",
+      "mutationApproved": false
+    },
+    {
+      "name": "Do-Not-Merge",
+      "disposition": "retain-compatibility",
+      "suggestedTargets": [],
+      "condition": "dependency-audit-required",
+      "mutationApproved": false
+    },
+    {
+      "name": "docker",
+      "disposition": "investigate",
+      "suggestedTargets": [
+        "tech: docker"
+      ],
+      "condition": "dependency-audit-required",
+      "mutationApproved": false
+    },
+    {
+      "name": "docker_compose",
+      "disposition": "investigate",
+      "suggestedTargets": [
+        "tech: docker-compose"
+      ],
+      "condition": "dependency-audit-required",
+      "mutationApproved": false
+    },
+    {
+      "name": "docs",
+      "disposition": "investigate",
+      "suggestedTargets": [
+        "type: documentation"
+      ],
+      "condition": "dependency-audit-required",
+      "mutationApproved": false
+    },
+    {
+      "name": "documentation",
+      "disposition": "investigate",
+      "suggestedTargets": [
+        "type: documentation"
+      ],
+      "condition": "dependency-audit-required",
+      "mutationApproved": false
+    },
+    {
+      "name": "duplicate",
+      "disposition": "investigate",
+      "suggestedTargets": [
+        "resolution: duplicate"
+      ],
+      "condition": "dependency-audit-required",
+      "mutationApproved": false
+    },
+    {
+      "name": "enhancement",
+      "disposition": "investigate",
+      "suggestedTargets": [
+        "type: enhancement"
+      ],
+      "condition": "dependency-audit-required",
+      "mutationApproved": false
+    },
+    {
+      "name": "export",
+      "disposition": "investigate",
+      "suggestedTargets": [
+        "component: export"
+      ],
+      "condition": "dependency-audit-required",
+      "mutationApproved": false
+    },
+    {
+      "name": "field-access-policy",
+      "disposition": "investigate",
+      "suggestedTargets": [
+        "area: iam",
+        "component: field-access-policy"
+      ],
+      "condition": "dependency-audit-required",
+      "mutationApproved": false
+    },
+    {
+      "name": "files",
+      "disposition": "investigate",
+      "suggestedTargets": [
+        "area: files"
+      ],
+      "condition": "dependency-audit-required",
+      "mutationApproved": false
+    },
+    {
+      "name": "frontend",
+      "disposition": "investigate",
+      "suggestedTargets": [
+        "layer: frontend"
+      ],
+      "condition": "dependency-audit-required",
+      "mutationApproved": false
+    },
+    {
+      "name": "github_actions",
+      "disposition": "investigate",
+      "suggestedTargets": [
+        "tech: github-actions"
+      ],
+      "condition": "dependency-audit-required",
+      "mutationApproved": false
+    },
+    {
+      "name": "good first issue",
+      "disposition": "preserve",
+      "suggestedTargets": [],
+      "condition": "dependency-audit-required",
+      "mutationApproved": false
+    },
+    {
+      "name": "grants",
+      "disposition": "investigate",
+      "suggestedTargets": [
+        "area: iam",
+        "component: grants"
+      ],
+      "condition": "dependency-audit-required",
+      "mutationApproved": false
+    },
+    {
+      "name": "Health",
+      "disposition": "investigate",
+      "suggestedTargets": [],
+      "condition": "manual-investigation-required",
+      "mutationApproved": false
+    },
+    {
+      "name": "help wanted",
+      "disposition": "preserve",
+      "suggestedTargets": [],
+      "condition": "dependency-audit-required",
+      "mutationApproved": false
+    },
+    {
+      "name": "invalid",
+      "disposition": "investigate",
+      "suggestedTargets": [
+        "resolution: invalid"
+      ],
+      "condition": "dependency-audit-required",
+      "mutationApproved": false
+    },
+    {
+      "name": "javascript",
+      "disposition": "investigate",
+      "suggestedTargets": [
+        "tech: javascript"
+      ],
+      "condition": "dependency-audit-required",
+      "mutationApproved": false
+    },
+    {
+      "name": "migration",
+      "disposition": "investigate",
+      "suggestedTargets": [
+        "architecture: migration"
+      ],
+      "condition": "manual-investigation-required",
+      "mutationApproved": false
+    },
+    {
+      "name": "mvp",
+      "disposition": "investigate",
+      "suggestedTargets": [],
+      "condition": "manual-investigation-required",
+      "mutationApproved": false
+    },
+    {
+      "name": "MVP-A",
+      "disposition": "investigate",
+      "suggestedTargets": [],
+      "condition": "manual-investigation-required",
+      "mutationApproved": false
+    },
+    {
+      "name": "notifications",
+      "disposition": "investigate",
+      "suggestedTargets": [
+        "area: notification"
+      ],
+      "condition": "dependency-audit-required",
+      "mutationApproved": false
+    },
+    {
+      "name": "P0",
+      "disposition": "investigate",
+      "suggestedTargets": [
+        "priority: p0"
+      ],
+      "condition": "dependency-audit-required",
+      "mutationApproved": false
+    },
+    {
+      "name": "p1",
+      "disposition": "investigate",
+      "suggestedTargets": [
+        "priority: p1"
+      ],
+      "condition": "dependency-audit-required",
+      "mutationApproved": false
+    },
+    {
+      "name": "P2",
+      "disposition": "investigate",
+      "suggestedTargets": [
+        "priority: p2"
+      ],
+      "condition": "dependency-audit-required",
+      "mutationApproved": false
+    },
+    {
+      "name": "participants",
+      "disposition": "investigate",
+      "suggestedTargets": [
+        "component: participants"
+      ],
+      "condition": "dependency-audit-required",
+      "mutationApproved": false
+    },
+    {
+      "name": "polling-only",
+      "disposition": "retain-compatibility",
+      "suggestedTargets": [],
+      "condition": "manual-investigation-required",
+      "mutationApproved": false
+    },
+    {
+      "name": "privacy",
+      "disposition": "investigate",
+      "suggestedTargets": [
+        "quality: privacy"
+      ],
+      "condition": "dependency-audit-required",
+      "mutationApproved": false
+    },
+    {
+      "name": "question",
+      "disposition": "investigate",
+      "suggestedTargets": [],
+      "condition": "manual-investigation-required",
+      "mutationApproved": false
+    },
+    {
+      "name": "read-receipts",
+      "disposition": "investigate",
+      "suggestedTargets": [
+        "component: read-receipts"
+      ],
+      "condition": "dependency-audit-required",
+      "mutationApproved": false
+    },
+    {
+      "name": "reauthorization",
+      "disposition": "investigate",
+      "suggestedTargets": [],
+      "condition": "manual-investigation-required",
+      "mutationApproved": false
+    },
+    {
+      "name": "school-pack",
+      "disposition": "investigate",
+      "suggestedTargets": [],
+      "condition": "manual-investigation-required",
+      "mutationApproved": false
+    },
+    {
+      "name": "security",
+      "disposition": "investigate",
+      "suggestedTargets": [
+        "quality: security"
+      ],
+      "condition": "dependency-audit-required",
+      "mutationApproved": false
+    },
+    {
+      "name": "self-hosted",
+      "disposition": "retain-compatibility",
+      "suggestedTargets": [],
+      "condition": "manual-investigation-required",
+      "mutationApproved": false
+    },
+    {
+      "name": "Tenant",
+      "disposition": "investigate",
+      "suggestedTargets": [
+        "area: tenant"
+      ],
+      "condition": "dependency-audit-required",
+      "mutationApproved": false
+    },
+    {
+      "name": "UI",
+      "disposition": "investigate",
+      "suggestedTargets": [],
+      "condition": "manual-investigation-required",
+      "mutationApproved": false
+    },
+    {
+      "name": "wontfix",
+      "disposition": "investigate",
+      "suggestedTargets": [
+        "resolution: wontfix"
+      ],
+      "condition": "dependency-audit-required",
+      "mutationApproved": false
+    }
+  ]
+}
