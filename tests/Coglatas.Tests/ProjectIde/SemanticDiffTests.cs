@@ -121,6 +121,48 @@ public sealed class SemanticDiffTests
     }
 
     [Fact]
+    public void IndependentDraftRenamesComposeWithoutChangingTheBaseOrTheirReverseProjection()
+    {
+        var before = DraftRenameTests.Draft();
+        var originalDeclarations = before.Source.Declarations.CanonicalText;
+        static CompilerInputManifest Rename(CompilerInputManifest input, int entity, string name, int candidate)
+        {
+            var preview = ProjectDraftRename.Preview(ProjectSemanticBinder.Bind(input), DraftRenameTests.Target(input, entity),
+                input.InputDigest, name, DraftRenameTests.Next(input, candidate));
+            Assert.Equal(DraftRenameState.Ready, preview.State);
+            return Assert.IsType<ProjectDraftRenamePlan>(preview.Plan).After;
+        }
+
+        var leftOnly = Rename(before, 10, "Prepare milestone", 52);
+        var rightOnly = Rename(before, 11, "Validate milestone", 53);
+        var combined = Rename(leftOnly, 11, "Validate milestone", 54);
+        var combinedInOtherOrder = Rename(rightOnly, 10, "Prepare milestone", 55);
+        (string Identity, string Path, string? Before, string? After)[] expected =
+        [
+            (Id(10), "/displayName", "Task 0", "Prepare milestone"),
+            (Id(11), "/displayName", "Task 1", "Validate milestone"),
+        ];
+        static (string, string, string?, string?) Project(SemanticChange change) =>
+            (change.Identity, change.Path, change.Before!.Value.GetString(), change.After!.Value.GetString());
+
+        var diff = Compare(before, combined, maximum: 2);
+        Assert.Equal(SemanticDiffState.Complete, diff.State);
+        Assert.All(diff.Changes, change => Assert.Equal(SemanticChangeKind.DisplayName, change.Kind));
+        Assert.Equal(expected, diff.Changes.OrderBy(change => change.Identity, StringComparer.Ordinal).Select(Project));
+        Assert.Equal(expected[0], Project(Assert.Single(Compare(before, leftOnly).Changes)));
+        Assert.Equal(expected[1], Project(Assert.Single(Compare(before, rightOnly).Changes)));
+        Assert.Equal(expected, Compare(before, combinedInOtherOrder).Changes
+            .OrderBy(change => change.Identity, StringComparer.Ordinal).Select(Project));
+        var reverse = Compare(combined, before);
+        Assert.Equal(expected.Select(change => (change.Identity, change.Path, change.After, change.Before)),
+            reverse.Changes.OrderBy(change => change.Identity, StringComparer.Ordinal).Select(Project));
+        Assert.Equal(originalDeclarations, before.Source.Declarations.CanonicalText);
+        var limited = Compare(before, combined, maximum: 1);
+        Assert.Equal(SemanticDiffState.ResourceLimit, limited.State);
+        Assert.Empty(limited.Changes);
+    }
+
+    [Fact]
     public void ANewContextAloneDoesNotChangeLocalReferencesButFuturePinnedReferencesNeverAliasLocal()
     {
         var before = DraftRenameTests.Committed();
