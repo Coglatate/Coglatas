@@ -248,7 +248,7 @@ void test('collector refuses a linked artifacts parent before publication', () =
 
 void test('CI retains only validated finite files after retry-success without expanding general browser publication', () => {
   const workflow = yaml.load(readFileSync('.github/workflows/ci.yml', 'utf8'));
-  const steps = workflow.jobs['frontend-test'].steps;
+  const steps = workflow.jobs['frontend-execution'].steps;
   const collect = steps.find((step) => step.id === 'collect-group-keyboard-observations');
   const upload = steps.find((step) => step.with?.name === 'group-keyboard-observations');
   assert.equal(collect.if, "always() && needs.frontend-build.outputs.frontend_playwright == 'true'");

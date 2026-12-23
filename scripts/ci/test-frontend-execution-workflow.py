@@ -85,7 +85,7 @@ class FrontendExecutionWorkflowTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.jobs = _jobs((ROOT / ".github/workflows/ci.yml").read_text())
-        cls.job = cls.jobs["frontend-test"]
+        cls.job = cls.jobs["frontend-execution"]
 
     def test_actual_workflow_requires_checked_observations(self):
         self.assertEqual(errors(self.job), [])
@@ -148,10 +148,10 @@ class FrontendExecutionWorkflowTests(unittest.TestCase):
         self.assertEqual(failure["if"], "failure() && needs.frontend-build.outputs.frontend_playwright == 'true'")
         self.assertEqual(failure["with"]["path"].splitlines(), ["playwright-report/", "test-results/"])
 
-    def test_observation_opt_in_belongs_only_to_existing_frontend_gate(self):
+    def test_observation_opt_in_belongs_only_to_frontend_execution(self):
         owners = [(name, step.get("name")) for name, job in self.jobs.items() for step in job.get("steps", [])
                   if "COGLATAS_FRONTEND_EXECUTION_EVIDENCE" in step.get("env", {})]
-        self.assertEqual(owners, [("frontend-test", "Run frontend checks in parallel")])
+        self.assertEqual(owners, [("frontend-execution", "Run frontend checks in parallel")])
 
     def test_browser_runner_and_collector_cannot_disagree_on_worker_count(self):
         for step_id in ("frontend-checks", "collect-frontend-execution"):
