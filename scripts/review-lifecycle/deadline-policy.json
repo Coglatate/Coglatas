@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "status": "proposed",
+  "timeBasis": "calendar-hours",
+  "timeZone": "UTC",
+  "hours": {
+    "initial-issue-triage": 72,
+    "initial-pr-review": 48,
+    "re-review": 48,
+    "review-request": 72
+  },
+  "priorityOverrides": {"p0": 12, "p1": 24}
+}
