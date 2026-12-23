@@ -57,6 +57,11 @@ class RegistryValidationTests(unittest.TestCase):
         errors = self.check(dispositions=dispositions)
         self.assertTrue(any('unknown target' in error for error in errors))
         self.assertTrue(any('must be retained' in error for error in errors))
+        dispositions = copy.deepcopy(self.dispositions)
+        next(item for item in dispositions['entries'] if item['name'] == 'ci')['disposition'] = 'investigate'
+        self.assertTrue(any('must be retained: ci' in error for error in self.check(dispositions=dispositions)))
+        next(item for item in dispositions['entries'] if item['name'] == 'ci')['name'] = 'CI'
+        self.assertTrue(any('must be retained: CI' in error for error in self.check(dispositions=dispositions)))
 
     def test_snapshot_drift_is_reported(self):
         observed = [x['name'] for x in self.dispositions['entries']]

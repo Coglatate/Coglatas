@@ -10,13 +10,14 @@ from jsonschema import Draft202012Validator, FormatChecker
 ROOT = Path(__file__).resolve().parents[2]
 LABEL_DIR = ROOT / '.github' / 'labels'
 PROTECTED_LEGACY = {
-    'Do-Not-Merge', 'ci-axe-single-frame-shadow', 'ci-penpot-phase-profile',
+    'ci', 'Do-Not-Merge', 'ci-axe-single-frame-shadow', 'ci-penpot-phase-profile',
     'ci-security-prebuilt-shadow', 'ci-static-asset-cache-shadow', 'polling-only', 'self-hosted',
 }
 REVIEW_STATES = {
     'required', 'pending', 'in-progress', 'changes-requested', 're-review-required',
     'approved', 'completed', 'deferred', 'not-required',
 }
+PROTECTED_LEGACY_FOLDED = {name.casefold() for name in PROTECTED_LEGACY}
 
 
 def validate(registry, dispositions, registry_schema, dispositions_schema, observed_labels=None):
@@ -64,7 +65,7 @@ def validate(registry, dispositions, registry_schema, dispositions_schema, obser
         if normalized in legacy_names:
             errors.append(f'duplicate legacy label: {name}')
         legacy_names.add(normalized)
-        if name in PROTECTED_LEGACY and entry['disposition'] != 'retain-compatibility':
+        if normalized in PROTECTED_LEGACY_FOLDED and entry['disposition'] != 'retain-compatibility':
             errors.append(f'operational legacy label must be retained: {name}')
         for target in entry['suggestedTargets']:
             if target.casefold() not in names:
