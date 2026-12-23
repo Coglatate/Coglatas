@@ -13,6 +13,7 @@ class ReviewReconciliationTests(unittest.TestCase):
         self.assertFalse(plan.executable)
         self.assertTrue(snapshot_matches(plan, list(reversed(current))))
         self.assertFalse(snapshot_matches(plan, current + ['new-manual-label']))
+        self.assertFalse(snapshot_matches(plan, ['Review: required'] + current[1:]))
 
     def test_incomplete_evidence_and_closed_items_never_remove(self):
         current = ['review: approved', 'manual-label']

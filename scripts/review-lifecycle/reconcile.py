@@ -59,5 +59,5 @@ def plan_reconciliation(current, *, is_open, primary, attention, evidence_comple
 
 def snapshot_matches(plan, current):
     """Detect intervening changes; this comparison is not an atomic GitHub write."""
-    observed = validate_labels(current)
-    return observed == {name.casefold() for name in plan.expected_labels}
+    validate_labels(current)
+    return set(current) == set(plan.expected_labels)
