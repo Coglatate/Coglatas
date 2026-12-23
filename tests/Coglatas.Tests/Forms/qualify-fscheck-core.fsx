@@ -1,6 +1,6 @@
 #r "../bin/Debug/net11.0/FsCheck.dll"
 
-// Run manually after building the Debug test assembly with locked dependencies.
+// Run after building the Debug test assembly with locked dependencies.
 open System
 open System.IO
 open System.Reflection
@@ -20,15 +20,16 @@ let check = fixture.GetMethod("CheckMultipleChoiceSummary", flags)
 let assertSummary = fixture.GetMethod("AssertMultipleChoiceSummary", flags)
 let labels = "ABCD"
 let baseline = { Rnd = Rnd(3254UL, 3239UL); Size = None }
-let control, replay =
+let control, replay, maxTests, endSize =
     match fsi.CommandLineArgs |> Array.skip 1 with
-    | [||] -> false, baseline
-    | [| "control" |] -> true, baseline
+    | [||] -> false, baseline, 60, 16
+    | [| "extended" |] -> false, baseline, 512, 32
+    | [| "control" |] -> true, baseline, 60, 16
     | [| "control"; "direct" |] ->
-        true, { Rnd = Rnd(13864179679508711442UL, 2482987366352331649UL); Size = Some 2 }
-    | _ -> invalidArg "arguments" "Use no arguments, control, or control direct."
+        true, { Rnd = Rnd(13864179679508711442UL, 2482987366352331649UL); Size = Some 2 }, 60, 16
+    | _ -> invalidArg "arguments" "Use no arguments, extended, control, or control direct."
 let config =
-    Config.QuickThrowOnFailure.WithMaxTest(60).WithEndSize(16).WithReplay(Some replay)
+    Config.QuickThrowOnFailure.WithMaxTest(maxTests).WithEndSize(endSize).WithReplay(Some replay)
 
 Check.One(config, fun (masks: int array) ->
     let selections =
