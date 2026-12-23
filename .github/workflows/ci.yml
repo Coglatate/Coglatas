@@ -2,10 +2,12 @@ name: PR CI
 
 on:
   pull_request: # Required checks: intentionally unfiltered.
+  merge_group:
+    types: [checks_requested]
 
 concurrency:
-  group: pr-ci-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  group: pr-ci-${{ github.event.pull_request.number || github.event.merge_group.head_sha || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -122,9 +124,21 @@ jobs:
         id: route
         shell: bash
         env:
+          MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          MERGE_GROUP_HEAD_SHA: ${{ github.event.merge_group.head_sha }}
           BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || (github.event_name == 'push' && github.event.before || '') }}
           HEAD_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
-        run: bash scripts/ci/route-main-ci-changes.sh
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == merge_group ]]; then
+            test "$MERGE_GROUP_HEAD_SHA" = "$GITHUB_SHA"
+            test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+            git merge-base --is-ancestor "$MERGE_GROUP_BASE_SHA" "$GITHUB_SHA"
+            # Conservative full route until selective queue routing is qualified.
+            BASE_SHA= HEAD_SHA="$GITHUB_SHA" bash scripts/ci/route-main-ci-changes.sh
+          else
+            bash scripts/ci/route-main-ci-changes.sh
+          fi
 
   dotnet-build:
     name: .NET build producer
@@ -284,7 +298,7 @@ jobs:
           path: ${{ runner.temp }}/functional-inputs
       - name: Assemble Test runtime without rebuilding either application
         env:
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
         run: bash scripts/ci/package-pr-functional-runtime.sh "$RUNNER_TEMP/functional-inputs" "$RUNNER_TEMP/pr-functional-runtime"
       - name: Upload same-run Functional runtime
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
@@ -347,7 +361,7 @@ jobs:
       - name: Require the fixed real-browser actor journey
         env:
           ACTOR_ARTIFACT_ROOT: ${{ runner.temp }}/actor-inputs
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
         run: node tests/ui/run-real-backend-actor-replacement.mjs
       - name: Publish only the finite actor receipt
         if: always()
@@ -372,7 +386,7 @@ jobs:
           ROUTING_REASON: ${{ needs.changes.outputs.functional_reason }}
           RUNTIME_RESULT: ${{ needs.functional-runtime.result }}
           FUNCTIONAL_RESULT: ${{ needs.functional-run.result }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
         run: |
           set -euo pipefail
           test "$ROUTE_RESULT" = success
@@ -878,7 +892,7 @@ jobs:
           FRONTEND_STORYBOOK: "false"
           FRONTEND_PLAYWRIGHT: ${{ needs.frontend-build.outputs.frontend_playwright }}
           COGLATAS_PLAYWRIGHT_REUSE_HOST_BUILD: "true"
-          COGLATAS_FILES_ATTEMPT_REPORT: ${{ github.base_ref == 'projectide/integration-20261031' && '1' || '0' }}
+          COGLATAS_FILES_ATTEMPT_REPORT: ${{ (github.base_ref == 'projectide/integration-20261031' || github.event.merge_group.base_ref == 'refs/heads/projectide/integration-20261031') && '1' || '0' }}
         run: bash scripts/ci/run-frontend-parallel.sh
 
       - name: Upload browser artifacts on failure
@@ -924,7 +938,7 @@ jobs:
       - name: Collect sanitized Files browser attempts
         id: collect-files-attempts
         if: >-
-          always() && github.base_ref == 'projectide/integration-20261031' &&
+          always() && (github.base_ref == 'projectide/integration-20261031' || github.event.merge_group.base_ref == 'refs/heads/projectide/integration-20261031') &&
           needs.frontend-build.outputs.frontend_playwright == 'true' &&
           (steps.run-frontend-checks.outcome == 'success' || steps.run-frontend-checks.outcome == 'failure' ||
           (steps.run-frontend-checks.outcome == 'cancelled' && hashFiles('artifacts/files-attempt-report/raw.json') != ''))
@@ -1182,7 +1196,8 @@ jobs:
         shell: bash
         env:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
         run: |
           set -euo pipefail
           # With no --log-opts, Gitleaks scans --all local refs. Full-history
@@ -1195,6 +1210,10 @@ jobs:
               exit 1
             }
             scan_log_opts="${merge_base}..${PR_HEAD_SHA}"
+          elif [[ "$GITHUB_EVENT_NAME" == "merge_group" ]]; then
+            git merge-base --is-ancestor "$MERGE_GROUP_BASE_SHA" "$GITHUB_SHA"
+            test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+            scan_log_opts="${MERGE_GROUP_BASE_SHA}..${GITHUB_SHA}"
           fi
           set +e
           docker run --rm \
