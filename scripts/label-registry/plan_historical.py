@@ -21,6 +21,11 @@ def plan(registry, dispositions, items):
     if not isinstance(items, list):
         raise ValueError('items must be a REST issue-list array')
     canonical = {entry['name'].casefold(): entry['name'] for entry in registry['labels']}
+    namespaces = {entry['name'].casefold(): entry['namespace'] for entry in registry['labels']}
+    single_value = {name for name, policy in registry['namespacePolicies'].items()
+                    if policy['cardinality'] in ('at-most-one', 'exactly-one')}
+    single_value_open = {name for name, policy in registry['namespacePolicies'].items()
+                         if policy['cardinality'] == 'exactly-one-open'}
     legacy = {entry['name'].casefold(): entry for entry in dispositions['entries']}
     numbers, proposals, totals = set(), [], Counter()
     for item in items:
@@ -60,6 +65,18 @@ def plan(registry, dispositions, items):
                     continue
                 if target.casefold() not in existing:
                     candidates.setdefault(target, []).append(name)
+        conflicts = []
+        applicable = single_value | (single_value_open if item['state'] == 'open' else set())
+        for namespace in sorted(applicable):
+            present = sorted(canonical[name] for name in existing if namespaces.get(name) == namespace)
+            proposed = sorted(name for name in candidates if namespaces.get(name.casefold()) == namespace)
+            if len(present) + len(proposed) > 1:
+                conflicts.append({'namespace': namespace, 'existing': present,
+                                  'withheldCandidates': [{'name': name, 'evidenceLegacyLabels': sorted(candidates[name])}
+                                                         for name in proposed]})
+                for name in proposed:
+                    del candidates[name]
+                reasons.add('single-value-namespace-conflict')
         if not any(name.startswith('type: ') for name in candidates) and not any(name.startswith('type: ') for name in existing):
             reasons.add('work-type-not-established')
         kind = 'pull-request' if 'pull_request' in item else 'issue'
@@ -71,6 +88,7 @@ def plan(registry, dispositions, items):
         proposals.append({'number': number, 'kind': kind, 'state': item['state'],
                           'addCandidates': [{'name': label, 'evidenceLegacyLabels': sorted(sources)}
                                             for label, sources in sorted(candidates.items())],
+                          'cardinalityConflicts': conflicts,
                           'remove': [], 'investigationReasons': sorted(reasons)})
     result = {'mode': 'proposal-only', 'executable': False, 'itemsProcessed': len(items),
             'counts': dict(sorted(totals.items())), 'items': proposals,

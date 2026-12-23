@@ -6,6 +6,10 @@ or removes labels. Ambiguous labels, unknown labels, missing work type and
 unlabeled items are flagged. Existing `codex` labels do not establish trusted
 automation provenance; that candidate is withheld. The report does not infer
 review outcomes or classify historical items from text or file paths.
+Where existing and candidate canonical labels would exceed a namespace's
+single-value cardinality, the report preserves existing labels, withholds all
+new candidates in that namespace, and includes their evidence for investigation.
+It does not automatically resolve pre-existing conflicts.
 
 ```sh
 python3 -B scripts/label-registry/plan_historical.py issues.json > historical-proposal.json

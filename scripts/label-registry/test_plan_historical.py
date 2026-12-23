@@ -37,6 +37,38 @@ class HistoricalPlanTests(unittest.TestCase):
         self.assertNotIn('type: bug', [x['name'] for x in result['items'][0]['addCandidates']])
         self.assertIn('unmapped-label', result['items'][0]['investigationReasons'])
 
+    def test_conflicting_legacy_priorities_are_withheld_with_evidence(self):
+        proposal = plan(REGISTRY, DISPOSITIONS, [item(1, ['P0', 'p1', 'bug'])])['items'][0]
+        self.assertEqual([value['name'] for value in proposal['addCandidates']], ['type: bug'])
+        conflict = proposal['cardinalityConflicts'][0]
+        self.assertEqual(conflict['namespace'], 'priority')
+        self.assertEqual(conflict['existing'], [])
+        self.assertEqual(conflict['withheldCandidates'], [
+            {'name': 'priority: p0', 'evidenceLegacyLabels': ['P0']},
+            {'name': 'priority: p1', 'evidenceLegacyLabels': ['p1']}])
+        self.assertIn('single-value-namespace-conflict', proposal['investigationReasons'])
+
+    def test_existing_priority_conflicts_with_legacy_and_is_preserved(self):
+        proposal = plan(REGISTRY, DISPOSITIONS, [item(1, ['priority: p2', 'P0'])])['items'][0]
+        self.assertEqual(proposal['addCandidates'], [])
+        self.assertEqual(proposal['cardinalityConflicts'][0]['existing'], ['priority: p2'])
+        self.assertEqual(proposal['remove'], [])
+
+    def test_existing_conflicting_states_are_reported_without_additions(self):
+        record = item(1, ['review: approved', 'review: required'])
+        record['state'] = 'open'
+        proposal = plan(REGISTRY, DISPOSITIONS, [record])['items'][0]
+        self.assertEqual(proposal['cardinalityConflicts'][0]['namespace'], 'review')
+        self.assertEqual(proposal['cardinalityConflicts'][0]['withheldCandidates'], [])
+
+    def test_open_only_review_cardinality_does_not_apply_to_closed_item(self):
+        proposal = plan(REGISTRY, DISPOSITIONS, [item(1, ['review: approved', 'review: required'])])['items'][0]
+        self.assertEqual(proposal['cardinalityConflicts'], [])
+
+    def test_existing_matching_priority_does_not_conflict(self):
+        proposal = plan(REGISTRY, DISPOSITIONS, [item(1, ['priority: p0', 'P0'])])['items'][0]
+        self.assertEqual(proposal['cardinalityConflicts'], [])
+
     def test_invalid_and_duplicate_items_rejected(self):
         with self.assertRaises(ValueError):
             plan(REGISTRY, DISPOSITIONS, [item(1, []), item(1, [])])
