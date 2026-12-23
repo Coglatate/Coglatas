@@ -45,7 +45,7 @@ class DriftAuditTests(unittest.TestCase):
             observed = root / 'labels.json'
             output = root / 'report.json'
             observed.write_text(json.dumps([{'name': 'unexpected', 'color': '123456', 'description': ''}]))
-            result = subprocess.run([sys.executable, str(Path(__file__).with_name('audit_drift.py')),
+            result = subprocess.run([sys.executable, '-B', str(Path(__file__).with_name('audit_drift.py')),
                                      str(observed), '--output', str(output)], capture_output=True, text=True)
             self.assertEqual(result.returncode, 2)
             self.assertTrue(json.loads(output.read_text())['attentionRequired'])
