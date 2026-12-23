@@ -20,8 +20,18 @@ Example input shape:
 ```
 
 Each path-derived candidate carries the specific evidence paths. The rules are
-incomplete: issue forms, Issue Types, Projects, PR links, dependency changes,
+incomplete: issue forms, live Issue Type retrieval, Projects, PR links, dependency changes,
 historical processing, manual-label reconciliation, review state, and GitHub
 integration remain unimplemented. Nothing infers priority, severity, risk,
 approval, exemptions, or protected operational controls from untrusted text.
 No output is executable or authorized for live assignment.
+
+## Offline native issue type projection
+
+`classify_issue_type.py` proposes `type: bug` or `type: feature` only when a
+trusted caller supplies verified Bug or Feature evidence and a complete label
+set. The user-provided organization screenshot also lists Task; no mapping is
+established for it. Unknown types, incomplete evidence, legacy type labels and
+conflicting existing classifications require human investigation. The GitHub
+Issue Types API remains inaccessible to the current connection. This module is
+not a live adapter and does not change labels or authorize migrations.
