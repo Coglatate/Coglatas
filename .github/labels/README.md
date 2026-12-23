@@ -41,3 +41,16 @@ To compare a paginated REST label snapshot with the dispositions, pass
 completeness, external dependency coverage, GitHub deployment, or migration
 readiness. A changed label inventory must be investigated and explicitly
 accounted for before any mutation.
+
+For a non-executable sync proposal from a REST label snapshot:
+
+```sh
+python3 scripts/label-registry/plan_sync.py PATH > proposal.json
+```
+
+The proposal reports candidate creations and metadata updates, retains every
+legacy label, and emits no deletions. Case-insensitive collisions and metadata
+changes to protected controls are conflicts requiring investigation. This tool
+cannot apply a plan. Capture the API response with verified pagination and
+record its timing separately; a proposal is not an approval or a complete
+migration plan.
