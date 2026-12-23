@@ -1319,10 +1319,12 @@ test.describe('MVP-A P0 Angular frontend smoke', () => {
       const scrollable = await dialogContent.evaluate(element => element.scrollHeight > element.clientHeight);
       if (width === 320) expect(scrollable).toBe(true);
       if (scrollable) {
-        await page.keyboard.press('Home');
-        await expect.poll(() => dialogContent.evaluate(element => element.scrollTop)).toBe(0);
+        // Reset synchronously so PageDown does not race a preceding native scroll animation.
+        await dialogContent.evaluate(element => element.scrollTo({ top: 0, behavior: 'instant' }));
         await page.keyboard.press('PageDown');
         await expect.poll(() => dialogContent.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
+        await page.keyboard.press('Home');
+        await expect.poll(() => dialogContent.evaluate(element => element.scrollTop)).toBe(0);
       }
       const footer = await dialog.locator('.coglatas-dialog__actions').boundingBox();
       expect(footer).not.toBeNull();
