@@ -35,3 +35,13 @@ established for it. Unknown types, incomplete evidence, legacy type labels and
 conflicting existing classifications require human investigation. The GitHub
 Issue Types API remains inaccessible to the current connection. This module is
 not a live adapter and does not change labels or authorize migrations.
+
+For a read-only single-issue observation using an authenticated `gh` session:
+
+```sh
+python3 -B scripts/label-classification/observe_issue_type.py --repo OWNER/REPO --issue NUMBER
+```
+
+The adapter rejects GraphQL errors and flags incomplete label connections. A null
+issue type is unknown or unset, not proof of organization-wide visibility. It
+produces no executable plan and does not change GitHub state.
