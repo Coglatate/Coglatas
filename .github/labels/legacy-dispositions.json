@@ -65,7 +65,7 @@
     },
     {
       "name": "ci",
-      "disposition": "investigate",
+      "disposition": "retain-compatibility",
       "suggestedTargets": [],
       "condition": "manual-investigation-required",
       "mutationApproved": false

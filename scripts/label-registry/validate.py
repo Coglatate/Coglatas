@@ -10,7 +10,7 @@ from jsonschema import Draft202012Validator, FormatChecker
 ROOT = Path(__file__).resolve().parents[2]
 LABEL_DIR = ROOT / '.github' / 'labels'
 PROTECTED_LEGACY = {
-    'Do-Not-Merge', 'ci-axe-single-frame-shadow', 'ci-penpot-phase-profile',
+    'ci', 'Do-Not-Merge', 'ci-axe-single-frame-shadow', 'ci-penpot-phase-profile',
     'ci-security-prebuilt-shadow', 'ci-static-asset-cache-shadow', 'polling-only', 'self-hosted',
 }
 REVIEW_STATES = {
