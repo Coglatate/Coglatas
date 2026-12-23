@@ -1,0 +1,67 @@
+import importlib.util
+import unittest
+from pathlib import Path
+
+spec = importlib.util.spec_from_file_location('review_report', Path(__file__).with_name('report-open-reviews.py'))
+report = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(report)
+
+
+def connection(nodes, total=None, more=False):
+    return {'totalCount': len(nodes) if total is None else total, 'pageInfo': {'hasNextPage': more}, 'nodes': nodes}
+
+
+def pr(number, requests=0, unresolved=0, draft=False):
+    return {'number': number, 'isDraft': draft,
+            'reviewRequests': connection([{'requestedReviewer': {'__typename': 'User'}}] * requests),
+            'reviewThreads': connection([{'isResolved': False}] * unresolved)}
+
+
+def page(nodes, total, more=False, cursor=None):
+    return {'data': {'rateLimit': {'remaining': 900}, 'repository': {'nameWithOwner': 'org/repo',
+        'pullRequests': {'totalCount': total, 'pageInfo': {'hasNextPage': more, 'endCursor': cursor}, 'nodes': nodes}}}}
+
+
+class ReviewReportTests(unittest.TestCase):
+    def test_counts_and_only_affected_prs(self):
+        value = report.collect('org/repo', lambda owner, name, cursor: page([pr(1, 1), pr(2, unresolved=2, draft=True), pr(3)], 3))
+        self.assertEqual(value['coverage'], 'observed')
+        self.assertEqual(value['openPullRequestsObserved'], 3)
+        self.assertEqual(value['reviewRequestsObserved'], 1)
+        self.assertEqual(value['unresolvedThreadsObserved'], 2)
+        self.assertEqual([x['number'] for x in value['affectedPullRequests']], [1, 2])
+        self.assertEqual(value['draftPullRequestsObserved'], 1)
+
+    def test_pagination_and_changing_totals(self):
+        def fetch(owner, name, cursor):
+            return page([pr(1)], 2, True, 'next') if cursor is None else page([pr(2)], 3)
+        value = report.collect('org/repo', fetch)
+        self.assertEqual(value['coverage'], 'partial')
+        self.assertIn('reported-count-mismatch', value['problems'])
+
+    def test_nested_truncation_and_api_failure_are_partial(self):
+        item = pr(1)
+        item['reviewThreads'] = connection([{'isResolved': False}], total=101, more=True)
+        value = report.collect('org/repo', lambda *args: page([item], 1))
+        self.assertEqual(value['coverage'], 'partial')
+        self.assertIn('nested-pagination-incomplete', value['problems'])
+        self.assertTrue(value['affectedPullRequests'][0]['nestedIncomplete'])
+        value = report.collect('org/repo', lambda *args: (_ for _ in ()).throw(RuntimeError()))
+        self.assertEqual(value['coverage'], 'partial')
+        self.assertIn('api-or-response-error', value['problems'])
+
+    def test_duplicate_pr_and_bad_cursor_are_partial(self):
+        value = report.collect('org/repo', lambda *args: page([pr(1), pr(1)], 2))
+        self.assertEqual(value['coverage'], 'partial')
+        value = report.collect('org/repo', lambda *args: page([pr(1)], 2, True, None))
+        self.assertIn('api-or-response-error', value['problems'])
+
+    def test_budget_and_invalid_repository(self):
+        value = report.collect('org/repo', lambda *args: page([pr(1)], 2, True, 'next'), max_pages=1)
+        self.assertIn('page-budget-reached', value['problems'])
+        with self.assertRaises(ValueError):
+            report.collect('org/repo; touch unwanted', lambda *args: page([], 0))
+
+
+if __name__ == '__main__':
+    unittest.main()
