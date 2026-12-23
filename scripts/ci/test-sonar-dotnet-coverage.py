@@ -79,8 +79,24 @@ class CoverageTests(unittest.TestCase):
         control = self.write_points("control", sequence=(1, 0), branches=(0, 3))
         first = self.write_points("first", sequence=(1, 0), branches=(0, 0))
         second = self.write_points("second", sequence=(0, 0), branches=(3, 0))
-        with self.assertRaisesRegex(ValueError, "0 missing, 0 extra, 2 changed hit states"):
+        with self.assertRaisesRegex(ValueError, "0 missing, 0 extra, 2 changed hit states") as failure:
             MODULE.compare_coverage_shards(control, [first, second], self.root, {"src/App/Logic.cs"})
+        examples = json.loads(str(failure.exception).split("changed hit examples: ", 1)[1])
+        self.assertEqual(examples, [
+            {"source": "src/App/Logic.cs", "coordinates": [2, 0, 1, 0, 0], "kind": "BranchPoint",
+             "controlVisited": False, "shardsVisited": True},
+            {"source": "src/App/Logic.cs", "coordinates": [2, 0, 2, 1, 1], "kind": "BranchPoint",
+             "controlVisited": True, "shardsVisited": False},
+        ])
+
+    def test_shard_comparison_limits_hit_examples(self) -> None:
+        control = self.write_points("control", sequence=(1,) * 12, branches=(1,))
+        first = self.write_points("first", sequence=(0,) * 12, branches=(1,))
+        second = self.write_points("second", sequence=(0,) * 12, branches=(1,))
+        with self.assertRaisesRegex(ValueError, "0 missing, 0 extra, 12 changed hit states") as failure:
+            MODULE.compare_coverage_shards(control, [first, second], self.root, {"src/App/Logic.cs"})
+        examples = json.loads(str(failure.exception).split("changed hit examples: ", 1)[1])
+        self.assertEqual([example["coordinates"][0] for example in examples], list(range(1, 9)))
 
     def test_shard_comparison_rejects_missing_and_added_points(self) -> None:
         control = self.write_points("control", sequence=(1, 0), branches=(0, 3))

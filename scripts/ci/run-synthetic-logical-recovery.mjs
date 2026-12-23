@@ -15,6 +15,15 @@ const BASE = 'infra/compose/test/real-backend-smoke.yml';
 const OVERLAY = 'infra/compose/test/acceptance/logical-recovery-source.yml';
 const TARGET = 'infra/compose/test/logical-recovery-target.yml';
 const MAX_BYTES = 128 * 1024 * 1024;
+
+export function runBoundedRecoveryCommand(executable, args, options) {
+  // The observed Docker client did not return after the soft timeout.
+  // Kill the client so the outer finally block can clean its owned resources.
+  const result = spawnSync(executable, args, { ...options, killSignal: 'SIGKILL' });
+  if (result.error?.code === 'ETIMEDOUT') reject('COMMAND_TIMEOUT');
+  return result;
+}
+
 const sha256 = value => createHash('sha256').update(value).digest('hex');
 const reject = code => { const error = new Error('Synthetic logical recovery failed.'); error.code = code; throw error; };
 const require = (condition, code) => { if (!condition) reject(code); };
@@ -342,7 +351,7 @@ export async function runRecovery() {
     technicalReleaseReady: false, studentCouncilPilot: 'RELEASE_NO_GO', seedFlags: {},
     privateEvidenceUploaded: false, corruptTargetQuarantined: false };
   const command = (executable, args, { input, allowFailure = false, timeout = 240000, commandEnv = env } = {}) => {
-    const result = spawnSync(executable, args, { cwd: ROOT, env: commandEnv, input,
+    const result = runBoundedRecoveryCommand(executable, args, { cwd: ROOT, env: commandEnv, input,
       encoding: null, maxBuffer: MAX_BYTES, timeout, windowsHide: true });
     require(!result.error && !result.signal && Number.isInteger(result.status), 'COMMAND_UNAVAILABLE');
     if (!allowFailure && result.status !== 0) {

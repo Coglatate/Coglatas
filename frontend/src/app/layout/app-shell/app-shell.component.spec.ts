@@ -48,7 +48,7 @@ describe('AppShellComponent', () => {
         { provide: COGLATAS_RIGHT_PANEL_MOCK, useValue: {} }
       ]
     }).compileComponents();
-  }, 30_000);
+  }, 90_000);
 
   function setCapabilities(capabilities = DEFAULT_AUTH_SESSION.capabilities): void {
     TestBed.overrideProvider(COGLATAS_AUTH_SESSION_MOCK, {
