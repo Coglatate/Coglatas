@@ -10,6 +10,11 @@ Where existing and candidate canonical labels would exceed a namespace's
 single-value cardinality, the report preserves existing labels, withholds all
 new candidates in that namespace, and includes their evidence for investigation.
 It does not automatically resolve pre-existing conflicts.
+Each item includes its captured identity, state, label names and update time as
+pre-state evidence. Missing or malformed identity or timestamp is flagged. The
+`preflight_item.compare` helper can compare it with separately supplied item
+evidence, but a match does not prove that evidence was freshly fetched, lock
+the item, authorize a mutation, or prevent a concurrent change after the read.
 
 ```sh
 python3 -B scripts/label-registry/plan_historical.py issues.json > historical-proposal.json
