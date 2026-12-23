@@ -26,3 +26,21 @@ added. Digests use UTF-8 JSON with sorted object keys, compact separators, and
 unescaped Unicode; array order remains significant. They make the same inputs
 and report reproducible, but do not authenticate their origin, establish that a
 capture is complete or current, or constitute approval to apply changes.
+
+For a combined, read-only proposal from checkpointed inventory pages:
+
+```sh
+python3 -B scripts/label-registry/plan_verified_capture.py \
+  --directory /path/to/private/inventory --repo Coglatate/Coglatas \
+  --repo-id REPOSITORY_ID > /path/to/private/proposal.json
+```
+
+Obtain the repository ID independently. This checks the checkpoint pages and
+uses those same in-memory records for the registry and item proposals; it does
+not read the separate assembled JSON files. A label found on an item but absent
+from the label snapshot stops the proposal for investigation. The report may
+contain item numbers and labels and must be stored under appropriate access and
+retention controls. It does not authenticate the manifests, guarantee complete
+pagination or an atomic snapshot, or implement apply, rollback, review-policy
+evaluation, approval, or migration. Verify fresh state and all other gates
+before any future mutation.

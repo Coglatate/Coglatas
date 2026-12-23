@@ -48,7 +48,7 @@ def verify_category(directory, manifest, category, repository, repository_id):
     return records
 
 
-def verify(directory, repository, repository_id):
+def read_verified(directory, repository, repository_id):
     if not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', repository) or type(repository_id) is not int or repository_id <= 0:
         raise ValueError('invalid repository identity')
     if directory.is_symlink() or not directory.is_dir():
@@ -75,11 +75,16 @@ def verify(directory, repository, repository_id):
         if item['number'] in numbers:
             raise ValueError('duplicate issue or pull request number')
         numbers.add(item['number'])
-    return {'repository': repository, 'repositoryId': repository_id, 'labels': len(names),
+    summary = {'repository': repository, 'repositoryId': repository_id, 'labels': len(names),
             'issuesAndPullRequests': len(numbers), 'mode': 'local-read-only',
             'limitations': ['Manifest metadata and pagination links are not authenticated by this verification.',
                             'Concurrent changes can affect coverage; this is not an atomic snapshot.',
                             'This does not verify review, policy, project, external dependency, or migration readiness.']}
+    return summary, records
+
+
+def verify(directory, repository, repository_id):
+    return read_verified(directory, repository, repository_id)[0]
 
 
 def main():
