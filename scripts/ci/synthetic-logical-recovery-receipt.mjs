@@ -27,7 +27,8 @@ const seed = value => object(value, { runtimeEnvironment: fixed('Test'), appMode
   ...fields(['fixture', 'tenancy', 'uiShell', 'administrator', 'browser', 'demo'], fixed(false)) });
 const image = value => typeof value === 'string' && /^sha256:[a-f0-9]{64}$/.test(value);
 const stages = ['source', 'build', 'migration-tool-restore', 'migration-project-restore', 'migration-bundle-build',
-  'source-seed', 'checkpoint', 'restore-list-plan', 'restore-target-prepare', 'restore-postgres', 'restore-version',
+  'source-seed', 'source-database-ready', 'source-migrate', 'source-seeded-app-start',
+  'source-seed-disabled-restart', 'source-probe', 'checkpoint', 'restore-list-plan', 'restore-target-prepare', 'restore-postgres', 'restore-version',
   'restore-uploads', 'restore-keys', 'restore-checkpoint', 'startup', 'target-probes', 'fault', 'rollback'];
 
 function require(condition) {

@@ -393,6 +393,20 @@ test('rejects impossible UTC dates and hour rollovers before reporting elapsed t
   }).elapsedSeconds, 1);
 });
 
+test('rejects alternate UTC spellings and excess fractional precision', () => {
+  for (const completedAt of [
+    '2026-12-20 00:00:01Z',
+    '20261220T000001Z',
+    '2026-W51-7T00:00:01Z',
+    '2026-12-20T00:00Z',
+    '2026-12-20T00:00:01.1234567Z',
+  ]) {
+    assert.throws(() => reportVerificationTiming({
+      ...cohort, triggeredAt: '2026-12-20T00:00:00Z', runs: [{ id: 1, completedAt }],
+    }), /Expected a UTC timestamp/);
+  }
+});
+
 test('summarizes critical chains only for cohorts with complete dependency evidence', () => {
   const observed = (runId, minutes) => ({
     ...cohort,
