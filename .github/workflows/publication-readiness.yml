@@ -3,12 +3,14 @@ name: Publication Readiness
 on:
   workflow_dispatch:
   pull_request: # Required check: intentionally unfiltered.
+  merge_group:
+    types: [checks_requested]
   push:
     branches: ["main"]
 
 concurrency:
-  group: publication-readiness-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: publication-readiness-${{ github.event.pull_request.number || github.event.merge_group.head_sha || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -57,6 +59,7 @@ jobs:
         shell: bash
         env:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
@@ -70,6 +73,10 @@ jobs:
               exit 1
             }
             scan_log_opts="${merge_base}..${PR_HEAD_SHA}"
+          elif [[ "$GITHUB_EVENT_NAME" == "merge_group" ]]; then
+            git merge-base --is-ancestor "$MERGE_GROUP_BASE_SHA" "$GITHUB_SHA"
+            test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+            scan_log_opts="${MERGE_GROUP_BASE_SHA}..${GITHUB_SHA}"
           fi
           set +e
           docker run --rm \
