@@ -1,0 +1,85 @@
+name: Recovery Migration Tool Restore Probe
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/recovery-migration-tool-restore-probe.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  migration-tool-restore:
+    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'codex/3233-migration-tool-restore-probe')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6
+        with:
+          global-json-file: global.json
+      - name: Isolate the pinned SDK pull and tool restore
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          sdk="$(sed -nE "s/^const SDK_IMAGE = '([^']+)';$/\1/p" scripts/ci/run-synthetic-logical-recovery.mjs)"
+          [[ "$sdk" =~ ^mcr\.microsoft\.com/dotnet/sdk:[0-9]+\.[0-9]+\.[0-9]+@sha256:[a-f0-9]{64}$ ]]
+          tools="$(mktemp -d "$RUNNER_TEMP/recovery-probe.XXXXXXXX")"
+          mkdir "$tools/home" "$tools/docker-config"
+          printf '{}\n' > "$tools/docker-config/config.json"
+          name="coglatas-restore-probe-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          docker_cmd=(/usr/bin/docker --config "$tools/docker-config" --host unix:///var/run/docker.sock)
+          if "${docker_cmd[@]}" container inspect "$name" >/dev/null 2>&1; then
+            exit 1
+          fi
+          cleanup() {
+            local label
+            if label="$("${docker_cmd[@]}" container inspect --format '{{ index .Config.Labels "coglatas.recovery-probe" }}' "$name" 2>/dev/null)"; then
+              [[ "$label" == "$name" ]] || return 1
+              timeout --signal=KILL 30s "${docker_cmd[@]}" rm --force "$name" >/dev/null
+            fi
+          }
+          trap cleanup EXIT
+          printf 'sourceSha=%s\nworkflowSha=%s\nrunId=%s\nattempt=%s\n' "$GITHUB_SHA" "$GITHUB_WORKFLOW_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+          host_cache="$(mktemp -d "$RUNNER_TEMP/recovery-host-probe.XXXXXXXX")"
+          start=$SECONDS
+          if DOTNET_CLI_HOME="$host_cache/home" NUGET_PACKAGES="$tools/packages" NUGET_HTTP_CACHE_PATH="$host_cache/http" \
+            timeout --signal=KILL 180s dotnet tool restore >"$host_cache/restore.log" 2>&1; then
+            printf 'hostToolRestoreSeconds=%s\n' "$((SECONDS - start))"
+          else
+            printf 'hostToolRestoreExit=%s elapsedSeconds=%s\n' "$?" "$((SECONDS - start))"; exit 1
+          fi
+          start=$SECONDS
+          timeout --signal=KILL 300s "${docker_cmd[@]}" pull "$sdk" >"$tools/pull.log" 2>&1 || { echo "sdk-pull failed"; exit 1; }
+          printf 'sdkPullSeconds=%s\n' "$((SECONDS - start))"
+          run_stage() {
+            local phase="$1"
+            shift
+            local start=$SECONDS status
+            if timeout --signal=KILL 300s "${docker_cmd[@]}" run --rm --pull never --name "$name" --label "coglatas.recovery-probe=$name" \
+              --user "$(id -u):$(id -g)" --mount "type=bind,source=$GITHUB_WORKSPACE,target=/src" \
+              --mount "type=bind,source=$tools,target=/tools" --workdir /src \
+              --env HOME=/tools/home --env DOTNET_CLI_HOME=/tools/home --env NUGET_PACKAGES=/tools/packages \
+              --env ASPNETCORE_ENVIRONMENT=Test --env 'ConnectionStrings__DefaultConnection=Host=127.0.0.1;Database=unused;Username=unused;Password=unused' \
+              "$@" >"$tools/$phase.log" 2>&1; then
+              printf 'stage=%s elapsedSeconds=%s outcome=success\n' "$phase" "$((SECONDS - start))"
+            else
+              status=$?
+              printf 'stage=%s elapsedSeconds=%s exit=%s\n' "$phase" "$((SECONDS - start))" "$status"
+              return "$status"
+            fi
+          }
+          run_stage offline-tool-restore --network none --entrypoint /usr/share/dotnet/dotnet "$sdk" tool restore
+          run_stage migration-project-restore --entrypoint /usr/share/dotnet/dotnet "$sdk" restore src/Coglatas.Web/Coglatas.Web.csproj
+          run_stage migration-bundle-build --entrypoint /usr/share/dotnet/dotnet "$sdk" \
+            ef migrations bundle --project src/Coglatas.Infrastructure --startup-project src/Coglatas.Web \
+              --configuration Release --output /tools/migrate
+          test -s "$tools/migrate"
+          sha256sum -- "$tools/migrate" | cut -d ' ' -f 1 | sed 's/^/bundleSha256=/'
+          cleanup
+          trap - EXIT
+          printf 'cleanup=verified\n'
