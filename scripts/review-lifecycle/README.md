@@ -36,3 +36,21 @@ request history, pagination, historical review reconstruction, notification,
 reconciliation, or label assignment. A live integration requires independent
 security review, trustworthy adapters, full policy evidence, and validation
 against actual rules before any labels are written.
+
+## Proposed deadline calculation
+
+`deadlines.py` provides a separate offline calculator with proposed calendar-hour
+defaults in `deadline-policy.json`: initial issue triage 72 hours, initial PR and
+re-review 48 hours, and a review request 72 hours. The proposed priority
+configuration overrides these with 12 hours for `p0` and 24 for `p1`; these are
+not existing repository commitments or severity classifications. The policy is
+not enabled and performs no labeling, notifications, or closures.
+
+The caller must supply the authoritative start of the *current* obligation,
+including a new start after reopening or re-request. Missing or future start
+values produce an unknown result. Closed, draft, and explicitly deferred items
+are excluded. The deadline is calculated using elapsed UTC time and displayed in
+the configured IANA time zone; business-hour calendars are not implemented.
+The calculator does not derive historical timestamps or determine if a review
+obligation was actually resolved. A reviewed adapter and actual policy adoption
+are prerequisites for live use.
