@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { chromium, expect, webkit } from '@playwright/test';
-import { dismissButtonFailurePhase } from './shared-registration-browser-evidence.mjs';
+import { dismissButtonFailurePhase, observeManagerIssue } from './shared-registration-browser-evidence.mjs';
 
 function requireStatus(response, expected, label) {
   if (response.status() !== expected) throw new Error(label + ' returned an unexpected HTTP status.');
@@ -217,12 +217,8 @@ async function answerOwnSurvey(browser, options, survey) {
 async function issueFromMembers(page, open, panel, path, checkpoint) {
   const save = panel.getByTestId('shared-registration-save');
   for (let attempt = 0; attempt < 3; attempt++) {
-    let dispatched = false;
+    const observation = observeManagerIssue(page, path);
     let failedOperation;
-    const trackIssue = request => {
-      if (request.method() === 'POST' && new URL(request.url()).pathname === path) dispatched = true;
-    };
-    page.on('request', trackIssue);
     try {
       checkpoint('manager-open');
       await expect(open).toBeEnabled({ timeout: 30_000 });
@@ -251,14 +247,15 @@ async function issueFromMembers(page, open, panel, path, checkpoint) {
       return issued;
     } catch (error) {
       // The manager panel can close during session reauthorization. Never repeat an issued POST.
-      if (dispatched) {
-        if (failedOperation === 'response') checkpoint('manager-issue-dispatched-response');
-        else if (failedOperation === 'click') checkpoint('manager-issue-dispatched-click');
-        else checkpoint('manager-issue-dispatched');
-      }
-      if (dispatched || attempt === 2 || !(await open.isVisible())) throw error;
+      const failurePhase = observation.failurePhase();
+      if (failurePhase === 'manager-issue-transport-failed') checkpoint(failurePhase);
+      else if (failurePhase && failedOperation === 'click') checkpoint('manager-issue-dispatched-click');
+      else if (failurePhase === 'manager-issue-dispatched' && failedOperation === 'response') {
+        checkpoint('manager-issue-dispatched-response');
+      } else if (failurePhase) checkpoint(failurePhase);
+      if (failurePhase || attempt === 2 || !(await open.isVisible())) throw error;
     } finally {
-      page.off('request', trackIssue);
+      observation.stop();
     }
   }
 }
