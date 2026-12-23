@@ -381,6 +381,42 @@ class FunctionalGateTests(WorkflowBashTests):
                          workflow_jobs(CI)["changes"]["outputs"]["shared_registration_browser"])
 
 
+    def test_actor_runtime_retry_uses_isolated_inputs_and_preserves_the_receipt_gate(self) -> None:
+        job = workflow_jobs(CI)["actor-replacement"]
+        steps = {step["name"]: step for step in job["steps"]}
+        first = steps["Download same-run canonical PR runtime"]
+        retry = steps["Retry same-run canonical PR runtime download"]
+        select = steps["Select successful actor runtime download"]
+        frontend = steps["Download same-run frontend provenance"]
+        restore = steps["Restore exact producer runtime without rebuilding"]
+        journey = steps["Require the fixed real-browser actor journey"]
+        receipt = steps["Publish only the finite actor receipt"]
+        self.assertEqual("actor-runtime-download", first["id"])
+        self.assertEqual("true", first["continue-on-error"])
+        self.assertEqual("steps.actor-runtime-download.outcome == 'failure'", retry["if"])
+        self.assertNotIn("continue-on-error", job)
+        for step in (retry, select, frontend, restore, journey, receipt):
+            self.assertNotIn("continue-on-error", step)
+        self.assertEqual("6", first["timeout-minutes"])
+        self.assertEqual("6", retry["timeout-minutes"])
+        self.assertEqual(first["uses"], retry["uses"])
+        self.assertEqual("pr-functional-runtime", first["with"]["name"])
+        self.assertEqual(first["with"]["name"], retry["with"]["name"])
+        self.assertEqual("${{ runner.temp }}/actor-inputs", first["with"]["path"])
+        self.assertEqual("${{ runner.temp }}/actor-retry-inputs", retry["with"]["path"])
+        self.assertEqual("actor-runtime-retry", retry["id"])
+        self.assertEqual(
+            "${{ steps.actor-runtime-download.outcome == 'success' && 'actor-inputs' || "
+            "steps.actor-runtime-retry.outcome == 'success' && 'actor-retry-inputs' || '' }}",
+            select["env"]["ACTOR_INPUT_DIRECTORY"],
+        )
+        self.assertIn('test -n "$ACTOR_INPUT_DIRECTORY"', select["run"])
+        self.assertEqual("${{ env.ACTOR_ARTIFACT_ROOT }}", frontend["with"]["path"])
+        self.assertIn('"$ACTOR_ARTIFACT_ROOT" "$GITHUB_SHA"', restore["run"])
+        self.assertNotIn("if", journey)
+        self.assertEqual("error", receipt["with"]["if-no-files-found"])
+
+
 class PerformanceGateTests(WorkflowBashTests):
     def setUp(self) -> None:
         super().setUp()
@@ -593,6 +629,32 @@ raise SystemExit(int(os.environ["SCANNER_EXIT"]))
             }, step["env"])
             self.assertNotIn("if", step)
             self.assertNotIn("continue-on-error", step)
+
+
+class CanonicalArtifactOwnershipTests(unittest.TestCase):
+    def test_canonical_artifacts_have_one_required_publisher(self) -> None:
+        expected_owners = {
+            "dotnet-release-build": "dotnet-build",
+            "security-openapi-build": "dotnet-build",
+            "frontend-build-artifacts": "frontend-build",
+            "pr-functional-runtime": "functional-runtime",
+            "sec06-zap-evidence": "security-scan",
+        }
+        uploads = {name: [] for name in expected_owners}
+        for job_id, job in workflow_jobs(CI).items():
+            for step in job.get("steps", []):
+                if not step.get("uses", "").startswith("actions/upload-artifact@"):
+                    continue
+                name = step["with"]["name"]
+                if name in uploads:
+                    uploads[name].append((job_id, step))
+
+        for name, owner in expected_owners.items():
+            with self.subTest(artifact=name):
+                self.assertEqual([owner], [job_id for job_id, _ in uploads[name]])
+                step = uploads[name][0][1]
+                self.assertEqual("error", step["with"]["if-no-files-found"])
+                self.assertIs(step.get("continue-on-error", False), False)
 
 
 class RequiredContextContractTests(unittest.TestCase):

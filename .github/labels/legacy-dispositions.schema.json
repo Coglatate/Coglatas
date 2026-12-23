@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object", "additionalProperties": false,
+  "required": ["schemaVersion", "snapshotDate", "status", "entries"],
+  "properties": {
+    "schemaVersion": {"const": 1}, "snapshotDate": {"type": "string", "format": "date"},
+    "status": {"const": "proposed"},
+    "entries": {
+      "type": "array", "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["name", "disposition", "suggestedTargets", "condition", "mutationApproved"],
+        "properties": {
+          "name": {"type": "string", "minLength": 1},
+          "disposition": {"enum": ["preserve", "retain-compatibility", "investigate"]},
+          "suggestedTargets": {"type": "array", "uniqueItems": true, "items": {"type": "string"}},
+          "condition": {"enum": ["manual-investigation-required", "dependency-audit-required"]},
+          "mutationApproved": {"const": false}
+        }
+      }
+    }
+  }
+}

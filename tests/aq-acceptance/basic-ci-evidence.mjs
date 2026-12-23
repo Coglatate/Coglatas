@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 
 export const projects = Object.freeze(['chromium-mobile-viewport', 'webkit-mobile-viewport']);
+const eventBranchCase = 'publishes reviewed Event branching and submits both pinned respondent paths with a revocable header';
 const eventAgendaCase = 'reschedules an Event and reorders its presentation agenda';
 const eventFirstUseCase = 'publishes an Event Survey, exports its results and closes reception through the first-use UI';
 const scopedSurveyCase = 'authors standalone Project and Group surveys and manages Group history and archives';
@@ -10,7 +11,7 @@ export const suites = Object.freeze({
   authoring: Object.freeze([
     'issues and revokes Workspace survey access through Tenant grant administration',
     'renders pinned public sections and distributes the authorized target QR',
-    'publishes reviewed Event branching and submits both pinned respondent paths with a revocable header',
+    eventBranchCase,
     eventAgendaCase,
     'authors and publishes all seven Workspace survey question types',
     workspaceTemplateCase,
@@ -96,10 +97,11 @@ const failureStatuses = Object.freeze(['failed', 'timedOut', 'interrupted', 'ski
 const suiteCheckpoints = Object.freeze({
   'workspace-survey': [
     'authenticate', 'create-workspace', 'grant-operator', 'open-forms', 'create-survey',
-    'save-metadata', 'workspace-metadata-command', 'workspace-metadata-confirm',
+    'save-metadata', 'workspace-metadata-settings-activate', 'workspace-metadata-settings-route',
+    'workspace-metadata-editor-open', 'workspace-metadata-command', 'workspace-metadata-confirm',
     'author-questions', 'save-appearance', 'distribute', 'submit-public', 'view-results', 'view-date-filtered-results',
     'request-export', 'generate-export', 'issue-export-grant', 'receive-export-content', 'save-export-download', 'close-reception', 'archive-workspace-form', 'restore-workspace-form',
-    'workspace-archive-review', 'workspace-archive-command', 'workspace-archive-confirm',
+    'workspace-archive-review', 'workspace-archive-dialog', 'workspace-archive-command', 'workspace-archive-confirm',
     'workspace-archive-summary', 'workspace-restore-command', 'workspace-restore-confirm',
     'publish-branch-version', 'complete-long-branch', 'prepare-same-browser-tab', 'suppress-duplicate-from-open-tab',
     'change-path-and-complete-short-branch', 'compare-workspace-question-versions',
@@ -117,13 +119,23 @@ const crossTenantCheckpoints = Object.freeze([
   'authenticate', 'workspace-draft', 'workspace-first-save', 'workspace-second-save', 'workspace-reorder-save',
   'workspace-editor-reset', 'workspace-reopen', 'workspace-sections', 'workspace-publish',
   'event-draft', 'event-draft-route-ready', 'event-draft-reception-configure', 'event-draft-reception-confirm',
-  'event-draft-create-ready', 'event-draft-create-command', 'event-draft-create-receipt', 'event-draft-edit-questions',
+  'event-draft-create-ready', 'event-draft-create-enabled', 'event-draft-create-focus',
+  'event-draft-create-command', 'event-draft-create-await-response',
+  'event-draft-create-request-without-response', 'event-draft-create-request-not-observed',
+  'event-draft-create-receipt', 'event-draft-edit-questions',
   'event-draft-save-command', 'event-draft-save-receipt', 'foreign-denials', 'event-publish', 'campaign-target',
   'campaign-create-command',
   'campaign-create-receipt', 'campaign-wrong-parent', 'presentation-participants-open',
   'presentation-participants-save', 'presentation-participants-reopen', 'presentation-participants-remove',
   'presentation-participants-verify-removal', 'presentation-draft',
   'managed-survey-archive', 'managed-survey-restore', 'group-survey-create-from-event', 'group-survey-archive', 'group-survey-restore',
+  'group-survey-archive-dialog-open', 'group-survey-archive-cancel-focus',
+  'group-survey-archive-confirm-focus', 'group-survey-archive-confirm-focus-closed',
+  'group-survey-archive-confirm-focus-inside', 'group-survey-archive-confirm-focus-outside',
+  'group-survey-archive-confirm-focus-unavailable', 'group-survey-archive-receipt',
+  'group-survey-archive-focus-missing', 'group-survey-archive-focus-ambiguous',
+  'group-survey-archive-focus-disabled', 'group-survey-archive-focus-focused',
+  'group-survey-archive-focus-unfocused', 'group-survey-archive-focus-unavailable',
 ]);
 
 const eventFirstUseCheckpoints = Object.freeze([
@@ -136,6 +148,17 @@ const eventFirstUseCheckpoints = Object.freeze([
   'event-first-use-revoke-command', 'event-first-use-revoke-denial',
   'event-first-use-archive', 'event-first-use-archive-command', 'event-first-use-archived-link',
   'event-first-use-restore', 'event-first-use-restore-command', 'event-first-use-restored-link',
+]);
+
+const eventBranchCheckpoints = Object.freeze([
+  'event-branch-authenticate', 'event-branch-seed', 'event-branch-seed-common-version',
+  'event-branch-seed-draft', 'event-branch-seed-review-snapshot', 'event-branch-seed-graph',
+  'event-branch-seed-presentation', 'event-branch-seed-campaign', 'event-branch-seed-target',
+  'event-branch-seed-follow-up', 'event-branch-preview-command',
+  'event-branch-preview-dispatched', 'event-branch-preview-response', 'event-branch-publication', 'event-branch-header-draft',
+  'event-branch-header-publication', 'event-branch-short-response', 'event-branch-long-response',
+  'event-branch-prepare-replacement', 'event-branch-repin', 'event-branch-replacement-response',
+  'event-branch-review-replacement-header', 'event-branch-revoke-header',
 ]);
 
 const eventAgendaCheckpoints = Object.freeze([
@@ -161,14 +184,20 @@ function isKnownCheckpoint(suite, title, checkpoint) {
   if (suite !== 'authoring') return known;
   if (title === workspaceGrantCase) return workspaceGrantCheckpoints.includes(checkpoint);
   if (title === workspaceTemplateCase) return workspaceTemplateCheckpoints.includes(checkpoint);
+  if (title === eventBranchCase) return eventBranchCheckpoints.includes(checkpoint);
   if (title === eventAgendaCase) return eventAgendaCheckpoints.includes(checkpoint);
   if (title === scopedSurveyCase)
     return ['standalone-project-survey-create', 'group-survey-create-from-forms-home', 'standalone-group-survey-lifecycle'].includes(checkpoint);
   return title === eventFirstUseCase && (known || eventFirstUseCheckpoints.includes(checkpoint));
 }
 
-function isWorkspaceDraftHttpStatus(suite, checkpoint, status) {
-  return suite === 'cross-tenant' && checkpoint === 'workspace-draft' &&
+const draftHttpStatusAnnotations = new Map([
+  ['workspace-draft', 'aq-workspace-draft-http-status'],
+  ['event-draft-create-receipt', 'aq-event-draft-http-status'],
+]);
+
+function isDraftHttpStatus(suite, checkpoint, status) {
+  return suite === 'cross-tenant' && draftHttpStatusAnnotations.has(checkpoint) &&
     Number.isInteger(status) && status >= 200 && status <= 599 && status !== 201;
 }
 
@@ -229,14 +258,15 @@ export function browserFailureSummary(suite, report) {
     const annotations = result?.annotations;
     const checkpoint = Array.isArray(annotations) ? annotations.findLast(annotation =>
       annotation?.type === 'aq-journey-checkpoint')?.description : undefined;
-    const observedStatus = Array.isArray(annotations) ? annotations.findLast(annotation =>
-      annotation?.type === 'aq-workspace-draft-http-status')?.description : undefined;
+    const statusType = draftHttpStatusAnnotations.get(checkpoint);
+    const observedStatus = statusType && Array.isArray(annotations) ? annotations.findLast(annotation =>
+      annotation?.type === statusType)?.description : undefined;
     const httpStatus = typeof observedStatus === 'string' && /^[2-5]\d{2}$/.test(observedStatus)
       ? Number(observedStatus) : null;
     failures.push({ title: item.title, project: item.project, status,
       ...(line === null ? {} : { line }),
       ...(isKnownCheckpoint(suite, item.title, checkpoint) ? { checkpoint } : {}),
-      ...(isWorkspaceDraftHttpStatus(suite, checkpoint, httpStatus) ? { httpStatus } : {}) });
+      ...(isDraftHttpStatus(suite, checkpoint, httpStatus) ? { httpStatus } : {}) });
   }
   return { suite, reason: report.errors?.length ? 'runner-error' : 'case-failure', failures };
 }
@@ -256,7 +286,7 @@ export function validatedBrowserFailureSummary(value, profile) {
         failures.some(row => row.title === match.title && row.project === match.project) ||
         (item.line !== undefined && boundedLine(item.line) === null) ||
         (item.checkpoint !== undefined && !isKnownCheckpoint(value.suite, match.title, item.checkpoint)) ||
-        (item.httpStatus !== undefined && !isWorkspaceDraftHttpStatus(value.suite, item.checkpoint, item.httpStatus))) return null;
+        (item.httpStatus !== undefined && !isDraftHttpStatus(value.suite, item.checkpoint, item.httpStatus))) return null;
     failures.push({ title: match.title, project: match.project, status: item.status,
       ...(item.line === undefined ? {} : { line: item.line }),
       ...(item.checkpoint === undefined ? {} : { checkpoint: item.checkpoint }),
