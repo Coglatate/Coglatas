@@ -1,0 +1,71 @@
+import copy
+import unittest
+
+from validate import LABEL_DIR, read_json, validate
+
+
+class RegistryValidationTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.registry = read_json(LABEL_DIR / 'registry.json')
+        cls.dispositions = read_json(LABEL_DIR / 'legacy-dispositions.json')
+        cls.registry_schema = read_json(LABEL_DIR / 'registry.schema.json')
+        cls.dispositions_schema = read_json(LABEL_DIR / 'legacy-dispositions.schema.json')
+
+    def check(self, registry=None, dispositions=None, observed=None):
+        return validate(registry or self.registry, dispositions or self.dispositions,
+                        self.registry_schema, self.dispositions_schema, observed)
+
+    def test_snapshot_is_valid_and_has_no_approved_mutations(self):
+        self.assertEqual(self.check(), [])
+        self.assertTrue(all(not item['mutationApproved'] for item in self.dispositions['entries']))
+        self.assertTrue(all(not value['autoAssignable'] for value in self.registry['namespacePolicies'].values()))
+
+    def test_bad_schema_fields_and_duplicate_names_are_rejected(self):
+        registry = copy.deepcopy(self.registry)
+        registry['labels'][0]['description'] = ''
+        self.assertTrue(any('description' in error for error in self.check(registry)))
+        registry = copy.deepcopy(self.registry)
+        registry['labels'].append(copy.deepcopy(registry['labels'][0]))
+        self.assertTrue(any('duplicate canonical' in error for error in self.check(registry)))
+        registry = copy.deepcopy(self.registry)
+        registry['namespacePolicies']['ci']['color'] = 'zzzzzz'
+        self.assertTrue(any('color' in error for error in self.check(registry)))
+
+    def test_namespace_and_alias_invariants(self):
+        registry = copy.deepcopy(self.registry)
+        registry['labels'][0]['namespace'] = 'area'
+        self.assertTrue(any('namespace mismatch' in error for error in self.check(registry)))
+        registry = copy.deepcopy(self.registry)
+        registry['labels'][0]['aliases'] = [registry['labels'][1]['name'].upper()]
+        self.assertTrue(any('collide' in error for error in self.check(registry)))
+
+    def test_control_and_derived_policies_fail_closed(self):
+        registry = copy.deepcopy(self.registry)
+        registry['namespacePolicies']['control']['autoAssignable'] = True
+        registry['namespacePolicies']['review']['manualAssignable'] = True
+        errors = self.check(registry)
+        self.assertTrue(any('protected namespace' in error for error in errors))
+        self.assertTrue(any('derived namespace' in error for error in errors))
+        registry['namespacePolicies']['review']['cardinality'] = 'multiple'
+        self.assertTrue(any('exactly one' in error for error in self.check(registry)))
+
+    def test_migration_targets_and_protected_labels(self):
+        dispositions = copy.deepcopy(self.dispositions)
+        dispositions['entries'][0]['suggestedTargets'] = ['type: nonexistent']
+        next(item for item in dispositions['entries'] if item['name'] == 'Do-Not-Merge')['disposition'] = 'investigate'
+        errors = self.check(dispositions=dispositions)
+        self.assertTrue(any('unknown target' in error for error in errors))
+        self.assertTrue(any('must be retained' in error for error in errors))
+
+    def test_snapshot_drift_is_reported(self):
+        observed = [x['name'] for x in self.dispositions['entries']]
+        self.assertEqual(self.check(observed=observed), [])
+        errors = self.check(observed=observed + ['new-label'])
+        self.assertTrue(any('missing a disposition' in error for error in errors))
+        errors = self.check(observed=observed[1:])
+        self.assertTrue(any('absent from observed snapshot' in error for error in errors))
+
+
+if __name__ == '__main__':
+    unittest.main()
