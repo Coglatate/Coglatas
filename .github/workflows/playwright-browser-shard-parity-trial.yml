@@ -15,8 +15,40 @@ env:
   CANDIDATE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
 
 jobs:
-  parity:
+  frontend:
     if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'codex/3348-trial-native-browser-shard-parity')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          ref: ${{ env.CANDIDATE_SHA }}
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: '26'
+      - name: Build and package the exact candidate frontend once
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          npm install --global npm@11.17.0 --ignore-scripts --no-audit --no-fund
+          bash scripts/ci/npm-ci-retry.sh frontend
+          npm --prefix frontend run build
+          test -f frontend/dist/coglatas-web/index.html
+          mkdir -p artifacts/ci
+          git rev-parse HEAD > artifacts/ci/frontend-build-sha
+          tar -cf "$RUNNER_TEMP/frontend-build-artifacts.tar" artifacts/ci/frontend-build-sha frontend/dist/coglatas-web
+          printf 'sourceSha=%s\nworkflowSha=%s\n' "$CANDIDATE_SHA" "$GITHUB_WORKFLOW_SHA"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: browser-frontend-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/frontend-build-artifacts.tar
+          compression-level: 3
+          if-no-files-found: error
+          retention-days: 7
+
+  parity:
+    needs: frontend
     strategy:
       fail-fast: false
       matrix:
@@ -31,15 +63,22 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
         with:
           node-version: '26'
-      - name: Build the exact candidate frontend once
+      - name: Install only the locked browser dependencies
         run: |
-          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
           npm install --global npm@11.17.0 --ignore-scripts --no-audit --no-fund
           bash scripts/ci/npm-ci-retry.sh . --ignore-scripts
-          bash scripts/ci/npm-ci-retry.sh frontend
-          npm --prefix frontend run build
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: browser-frontend-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/browser-frontend
+      - name: Restore the exact candidate frontend archive
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/browser-frontend/frontend-build-artifacts.tar"
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          test "$(tar --occurrence=1 -xOf "$archive" artifacts/ci/frontend-build-sha)" = "$CANDIDATE_SHA"
+          tar -xf "$archive" -C "$GITHUB_WORKSPACE"
           test -f frontend/dist/coglatas-web/index.html
-          printf 'sourceSha=%s\nworkflowSha=%s\n' "$CANDIDATE_SHA" "$GITHUB_WORKFLOW_SHA"
       - name: Verify native reporter controls
         if: matrix.lane == 'full'
         run: node --test tests/ui/qualify-playwright-shard-comparator.node-test.mjs
