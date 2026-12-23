@@ -57,12 +57,19 @@ test('a merge queue capture requires a native merge_group event', () => {
   assert.equal(reportVerificationTiming(capture).targetSeconds, null);
 });
 
-test('keeps scheduled, manual and protected events out of the Push cohort', () => {
-  for (const event of ['schedule', 'workflow_dispatch', 'merge_group']) {
+test('admits only native push and pull request events to a Push cohort', () => {
+  for (const event of ['schedule', 'workflow_dispatch', 'merge_group', 'workflow_run', undefined]) {
     const responses = nativeResponses().set(path, { ...run, event });
     assert.throws(() => collectVerificationTiming(inputs, key => responses.get(key)),
       /cannot contribute to Push timing/);
   }
+});
+
+test('includes native push alongside pull request validation', () => {
+  const responses = nativeResponses().set(path, { ...run, event: 'push' });
+  const capture = collectVerificationTiming(inputs, key => responses.get(key));
+  assert.equal(capture.runs[0].event, 'push');
+  assert.equal(reportVerificationTiming(capture).targetSeconds, 1800);
 });
 
 test('Nightly and Weekly captures require a scheduled event', () => {
@@ -198,4 +205,27 @@ test('rejects a workflow creation timestamp changed on the snapshot reread', () 
     checked = true;
     return run;
   }), /creation timestamp changed during capture/);
+});
+
+test('binds explicit cache observations to completed native dependency steps', () => {
+  const responses = nativeResponses();
+  const name = 'Restore locked dependencies';
+  responses.set(firstPath, [{ total_count: 1, jobs: [{
+    ...row, steps: [{ name, number: 3, conclusion: 'success', started_at: start, completed_at: end }],
+  }] }]);
+  const secondPath = `${path}/attempts/2/jobs?per_page=100`;
+  responses.get(secondPath)[0].jobs[0].steps = [];
+  const observation = { runId: 7, attempt: 1, jobId: 13, stepNumber: 3, outcome: 'exact-hit' };
+  const request = { ...inputs, stepClasses: { [name]: 'dependency-setup' },
+    cacheObservations: { sourceSha: sha, steps: [observation] } };
+  const capture = options => collectVerificationTiming(options, key => responses.get(key));
+  assert.deepEqual(reportVerificationTiming(capture(request)).runnerUsage.cacheSetup,
+    { 'exact-hit': { count: 1, runnerSeconds: 120 } });
+  assert.equal(capture({ ...request, cacheObservations: undefined }).jobs[0].timedSteps[0].cacheOutcome, undefined);
+  for (const steps of [[observation, observation], [{ ...observation, attempt: 2 }],
+    [{ ...observation, stepNumber: 99 }], [{ ...observation, outcome: 'fast' }]]) {
+    assert.throws(() => capture({ ...request, cacheObservations: { sourceSha: sha, steps } }), /cache/i);
+  }
+  assert.throws(() => capture({ ...request, cacheObservations: { sourceSha: 'b'.repeat(40), steps: [observation] } }), /cache/i);
+  assert.throws(() => capture({ ...request, stepClasses: { [name]: 'artifact-transfer' } }), /cache/i);
 });

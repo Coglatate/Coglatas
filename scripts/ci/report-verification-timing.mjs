@@ -319,11 +319,29 @@ export function summarizeVerificationTiming(cohorts) {
       failureRate: completed === 0 ? null : failed / completed,
     },
   };
+  const cacheSetup = new Map();
+  for (const item of usage) {
+    for (const [outcome, measurement] of Object.entries(item.cacheSetup ?? {})) {
+      const total = cacheSetup.get(outcome) ?? { count: 0, runnerSeconds: 0 };
+      total.count += measurement.count;
+      total.runnerSeconds += measurement.runnerSeconds;
+      cacheSetup.set(outcome, total);
+    }
+  }
+  if (cacheSetup.size > 0) summary.cacheSetup = Object.fromEntries(cacheSetup);
   if (timed.length > 0) {
     summary.timedStepRunnerSeconds = Object.fromEntries(
       ['artifact-transfer', 'dependency-setup'].map(kind => [
         kind, summarizeValues(timed.map(item => item.timedSteps[kind].runnerSeconds)),
       ]));
+  }
+  const chains = usage.flatMap(item => item.observedRunnerCriticalChain ? [item.observedRunnerCriticalChain] : []);
+  if (chains.length > 0) {
+    summary.observedRunnerCriticalChainSeconds = {
+      elapsed: summarizeValues(chains.map(chain => chain.elapsedSeconds)),
+      execution: summarizeValues(chains.map(chain => chain.executionSeconds)),
+      betweenJobs: summarizeValues(chains.map(chain => chain.betweenJobsSeconds)),
+    };
   }
   const outcomes = measured.flatMap(report => report.firstWorkflowAttempt ? [report.firstWorkflowAttempt] : []);
   if (outcomes.length > 0) {

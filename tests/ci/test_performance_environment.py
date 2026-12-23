@@ -301,7 +301,8 @@ class PerformanceBrowserPreparationTests(unittest.TestCase):
     def prepare(self, image_state: str, pull_exit: int = 0) -> subprocess.CompletedProcess[str]:
         harness = (ROOT / "scripts/performance/with-environment.sh").read_text(encoding="utf-8")
         start = harness.index('echo "PERF-02: preparing configured performance-browser image (missing only)"')
-        end = harness.index('\nif [[ "$REUSE_PREBUILT_APP"', start)
+        end_marker = 'echo "PERF-02: performance-browser image prepared"'
+        end = harness.index(end_marker, start) + len(end_marker)
         self.assertLess(start, harness.index('python3 "$ROOT/scripts/performance/collect-environment.py"'))
         # Execute the actual preparation phase, with a stateful Compose stand-in.
         # A failing pull must prevent the next collection phase from running.
@@ -342,6 +343,36 @@ echo fingerprint-started
         self.assertNotIn("performance-browser image prepared", completed.stdout)
         self.assertNotIn("fingerprint-started", completed.stdout)
 
+
+
+class PerformanceMigrationPullTests(unittest.TestCase):
+    def run_pull(self, failures: int) -> subprocess.CompletedProcess[str]:
+        harness = (ROOT / "scripts/performance/with-environment.sh").read_text(encoding="utf-8")
+        start = harness.index("for attempt in 1 2 3; do")
+        end = harness.index('\nif [[ "$REUSE_PREBUILT_APP"', start)
+        script = f'''set -euo pipefail
+count=0
+compose() {{
+  [[ "$*" == "pull --policy missing migrate" ]] || exit 99
+  count=$((count + 1))
+  (( count > {failures} ))
+}}
+sleep() {{ :; }}
+{harness[start:end]}
+echo "ready-after-$count"
+'''
+        return subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=10, check=False)
+
+    def test_transient_failure_retries_then_succeeds(self) -> None:
+        result = self.run_pull(2)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn("ready-after-3", result.stdout)
+
+    def test_persistent_failure_stops_before_startup(self) -> None:
+        result = self.run_pull(3)
+        self.assertEqual(2, result.returncode)
+        self.assertIn("failed after three attempts", result.stderr)
+        self.assertNotIn("ready-after", result.stdout)
 
 
 class PublicPrComposeSdkImageContractTests(unittest.TestCase):

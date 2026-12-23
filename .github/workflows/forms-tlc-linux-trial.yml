@@ -7,6 +7,9 @@ on:
       - '.github/workflows/forms-tlc-linux-trial.yml'
       - 'scripts/ci/qualify-forms-multiple-choice-tlc.mjs'
       - 'tests/ci/FormsMultipleChoiceTally*'
+      - 'tests/ci/FormsSingleChoiceTally*'
+      - 'scripts/ci/qualify-forms-reception-tlc.mjs'
+      - 'tests/ci/FormsReceptionCommit*'
   workflow_dispatch:
 
 permissions:
@@ -14,7 +17,7 @@ permissions:
 
 jobs:
   compare:
-    name: Check the bounded Forms tally on Linux
+    name: Check both bounded Forms tallies on Linux
     if: github.event_name == 'workflow_dispatch' || (github.event.label.name == 'ci' && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -35,3 +38,6 @@ jobs:
           node --version
           /usr/bin/time --format='TLC pilot elapsed=%e seconds, peak RSS=%M KiB' \
             node scripts/ci/qualify-forms-multiple-choice-tlc.mjs "$jar"
+      - name: Check reception bounds and replay both control traces
+        run: |
+          /usr/bin/time --format='TLC reception elapsed=%e seconds, peak RSS=%M KiB' node scripts/ci/qualify-forms-reception-tlc.mjs "$RUNNER_TEMP/tla2tools-1.8.0.jar"

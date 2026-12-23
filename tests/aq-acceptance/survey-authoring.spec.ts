@@ -350,9 +350,26 @@ test('authors and publishes a generic survey and Event common survey through the
   await expect(createEventForm).toBeFocused();
   checkpoint('event-draft-create-command');
   const eventCreate = observe(page, 'POST', formPath);
-  await createEventForm.press('Enter');
-  checkpoint('event-draft-create-await-response');
-  const eventCreated = await eventCreate;
+  let requestObserved = false;
+  const markDraftRequest = (request: Request) => {
+    if (request.method() === 'POST' && new URL(request.url()).pathname === formPath) {
+      requestObserved = true;
+    }
+  };
+  page.on('request', markDraftRequest);
+  let eventCreated: Response;
+  try {
+    await createEventForm.press('Enter');
+    checkpoint('event-draft-create-await-response');
+    eventCreated = await eventCreate.catch((error: unknown) => {
+      checkpoint(requestObserved
+        ? 'event-draft-create-request-without-response'
+        : 'event-draft-create-request-not-observed');
+      throw error;
+    });
+  } finally {
+    page.off('request', markDraftRequest);
+  }
   checkpoint('event-draft-create-receipt');
   if (eventCreated.status() !== 201) {
     testInfo.annotations.push({ type: 'aq-event-draft-http-status', description: String(eventCreated.status()) });
@@ -632,12 +649,27 @@ test('authors and publishes a generic survey and Event common survey through the
     checkpoint('group-survey-archive-focus-' + state);
     throw cause;
   }
+  checkpoint('group-survey-archive-dialog-open');
   await page.keyboard.press('Enter');
   const groupArchiveReview = lifecycle.getByRole('dialog', { name: archiveName + ' · ' + groupTitle, exact: true });
   await expect(groupArchiveReview).toBeVisible();
+  checkpoint('group-survey-archive-cancel-focus');
   await expect(groupArchiveReview.getByRole('button', { name: 'キャンセル', exact: true })).toBeFocused();
+  checkpoint('group-survey-archive-confirm-focus');
   await page.keyboard.press('Tab');
-  await expect(groupArchiveReview.getByRole('button', { name: archiveName, exact: true })).toBeFocused();
+  try {
+    await expect(groupArchiveReview.getByRole('button', { name: archiveName, exact: true })).toBeFocused();
+  } catch (cause) {
+    const observation = await lifecycle.locator('dialog').evaluateAll(dialogs => {
+      const [dialog] = dialogs;
+      if (dialogs.length !== 1 || !(dialog instanceof HTMLDialogElement)) return 'unavailable';
+      if (!dialog.open) return 'closed';
+      return dialog.contains(dialog.ownerDocument.activeElement) ? 'inside' : 'outside';
+    }).catch(() => 'unavailable');
+    checkpoint('group-survey-archive-confirm-focus-' + observation);
+    throw cause;
+  }
+  checkpoint('group-survey-archive-receipt');
   const [groupArchived] = await Promise.all([
     observe(page, 'PATCH', groupLifecyclePath),
     page.keyboard.press('Enter'),
@@ -1006,6 +1038,7 @@ test('publishes reviewed Event branching and submits both pinned respondent path
     fieldKey: 'route', label: 'Continue to the follow-up?', type: 'boolean', required: true,
     constraints: { section: { sectionKey: 'branch-start', label: 'Start' } },
   }];
+  checkpoint('event-branch-seed-common-version');
   const common = await write<{ id: string; versionNo: number }>('POST', route + '/versions',
     { expectedVersionNo: form.versionNo, action: 'publish', fields }, 201);
   const rules = [{
@@ -1014,27 +1047,34 @@ test('publishes reviewed Event branching and submits both pinned respondent path
       destination: { kind: 'complete' },
     }],
   }];
+  checkpoint('event-branch-seed-draft');
   const draft = await write<{ revision: number }>('PUT', route + '/question-draft',
     { expectedVersionNo: 0, fields, branch: { rules } }, 200);
+  checkpoint('event-branch-seed-review-snapshot');
   const snapshot = await write<{ id: string; digest: string }>('POST', route + '/branch-review-snapshots',
     { expectedDraftRevision: draft.revision }, 200);
+  checkpoint('event-branch-seed-graph');
   const graph = await write<{ id: string }>('POST', route + '/versions/' + common.id + '/branch-graphs', {
     expectedFormVersionNo: common.versionNo + 1, expectedDraftRevision: draft.revision,
     snapshotId: snapshot.id, snapshotDigest: snapshot.digest,
   }, 200);
 
   const now = Date.now();
+  checkpoint('event-branch-seed-presentation');
   const presentation = await write<{ presentation: { id: string } }>('POST', eventPath + '/presentations', {
     schedule: { title, startAt: new Date(now).toISOString(), endAt: new Date(now + 60_000).toISOString() },
   }, 201);
+  checkpoint('event-branch-seed-campaign');
   const campaign = await write<{ id: string; versionNo: number }>('POST', eventPath + '/survey-campaigns',
     { formDefinitionId: form.id }, 201);
   const campaignPath = core + '/survey-campaigns/' + campaign.id;
+  checkpoint('event-branch-seed-target');
   const target = await write<{ id: string; versionNo: number; surveyEntryRef: string }>('POST', campaignPath + '/targets', {
     presentationId: presentation.presentation.id, commonVersionId: common.id, settings: { enabled: true, resultsStopped: false },
   }, 201);
   const targetPath = core + '/survey-targets/' + target.id;
   const followUp = 'Required presentation follow-up';
+  checkpoint('event-branch-seed-follow-up');
   await write('POST', targetPath + '/question-set-versions', {
     expectedVersionNo: target.versionNo, action: 'publish', fields: [{
       fieldKey: 'follow-up', label: followUp, type: 'text', required: true,

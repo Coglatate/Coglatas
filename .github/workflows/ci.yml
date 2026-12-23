@@ -253,6 +253,20 @@ jobs:
           retention-days: 1
           compression-level: 0
 
+      - name: Package Functional source project build outputs
+        if: steps.scope.outputs.built == 'true' && needs.changes.outputs.functional == 'true'
+        run: bash scripts/ci/package-functional-dotnet-build.sh "$RUNNER_TEMP/functional-dotnet-build"
+
+      - name: Publish Functional source project build artifact
+        if: steps.scope.outputs.built == 'true' && needs.changes.outputs.functional == 'true'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: functional-dotnet-build
+          path: ${{ runner.temp }}/functional-dotnet-build/dotnet-release-build.tar
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
       - name: Generate PR security OpenAPI from shared build
         if: needs.changes.outputs.avmig_contract == 'true'
         shell: bash
@@ -268,7 +282,9 @@ jobs:
           test -f "$runtime/Coglatas.Web.dll"
           mkdir -p artifacts/ci
           git rev-parse HEAD > artifacts/ci/security-openapi-sha
+          # This archive is consumed only by the Linux security runner.
           tar -cf "$RUNNER_TEMP/security-openapi-build.tar" \
+            --exclude='src/Coglatas.Web/bin/Release/net11.0/runtimes/win-*/native/*.pdb' \
             artifacts/ci/security-openapi-sha \
             artifacts/openapi/coglatas-openapi.json \
             "$runtime"
@@ -299,10 +315,10 @@ jobs:
         uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6
         with:
           global-json-file: global.json
-      - name: Download shared .NET build
+      - name: Download Functional source project build
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: dotnet-release-build
+          name: functional-dotnet-build
           path: ${{ runner.temp }}/functional-inputs
       - name: Download shared frontend build
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -581,7 +597,7 @@ jobs:
 
     services:
       postgres:
-        image: postgres:19.0@sha256:f8f9045d6c44914ba11f543c384de341695e210d2af440c6b82a409de20a80c6 # PostgreSQL 18.7
+        image: postgres:19.0@sha256:a3b48114862b375a73475637947e96ac529f8833eb805f85e9b3c7257e5f03e8 # PostgreSQL 18.7
         env:
           POSTGRES_DB: coglatas_ci
           POSTGRES_USER: coglatas_ci

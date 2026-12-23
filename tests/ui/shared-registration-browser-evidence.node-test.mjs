@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { phases, profiles, verifySharedRegistrationReceipt } from './shared-registration-browser-evidence.mjs';
+import { dismissButtonFailurePhase, phases, profiles, verifySharedRegistrationReceipt } from './shared-registration-browser-evidence.mjs';
 
 const sha = 'a'.repeat(40);
 function fixture() {
@@ -37,4 +37,22 @@ test('missing, duplicated, false, stale and unknown evidence cannot pass', () =>
     mutate(report);
     assert.throws(() => verifySharedRegistrationReceipt(report, sha));
   }
+});
+
+test('reports only fixed dismiss-button observations after a failed click', async () => {
+  const button = ({ disabled = false, visibility = 'visible', hasRect = true } = {}) => ({
+    matches: () => disabled,
+    getClientRects: () => ({ length: Number(hasRect) }),
+    ownerDocument: { defaultView: { getComputedStyle: () => ({ visibility }) } },
+  });
+  for (const [nodes, suffix] of [
+    [[], 'missing'], [[button(), button()], 'ambiguous'], [[button({ hasRect: false })], 'hidden'],
+    [[button({ visibility: 'hidden' })], 'hidden'], [[button({ disabled: true })], 'disabled'], [[button()], 'click'],
+  ]) {
+    const phase = await dismissButtonFailurePhase({ evaluateAll: inspect => inspect(nodes) });
+    assert.equal(phase, 'manager-share-dismiss-' + suffix);
+    assert.ok(phases.includes(phase));
+  }
+  const unavailable = { evaluateAll: () => Promise.reject(new Error('PRIVATE_PATH')) };
+  assert.equal(await dismissButtonFailurePhase(unavailable), 'manager-share-dismiss-click');
 });

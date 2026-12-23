@@ -97,7 +97,8 @@ const failureStatuses = Object.freeze(['failed', 'timedOut', 'interrupted', 'ski
 const suiteCheckpoints = Object.freeze({
   'workspace-survey': [
     'authenticate', 'create-workspace', 'grant-operator', 'open-forms', 'create-survey',
-    'save-metadata', 'workspace-metadata-command', 'workspace-metadata-confirm',
+    'save-metadata', 'workspace-metadata-settings-activate', 'workspace-metadata-settings-route',
+    'workspace-metadata-editor-open', 'workspace-metadata-command', 'workspace-metadata-confirm',
     'author-questions', 'save-appearance', 'distribute', 'submit-public', 'view-results', 'view-date-filtered-results',
     'request-export', 'generate-export', 'issue-export-grant', 'receive-export-content', 'save-export-download', 'close-reception', 'archive-workspace-form', 'restore-workspace-form',
     'workspace-archive-review', 'workspace-archive-dialog', 'workspace-archive-command', 'workspace-archive-confirm',
@@ -119,13 +120,19 @@ const crossTenantCheckpoints = Object.freeze([
   'workspace-editor-reset', 'workspace-reopen', 'workspace-sections', 'workspace-publish',
   'event-draft', 'event-draft-route-ready', 'event-draft-reception-configure', 'event-draft-reception-confirm',
   'event-draft-create-ready', 'event-draft-create-enabled', 'event-draft-create-focus',
-  'event-draft-create-command', 'event-draft-create-await-response', 'event-draft-create-receipt', 'event-draft-edit-questions',
+  'event-draft-create-command', 'event-draft-create-await-response',
+  'event-draft-create-request-without-response', 'event-draft-create-request-not-observed',
+  'event-draft-create-receipt', 'event-draft-edit-questions',
   'event-draft-save-command', 'event-draft-save-receipt', 'foreign-denials', 'event-publish', 'campaign-target',
   'campaign-create-command',
   'campaign-create-receipt', 'campaign-wrong-parent', 'presentation-participants-open',
   'presentation-participants-save', 'presentation-participants-reopen', 'presentation-participants-remove',
   'presentation-participants-verify-removal', 'presentation-draft',
   'managed-survey-archive', 'managed-survey-restore', 'group-survey-create-from-event', 'group-survey-archive', 'group-survey-restore',
+  'group-survey-archive-dialog-open', 'group-survey-archive-cancel-focus',
+  'group-survey-archive-confirm-focus', 'group-survey-archive-confirm-focus-closed',
+  'group-survey-archive-confirm-focus-inside', 'group-survey-archive-confirm-focus-outside',
+  'group-survey-archive-confirm-focus-unavailable', 'group-survey-archive-receipt',
   'group-survey-archive-focus-missing', 'group-survey-archive-focus-ambiguous',
   'group-survey-archive-focus-disabled', 'group-survey-archive-focus-focused',
   'group-survey-archive-focus-unfocused', 'group-survey-archive-focus-unavailable',
@@ -144,7 +151,10 @@ const eventFirstUseCheckpoints = Object.freeze([
 ]);
 
 const eventBranchCheckpoints = Object.freeze([
-  'event-branch-authenticate', 'event-branch-seed', 'event-branch-preview-command',
+  'event-branch-authenticate', 'event-branch-seed', 'event-branch-seed-common-version',
+  'event-branch-seed-draft', 'event-branch-seed-review-snapshot', 'event-branch-seed-graph',
+  'event-branch-seed-presentation', 'event-branch-seed-campaign', 'event-branch-seed-target',
+  'event-branch-seed-follow-up', 'event-branch-preview-command',
   'event-branch-preview-dispatched', 'event-branch-preview-response', 'event-branch-publication', 'event-branch-header-draft',
   'event-branch-header-publication', 'event-branch-short-response', 'event-branch-long-response',
   'event-branch-prepare-replacement', 'event-branch-repin', 'event-branch-replacement-response',

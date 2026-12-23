@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { chromium, expect, webkit } from '@playwright/test';
+import { dismissButtonFailurePhase } from './shared-registration-browser-evidence.mjs';
 
 function requireStatus(response, expected, label) {
   if (response.status() !== expected) throw new Error(label + ' returned an unexpected HTTP status.');
@@ -75,10 +76,20 @@ async function configureSharedLearnerDefault(page, workspaceId, mode, template, 
   const policy = '/api/v1/core/forms/survey-template-defaults/workspace/' + workspaceId;
   for (let attempt = 0; attempt < 3; attempt++) {
     let dispatched = false;
+    const matchesSave = request => request.method() === 'PUT' && new URL(request.url()).pathname === policy;
     const observeMutation = request => {
-      if (request.method() === 'PUT' && new URL(request.url()).pathname === policy) dispatched = true;
+      if (matchesSave(request)) {
+        dispatched = true;
+        checkpoint('workspace-default-template-save-dispatched');
+      }
+    };
+    const observeFailure = request => {
+      if (dispatched && matchesSave(request)) {
+        checkpoint('workspace-default-template-save-request-failed');
+      }
     };
     page.on('request', observeMutation);
+    page.on('requestfailed', observeFailure);
     try {
       await saveSharedLearnerDefault(page, policy, workspaceId, mode, template, checkpoint);
       return;
@@ -88,6 +99,7 @@ async function configureSharedLearnerDefault(page, workspaceId, mode, template, 
       if (dispatched || attempt === 2) throw error;
     } finally {
       page.off('request', observeMutation);
+      page.off('requestfailed', observeFailure);
     }
   }
 }
@@ -206,6 +218,7 @@ async function issueFromMembers(page, open, panel, path, checkpoint) {
   const save = panel.getByTestId('shared-registration-save');
   for (let attempt = 0; attempt < 3; attempt++) {
     let dispatched = false;
+    let failedOperation;
     const trackIssue = request => {
       if (request.method() === 'POST' && new URL(request.url()).pathname === path) dispatched = true;
     };
@@ -225,11 +238,24 @@ async function issueFromMembers(page, open, panel, path, checkpoint) {
       checkpoint('manager-issue-actionability');
       await save.click({ trial: true, timeout: 5_000 });
       checkpoint('manager-issue-command');
-      const [issued] = await Promise.all([observe(page, 'POST', path), save.click({ timeout: 5_000 })]);
+      const [issued] = await Promise.all([
+        observe(page, 'POST', path).catch(error => {
+          failedOperation ??= 'response';
+          throw error;
+        }),
+        save.click({ timeout: 5_000 }).catch(error => {
+          failedOperation ??= 'click';
+          throw error;
+        }),
+      ]);
       return issued;
     } catch (error) {
       // The manager panel can close during session reauthorization. Never repeat an issued POST.
-      if (dispatched) checkpoint('manager-issue-dispatched');
+      if (dispatched) {
+        if (failedOperation === 'response') checkpoint('manager-issue-dispatched-response');
+        else if (failedOperation === 'click') checkpoint('manager-issue-dispatched-click');
+        else checkpoint('manager-issue-dispatched');
+      }
       if (dispatched || attempt === 2 || !(await open.isVisible())) throw error;
     } finally {
       page.off('request', trackIssue);
@@ -297,7 +323,13 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
         throw new Error('Approved loopback issuance lacked QR material.');
       }
       checkpoint('manager-share-dismiss-click');
-      await panel.getByTestId('shared-registration-dismiss').click();
+      const dismiss = panel.getByTestId('shared-registration-dismiss');
+      try {
+        await dismiss.click();
+      } catch (error) {
+        checkpoint(await dismissButtonFailurePhase(dismiss));
+        throw error;
+      }
       checkpoint('manager-share-dismiss-url');
       await expect(urlInput).toHaveCount(0);
       checkpoint('manager-share-dismiss-qr');
@@ -406,12 +438,16 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
       phase = 'manager-settings';
       onPhase(profile.name, phase);
       await page.goto('/app/workspaces/' + workspaceId + '/members', { waitUntil: 'domcontentloaded' });
-      checkpoint('manager-settings-panel');
+      checkpoint('manager-settings-open-enabled');
       await expect(open).toBeEnabled();
+      checkpoint('manager-settings-open-click');
       await open.click();
+      checkpoint('manager-settings-share-url-absent');
       await expect(urlInput).toHaveCount(0);
+      checkpoint('manager-settings-share-qr-absent');
       await expect(panel.getByTestId('shared-registration-qr')).toHaveCount(0);
       const row = panel.getByTestId('shared-registration-row-' + linkId);
+      checkpoint('manager-settings-row-ready');
       await expect(row).toContainText('Registered: 3 / 3');
       checkpoint('manager-settings-edit');
       await row.getByTestId('shared-registration-edit').click();

@@ -110,7 +110,9 @@ if [[ "$selftests" == "1" ]]; then
   run_timed_check boundary-selftests python3 scripts/ci/test_av_mig_contract_boundary.py
   run_timed_check hardening-selftests python3 scripts/ci/test_av_mig_contract_boundary_hardening.py
   run_timed_check adversarial-selftests python3 scripts/ci/test_av_mig_contract_boundary_adversarial.py
-  run_timed_check production-cli-selftests python3 scripts/ci/test_av_mig_production_cli.py
+  if [[ "$reuse_prebuilt" == "0" ]]; then
+    run_timed_check production-cli-selftests python3 scripts/ci/test_av_mig_production_cli.py
+  fi
 else
   echo "AV-MIG verifier mutation self-tests deferred by fast PR routing."
 fi
@@ -153,7 +155,24 @@ run_timed_check runtime-boundary dotnet src/Coglatas.Web/bin/Release/net11.0/Cog
   --AvMigContractPolicy "$repo_root/docs/migration/avalonia/p0-api-boundary.json"
 
 if [[ "$selftests" == "1" ]]; then
-  run_timed_check runtime-cli-selftests python3 scripts/ci/test_av_mig_runtime_cli.py
+  if [[ "$reuse_prebuilt" == "1" ]]; then
+    # Each CLI suite has its own temporary source tree and report paths.
+    # Wait for both before accepting the prebuilt contract.
+    run_timed_check production-cli-selftests python3 scripts/ci/test_av_mig_production_cli.py &
+    production_pid=$!
+    runtime_status=0
+    run_timed_check runtime-cli-selftests python3 scripts/ci/test_av_mig_runtime_cli.py || runtime_status=$?
+    production_status=0
+    wait "$production_pid" || production_status=$?
+    if (( production_status != 0 )); then
+      exit "$production_status"
+    fi
+    if (( runtime_status != 0 )); then
+      exit "$runtime_status"
+    fi
+  else
+    run_timed_check runtime-cli-selftests python3 scripts/ci/test_av_mig_runtime_cli.py
+  fi
 else
   echo "AV-MIG runtime mutation self-tests deferred by fast PR routing."
 fi

@@ -296,6 +296,32 @@ test('cache setup accounts separately for native hits, disabled caches and missi
   assert.throws(() => report([{ ...steps[0], kind: 'artifact-transfer' }]), /cache outcome/);
 });
 
+test('summarizes observed cache outcomes without classifying unobserved dependency steps', () => {
+  const observed = (runId, cacheOutcome, completedAt) => ({
+    ...cohort,
+    runs: [{ id: runId, completedAt: '2026-12-20T00:30:00Z' }],
+    jobs: [{
+      id: runId * 100, runId, attempt: 1,
+      createdAt: '2026-12-20T00:01:00Z', startedAt: '2026-12-20T00:02:00Z',
+      completedAt: '2026-12-20T00:10:00Z',
+      timedSteps: [{ number: 1, kind: 'dependency-setup', cacheOutcome,
+        startedAt: '2026-12-20T00:02:00Z', completedAt }],
+    }],
+  });
+  const unobserved = observed(4, undefined, '2026-12-20T00:02:50Z');
+  const summary = summarizeVerificationTiming([
+    observed(1, 'exact-hit', '2026-12-20T00:02:05Z'),
+    observed(2, 'exact-hit', '2026-12-20T00:02:08Z'),
+    observed(3, 'miss', '2026-12-20T00:02:40Z'),
+    unobserved,
+  ]);
+  assert.deepEqual(summary.cacheSetup, {
+    'exact-hit': { count: 2, runnerSeconds: 13 },
+    miss: { count: 1, runnerSeconds: 40 },
+  });
+  assert.equal(summarizeVerificationTiming([unobserved]).cacheSetup, undefined);
+});
+
 test('the backend Push and ready-for-review replays use independent trigger intervals', () => {
   const push = reportVerificationTiming({
     tier: 'push',
@@ -365,4 +391,24 @@ test('rejects impossible UTC dates and hour rollovers before reporting elapsed t
     ...cohort, triggeredAt: '2028-02-28T23:59:59.100000Z',
     runs: [{ id: 1, completedAt: '2028-02-29T00:00:00.100000Z' }],
   }).elapsedSeconds, 1);
+});
+
+test('summarizes critical chains only for cohorts with complete dependency evidence', () => {
+  const observed = (runId, minutes) => ({
+    ...cohort,
+    runs: [{ id: runId, completedAt: '2026-12-20T00:30:00Z' }],
+    jobs: [{
+      id: runId * 100, runId, attempt: 1, dependencyJobIds: [],
+      createdAt: '2026-12-20T00:01:00Z', startedAt: '2026-12-20T00:02:00Z',
+      completedAt: `2026-12-20T00:${minutes}:00Z`,
+    }],
+  });
+  const withoutDependencies = { ...cohort, runs: [{ id: 3, completedAt: '2026-12-20T00:30:00Z' }] };
+  const summary = summarizeVerificationTiming([observed(1, '12'), observed(2, '22'), withoutDependencies]);
+  assert.deepEqual(summary.observedRunnerCriticalChainSeconds, {
+    elapsed: { count: 2, p50: 600, p95: 1200 },
+    execution: { count: 2, p50: 600, p95: 1200 },
+    betweenJobs: { count: 2, p50: 0, p95: 0 },
+  });
+  assert.equal(summarizeVerificationTiming([withoutDependencies]).observedRunnerCriticalChainSeconds, undefined);
 });

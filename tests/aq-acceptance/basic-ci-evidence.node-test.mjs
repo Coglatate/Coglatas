@@ -154,12 +154,33 @@ test('retains only bounded archive focus observations on cross-tenant failures',
   assert.equal(browserFailureSummary('cross-tenant', r).failures[0].checkpoint, undefined);
 });
 
+test('reports only fixed Group archive dialog phases on cross-tenant failures', () => {
+  const r = report('cross-tenant');
+  const item = r.suites[0].specs[0];
+  item.tests[0].status = 'unexpected';
+  const annotation = { type: 'aq-journey-checkpoint', description: '', extra: 'PRIVATE' };
+  item.tests[0].results[0] = { status: 'failed', retry: 0, annotations: [annotation] };
+  for (const phase of [
+    'dialog-open', 'cancel-focus', 'confirm-focus', 'confirm-focus-closed',
+    'confirm-focus-inside', 'confirm-focus-outside', 'confirm-focus-unavailable', 'receipt',
+  ]) {
+    const checkpoint = 'group-survey-archive-' + phase;
+    annotation.description = checkpoint;
+    const summary = browserFailureSummary('cross-tenant', r);
+    assert.deepEqual(summary.failures, [{ title: item.title, project: projects[0], status: 'failed', checkpoint }]);
+    assert.deepEqual(validatedBrowserFailureSummary(summary, 'cross-tenant'), summary);
+  }
+  annotation.description = 'group-survey-archive-dialog-PRIVATE';
+  assert.equal(browserFailureSummary('cross-tenant', r).failures[0].checkpoint, undefined);
+});
+
 test('accepts only fixed Workspace lifecycle and Event first-use diagnostics', () => {
   for (const [suite, profile, checkpoint, file] of [
     ['workspace-survey', 'workspace-survey', 'distribute', 'workspace-survey.spec.ts'],
     ...['request-export', 'generate-export', 'issue-export-grant', 'receive-export-content', 'save-export-download']
       .map(checkpoint => ['workspace-survey', 'workspace-survey', checkpoint, 'workspace-survey.spec.ts']),
-    ...['workspace-metadata-command', 'workspace-metadata-confirm', 'workspace-archive-summary',
+    ...['workspace-metadata-settings-activate', 'workspace-metadata-settings-route', 'workspace-metadata-editor-open',
+      'workspace-metadata-command', 'workspace-metadata-confirm', 'workspace-archive-summary',
       'workspace-archive-dialog', 'workspace-restore-command', 'workspace-restore-confirm']
       .map(checkpoint => ['workspace-survey', 'workspace-survey', checkpoint, 'workspace-survey.spec.ts']),
     ['authoring', 'basic', 'first-use-presentation', 'survey-authoring.spec.ts'],
@@ -217,6 +238,25 @@ test('retains an Event draft HTTP status only at the matching receipt checkpoint
   assert.equal(validatedBrowserFailureSummary(summary, 'cross-tenant'), null);
 });
 
+test('distinguishes absence of an Event draft request from absence of its response', () => {
+  const r = report('cross-tenant');
+  const item = r.suites[0].specs[0];
+  item.tests[0].status = 'unexpected';
+  const checkpoint = { type: 'aq-journey-checkpoint', description: '', extra: 'PRIVATE_REQUEST' };
+  item.tests[0].results[0] = { status: 'failed', retry: 0, annotations: [checkpoint] };
+  for (const phase of ['event-draft-create-request-without-response', 'event-draft-create-request-not-observed']) {
+    checkpoint.description = phase;
+    const summary = browserFailureSummary('cross-tenant', r);
+    assert.deepEqual(summary.failures, [{ title: item.title, project: projects[0], status: 'failed', checkpoint: phase }]);
+    assert.deepEqual(validatedBrowserFailureSummary(summary, 'cross-tenant'), summary);
+
+    checkpoint.description += ' PRIVATE_REQUEST';
+    assert.equal(browserFailureSummary('cross-tenant', r).failures[0].checkpoint, undefined);
+    summary.failures[0].checkpoint = checkpoint.description;
+    assert.equal(validatedBrowserFailureSummary(summary, 'cross-tenant'), null);
+  }
+});
+
 test('reports an Event CSV checkpoint only for the first-use case', () => {
   const r = report('authoring');
   const item = r.suites[0].specs.find(spec => spec.title.startsWith('publishes an Event Survey'));
@@ -259,8 +299,13 @@ test('reports the last allowlisted Event branch checkpoint for the failing WebKi
   assert.equal(validatedBrowserFailureSummary(summary, 'basic'), null);
 });
 
-test('retains bounded Event branch preview phases on authoring failures', () => {
-  for (const checkpoint of ['event-branch-preview-command', 'event-branch-preview-dispatched', 'event-branch-preview-response']) {
+test('retains bounded Event branch setup and preview phases on authoring failures', () => {
+  for (const checkpoint of [
+    'event-branch-seed-common-version', 'event-branch-seed-draft', 'event-branch-seed-review-snapshot',
+    'event-branch-seed-graph', 'event-branch-seed-presentation', 'event-branch-seed-campaign',
+    'event-branch-seed-target', 'event-branch-seed-follow-up',
+    'event-branch-preview-command', 'event-branch-preview-dispatched', 'event-branch-preview-response',
+  ]) {
     const r = report('authoring');
     const item = r.suites[0].specs.find(spec => spec.title.startsWith('publishes reviewed Event branching'));
     const webkit = item.tests.find(test => test.projectName === 'webkit-mobile-viewport');
