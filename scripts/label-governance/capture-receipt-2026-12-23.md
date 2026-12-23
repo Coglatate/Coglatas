@@ -13,3 +13,16 @@ record was observed consistently under concurrent activity. This receipt does
 not cover detailed PR reviews, request history, conversation resolution, branch
 protection, Projects, Issue Types, every active branch, or external integrations.
 The evidence does not authorize label creation, item migration, or deletion.
+
+## Open PR review observation
+
+A separate paginated GraphQL observation returned 119 open PRs, including 71
+Drafts. Five PRs had five outstanding requests in total; 11 had 75 unresolved
+review threads. There were 109 submitted review records across 35 PRs: 13
+`APPROVED`, 12 `CHANGES_REQUESTED`, and 84 `COMMENTED`. All six outer pages
+reported a total of 119; the final page had no next page, and no returned PR
+reported further pages for its reviews, requests, or threads. These counts are
+not a policy evaluation: an `APPROVED` submission may be dismissed, superseded,
+stale, ineligible, or insufficient, and the native branch protection API was
+inaccessible. Request history, deadline status, issue triage, historical review
+outcomes, and concurrent updates remain unverified.
