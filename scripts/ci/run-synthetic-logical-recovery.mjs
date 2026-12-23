@@ -515,20 +515,25 @@ export async function runRecovery() {
     }
     receipt.migrationBundleSha256 = sha256(readFileSync(join(privateRoot, 'tools/migrate')));
     enterStage('source-seed'); configuration(names.source);
+    enterStage('source-database-ready');
     compose(names.source, ['up', '-d', '--wait', '--wait-timeout', '180', 'postgres']);
     env.COGLATAS_RECOVERY_POSTGRES_IMAGE = inspect(compose(names.source, ['ps', '-q', 'postgres']).stdout.toString().trim()).Image;
     receipt.postgresImage = env.COGLATAS_RECOVERY_POSTGRES_IMAGE;
     receipt.postgresVersionNum = Number(psql(names.source, "SELECT current_setting('server_version_num');"));
     require(Math.trunc(receipt.postgresVersionNum / 10000) === 18, 'PG_VERSION');
+    enterStage('source-migrate');
     compose(names.source, ['run', '--rm', '--no-deps', 'migrate']);
+    enterStage('source-seeded-app-start');
     compose(names.source, ['up', '-d', '--no-build', '--no-deps', '--wait', '--wait-timeout', '180', 'app']);
     const seededEnvironment = inspect(appId(names.source)).Config.Env;
     require(seededEnvironment.includes('SecurityCiFixture__Enabled=true'), 'SOURCE_SEED');
     receipt.seedFlags.initialSourceFixture = true;
+    enterStage('source-seed-disabled-restart');
     // Freeze seed behavior before the original checkpoint/rollback container.
     stopped(names.source); disableSourceSeed(env);
     compose(names.source, ['up', '-d', '--no-build', '--no-deps', '--wait', '--wait-timeout', '180', 'app']);
     sourceApp = appId(names.source); sourceVolumes = mounts(names.source, sourceApp);
+    enterStage('source-probe');
     const actors = JSON.parse(psql(names.source, String.raw`SELECT json_agg(json_build_object('tenant',t."Slug",'email',u."Email",'userId',u."Id",'fileId',f."Id",'fileBytes',f."SizeBytes",'fileSha256',f."HashSha256",'denialMarkers',json_build_array(f."Id"::text,f."OriginalFileName",f."StorageKey",u."Email")) ORDER BY t."Slug") FROM public.file_objects f JOIN public.tenants t ON t."Id"=f."TenantId" JOIN public.users u ON u."Id"=f."UploadedByUserId" WHERE t."Slug" IN ('security-alpha','security-beta') AND f."StorageKey" LIKE '%/security-ci/%';`));
     const revoked = JSON.parse(psql(names.source, String.raw`SELECT json_build_object('tenant','security-alpha','email',"Email",'userId',"Id") FROM public.users WHERE "Email"='security-alpha-member@example.test';`));
     privateFile(privateRoot, 'probe-input.json', JSON.stringify({ password, actors, revoked }));

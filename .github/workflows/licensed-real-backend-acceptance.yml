@@ -156,6 +156,10 @@ jobs:
         if: inputs.suite != 'roster' && inputs.suite != 'logical-recovery' && !(github.event_name == 'push' && github.ref == 'refs/heads/test/fci04-ui07-roster-20261027')
         run: docker network prune --force
 
+      - name: Verify synthetic recovery command and receipt controls
+        if: steps.logical_recovery_admission.outputs.admitted == 'true'
+        run: node --test tests/ci/synthetic-logical-recovery.node-test.mjs
+
       - name: Set up the pinned SDK for synthetic recovery tool cache
         if: steps.logical_recovery_admission.outputs.admitted == 'true'
         uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6
