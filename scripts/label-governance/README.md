@@ -23,3 +23,26 @@ repository updates can also make the two snapshots inconsistent. Unknown labels
 and duplicate item numbers are signals to investigate, not permission to remove
 labels. REST issue listings do not supply the review, conversation, branch
 policy, project, and external dependency evidence needed for a complete audit.
+
+## Checkpointed capture
+
+An alternative read-only collector follows each API `next` link, stores each
+page and its checksum, and resumes from the last completed page after an
+interruption. It uses sequential requests and bounded retry handling. Its output
+directory must not be accessible to other users because issue bodies and other
+metadata may be sensitive.
+
+```bash
+python3 -B scripts/label-governance/capture-inventory.py \
+  --repo Coglatate/Coglatas --output /path/to/private/inventory
+python3 -B scripts/label-governance/summarize-inventory.py \
+  /path/to/private/inventory/issues.json /path/to/private/inventory/labels.json
+```
+
+Each category has a manifest with page URLs, counts, capture times, checksums,
+and whether a terminal page was observed. A completed traversal is not a
+transactional snapshot: independently compare counts, investigate duplicate
+items, and account for concurrent changes. This captures only issue/PR listing
+and labels, not the per-PR review, review request, conversation, ruleset,
+Projects, or dependency evidence needed for the full audit. Store and retain
+raw snapshots according to repository policy; do not commit them.
