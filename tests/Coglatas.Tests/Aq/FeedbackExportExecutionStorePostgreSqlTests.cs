@@ -452,7 +452,7 @@ public sealed partial class FeedbackExportExecutionStorePostgreSqlTests
 
     private sealed class ExpiringReservationClock(DateTimeOffset beforeFence, DateTimeOffset expiry) : IClock
     {
-        public int Reads { get; private set; }
+        private int Reads { get; set; }
 
         public DateTimeOffset UtcNow => ++Reads == 1 ? beforeFence : expiry;
     }
