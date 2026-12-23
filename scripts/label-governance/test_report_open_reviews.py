@@ -1,4 +1,5 @@
 import importlib.util
+import json
 import unittest
 from pathlib import Path
 
@@ -64,6 +65,12 @@ class ReviewReportTests(unittest.TestCase):
         self.assertIn('page-budget-reached', value['problems'])
         with self.assertRaises(ValueError):
             report.collect('org/repo; touch unwanted', lambda *args: page([], 0))
+
+    def test_reviewer_details_are_not_included_in_report(self):
+        item = pr(1, requests=1)
+        item['reviewRequests']['nodes'][0]['requestedReviewer']['login'] = 'private-example-name'
+        value = report.collect('org/repo', lambda *args: page([item], 1))
+        self.assertNotIn('private-example-name', json.dumps(value))
 
 
 if __name__ == '__main__':
