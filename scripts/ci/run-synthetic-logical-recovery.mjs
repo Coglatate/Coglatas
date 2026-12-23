@@ -107,7 +107,7 @@ export function validateComposition(config, { target, image, project, migrationB
     const [bundle] = migrate.volumes ?? [];
     require(migrate.image === image && migrate.volumes?.length === 1 && bundle?.type === 'bind' &&
       bundle.source === migrationBundle && bundle.target === '/recovery-tools/migrate' &&
-      bundle.read_only === true && bundle.bind?.create_host_path === false &&
+      bundle.read_only === true && bundle.bind?.create_host_path !== true &&
       JSON.stringify(migrate.entrypoint) === JSON.stringify(['/recovery-tools/migrate']), 'SOURCE_MIGRATION_MOUNT');
   }
   return true;

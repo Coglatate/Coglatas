@@ -371,12 +371,14 @@ await test('source configuration admits only its three executing services and th
   }] };
   const sourceOptions = { ...options, target: false, migrationBundle };
   assert.equal(validateComposition(config, sourceOptions), true);
+  delete config.services.migrate.volumes[0].bind;
+  assert.equal(validateComposition(config, sourceOptions), true);
   for (const mutate of [value => { value.services.browser = { network_mode: 'host' }; },
     value => { value.services.app.build.context = resolve(root, '..'); },
     value => { value.services.migrate.privileged = true; },
     value => { value.services.migrate.volumes[0].source = resolve(migrationBundle, '..'); },
     value => { value.services.migrate.volumes[0].read_only = false; },
-    value => { value.services.migrate.volumes[0].bind.create_host_path = true; },
+    value => { value.services.migrate.volumes[0].bind = { create_host_path: true }; },
     value => { value.services.app.environment.SecurityCiFixture__Enabled = 'unexpected'; }]) {
     const actual = structuredClone(config); mutate(actual);
     assert.throws(() => validateComposition(actual, sourceOptions));
