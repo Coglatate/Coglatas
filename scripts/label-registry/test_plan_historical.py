@@ -1,7 +1,7 @@
 import unittest
 from pathlib import Path
 
-from plan_historical import plan
+from plan_historical import content_digest, plan
 from validate import LABEL_DIR, read_json
 
 REGISTRY = read_json(LABEL_DIR / 'registry.json')
@@ -44,6 +44,20 @@ class HistoricalPlanTests(unittest.TestCase):
             plan(REGISTRY, DISPOSITIONS, [item(1, ['bug', 'BUG'])])
         with self.assertRaises(ValueError):
             plan(REGISTRY, DISPOSITIONS, [{'number': True, 'state': 'open', 'labels': []}])
+
+    def test_proposal_digest_binds_inputs_and_report(self):
+        first = plan(REGISTRY, DISPOSITIONS, [item(1, ['bug'])])
+        same = plan(REGISTRY, DISPOSITIONS, [item(1, ['bug'])])
+        changed = plan(REGISTRY, DISPOSITIONS, [item(1, ['bug', 'docs'])])
+        self.assertEqual(first['proposalSha256'], same['proposalSha256'])
+        self.assertNotEqual(first['proposalSha256'], changed['proposalSha256'])
+        self.assertNotEqual(first['inputDigests']['itemsSha256'], changed['inputDigests']['itemsSha256'])
+        expected = dict(first)
+        digest = expected.pop('proposalSha256')
+        self.assertEqual(digest, content_digest(expected))
+
+    def test_digest_is_independent_of_object_key_order(self):
+        self.assertEqual(content_digest({'a': 1, 'b': 2}), content_digest({'b': 2, 'a': 1}))
 
 
 if __name__ == '__main__':
