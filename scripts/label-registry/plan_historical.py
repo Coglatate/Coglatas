@@ -1,12 +1,20 @@
 #!/usr/bin/env python3
 """Produce a non-executable, additive historical label proposal from a snapshot."""
 import argparse
+import hashlib
 import json
 import sys
 from collections import Counter
 from pathlib import Path
 
 from validate import LABEL_DIR, read_json, validate
+
+
+def content_digest(value):
+    """Hash the canonical JSON representation, independently of formatting."""
+    encoded = json.dumps(value, sort_keys=True, separators=(',', ':'),
+                         ensure_ascii=False, allow_nan=False).encode('utf-8')
+    return hashlib.sha256(encoded).hexdigest()
 
 
 def plan(registry, dispositions, items):
@@ -64,12 +72,17 @@ def plan(registry, dispositions, items):
                           'addCandidates': [{'name': label, 'evidenceLegacyLabels': sorted(sources)}
                                             for label, sources in sorted(candidates.items())],
                           'remove': [], 'investigationReasons': sorted(reasons)})
-    return {'mode': 'proposal-only', 'executable': False, 'itemsProcessed': len(items),
+    result = {'mode': 'proposal-only', 'executable': False, 'itemsProcessed': len(items),
             'counts': dict(sorted(totals.items())), 'items': proposals,
+            'inputDigests': {'registrySha256': content_digest(registry),
+                             'dispositionsSha256': content_digest(dispositions),
+                             'itemsSha256': content_digest(items)},
             'limitations': ['No labels are created, added, removed, or retired.',
                             'Only current legacy labels are considered; item content, paths, reviews and native metadata are not reconstructed.',
                             'Candidates require dependency audit, current-state checks, authorization and manual policy review.',
                             'Processing all input records does not prove complete historical classification or pagination.']}
+    result['proposalSha256'] = content_digest(result)
+    return result
 
 
 def main():
