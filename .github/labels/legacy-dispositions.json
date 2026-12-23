@@ -150,7 +150,7 @@
     },
     {
       "name": "dependencies",
-      "disposition": "investigate",
+      "disposition": "retain-compatibility",
       "suggestedTargets": [
         "type: dependency"
       ],
@@ -429,7 +429,7 @@
     },
     {
       "name": "security",
-      "disposition": "investigate",
+      "disposition": "retain-compatibility",
       "suggestedTargets": [
         "quality: security"
       ],
