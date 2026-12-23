@@ -1,0 +1,27 @@
+name: Nightly Forms verification
+
+on:
+  schedule:
+    - cron: '41 18 * * *' # 03:41 JST
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/nightly-forms-verification.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-forms-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  model:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    uses: ./.github/workflows/forms-tlc-linux-trial.yml
+
+  visual-and-accessibility:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    uses: ./.github/workflows/forms-visual-linux-trial.yml
+    with:
+      accessibility_matrix: true
