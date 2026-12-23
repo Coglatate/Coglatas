@@ -26,9 +26,17 @@ QUERY = '''query($owner:String!, $name:String!, $cursor:String) {
       nodes {
         number state isDraft createdAt updatedAt mergedAt headRefOid
         author { login }
-        reviews(first:100) { totalCount pageInfo { hasNextPage } nodes { state submittedAt author { login } commit { oid } } }
+        reviews(first:100) { totalCount pageInfo { hasNextPage } nodes { id state submittedAt author { login } commit { oid } } }
         reviewRequests(first:100) { totalCount pageInfo { hasNextPage } nodes { requestedReviewer { __typename ... on User { login } ... on Team { slug } } } }
         reviewThreads(first:100) { totalCount pageInfo { hasNextPage } nodes { isResolved } }
+        timelineItems(first:100, itemTypes:[REVIEW_REQUESTED_EVENT,REVIEW_REQUEST_REMOVED_EVENT,REVIEW_DISMISSED_EVENT]) {
+          totalCount pageInfo { hasNextPage } nodes {
+            __typename
+            ... on ReviewRequestedEvent { createdAt actor { login } requestedReviewer { __typename ... on User { login } ... on Team { slug } } }
+            ... on ReviewRequestRemovedEvent { createdAt actor { login } requestedReviewer { __typename ... on User { login } ... on Team { slug } } }
+            ... on ReviewDismissedEvent { createdAt previousReviewState actor { login } review { id } }
+          }
+        }
       }
     }
   }
@@ -132,20 +140,23 @@ def summarize(directory, manifest):
             prs.append(pr)
     incomplete = []
     for pr in prs:
-        for field in ('reviews', 'reviewRequests', 'reviewThreads'):
+        for field in ('reviews', 'reviewRequests', 'reviewThreads', 'timelineItems'):
             connection = pr.get(field)
             if not isinstance(connection, dict) or not isinstance(connection.get('nodes'), list) or not isinstance(connection.get('pageInfo'), dict):
                 raise ValueError(f'missing {field} for PR {pr["number"]}')
             total = connection.get('totalCount')
             if type(total) is not int or type(connection['pageInfo'].get('hasNextPage')) is not bool:
                 raise ValueError(f'invalid {field} coverage for PR {pr["number"]}')
-            if connection['pageInfo']['hasNextPage'] or total != len(connection['nodes']):
+            # GitHub's filtered timeline totalCount can count events outside
+            # itemTypes; only its pageInfo applies to filtered coverage.
+            if connection['pageInfo']['hasNextPage'] or (field != 'timelineItems' and total != len(connection['nodes'])):
                 incomplete.append({'number': pr['number'], 'connection': field, 'observed': len(connection['nodes']), 'total': total})
     totals = sorted({p['totalCount'] for p in manifest['pages'] if type(p['totalCount']) is int})
     count_match = len(totals) == 1 and totals[0] == len(prs)
     connection_status = 'complete' if manifest['complete'] and count_match and not incomplete else 'partial'
     review_states = Counter(node.get('state', 'unknown') for pr in prs for node in pr['reviews']['nodes'] if isinstance(node, dict))
     pr_states = Counter(pr.get('state', 'unknown') for pr in prs)
+    timeline_types = Counter(node.get('__typename', 'unknown') for pr in prs for node in pr['timelineItems']['nodes'] if isinstance(node, dict))
     return {'repository': manifest['repository'], 'outerPaginationComplete': manifest['complete'],
             'pages': len(manifest['pages']), 'observedPullRequests': len(prs), 'reportedTotals': totals,
             'reportedCountMatches': count_match, 'queriedConnectionsStatus': connection_status,
@@ -153,7 +164,9 @@ def summarize(directory, manifest):
             'pullRequestStates': dict(sorted(pr_states.items())),
             'reviewRecords': sum(len(pr['reviews']['nodes']) for pr in prs),
             'reviewStates': dict(sorted(review_states.items())),
-            'limitations': ['Not a transactional snapshot.', 'Request history, review eligibility, approvals, policy, and historical resolution are not evaluated.',
+            'reviewTimelineEvents': dict(sorted(timeline_types.items())),
+            'limitations': ['Not a transactional snapshot.', 'Timeline events are collected but not reconstructed into current or historical decisions.',
+                            'Review eligibility, approvals, policy, and historical resolution are not evaluated.',
                             'Nested connections listed as incomplete require additional pagination.']}
 
 

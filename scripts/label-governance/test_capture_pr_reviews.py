@@ -14,7 +14,7 @@ def connection(count=0, observed=0, more=False):
 
 def pr(number, *, partial=False):
     return {'number': number, 'reviews': connection(2 if partial else 1, 1, partial),
-            'reviewRequests': connection(), 'reviewThreads': connection()}
+            'reviewRequests': connection(), 'reviewThreads': connection(), 'timelineItems': connection(10, 0)}
 
 
 def response(nodes, more=False, cursor=None):
@@ -69,6 +69,30 @@ class ReviewCaptureTests(unittest.TestCase):
             reviews.capture(self.directory, 'org/repo', lambda *args: response([pr(1)], True, 'next'), max_pages=1)
         manifest = reviews.capture(self.directory, 'org/repo', lambda *args: response([pr(2)]), max_pages=1)
         self.assertTrue(manifest['complete'])
+
+    def test_filtered_timeline_uses_page_info_not_unfiltered_total(self):
+        page = response([pr(1), pr(2)])
+        manifest = reviews.capture(self.directory, 'org/repo', lambda *args: page)
+        self.assertEqual(reviews.summarize(self.directory, manifest)['queriedConnectionsStatus'], 'complete')
+
+    def test_timeline_next_page_is_reported(self):
+        item = pr(1)
+        item['timelineItems'] = connection(10, 1, True)
+        page = response([item])
+        page['data']['repository']['pullRequests']['totalCount'] = 1
+        manifest = reviews.capture(self.directory, 'org/repo', lambda *args: page)
+        summary = reviews.summarize(self.directory, manifest)
+        self.assertEqual(summary['queriedConnectionsStatus'], 'partial')
+        self.assertEqual(summary['nestedConnectionsIncomplete'][0]['connection'], 'timelineItems')
+
+    def test_changing_outer_total_is_partial(self):
+        def fetch(owner, name, cursor):
+            page = response([pr(1)] if cursor is None else [pr(2)], cursor is None, 'next' if cursor is None else None)
+            if cursor is not None:
+                page['data']['repository']['pullRequests']['totalCount'] = 3
+            return page
+        manifest = reviews.capture(self.directory, 'org/repo', fetch)
+        self.assertEqual(reviews.summarize(self.directory, manifest)['queriedConnectionsStatus'], 'partial')
 
     def test_changed_query_cannot_resume(self):
         reviews.capture(self.directory, 'org/repo', lambda *args: response([]))

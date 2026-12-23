@@ -44,3 +44,20 @@ commit history or historical decisions, and cannot guarantee consistency under
 concurrent changes. The initial full capture preceded query-fingerprint
 checkpoint binding; its existing page checksums were verified separately. The
 revised collector binds new checkpoints to the exact query.
+
+An expanded traversal subsequently included filtered review-request,
+request-removal and dismissal events. It returned 2,881 PRs and found no nested
+next pages, but the reported outer total changed from 2,880 to 2,881 during
+collection. The collector therefore marked this traversal **partial**. The
+observed event records included 390 review requests and four dismissals; they
+have not been reconstructed into historical outcomes or eligibility decisions.
+
+A subsequent bounded traversal, completed before PR #3529 was created,
+observed 2,882 PRs over 116 pages with a consistent reported total of 2,882 and
+no returned nested next pages or review/request/thread node-count mismatches.
+It observed 1,528 review records and, among the filtered timeline nodes, 390
+review requests and four dismissals. A separate small query confirmed that
+filtered timeline `totalCount` can reflect unfiltered timeline items while
+`hasNextPage` tracks the filtered connection. Matching counts reduce, but do not
+remove, concurrency and access-coverage uncertainty. No review decision or
+label was derived from these totals.

@@ -52,7 +52,8 @@ raw snapshots according to repository policy; do not commit them.
 ## PR review metadata capture
 
 `capture-pr-reviews.py` reads paginated GraphQL PR records and bounded nested
-review, current request and thread connections. It records page checksums and a
+review, current request, thread and filtered request/dismissal timeline
+connections. It records page checksums and a
 query fingerprint and resumes only when the repository and query still match.
 A rate budget and `--max-pages` stop preserve the checkpoint. For example:
 
@@ -65,6 +66,9 @@ The summary reports outer-page traversal, count agreement and every nested
 connection that needs additional pagination. Exit status 2 indicates incomplete
 queried connections or a count mismatch; it does not imply any GitHub mutation.
 Even when those queried connections are complete, the capture is not atomic and
-cannot establish review-request history, authorized reviewer eligibility,
-branch-policy requirements, approval validity, or historical review outcomes.
+does not reconstruct review-request history or establish authorized reviewer
+eligibility, branch-policy requirements, approval validity, or historical
+review outcomes. GitHub's filtered timeline `totalCount` can include other event
+types, so timeline coverage uses `hasNextPage` rather than comparing that count
+to filtered nodes.
 Do not assign labels or make merge decisions from raw submission counts.
