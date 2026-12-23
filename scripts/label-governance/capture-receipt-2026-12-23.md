@@ -26,3 +26,21 @@ not a policy evaluation: an `APPROVED` submission may be dismissed, superseded,
 stale, ineligible, or insufficient, and the native branch protection API was
 inaccessible. Request history, deadline status, issue triage, historical review
 outcomes, and concurrent updates remain unverified.
+
+## Historical PR review metadata observation
+
+A separate read-only GraphQL traversal observed terminal outer pagination after
+116 pages and returned 2,880 PRs, matching the total reported on every page:
+121 open, 266 closed without merge, and 2,493 merged. None of the returned
+review, current-review-request, or thread connections reported a further page
+or a mismatch between its returned node count and total. There were 1,528 review
+records (306 `APPROVED`, 19 `CHANGES_REQUESTED`, 1,199 `COMMENTED`, and four
+`DISMISSED`). Page checksums were verified before summarizing. A separate live
+two-page, one-page-per-invocation exercise verified checkpoint resumption.
+
+These are observed native records, not proven valid approval outcomes. The
+capture does not reconstruct request history, review eligibility, branch policy,
+commit history or historical decisions, and cannot guarantee consistency under
+concurrent changes. The initial full capture preceded query-fingerprint
+checkpoint binding; its existing page checksums were verified separately. The
+revised collector binds new checkpoints to the exact query.

@@ -48,3 +48,23 @@ items, and account for concurrent changes. This captures only issue/PR listing
 and labels, not the per-PR review, review request, conversation, ruleset,
 Projects, or dependency evidence needed for the full audit. Store and retain
 raw snapshots according to repository policy; do not commit them.
+
+## PR review metadata capture
+
+`capture-pr-reviews.py` reads paginated GraphQL PR records and bounded nested
+review, current request and thread connections. It records page checksums and a
+query fingerprint and resumes only when the repository and query still match.
+A rate budget and `--max-pages` stop preserve the checkpoint. For example:
+
+```sh
+python3 -B scripts/label-governance/capture-pr-reviews.py \
+  --repo Coglatate/Coglatas --output /path/to/private/pr-reviews --max-pages 200
+```
+
+The summary reports outer-page traversal, count agreement and every nested
+connection that needs additional pagination. Exit status 2 indicates incomplete
+queried connections or a count mismatch; it does not imply any GitHub mutation.
+Even when those queried connections are complete, the capture is not atomic and
+cannot establish review-request history, authorized reviewer eligibility,
+branch-policy requirements, approval validity, or historical review outcomes.
+Do not assign labels or make merge decisions from raw submission counts.
