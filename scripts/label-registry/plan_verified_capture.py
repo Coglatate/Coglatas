@@ -16,8 +16,27 @@ VERIFY = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(VERIFY)
 
 
+def project_records(records):
+    """Retain only fields used by these proposal engines, excluding issue bodies."""
+    labels = [{key: entry[key] for key in ('name', 'color', 'description') if key in entry}
+              for entry in records['labels']]
+    items = []
+    for entry in records['issues']:
+        item = {key: entry[key] for key in ('number', 'state', 'node_id', 'updated_at') if key in entry}
+        if 'pull_request' in entry:
+            item['pull_request'] = {}
+        if isinstance(entry.get('labels'), list):
+            item['labels'] = [{'name': label.get('name')} if isinstance(label, dict) else label
+                              for label in entry['labels']]
+        else:
+            item['labels'] = entry.get('labels')
+        items.append(item)
+    return {'labels': labels, 'issues': items}
+
+
 def make_proposal(summary, records, registry, dispositions):
-    labels, items = records['labels'], records['issues']
+    projected = project_records(records)
+    labels, items = projected['labels'], projected['issues']
     known = {label['name'].casefold() for label in labels}
     missing = set()
     for item in items:
@@ -31,12 +50,14 @@ def make_proposal(summary, records, registry, dispositions):
     if missing:
         raise ValueError('item labels do not match the label inventory; recapture and investigate')
     result = {'mode': 'proposal-only', 'executable': False, 'capture': summary,
+              'projectedBaseline': projected,
               'registryProposal': plan_sync(registry, dispositions, labels),
               'itemProposal': plan(registry, dispositions, items),
               'inputDigests': {'labelsSha256': content_digest(labels), 'itemsSha256': content_digest(items),
                                'registrySha256': content_digest(registry),
                                'dispositionsSha256': content_digest(dispositions)},
-              'limitations': ['Checkpoint manifests are not authenticated and do not establish full pagination.',
+              'limitations': ['The baseline retains only fields used by the proposal; it is not a complete item inventory.',
+                              'Checkpoint manifests are not authenticated and do not establish full pagination.',
                               'Captures are non-atomic and may be stale; future changes require fresh reads.',
                               'This is not an approval or an executable apply, rollback, or complete migration plan.',
                               'Review, policy, branch, project and external dependency evidence remain incomplete.']}

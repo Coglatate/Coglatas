@@ -42,10 +42,20 @@ python3 -B scripts/label-registry/plan_verified_capture.py \
 
 Obtain the repository ID independently. This checks the checkpoint pages and
 uses those same in-memory records for the registry and item proposals; it does
-not read the separate assembled JSON files. A label found on an item but absent
+not read the separate assembled JSON files. The report includes a projected
+baseline with only the fields used for the proposal, omitting issue bodies,
+titles, and other unused metadata; digests bind this projection. A label found on an item but absent
 from the label snapshot stops the proposal for investigation. The report may
 contain item numbers and labels and must be stored under appropriate access and
 retention controls. It does not authenticate the manifests, guarantee complete
 pagination or an atomic snapshot, or implement apply, rollback, review-policy
 evaluation, approval, or migration. Verify fresh state and all other gates
 before any future mutation.
+
+The manually dispatched `Label Migration Dry Run` workflow on `main` executes
+this capture and proposal with read-only GitHub permissions. It retains the
+projected proposal and page manifests for seven days; raw captured pages and
+issue bodies remain in the runner's temporary directory and are not uploaded.
+The retained manifests record raw page hashes, but without the raw pages they
+cannot independently verify those hashes. A successful run is not a complete
+migration plan or authorization to change labels.
