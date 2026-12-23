@@ -91,6 +91,19 @@ class HistoricalPlanTests(unittest.TestCase):
     def test_digest_is_independent_of_object_key_order(self):
         self.assertEqual(content_digest({'a': 1, 'b': 2}), content_digest({'b': 2, 'a': 1}))
 
+    def test_item_prestate_includes_identity_labels_and_timestamp(self):
+        record = item(1, ['bug', 'docs'])
+        record.update({'node_id': 'I_example', 'updated_at': '2026-12-23T12:00:00Z'})
+        proposal = plan(REGISTRY, DISPOSITIONS, [record])['items'][0]
+        self.assertTrue(proposal['preState']['evidenceComplete'])
+        self.assertEqual(proposal['preState']['labels'], ['bug', 'docs'])
+        self.assertEqual(proposal['preState']['nodeId'], 'I_example')
+
+    def test_missing_prestate_evidence_requires_investigation(self):
+        proposal = plan(REGISTRY, DISPOSITIONS, [item(1, ['bug'])])['items'][0]
+        self.assertFalse(proposal['preState']['evidenceComplete'])
+        self.assertIn('identity-or-timestamp-evidence-incomplete', proposal['investigationReasons'])
+
 
 if __name__ == '__main__':
     unittest.main()
