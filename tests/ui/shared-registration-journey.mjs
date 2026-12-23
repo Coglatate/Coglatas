@@ -76,10 +76,20 @@ async function configureSharedLearnerDefault(page, workspaceId, mode, template, 
   const policy = '/api/v1/core/forms/survey-template-defaults/workspace/' + workspaceId;
   for (let attempt = 0; attempt < 3; attempt++) {
     let dispatched = false;
+    const matchesSave = request => request.method() === 'PUT' && new URL(request.url()).pathname === policy;
     const observeMutation = request => {
-      if (request.method() === 'PUT' && new URL(request.url()).pathname === policy) dispatched = true;
+      if (matchesSave(request)) {
+        dispatched = true;
+        checkpoint('workspace-default-template-save-dispatched');
+      }
+    };
+    const observeFailure = request => {
+      if (dispatched && matchesSave(request)) {
+        checkpoint('workspace-default-template-save-request-failed');
+      }
     };
     page.on('request', observeMutation);
+    page.on('requestfailed', observeFailure);
     try {
       await saveSharedLearnerDefault(page, policy, workspaceId, mode, template, checkpoint);
       return;
@@ -89,6 +99,7 @@ async function configureSharedLearnerDefault(page, workspaceId, mode, template, 
       if (dispatched || attempt === 2) throw error;
     } finally {
       page.off('request', observeMutation);
+      page.off('requestfailed', observeFailure);
     }
   }
 }
