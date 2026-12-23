@@ -107,7 +107,7 @@ def collect(repository, fetch=fetch_page, max_pages=50):
             if remaining < 100:
                 problems.append('rate-budget-low')
                 break
-        except (KeyError, TypeError, ValueError, RuntimeError, subprocess.SubprocessError):
+        except (KeyError, TypeError, ValueError, RuntimeError, OSError, subprocess.SubprocessError):
             problems.append('api-or-response-error')
             break
     if not terminal and pages >= max_pages:

@@ -49,6 +49,9 @@ class ReviewReportTests(unittest.TestCase):
         value = report.collect('org/repo', lambda *args: (_ for _ in ()).throw(RuntimeError()))
         self.assertEqual(value['coverage'], 'partial')
         self.assertIn('api-or-response-error', value['problems'])
+        value = report.collect('org/repo', lambda *args: (_ for _ in ()).throw(OSError()))
+        self.assertEqual(value['coverage'], 'partial')
+        self.assertIn('api-or-response-error', value['problems'])
 
     def test_duplicate_pr_and_bad_cursor_are_partial(self):
         value = report.collect('org/repo', lambda *args: page([pr(1), pr(1)], 2))
