@@ -58,6 +58,9 @@ jobs:
       - name: Enforce required PR check topology
         run: python3 scripts/ci/check-required-pr-checks.py
 
+      - name: Test merge queue portability
+        run: python3 scripts/ci/test-merge-queue-portability.py
+
       - name: Test required-check topology parser
         run: python3 scripts/ci/test-required-pr-checks.py
 
