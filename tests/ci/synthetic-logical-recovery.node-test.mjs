@@ -364,12 +364,19 @@ await test('production mode and every restored seed/bootstrap path are rejected'
 await test('source configuration admits only its three executing services and the repository build', () => {
   const config = configuration();
   config.services.app.build = { context: resolve(root), dockerfile: 'Dockerfile' };
-  config.services.migrate = { image };
-  const sourceOptions = { ...options, target: false };
+  const migrationBundle = join(tmpdir(), 'private-recovery', 'tools', 'migrate');
+  config.services.migrate = { image, entrypoint: ['/recovery-tools/migrate'], volumes: [{
+    type: 'bind', source: migrationBundle, target: '/recovery-tools/migrate',
+    read_only: true, bind: { create_host_path: false },
+  }] };
+  const sourceOptions = { ...options, target: false, migrationBundle };
   assert.equal(validateComposition(config, sourceOptions), true);
   for (const mutate of [value => { value.services.browser = { network_mode: 'host' }; },
     value => { value.services.app.build.context = resolve(root, '..'); },
     value => { value.services.migrate.privileged = true; },
+    value => { value.services.migrate.volumes[0].source = resolve(migrationBundle, '..'); },
+    value => { value.services.migrate.volumes[0].read_only = false; },
+    value => { value.services.migrate.volumes[0].bind.create_host_path = true; },
     value => { value.services.app.environment.SecurityCiFixture__Enabled = 'unexpected'; }]) {
     const actual = structuredClone(config); mutate(actual);
     assert.throws(() => validateComposition(actual, sourceOptions));

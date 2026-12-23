@@ -66,7 +66,7 @@ export function beneath(root, path) {
   return path;
 }
 
-export function validateComposition(config, { target, image, project }) {
+export function validateComposition(config, { target, image, project, migrationBundle }) {
   const services = config?.services;
   require(services && typeof services === 'object' && services.app && services.postgres, 'COMPOSE');
   if (target) require(JSON.stringify(Object.keys(services).sort(compareCodeUnits)) === JSON.stringify(['app', 'postgres']), 'TARGET_SERVICES');
@@ -103,6 +103,12 @@ export function validateComposition(config, { target, image, project }) {
   } else {
     require(app.build?.context === ROOT && app.build.dockerfile === 'Dockerfile' &&
       ['true', 'false'].includes(String(settings.SecurityCiFixture__Enabled)), 'SOURCE_BUILD');
+    const migrate = services.migrate;
+    const [bundle] = migrate.volumes ?? [];
+    require(migrate.image === image && migrate.volumes?.length === 1 && bundle?.type === 'bind' &&
+      bundle.source === migrationBundle && bundle.target === '/recovery-tools/migrate' &&
+      bundle.read_only === true && bundle.bind?.create_host_path === false &&
+      JSON.stringify(migrate.entrypoint) === JSON.stringify(['/recovery-tools/migrate']), 'SOURCE_MIGRATION_MOUNT');
   }
   return true;
 }
@@ -343,6 +349,7 @@ export async function runRecovery() {
     COGLATAS_RECOVERY_PRIVATE: privateRoot, COGLATAS_RECOVERY_FIXTURE_PASSWORD: password,
     COGLATAS_RECOVERY_SOURCE_SEED: 'true', COGLATAS_APP_IMAGE: 'coglatas-logical-recovery:' + nonce,
     SYNCFUSION_LICENSE: 'not-used-without-build' };
+  const migrationBundle = join(privateRoot, 'tools/migrate');
   const created = new Set(); let stage = 'source', sourceApp, sourceVolumes, sourceSnapshot;
   const enterStage = next => {
     const progress = formatRecoveryStage(next);
@@ -385,7 +392,8 @@ export async function runRecovery() {
     '-X', '-q', '-A', '-t', '-v', 'ON_ERROR_STOP=1', '-U', 'coglatas_smoke', '-d', 'coglatas_smoke'], { input: sql }).stdout.toString('utf8').trim();
   const configuration = project => {
     const config = json(compose(project, ['config', '--format', 'json']));
-    validateComposition(config, { target: project !== names.source, image: env.COGLATAS_APP_IMAGE, project }); return config;
+    validateComposition(config, { target: project !== names.source, image: env.COGLATAS_APP_IMAGE, project, migrationBundle });
+    return config;
   };
   const initialAbsence = project => {
     require(!docker(['ps', '-aq', '--filter', 'label=com.docker.compose.project=' + project]).stdout.toString().trim() &&
@@ -513,7 +521,9 @@ export async function runRecovery() {
       const network = preparationStage === 'migration-tool-restore' ? ['--network', 'none'] : [];
       docker(['run', ...network, ...bundleArguments, ...args], { timeout: 1800000 });
     }
-    receipt.migrationBundleSha256 = sha256(readFileSync(join(privateRoot, 'tools/migrate')));
+    require(lstatSync(migrationBundle).isFile(), 'SOURCE_MIGRATION_MOUNT');
+    chmodSync(migrationBundle, 0o555);
+    receipt.migrationBundleSha256 = sha256(readFileSync(migrationBundle));
     enterStage('source-seed'); configuration(names.source);
     enterStage('source-database-ready');
     compose(names.source, ['up', '-d', '--wait', '--wait-timeout', '180', 'postgres']);
