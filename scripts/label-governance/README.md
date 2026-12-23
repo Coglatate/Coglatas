@@ -49,6 +49,21 @@ and labels, not the per-PR review, review request, conversation, ruleset,
 Projects, or dependency evidence needed for the full audit. Store and retain
 raw snapshots according to repository policy; do not commit them.
 
+Before using the checkpoint pages as input to further analysis, verify them
+against their manifests and an independently obtained repository ID:
+
+```sh
+gh api repos/Coglatate/Coglatas --jq .id
+python3 -B scripts/label-governance/verify-inventory.py \
+  --directory /path/to/private/inventory --repo Coglatate/Coglatas --repo-id REPOSITORY_ID
+```
+
+This local read-only check validates page digests, counts, identities, endpoint
+shapes and duplicate records. It does not authenticate the manifests or prove
+that all API pages were captured, that records remained stable during capture,
+or that the inventory is ready for migration. It does not verify or reconstruct
+the separate aggregate JSON files; use the verified page files as the evidence.
+
 ## PR review metadata capture
 
 `capture-pr-reviews.py` reads paginated GraphQL PR records and bounded nested
