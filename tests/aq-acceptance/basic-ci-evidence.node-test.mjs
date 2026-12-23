@@ -154,12 +154,33 @@ test('retains only bounded archive focus observations on cross-tenant failures',
   assert.equal(browserFailureSummary('cross-tenant', r).failures[0].checkpoint, undefined);
 });
 
+test('reports only fixed Group archive dialog phases on cross-tenant failures', () => {
+  const r = report('cross-tenant');
+  const item = r.suites[0].specs[0];
+  item.tests[0].status = 'unexpected';
+  const annotation = { type: 'aq-journey-checkpoint', description: '', extra: 'PRIVATE' };
+  item.tests[0].results[0] = { status: 'failed', retry: 0, annotations: [annotation] };
+  for (const phase of [
+    'dialog-open', 'cancel-focus', 'confirm-focus', 'confirm-focus-closed',
+    'confirm-focus-inside', 'confirm-focus-outside', 'confirm-focus-unavailable', 'receipt',
+  ]) {
+    const checkpoint = 'group-survey-archive-' + phase;
+    annotation.description = checkpoint;
+    const summary = browserFailureSummary('cross-tenant', r);
+    assert.deepEqual(summary.failures, [{ title: item.title, project: projects[0], status: 'failed', checkpoint }]);
+    assert.deepEqual(validatedBrowserFailureSummary(summary, 'cross-tenant'), summary);
+  }
+  annotation.description = 'group-survey-archive-dialog-PRIVATE';
+  assert.equal(browserFailureSummary('cross-tenant', r).failures[0].checkpoint, undefined);
+});
+
 test('accepts only fixed Workspace lifecycle and Event first-use diagnostics', () => {
   for (const [suite, profile, checkpoint, file] of [
     ['workspace-survey', 'workspace-survey', 'distribute', 'workspace-survey.spec.ts'],
     ...['request-export', 'generate-export', 'issue-export-grant', 'receive-export-content', 'save-export-download']
       .map(checkpoint => ['workspace-survey', 'workspace-survey', checkpoint, 'workspace-survey.spec.ts']),
-    ...['workspace-metadata-command', 'workspace-metadata-confirm', 'workspace-archive-summary',
+    ...['workspace-metadata-settings-activate', 'workspace-metadata-settings-route', 'workspace-metadata-editor-open',
+      'workspace-metadata-command', 'workspace-metadata-confirm', 'workspace-archive-summary',
       'workspace-archive-dialog', 'workspace-restore-command', 'workspace-restore-confirm']
       .map(checkpoint => ['workspace-survey', 'workspace-survey', checkpoint, 'workspace-survey.spec.ts']),
     ['authoring', 'basic', 'first-use-presentation', 'survey-authoring.spec.ts'],

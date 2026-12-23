@@ -97,7 +97,8 @@ const failureStatuses = Object.freeze(['failed', 'timedOut', 'interrupted', 'ski
 const suiteCheckpoints = Object.freeze({
   'workspace-survey': [
     'authenticate', 'create-workspace', 'grant-operator', 'open-forms', 'create-survey',
-    'save-metadata', 'workspace-metadata-command', 'workspace-metadata-confirm',
+    'save-metadata', 'workspace-metadata-settings-activate', 'workspace-metadata-settings-route',
+    'workspace-metadata-editor-open', 'workspace-metadata-command', 'workspace-metadata-confirm',
     'author-questions', 'save-appearance', 'distribute', 'submit-public', 'view-results', 'view-date-filtered-results',
     'request-export', 'generate-export', 'issue-export-grant', 'receive-export-content', 'save-export-download', 'close-reception', 'archive-workspace-form', 'restore-workspace-form',
     'workspace-archive-review', 'workspace-archive-dialog', 'workspace-archive-command', 'workspace-archive-confirm',
@@ -128,6 +129,10 @@ const crossTenantCheckpoints = Object.freeze([
   'presentation-participants-save', 'presentation-participants-reopen', 'presentation-participants-remove',
   'presentation-participants-verify-removal', 'presentation-draft',
   'managed-survey-archive', 'managed-survey-restore', 'group-survey-create-from-event', 'group-survey-archive', 'group-survey-restore',
+  'group-survey-archive-dialog-open', 'group-survey-archive-cancel-focus',
+  'group-survey-archive-confirm-focus', 'group-survey-archive-confirm-focus-closed',
+  'group-survey-archive-confirm-focus-inside', 'group-survey-archive-confirm-focus-outside',
+  'group-survey-archive-confirm-focus-unavailable', 'group-survey-archive-receipt',
   'group-survey-archive-focus-missing', 'group-survey-archive-focus-ambiguous',
   'group-survey-archive-focus-disabled', 'group-survey-archive-focus-focused',
   'group-survey-archive-focus-unfocused', 'group-survey-archive-focus-unavailable',

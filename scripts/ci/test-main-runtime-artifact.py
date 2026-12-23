@@ -154,11 +154,12 @@ if [[ "$1" == inspect ]]; then
 fi
 [[ "$1" == compose ]] || exit 1
 while (( $# )); do
-  case "$1" in config|build|up|ps|run|down|logs) command="$1"; shift; break;; esac
+  case "$1" in config|build|up|ps|run|down|logs|pull) command="$1"; shift; break;; esac
   shift
 done
 case "$command" in
   config) if [[ " $* " == *' --format json '* ]]; then printf '{"services":{"app":{"image":"%s"}}}\n' "$TEST_COMPOSE_IMAGE"; fi;;
+  pull) [[ "$*" == '--policy missing --quiet migrate' ]];;
   build) [[ "${COGLATAS_REUSE_PREBUILT_APP_IMAGE:-}" != 1 ]];;
   up)
     if [[ "${@: -1}" == app ]]; then

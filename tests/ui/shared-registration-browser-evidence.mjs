@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 export const profiles = Object.freeze(['chromium-desktop', 'webkit-narrow']);
 export const phases = Object.freeze(['manager', 'manager-open', 'manager-configure', 'manager-issue',
   'manager-issue-actionability', 'manager-issue-command', 'manager-issue-dispatched',
+  'manager-issue-dispatched-response', 'manager-issue-dispatched-click',
   'manager-issue-response-observed', 'manager-issue-transport-failed',
   'manager-share', 'manager-share-response', 'manager-share-url', 'manager-share-qr', 'manager-share-dismiss',
   'manager-share-dismiss-click', 'manager-share-dismiss-missing', 'manager-share-dismiss-ambiguous',
@@ -17,6 +18,7 @@ export const phases = Object.freeze(['manager', 'manager-open', 'manager-configu
   'workspace-default-template-read', 'workspace-default-template-mode', 'workspace-default-template-select',
   'workspace-default-template-version', 'workspace-default-template-save-enabled',
   'workspace-default-template-save-actionability', 'workspace-default-template-save-command',
+  'workspace-default-template-save-dispatched', 'workspace-default-template-save-request-failed',
   'workspace-default-template-receipt',
   'manager-share-qr-projection', 'manager-share-qr-visible', 'manager-share-qr-decoded']);
 const flags = Object.freeze(['fullLinkDenied', 'settingsChanged', 'revokedLinkDenied',
