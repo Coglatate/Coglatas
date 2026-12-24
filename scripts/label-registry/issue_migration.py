@@ -186,7 +186,7 @@ class GitHub:
             raise RuntimeError('write failed or outcome is uncertain')
 
 
-def execute(plan, registry, dispositions, api, approved_hash, after, max_items, emit):
+def execute(plan, registry, dispositions, api, approved_hash, after, max_items, emit, stop_requested=lambda: False):
     verify_plan(plan, registry, dispositions, approved_hash)
     if type(after) is not int or after < 0 or type(max_items) is not int or not 1 <= max_items <= MAX_ITEMS:
         raise ValueError('invalid continuation cursor or batch budget')
@@ -209,6 +209,11 @@ def execute(plan, registry, dispositions, api, approved_hash, after, max_items, 
     for item in batch:
         number = item['number']
         try:
+            if stop_requested():
+                result = {'status': 'partial', 'resumeAfter': completed, 'applied': applied, 'skipped': skipped,
+                          'planSha256': approved_hash, 'stopReason': 'operator-stop'}
+                emit({'event': 'batch-end', **result})
+                return result
             if api.rate_remaining() < MIN_CORE_REMAINING:
                 result = {'status': 'partial', 'resumeAfter': completed, 'applied': applied, 'skipped': skipped,
                           'planSha256': approved_hash, 'stopReason': 'rate-budget-low'}
@@ -236,6 +241,11 @@ def execute(plan, registry, dispositions, api, approved_hash, after, max_items, 
                 skipped += 1
                 completed = number
                 continue
+            if stop_requested():
+                result = {'status': 'partial', 'resumeAfter': completed, 'applied': applied, 'skipped': skipped,
+                          'planSha256': approved_hash, 'stopReason': 'operator-stop'}
+                emit({'event': 'batch-end', **result})
+                return result
         except (OSError, ValueError, RuntimeError, KeyError, TypeError, subprocess.SubprocessError):
             emit({'event': 'read-failed', 'number': number})
             return {'status': 'interrupted', 'resumeAfter': completed}
@@ -288,7 +298,7 @@ def resume_cursor(records, plan, approved_hash):
         raise ValueError('prior receipt has invalid outcome counts')
     processed = end['applied'] + end['skipped']
     if (end['applied'] < 0 or end['skipped'] < 0 or processed > start['items']
-            or (processed < start['items'] and end.get('stopReason') != 'rate-budget-low')):
+            or (processed < start['items'] and end.get('stopReason') not in ('rate-budget-low', 'operator-stop'))):
         raise ValueError('prior receipt has incomplete batch evidence')
     pending = [number for number in numbers if number > start['after']]
     expected = pending[:processed]
@@ -336,6 +346,7 @@ def main():
     parser.add_argument('--approve-plan')
     parser.add_argument('--receipt-file', type=Path)
     parser.add_argument('--resume-from', type=Path, help='completed partial-batch receipt to resume')
+    parser.add_argument('--stop-file', type=Path, help='pause before a write if this path exists')
     parser.add_argument('--max-items', type=int, default=1)
     args = parser.parse_args()
     try:
@@ -346,7 +357,7 @@ def main():
         if errors:
             raise ValueError('registry validation failed')
         if (args.build_plan and args.proposal_file and args.selection_file and not args.plan_file
-                and not args.approve_plan and not args.receipt_file and not args.resume_from):
+                and not args.approve_plan and not args.receipt_file and not args.resume_from and not args.stop_file):
             result = build_plan(read_json(args.proposal_file), read_json(args.selection_file), registry, dispositions)
         elif (args.apply and args.plan_file and args.approve_plan and args.receipt_file
               and not args.proposal_file and not args.selection_file):
@@ -365,7 +376,18 @@ def main():
                     stream.write(json.dumps(record, sort_keys=True) + '\n')
                     stream.flush()
                     os.fsync(stream.fileno())
-                result = execute(plan, registry, dispositions, GitHub(), args.approve_plan, after, args.max_items, emit)
+                def stop_requested():
+                    if not args.stop_file:
+                        return False
+                    if not args.stop_file.parent.is_dir():
+                        raise OSError('stop-file directory unavailable')
+                    try:
+                        args.stop_file.lstat()
+                        return True
+                    except FileNotFoundError:
+                        return False
+                result = execute(plan, registry, dispositions, GitHub(), args.approve_plan, after, args.max_items, emit,
+                                 stop_requested)
         else:
             raise ValueError('specify either build-plan inputs or apply inputs')
         print(json.dumps(result, indent=2, sort_keys=True))
