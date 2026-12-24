@@ -21,3 +21,11 @@ investigation. The canary never removes labels: when threads are resolved but
 the attention label remains, it reports `manual-removal-review` because it
 cannot yet establish safe ownership of a later removal. This is not scheduled
 reconciliation or a complete review lifecycle implementation.
+
+The same workflow can select `requests` to observe outstanding individual,
+team, bot, enterprise-team, and mannequin review requests. Its separate
+executor paginates native requests, never equates a request with approval, and
+does not infer request age. Request-label apply likewise requires a separately
+active registry entry with owner `review-request-attention` and matching live
+metadata; that activation and provisioning are not included here. A resolved
+request label is reported for manual review, not automatically removed.
