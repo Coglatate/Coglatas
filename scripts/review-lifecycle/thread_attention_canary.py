@@ -166,10 +166,10 @@ def run(api, number, registry, apply, emit):
             or set(after_labels) != set(before) | {LABEL}):
         emit({'event': 'postcondition-drift', 'number': number, 'afterLabels': after_labels})
         raise RuntimeError('concurrent change requires manual reconciliation')
-    return {'event': 'after-write', 'status': 'added-and-observed', 'number': number, 'nodeId': first['id'],
+    return {'event': 'after-write', 'status': 'write-accepted-and-observed', 'number': number, 'nodeId': first['id'],
             'head': first['head'], 'unresolvedThreads': unresolved, 'beforeLabels': before,
             'afterLabels': after_labels, 'registrySha256': registry_digest, 'runId': os.environ.get('GITHUB_RUN_ID'),
-            'limitations': ['No atomic compare-and-swap exists; concurrent changes can race the reads.',
+            'limitations': ['No atomic compare-and-swap exists; another actor may have added the same label.',
                             'No review approval, reviewer eligibility, or merge policy is inferred.']}
 
 

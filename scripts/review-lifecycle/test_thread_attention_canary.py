@@ -65,6 +65,7 @@ class ThreadCanaryTests(unittest.TestCase):
     def test_human_and_bot_threads_receive_attention_without_other_label_changes(self):
         result = self.execute()
         self.assertEqual(result['unresolvedThreads'], 2)
+        self.assertEqual(result['status'], 'write-accepted-and-observed')
         self.assertEqual(set(result['afterLabels']), {'manual', LABEL})
         self.assertEqual(self.receipts[0]['event'], 'before-write')
         self.assertEqual(self.execute()['status'], 'unchanged')
