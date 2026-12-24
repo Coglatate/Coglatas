@@ -114,6 +114,16 @@ class WorkflowTrustValidator
 
     classified = EVENT_TRUST_CLASSES.values.reduce(Set.new, &:|)
     (events - classified).sort.each do |event|
+      # Issue content is untrusted. Admit only the separately allowlisted,
+      # default-branch initial triage workflow for the opened activity; do not
+      # globally classify issues as a trusted event.
+      issue_node = on_node.map? ? on_node['issues'] : nil
+      issue_types = issue_node&.map? ? issue_node['types'] : nil
+      narrow_issue_event = event == 'issues' &&
+                           path == '.github/workflows/initial-issue-triage.yml' &&
+                           events == Set['issues'] && issue_types&.seq? &&
+                           issue_types.value.map(&:scalar) == ['opened']
+      next if narrow_issue_event
       add(
         CONTROL_TRUST,
         path,

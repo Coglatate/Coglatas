@@ -49,6 +49,28 @@ class WorkflowTrustBoundaryTests
     assert_includes messages(result), CONTROL_TRUST
   end
 
+  def test_only_the_scoped_issue_workflow_is_admitted_and_it_requires_allowlisting
+    allow = [{
+      'workflow' => '.github/workflows/initial-issue-triage.yml',
+      'permissions' => ['issues:write'],
+      'events' => ['issues'],
+      'jobs' => ['reconcile'],
+      'reason' => 'scoped issue triage fixture'
+    }]
+    assert_empty validate('initial-issue-triage.yml', allowlist: allow)
+    assert_includes messages(validate('initial-issue-triage.yml')), 'not allowlisted'
+    assert_includes messages(validate('invalid-unclassified-issue.yml')), 'has no GOV-04 trust classification'
+    fixture = FIXTURE_DIR.join('initial-issue-triage.yml').read
+    edited = fixture.sub('types: [opened]', 'types: [edited]')
+    result = validate('initial-issue-triage.yml', allowlist: allow,
+                      overrides: { 'initial-issue-triage.yml' => edited })
+    assert_includes messages(result), 'has no GOV-04 trust classification'
+    mixed = fixture.sub('    types: [opened]', "    types: [opened]\n  push:")
+    result = validate('initial-issue-triage.yml', allowlist: allow,
+                      overrides: { 'initial-issue-triage.yml' => mixed })
+    assert_includes messages(result), 'has no GOV-04 trust classification'
+  end
+
   def test_untrusted_runner_group_mapping_fails_closed
     result = validate('invalid-pr-runner-group.yml')
     text = messages(result)

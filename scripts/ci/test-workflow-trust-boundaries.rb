@@ -49,7 +49,7 @@ class WorkflowTrustBoundaryTests < Minitest::Test
     }
   end
 
-  def validate(*fixtures, allowlist: [])
+  def validate(*fixtures, allowlist: [], overrides: {})
     Dir.mktmpdir('gov-04-fixture') do |dir|
       root = Pathname.new(dir)
       FileUtils.mkdir_p(root.join('.github/workflows'))
@@ -63,7 +63,12 @@ class WorkflowTrustBoundaryTests < Minitest::Test
       }
       root.join(TRUST_REGISTRY_PATH).write(JSON.pretty_generate(registry) + "\n")
       fixtures.each do |fixture|
-        FileUtils.cp(FIXTURE_DIR.join(fixture), root.join('.github/workflows', fixture))
+        target = root.join('.github/workflows', fixture)
+        if overrides.key?(fixture)
+          target.write(overrides.fetch(fixture))
+        else
+          FileUtils.cp(FIXTURE_DIR.join(fixture), target)
+        end
       end
       return WorkflowTrustValidator.new(root).validate
     end

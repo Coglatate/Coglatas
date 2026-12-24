@@ -27,6 +27,13 @@
   },
   "write_permissions": [
     {
+      "workflow": ".github/workflows/initial-issue-triage.yml",
+      "jobs": ["reconcile"],
+      "events": ["issues"],
+      "permissions": ["issues:write"],
+      "reason": "Allow the guarded initial issue triage executor to add narrowly allowlisted labels using trusted main code; issue content remains untrusted and the policy is disabled by default."
+    },
+    {
       "workflow": ".github/workflows/qodana_cloud_quality.yml",
       "jobs": [
         "qodana-cloud"
