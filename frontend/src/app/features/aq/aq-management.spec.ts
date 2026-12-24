@@ -2820,6 +2820,7 @@ describe('AqManagement workspace navigation', () => {
   });
   it.each(['png', 'svg'])('downloads the published program QR as %s through the Event route', async format => {
     download.mockReturnValue(of(new Blob(['PNG'], { type: 'image/png' })));
+    const objectUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:aq-download');
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
     try {
       const harness = await RouterTestingHarness.create('/manage/event');
@@ -2834,11 +2835,13 @@ describe('AqManagement workspace navigation', () => {
       expect(click).toHaveBeenCalledOnce();
     } finally {
       click.mockRestore();
+      objectUrl.mockRestore();
     }
   });
 
   it('downloads a published Event program PDF in the selected A4 layout', async () => {
     download.mockReturnValue(of(new Blob(['%PDF-1.4'], { type: 'application/pdf' })));
+    const objectUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:aq-download');
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
     try {
       const harness = await RouterTestingHarness.create('/manage/event');
@@ -2859,6 +2862,7 @@ describe('AqManagement workspace navigation', () => {
       expect(click).toHaveBeenCalledTimes(2);
     } finally {
       click.mockRestore();
+      objectUrl.mockRestore();
     }
   });
 
@@ -2921,6 +2925,7 @@ describe('AqManagement workspace navigation', () => {
 
   it('downloads a campaign PDF in the selected layout in either display language without filtering by the selected target', async () => {
     download.mockReturnValue(of(new Blob(['%PDF-1.4'], { type: 'application/pdf' })));
+    const objectUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:aq-download');
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
     const i18n = TestBed.inject(I18nService);
     const originalLocale = i18n.locale();
@@ -2953,6 +2958,7 @@ describe('AqManagement workspace navigation', () => {
     } finally {
       i18n.setLocale(originalLocale);
       click.mockRestore();
+      objectUrl.mockRestore();
     }
   });
 
@@ -2972,6 +2978,7 @@ describe('AqManagement workspace navigation', () => {
       return readDefault(path);
     });
     download.mockReturnValue(of(new Blob(['%PDF-1.4'], { type: 'application/pdf' })));
+    const objectUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:aq-download');
     const save = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
     try {
       const harness = await RouterTestingHarness.create('/manage/event');
@@ -3011,6 +3018,7 @@ describe('AqManagement workspace navigation', () => {
       expect(save).toHaveBeenCalledOnce();
     } finally {
       save.mockRestore();
+      objectUrl.mockRestore();
     }
   });
 
