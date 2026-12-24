@@ -12,6 +12,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from datetime import datetime, timezone
 
 from plan_sync import plan_sync
 from validate import LABEL_DIR, read_json, validate
@@ -45,11 +46,15 @@ def fingerprint(value):
                                      ensure_ascii=False, allow_nan=False).encode('utf-8')).hexdigest()
 
 
-def prepare(registry, dispositions, run):
-    selected = select(registry)
+def verify_repository(run):
     repo = run(['gh', 'api', f'repos/{REPOSITORY}'])
     if not isinstance(repo, dict) or repo.get('id') != REPOSITORY_ID or repo.get('full_name') != REPOSITORY:
         raise ValueError('repository identity could not be verified')
+
+
+def prepare(registry, dispositions, run):
+    selected = select(registry)
+    verify_repository(run)
     result = plan_sync(selected, dispositions, inventory(run))
     if result['conflicts'] or result['update']:
         raise ValueError('minimum label name or metadata conflict; no writes attempted')
@@ -69,13 +74,15 @@ def execute(registry, dispositions, run, approved_plan, approved_hash, max_creat
     plan = prepare(registry, dispositions, run)
     if plan != approved_plan or approved_hash != plan['plan_sha256']:
         raise ValueError('approved plan does not match fresh label inventory and registry')
-    emit({'event': 'start', 'plan_sha256': approved_hash})
+    emit({'event': 'start', 'plan_sha256': approved_hash, 'registry_sha256': plan['registry_sha256'],
+          'repository_id': REPOSITORY_ID})
     receipts = []
     for label in plan['create'][:max_create]:
         receipt = {'name': label['name'], 'result': 'planned'}
         write_started = False
         try:
             # GitHub has no compare-and-swap; a concurrent create can race.
+            verify_repository(run)
             fresh = plan_sync(selected, dispositions, inventory(run))
             if fresh['conflicts'] or fresh['update']:
                 raise ValueError('inventory drift or metadata conflict during apply')
@@ -91,6 +98,8 @@ def execute(registry, dispositions, run, approved_plan, approved_hash, max_creat
                 if label['name'] not in verified['unchanged']:
                     raise ValueError('postcondition failed')
                 receipt['result'] = 'created-and-verified'
+                receipt['before'] = 'missing'
+                receipt['after'] = 'matching'
         except (ValueError, KeyError, OSError, RuntimeError, json.JSONDecodeError, subprocess.SubprocessError):
             receipt['result'] = 'write-outcome-uncertain' if write_started else 'failed-before-write'
             receipts.append(receipt)
@@ -98,7 +107,12 @@ def execute(registry, dispositions, run, approved_plan, approved_hash, max_creat
             return {'repository': REPOSITORY, 'mode': 'apply', 'complete': False, 'receipts': receipts}
         receipts.append(receipt)
         emit({'event': 'label', **receipt})
-    final = plan_sync(selected, dispositions, inventory(run))
+    try:
+        verify_repository(run)
+        final = plan_sync(selected, dispositions, inventory(run))
+    except (ValueError, KeyError, OSError, RuntimeError, json.JSONDecodeError, subprocess.SubprocessError):
+        emit({'event': 'final-verification-failed'})
+        return {'repository': REPOSITORY, 'mode': 'apply', 'complete': False, 'receipts': receipts}
     if final['conflicts'] or final['update']:
         emit({'event': 'final-verification-failed'})
         return {'repository': REPOSITORY, 'mode': 'apply', 'complete': False, 'receipts': receipts}
@@ -144,7 +158,9 @@ def main():
             descriptor = os.open(args.receipt_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             with os.fdopen(descriptor, 'w', encoding='utf-8') as stream:
                 def emit(entry):
-                    stream.write(json.dumps(entry, sort_keys=True) + '\n')
+                    record = {'recordedAtUtc': datetime.now(timezone.utc).isoformat(),
+                              'runId': os.environ.get('GITHUB_RUN_ID'), **entry}
+                    stream.write(json.dumps(record, sort_keys=True) + '\n')
                     stream.flush()
                     os.fsync(stream.fileno())
                 result = execute(registry, dispositions, gh, approved_plan, args.approve_plan, args.max_create, emit)
