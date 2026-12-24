@@ -94,7 +94,8 @@ class ReviewBatchTests(unittest.TestCase):
             return 1 if number == 1 else 0
         self.assertEqual(observe([1, 2], registry(), events.append, fake_item), 1)
         self.assertEqual(calls, [(1, False), (2, False)])
-        self.assertEqual(events[-1], {'event': 'observation-complete', 'items': 2, 'failures': 1})
+        self.assertEqual(events[-1], {'event': 'observation-complete', 'items': 2, 'failures': 1,
+                                      'planned': 0, 'manualRemovalReview': 0})
         with self.assertRaises(ValueError):
             observe([1, 1], registry(), events.append, fake_item)
 

@@ -18,9 +18,16 @@ def observe(numbers, registry, emit, process_item=process):
             or len(numbers) != len(set(numbers))):
         raise ValueError('invalid bounded PR batch')
     failures = 0
+    attention = {'planned': 0, 'manualRemovalReview': 0}
+    def record(entry):
+        if entry.get('status') == 'planned':
+            attention['planned'] += 1
+        elif entry.get('status') == 'manual-removal-review':
+            attention['manualRemovalReview'] += 1
+        emit(entry)
     for number in numbers:
-        failures += process_item(number, registry, False, emit)
-    emit({'event': 'observation-complete', 'items': len(numbers), 'failures': failures})
+        failures += process_item(number, registry, False, record)
+    emit({'event': 'observation-complete', 'items': len(numbers), 'failures': failures, **attention})
     return failures
 
 
