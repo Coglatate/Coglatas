@@ -1,0 +1,14 @@
+name: Invalid scheduled writer
+on:
+  schedule:
+    - cron: '23 */2 * * *'
+permissions:
+  contents: read
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - run: echo safe
