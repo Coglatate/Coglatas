@@ -11,4 +11,4 @@ jobs:
         with:
           persist-credentials: false
           ref: other-branch
-      - run: echo "${{ github.event.issue.title }}"
+      - run: echo "UNTRUSTED_EVENT_EXPRESSION"
