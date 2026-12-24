@@ -7,13 +7,17 @@ from a reviewed trusted revision. This tool does not assign labels to items.
 import argparse
 import hashlib
 import json
+import os
 import subprocess
 import sys
+import time
+from pathlib import Path
 
 from plan_sync import plan_sync
 from validate import LABEL_DIR, read_json, validate
 
 REPOSITORY = 'Coglatate/Coglatas'
+REPOSITORY_ID = 1261244608
 MINIMUM = frozenset({'review: required', 'review-type: triage', 'status: needs-triage'})
 
 
@@ -36,53 +40,95 @@ def inventory(run):
     raise ValueError('inventory exceeds page budget')
 
 
-def execute(registry, dispositions, run, apply=False):
+def fingerprint(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(',', ':'),
+                                     ensure_ascii=False, allow_nan=False).encode('utf-8')).hexdigest()
+
+
+def prepare(registry, dispositions, run):
     selected = select(registry)
-    if apply and (registry.get('status') != 'active' or any(x.get('lifecycle') != 'active' for x in selected['labels'])):
-        raise ValueError('apply requires an active registry and active minimum labels')
-    plan = plan_sync(selected, dispositions, inventory(run))
-    if plan['conflicts'] or plan['update']:
+    repo = run(['gh', 'api', f'repos/{REPOSITORY}'])
+    if not isinstance(repo, dict) or repo.get('id') != REPOSITORY_ID or repo.get('full_name') != REPOSITORY:
+        raise ValueError('repository identity could not be verified')
+    result = plan_sync(selected, dispositions, inventory(run))
+    if result['conflicts'] or result['update']:
         raise ValueError('minimum label name or metadata conflict; no writes attempted')
+    plan = {'repository': REPOSITORY, 'repository_id': REPOSITORY_ID, 'registry_sha256': fingerprint(registry),
+            'create': result['create'], 'unchanged': result['unchanged'],
+            'mode': 'reviewable-plan', 'executable': False}
+    plan['plan_sha256'] = fingerprint(plan)
+    return plan
+
+
+def execute(registry, dispositions, run, approved_plan, approved_hash, max_create, emit):
+    selected = select(registry)
+    if registry.get('status') != 'active' or any(x.get('lifecycle') != 'active' for x in selected['labels']):
+        raise ValueError('apply requires an active registry and active minimum labels')
+    if type(max_create) is not int or not 1 <= max_create <= len(MINIMUM):
+        raise ValueError('invalid creation budget')
+    plan = prepare(registry, dispositions, run)
+    if plan != approved_plan or approved_hash != plan['plan_sha256']:
+        raise ValueError('approved plan does not match fresh label inventory and registry')
+    emit({'event': 'start', 'plan_sha256': approved_hash})
     receipts = []
-    for label in plan['create']:
+    for label in plan['create'][:max_create]:
         receipt = {'name': label['name'], 'result': 'planned'}
-        if apply:
-            try:
-                # Recheck the complete inventory before each write. GitHub has no CAS;
-                # a concurrent create can still race and is reported as failure.
-                fresh = plan_sync(selected, dispositions, inventory(run))
-                if fresh['conflicts'] or fresh['update']:
-                    raise ValueError('inventory drift or metadata conflict during apply')
-                if label['name'] in fresh['unchanged']:
-                    receipt['result'] = 'already-present'
-                else:
-                    run(['gh', 'api', '--method', 'POST', f'repos/{REPOSITORY}/labels',
-                         '-f', f"name={label['name']}", '-f', f"color={label['color']}",
-                         '-f', f"description={label['description']}"])
-                    verified = plan_sync(selected, dispositions, inventory(run))
-                    if label['name'] not in verified['unchanged']:
-                        raise ValueError(f"postcondition failed for {label['name']}")
-                    receipt['result'] = 'created-and-verified'
-            except (ValueError, KeyError, OSError, RuntimeError, json.JSONDecodeError) as error:
-                receipt['result'] = 'failed'
-                receipt['error'] = str(error)
-                receipts.append(receipt)
-                return {'repository': REPOSITORY, 'mode': 'apply', 'complete': False, 'receipts': receipts}
+        write_started = False
+        try:
+            # GitHub has no compare-and-swap; a concurrent create can race.
+            fresh = plan_sync(selected, dispositions, inventory(run))
+            if fresh['conflicts'] or fresh['update']:
+                raise ValueError('inventory drift or metadata conflict during apply')
+            if label['name'] in fresh['unchanged']:
+                receipt['result'] = 'already-present'
+            else:
+                emit({'event': 'write-started', 'name': label['name'], 'plan_sha256': approved_hash})
+                write_started = True
+                run(['gh', 'api', '--method', 'POST', f'repos/{REPOSITORY}/labels',
+                     '-f', f"name={label['name']}", '-f', f"color={label['color']}",
+                     '-f', f"description={label['description']}"])
+                verified = plan_sync(selected, dispositions, inventory(run))
+                if label['name'] not in verified['unchanged']:
+                    raise ValueError('postcondition failed')
+                receipt['result'] = 'created-and-verified'
+        except (ValueError, KeyError, OSError, RuntimeError, json.JSONDecodeError, subprocess.SubprocessError):
+            receipt['result'] = 'write-outcome-uncertain' if write_started else 'failed-before-write'
+            receipts.append(receipt)
+            emit({'event': 'label', **receipt})
+            return {'repository': REPOSITORY, 'mode': 'apply', 'complete': False, 'receipts': receipts}
         receipts.append(receipt)
-    receipts.extend({'name': name, 'result': 'unchanged'} for name in plan['unchanged'])
-    return {'repository': REPOSITORY, 'mode': 'apply' if apply else 'dry-run', 'complete': True, 'receipts': receipts}
+        emit({'event': 'label', **receipt})
+    final = plan_sync(selected, dispositions, inventory(run))
+    if final['conflicts'] or final['update']:
+        emit({'event': 'final-verification-failed'})
+        return {'repository': REPOSITORY, 'mode': 'apply', 'complete': False, 'receipts': receipts}
+    complete = not final['create']
+    emit({'event': 'complete' if complete else 'partial', 'remaining': len(final['create'])})
+    return {'repository': REPOSITORY, 'mode': 'apply', 'complete': complete, 'receipts': receipts}
 
 
 def gh(args):
-    result = subprocess.run(args, text=True, capture_output=True, check=False)
-    if result.returncode:
-        raise RuntimeError('GitHub API request failed; inspect permissions or rate limits before retrying')
-    return json.loads(result.stdout)
+    # Only reads may be retried: a timed-out POST may have committed.
+    attempts = 1 if '--method' in args else 3
+    for attempt in range(attempts):
+        try:
+            result = subprocess.run(args, text=True, encoding='utf-8', capture_output=True, timeout=60, check=False)
+            if result.returncode == 0:
+                return json.loads(result.stdout)
+        except (OSError, subprocess.TimeoutExpired, json.JSONDecodeError):
+            pass
+        if attempt + 1 < attempts:
+            time.sleep(2 ** attempt)
+    raise RuntimeError('GitHub API request failed; inspect permissions or rate limits before retrying')
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--apply', action='store_true')
+    parser.add_argument('--plan-file', type=Path)
+    parser.add_argument('--approve-plan')
+    parser.add_argument('--max-create', type=int, default=1)
+    parser.add_argument('--receipt-file', type=Path)
     args = parser.parse_args()
     try:
         registry = read_json(LABEL_DIR / 'registry.json')
@@ -91,15 +137,26 @@ def main():
                           read_json(LABEL_DIR / 'legacy-dispositions.schema.json'))
         if errors:
             raise ValueError('registry validation failed: ' + '; '.join(errors))
-        result = execute(registry, dispositions, gh, args.apply)
-        result['registry_sha256'] = hashlib.sha256(
-            json.dumps(registry, sort_keys=True, separators=(',', ':'), ensure_ascii=False).encode('utf-8')
-        ).hexdigest()
+        if args.apply:
+            if not args.plan_file or not args.approve_plan or not args.receipt_file:
+                raise ValueError('apply requires a plan file, explicit approved fingerprint and receipt file')
+            approved_plan = json.loads(args.plan_file.read_text(encoding='utf-8'))
+            descriptor = os.open(args.receipt_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(descriptor, 'w', encoding='utf-8') as stream:
+                def emit(entry):
+                    stream.write(json.dumps(entry, sort_keys=True) + '\n')
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                result = execute(registry, dispositions, gh, approved_plan, args.approve_plan, args.max_create, emit)
+        else:
+            if args.plan_file or args.approve_plan or args.receipt_file:
+                raise ValueError('plan and receipt arguments require --apply')
+            result = prepare(registry, dispositions, gh)
         json.dump(result, sys.stdout, indent=2)
         print()
-        if not result['complete']:
+        if args.apply and not result['complete']:
             return 1
-    except (ValueError, KeyError, OSError, RuntimeError, json.JSONDecodeError) as error:
+    except (ValueError, KeyError, OSError, RuntimeError, json.JSONDecodeError, subprocess.SubprocessError) as error:
         print(f'provisioning stopped: {error}', file=sys.stderr)
         return 1
     return 0

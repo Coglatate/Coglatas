@@ -1,7 +1,9 @@
 import unittest
+import subprocess
 from copy import deepcopy
+from unittest.mock import patch
 
-from provision_minimum import MINIMUM, execute
+from provision_minimum import MINIMUM, REPOSITORY, REPOSITORY_ID, execute, gh, prepare
 
 
 def registry():
@@ -18,6 +20,8 @@ class FakeGitHub:
         self.writes = 0
 
     def __call__(self, args):
+        if args == ['gh', 'api', f'repos/{REPOSITORY}']:
+            return {'id': REPOSITORY_ID, 'full_name': REPOSITORY}
         if '--method' not in args:
             return deepcopy(self.labels)
         if self.writes == self.fail_after:
@@ -29,35 +33,106 @@ class FakeGitHub:
 
 
 class ProvisionTests(unittest.TestCase):
+    def apply(self, reg, api, budget=3, plan=None, approved=None, receipts=None):
+        plan = plan or prepare(reg, {'entries': []}, api)
+        receipts = receipts if receipts is not None else []
+        return execute(reg, {'entries': []}, api, plan, approved or plan['plan_sha256'], budget, receipts.append)
+
     def test_dry_run_and_activation_gate(self):
         reg = registry()
         reg['status'] = 'proposed'
         api = FakeGitHub()
-        self.assertTrue(execute(reg, {'entries': []}, api)['complete'])
+        plan = prepare(reg, {'entries': []}, api)
+        self.assertFalse(plan['executable'])
         with self.assertRaises(ValueError):
-            execute(reg, {'entries': []}, api, True)
+            self.apply(reg, api, plan=plan)
         self.assertEqual(api.writes, 0)
 
     def test_apply_verify_and_repeat(self):
         api = FakeGitHub()
-        first = execute(registry(), {'entries': []}, api, True)
+        first = self.apply(registry(), api)
         self.assertEqual([x['result'] for x in first['receipts']], ['created-and-verified'] * 3)
-        second = execute(registry(), {'entries': []}, api, True)
+        second = self.apply(registry(), api)
         self.assertEqual(api.writes, 3)
-        self.assertTrue(all(x['result'] == 'unchanged' for x in second['receipts']))
+        self.assertEqual(second['receipts'], [])
+        self.assertTrue(second['complete'])
 
     def test_conflict_stops_before_any_write(self):
         name = sorted(MINIMUM)[0]
         api = FakeGitHub([{'name': name, 'color': '000000', 'description': name}])
         with self.assertRaises(ValueError):
-            execute(registry(), {'entries': []}, api, True)
+            self.apply(registry(), api)
         self.assertEqual(api.writes, 0)
 
     def test_partial_failure_keeps_receipts(self):
         api = FakeGitHub(fail_after=1)
-        result = execute(registry(), {'entries': []}, api, True)
+        result = self.apply(registry(), api)
         self.assertFalse(result['complete'])
-        self.assertEqual([x['result'] for x in result['receipts']], ['created-and-verified', 'failed'])
+        self.assertEqual([x['result'] for x in result['receipts']], ['created-and-verified', 'write-outcome-uncertain'])
+
+    def test_wrong_approval_or_changed_inventory_stops_before_write(self):
+        api = FakeGitHub()
+        plan = prepare(registry(), {'entries': []}, api)
+        with self.assertRaises(ValueError):
+            self.apply(registry(), api, plan=plan, approved='incorrect')
+        api.labels.append({'name': sorted(MINIMUM)[0], 'color': 'ABCDEF', 'description': sorted(MINIMUM)[0]})
+        with self.assertRaises(ValueError):
+            self.apply(registry(), api, plan=plan)
+        self.assertEqual(api.writes, 0)
+
+    def test_budget_is_bounded_and_receipt_is_emitted_before_write(self):
+        api = FakeGitHub()
+        events = []
+        result = self.apply(registry(), api, budget=1, receipts=events)
+        self.assertFalse(result['complete'])
+        self.assertEqual(api.writes, 1)
+        self.assertEqual([event['event'] for event in events], ['start', 'write-started', 'label', 'partial'])
+
+    def test_invalid_budget_and_repository_mismatch_fail_closed(self):
+        api = FakeGitHub()
+        with self.assertRaises(ValueError):
+            self.apply(registry(), api, budget=0)
+        def wrong_repo(args):
+            if args == ['gh', 'api', f'repos/{REPOSITORY}']:
+                return {'id': 999, 'full_name': REPOSITORY}
+            return api(args)
+        with self.assertRaises(ValueError):
+            prepare(registry(), {'entries': []}, wrong_repo)
+
+    def test_timeout_after_create_records_uncertain_without_retry(self):
+        api = FakeGitHub()
+        def timed_out(args):
+            if '--method' in args:
+                api(args)
+                raise subprocess.TimeoutExpired('gh', 60)
+            return api(args)
+        plan = prepare(registry(), {'entries': []}, timed_out)
+        events = []
+        result = execute(registry(), {'entries': []}, timed_out, plan, plan['plan_sha256'], 3, events.append)
+        self.assertFalse(result['complete'])
+        self.assertEqual(api.writes, 1)
+        self.assertEqual(events[-1]['result'], 'write-outcome-uncertain')
+
+    def test_receipt_failure_prevents_write(self):
+        api = FakeGitHub()
+        plan = prepare(registry(), {'entries': []}, api)
+        def no_receipt(entry):
+            raise OSError('receipt storage unavailable')
+        with self.assertRaises(OSError):
+            execute(registry(), {'entries': []}, api, plan, plan['plan_sha256'], 1, no_receipt)
+        self.assertEqual(api.writes, 0)
+
+    @patch('provision_minimum.time.sleep')
+    @patch('provision_minimum.subprocess.run')
+    def test_failed_reads_retry_but_post_is_never_retried(self, run, sleep):
+        run.return_value.returncode = 1
+        with self.assertRaises(RuntimeError):
+            gh(['gh', 'api', 'repos/example/repo'])
+        self.assertEqual(run.call_count, 3)
+        run.reset_mock()
+        with self.assertRaises(RuntimeError):
+            gh(['gh', 'api', '--method', 'POST', 'repos/example/repo/labels'])
+        self.assertEqual(run.call_count, 1)
 
 
 if __name__ == '__main__':
