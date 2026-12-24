@@ -96,6 +96,21 @@ class WorkflowTrustBoundaryTests < Minitest::Test
     assert_includes messages(result), CONTROL_PERMISSION
   end
 
+  def test_issue_event_write_requires_explicit_allowlist_and_safe_data_boundary
+    allow = [{
+      'workflow' => '.github/workflows/valid-issue-write.yml',
+      'permissions' => ['issues:write'], 'events' => ['issues'], 'jobs' => ['apply'],
+      'reason' => 'exercise issue event trust boundary'
+    }]
+    assert_empty validate('valid-issue-write.yml', allowlist: allow)
+    assert_includes messages(validate('valid-issue-write.yml')), 'not allowlisted'
+
+    allow[0]['workflow'] = '.github/workflows/invalid-issue-write.yml'
+    result = messages(validate('invalid-issue-write.yml', allowlist: allow))
+    assert_includes result, 'interpolates contributor-controlled event data into shell'
+    assert_includes result, 'must check out only the event repository default-branch SHA'
+  end
+
   def test_pull_request_target_fails
     result = validate('invalid-pr-target-head.yml')
     assert_includes messages(result), 'pull_request_target is forbidden'
