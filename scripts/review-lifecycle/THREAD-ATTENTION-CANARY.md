@@ -1,0 +1,23 @@
+# Unresolved review-thread canary
+
+This manually dispatched canary observes one open pull request's native review
+threads, including threads created by people and automation. It reads all
+available thread pages and fails closed on partial responses, duplicate
+threads, inconsistent counts, stale PR identity or insufficient API budget.
+The plan mode is read-only. It does not inspect comment text or infer review
+approval, reviewer eligibility, or merge policy.
+
+The optional apply job is disabled unless `REVIEW_THREAD_CANARY_ENABLED` is
+`true`. It also requires the registry to mark the exact attention label active
+with owner `review-thread-attention`, and requires matching live label metadata.
+Those registry and repository-label changes are separate approval and
+provisioning work. Apply re-fetches evidence, uses one targeted label addition,
+and checks the observed postcondition. A receipt is retained for seven days.
+No user-controlled PR content is executed.
+
+GitHub does not provide atomic label compare-and-swap; changes can race the
+preflight. An uncertain write or postcondition drift fails the job for manual
+investigation. The canary never removes labels: when threads are resolved but
+the attention label remains, it reports `manual-removal-review` because it
+cannot yet establish safe ownership of a later removal. This is not scheduled
+reconciliation or a complete review lifecycle implementation.
