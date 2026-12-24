@@ -48,7 +48,18 @@ pages per issue. A stale item is skipped and
 reported. A new, exclusive receipt file is flushed before each targeted
 additive write. Partial batches return a nonzero status. Continue only from a
 fully completed partial-batch receipt, using the same plan and approval. A
-rate-budget pause before a write produces such a receipt:
+rate-budget pause or operator stop before a write produces such a receipt.
+
+For an operator-controlled pause, supply `--stop-file /private/path/stop` when
+applying. Create that path to request a stop; the executor checks it before
+each item and again after revalidation, immediately before the write-ahead
+receipt. A missing parent directory or a switch read error interrupts the run.
+Remove the switch only after reviewing the receipt and deciding to resume. The
+check is not atomic with the GitHub write: a stop created after the final check
+may not prevent the current request, and it cannot cancel an in-flight request.
+The stop file must reside on storage visible to the running process.
+
+To continue a completed partial batch:
 
 ```sh
 python3 -B scripts/label-registry/issue_migration.py --apply \

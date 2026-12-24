@@ -227,6 +227,36 @@ class IssueMigrationTests(unittest.TestCase):
         self.assertEqual(self.api.writes, [1])
         self.assertEqual(resume_cursor(receipt(self.events), self.plan, self.plan['planSha256']), 1)
 
+    def test_operator_stop_after_revalidation_prevents_write_and_can_resume(self):
+        stops = iter([False, True])
+        result = execute(self.plan, REGISTRY, DISPOSITIONS, self.api, self.plan['planSha256'],
+                         0, 2, self.events.append, lambda: next(stops))
+        self.assertEqual(result['stopReason'], 'operator-stop')
+        self.assertEqual(self.api.writes, [])
+        self.assertEqual(resume_cursor(receipt(self.events), self.plan, self.plan['planSha256']), 0)
+        self.events.clear()
+        result = self.apply(maximum=2)
+        self.assertEqual(result['status'], 'complete')
+        self.assertEqual(self.api.writes, [1, 2])
+
+    def test_operator_stop_after_one_write_keeps_completed_cursor(self):
+        stops = iter([False, False, True])
+        result = execute(self.plan, REGISTRY, DISPOSITIONS, self.api, self.plan['planSha256'],
+                         0, 2, self.events.append, lambda: next(stops))
+        self.assertEqual(result['stopReason'], 'operator-stop')
+        self.assertEqual(self.api.writes, [1])
+        self.assertEqual(resume_cursor(receipt(self.events), self.plan, self.plan['planSha256']), 1)
+
+    def test_stop_switch_read_error_interrupts_without_write(self):
+        def fail():
+            raise OSError('switch unavailable')
+        result = execute(self.plan, REGISTRY, DISPOSITIONS, self.api, self.plan['planSha256'],
+                         0, 2, self.events.append, fail)
+        self.assertEqual(result['status'], 'interrupted')
+        self.assertEqual(self.api.writes, [])
+        with self.assertRaises(ValueError):
+            resume_cursor(receipt(self.events), self.plan, self.plan['planSha256'])
+
     def test_protected_namespace_cannot_be_selected(self):
         changed = deepcopy(REGISTRY)
         changed['namespacePolicies']['review']['protected'] = True
@@ -256,6 +286,35 @@ class IssueMigrationTests(unittest.TestCase):
                 records = [json.loads(line) for line in first.read_text(encoding='utf-8').splitlines()]
                 self.assertEqual(records[0]['event'], 'batch-start')
                 self.assertEqual(records[-1]['status'], 'partial')
+                with patch('issue_migration.sys.argv', base + ['--resume-from', str(first), '--receipt-file', str(second)]):
+                    self.assertEqual(main(), 0)
+                self.assertEqual(self.api.writes, [1, 2])
+
+    def test_cli_stop_file_pauses_without_writing_and_can_resume(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            plan_file, first, second, stop = (root / 'plan.json', root / 'first.jsonl',
+                                               root / 'second.jsonl', root / 'stop')
+            plan_file.write_text(json.dumps(self.plan), encoding='utf-8')
+            stop.touch()
+            def load(path):
+                if path.name == 'registry.json':
+                    return REGISTRY
+                if path.name == 'legacy-dispositions.json':
+                    return DISPOSITIONS
+                if path == plan_file:
+                    return json.loads(path.read_text(encoding='utf-8'))
+                return {}
+            base = ['issue_migration.py', '--apply', '--plan-file', str(plan_file),
+                    '--approve-plan', self.plan['planSha256'], '--max-items', '2', '--stop-file', str(stop)]
+            with patch('issue_migration.read_json', side_effect=load), patch('issue_migration.validate', return_value=[]), \
+                 patch('issue_migration.GitHub', return_value=self.api), contextlib.redirect_stdout(io.StringIO()):
+                with patch('issue_migration.sys.argv', base + ['--receipt-file', str(first)]):
+                    self.assertEqual(main(), 1)
+                self.assertEqual(self.api.writes, [])
+                records = [json.loads(line) for line in first.read_text(encoding='utf-8').splitlines()]
+                self.assertEqual(records[-1]['stopReason'], 'operator-stop')
+                stop.unlink()
                 with patch('issue_migration.sys.argv', base + ['--resume-from', str(first), '--receipt-file', str(second)]):
                     self.assertEqual(main(), 0)
                 self.assertEqual(self.api.writes, [1, 2])
