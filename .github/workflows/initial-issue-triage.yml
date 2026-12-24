@@ -1,0 +1,50 @@
+name: Initial Issue Triage
+
+on:
+  issues:
+    types: [opened]
+
+permissions: {}
+
+concurrency:
+  group: initial-issue-triage-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    if: ${{ github.repository == 'Coglatate/Coglatas' && vars.INITIAL_ISSUE_TRIAGE_ENABLED == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read
+    outputs:
+      status: ${{ steps.plan.outputs.status }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Plan from current issue evidence
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -B scripts/review-lifecycle/apply_initial_issue.py --event "$GITHUB_EVENT_PATH" > plan.json
+          cat plan.json
+          printf 'status=%s\n' "$(jq -r '.status' plan.json)" >> "$GITHUB_OUTPUT"
+  apply:
+    needs: plan
+    if: ${{ needs.plan.outputs.status == 'planned' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Recheck, apply and verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B scripts/review-lifecycle/apply_initial_issue.py --event "$GITHUB_EVENT_PATH" --apply
