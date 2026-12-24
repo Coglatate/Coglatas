@@ -1,0 +1,7 @@
+{
+  "enabled": false,
+  "repository": "Coglatate/Coglatas",
+  "repositoryId": 1261244608,
+  "registrySha256": "4923798f962a88d4cbed9b9aaf95907b673fddcff6ebd2a27f4064fa977ff3f5",
+  "labels": ["review: required", "review-type: triage", "status: needs-triage"]
+}

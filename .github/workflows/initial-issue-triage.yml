@@ -1,0 +1,59 @@
+name: Initial Issue Triage
+
+on:
+  issues:
+    types: [opened]
+  pull_request:
+    paths:
+      - 'scripts/review-lifecycle/**'
+      - '.github/labels/initial-issue-policy.json'
+      - '.github/labels/registry.json'
+      - '.github/workflows/initial-issue-triage.yml'
+  merge_group:
+    types: [checks_requested]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: initial-issue-triage-${{ github.event.issue.number || github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    if: github.event_name != 'issues'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Test initial issue executor
+        run: python3 -B -m unittest discover -s scripts/review-lifecycle -p 'test_live_issue_initial.py' -v
+
+  reconcile:
+    if: github.event_name == 'issues' && github.repository == 'Coglatate/Coglatas' && vars.LABEL_GOVERNANCE_ENABLED == 'true'
+    permissions:
+      contents: read
+      issues: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Add evidence-backed initial labels
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          python3 -B scripts/review-lifecycle/live_issue_initial.py | tee "$RUNNER_TEMP/initial-issue-receipt.jsonl"
+      - name: Retain receipt
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: initial-issue-receipt
+          path: ${{ runner.temp }}/initial-issue-receipt.jsonl
+          if-no-files-found: warn
+          retention-days: 7
