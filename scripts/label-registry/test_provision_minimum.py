@@ -80,6 +80,23 @@ class ProvisionTests(unittest.TestCase):
             self.apply(registry(), api, plan=plan)
         self.assertEqual(api.writes, 0)
 
+    def test_metadata_conflict_after_plan_stops_before_write(self):
+        api = FakeGitHub()
+        plan = prepare(registry(), {'entries': []}, api)
+        calls = 0
+        def racing_api(args):
+            nonlocal calls
+            if args[-1].startswith('repos/') and '/labels?' in args[-1]:
+                calls += 1
+                if calls == 2:
+                    api.labels.append({'name': sorted(MINIMUM)[0], 'color': '000000', 'description': 'conflict'})
+            return api(args)
+        events = []
+        result = execute(registry(), {'entries': []}, racing_api, plan, plan['plan_sha256'], 3, events.append)
+        self.assertFalse(result['complete'])
+        self.assertEqual(api.writes, 0)
+        self.assertEqual(events[-1]['result'], 'failed-before-write')
+
     def test_budget_is_bounded_and_receipt_is_emitted_before_write(self):
         api = FakeGitHub()
         events = []
@@ -133,6 +150,13 @@ class ProvisionTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             gh(['gh', 'api', '--method', 'POST', 'repos/example/repo/labels'])
         self.assertEqual(run.call_count, 1)
+
+    @patch('provision_minimum.subprocess.run')
+    def test_api_response_is_decoded_as_utf8(self, run):
+        run.return_value.returncode = 0
+        run.return_value.stdout = '{"description":"日本語"}'
+        self.assertEqual(gh(['gh', 'api', 'repos/example/repo'])['description'], '日本語')
+        self.assertEqual(run.call_args.kwargs['encoding'], 'utf-8')
 
 
 if __name__ == '__main__':
