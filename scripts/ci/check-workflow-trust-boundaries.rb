@@ -28,7 +28,7 @@ class WorkflowTrustValidator
     # Issue event payloads are contributor-controlled even though workflow code
     # comes from the default branch. Write jobs receive additional checks below.
     'issue_event' => Set['issues'],
-    'scheduled_read_only' => Set['schedule'],
+    'scheduled' => Set['schedule'],
     'release_deploy' => Set[
       'release',
       'deployment',
@@ -103,7 +103,30 @@ class WorkflowTrustValidator
     validate_workflow_without_event_classification(path, doc)
     validate_event_trust_classification(path, doc)
     validate_issue_event_jobs(path, doc) if event_names(doc['on']).include?('issues')
+    validate_scheduled_write_jobs(path, doc) if event_names(doc['on']).include?('schedule')
     validate_privileged_runner_routing(path, doc)
+  end
+
+  def validate_scheduled_write_jobs(path, doc)
+    jobs = doc['jobs']
+    return unless jobs&.map?
+
+    jobs.value.each do |job_id, job|
+      next unless job.map?
+      writes = write_permissions(job['permissions'] || doc['permissions'])
+      next if writes.empty?
+
+      unless path == '.github/workflows/review-attention-reconciliation.yml' && job_id == 'apply' &&
+             writes == Set['issues:write'] && event_names(doc['on']) <= Set['schedule', 'workflow_dispatch']
+        add(CONTROL_TRUST, path, job.line, "scheduled write job #{job_id} is outside the bounded reconciliation exception")
+      end
+      effective_secret_nodes(path, job).each do |node|
+        add(CONTROL_TRUST, path, node.line, "scheduled write job #{job_id} must not reference repository/environment secrets")
+      end
+      if job['environment']
+        add(CONTROL_TRUST, path, job['environment'].line, "scheduled write job #{job_id} must not bind a protected environment")
+      end
+    end
   end
 
   def validate_event_trust_classification(path, doc)

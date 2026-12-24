@@ -121,6 +121,19 @@ class WorkflowTrustBoundaryTests < Minitest::Test
     assert_includes result, CONTROL_TRUST
   end
 
+  def test_only_the_bounded_scheduled_reconciliation_may_write
+    allow = [{
+      'workflow' => '.github/workflows/review-attention-reconciliation.yml',
+      'permissions' => ['issues:write'], 'events' => ['schedule', 'workflow_dispatch'], 'jobs' => ['apply'],
+      'reason' => 'exercise bounded scheduled reconciliation boundary'
+    }]
+    assert_empty validate('review-attention-reconciliation.yml', allowlist: allow)
+    allow[0]['workflow'] = '.github/workflows/invalid-scheduled-write.yml'
+    result = messages(validate('invalid-scheduled-write.yml', allowlist: allow))
+    assert_includes result, 'outside the bounded reconciliation exception'
+    assert_includes result, CONTROL_TRUST
+  end
+
   def test_issue_event_reusable_workflow_cannot_inherit_secrets
     result = messages(validate('invalid-issue-inherit.yml'))
     assert_includes result, 'must not pass secrets'

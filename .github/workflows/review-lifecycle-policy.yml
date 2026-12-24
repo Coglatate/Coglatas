@@ -5,6 +5,7 @@ on:
     paths:
       - 'scripts/review-lifecycle/**'
       - '.github/workflows/review-lifecycle-policy.yml'
+      - '.github/workflows/review-attention-reconciliation.yml'
       - '.github/workflows/review-thread-canary.yml'
       - '.github/workflows/initial-issue-triage.yml'
   push:
@@ -12,6 +13,7 @@ on:
     paths:
       - 'scripts/review-lifecycle/**'
       - '.github/workflows/review-lifecycle-policy.yml'
+      - '.github/workflows/review-attention-reconciliation.yml'
       - '.github/workflows/review-thread-canary.yml'
       - '.github/workflows/initial-issue-triage.yml'
   merge_group:

@@ -27,6 +27,13 @@
   },
   "write_permissions": [
     {
+      "workflow": ".github/workflows/review-attention-reconciliation.yml",
+      "jobs": ["apply"],
+      "events": ["schedule", "workflow_dispatch"],
+      "permissions": ["issues:write"],
+      "reason": "Permit only the disabled-by-default bounded review-attention reconciliation job to add active, explicitly owned labels from freshly revalidated native PR evidence."
+    },
+    {
       "workflow": ".github/workflows/review-thread-canary.yml",
       "jobs": ["apply"],
       "events": ["workflow_dispatch"],
