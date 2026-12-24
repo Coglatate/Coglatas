@@ -25,10 +25,9 @@ Run `python3 -B -m unittest discover -s scripts/review-lifecycle -p 'test_*.py' 
 `apply_initial_issue.py` and `initial-issue-triage.yml` provide an additive
 opened-issue path behind the repository variable `INITIAL_ISSUE_TRIAGE_ENABLED`.
 The variable is not enabled by this change. The adapter requires an active
-registry, active selected labels, explicit auto-assignment policy for their
-namespaces, and matching live label metadata. The current registry does not
-satisfy those conditions. Review and approve the policy and provision labels
-before enabling the variable; do not enable it from an unreviewed branch.
+registry, active selected labels, explicit per-label ownership by this adapter, and matching live label metadata.
+Review and merge the policy and provision labels before enabling the variable;
+do not enable it from an unreviewed branch.
 
 The workflow checks out the trusted event commit, separates read-only planning
 from the write job and re-reads the item immediately before adding labels. It

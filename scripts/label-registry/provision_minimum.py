@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Provision the initial triage labels, without updating or deleting labels.
 
-Apply requires an explicitly activated registry. The current proposed registry
-therefore permits dry runs only. This tool does not assign labels to items.
+Apply requires an explicitly activated registry and selected labels. Run it only
+from a reviewed trusted revision. This tool does not assign labels to items.
 """
 import argparse
 import hashlib

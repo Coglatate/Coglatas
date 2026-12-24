@@ -135,9 +135,9 @@ class WorkflowTrustValidator
       next unless job.map?
       next if write_permissions(job['permissions'] || doc['permissions']).empty?
 
-      run_nodes(job).each do |run|
-        if normalized_action_expression_bodies(run.scalar.to_s).any? { |body| body.match?(/\bgithub\.event(?:\.|\[)/i) }
-          add(CONTROL_TRUST, path, run.line, "issue-event write job #{job_id} interpolates contributor-controlled event data into shell")
+      each_scalar(job) do |node|
+        if normalized_action_expression_bodies(node.scalar.to_s).any? { |body| body.match?(/\bgithub\.event(?:\.|\[)/i) }
+          add(CONTROL_TRUST, path, node.line, "issue-event write job #{job_id} interpolates contributor-controlled event data")
         end
       end
       steps = job['steps']

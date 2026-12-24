@@ -10,8 +10,8 @@ EVENT = {'action': 'opened', 'repository': {'full_name': 'Coglatate/Coglatas'},
          'issue': {'number': 42, 'node_id': 'I_42', 'created_at': '2026-12-24T11:59:00Z',
                    'updated_at': '2026-12-24T11:59:00Z'}}
 NAMES = ['review: required', 'review-type: triage', 'status: needs-triage']
-REGISTRY = {'status': 'active', 'namespacePolicies': {'test': {'autoAssignable': True, 'color': 'ABCDEF'}},
-            'labels': [{'name': name, 'namespace': 'test', 'lifecycle': 'active', 'description': name} for name in NAMES]}
+REGISTRY = {'status': 'active', 'namespacePolicies': {'test': {'autoAssignable': False, 'protected': False, 'color': 'ABCDEF'}},
+            'labels': [{'name': name, 'namespace': 'test', 'lifecycle': 'active', 'description': name, 'automationOwner': 'initial-issue-triage'} for name in NAMES]}
 
 
 class FakeApi:
@@ -70,7 +70,7 @@ class InitialIssueTests(unittest.TestCase):
         api.fail_write = True
         self.assertEqual(self.execute(api)['status'], 'write-or-verification-unknown')
         registry = deepcopy(REGISTRY)
-        registry['namespacePolicies']['test']['autoAssignable'] = False
+        registry['labels'][0]['automationOwner'] = 'other'
         with self.assertRaises(ValueError):
             self.execute(FakeApi(), registry=registry)
 

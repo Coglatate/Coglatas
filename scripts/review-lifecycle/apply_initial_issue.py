@@ -64,7 +64,8 @@ def run(api, registry, event, apply=False, now=None):
     registered = {entry['name']: entry for entry in registry['labels']}
     if registry.get('status') != 'active' or any(
         registered.get(name, {}).get('lifecycle') != 'active'
-        or registry['namespacePolicies'].get(registered.get(name, {}).get('namespace'), {}).get('autoAssignable') is not True
+        or registered.get(name, {}).get('automationOwner') != 'initial-issue-triage'
+        or registry['namespacePolicies'].get(registered.get(name, {}).get('namespace'), {}).get('protected') is not False
         for name in wanted
     ):
         raise ValueError('initial triage labels are not active in the registry')

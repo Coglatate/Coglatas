@@ -1,11 +1,13 @@
-# Proposed label governance registry
+# Label governance registry
 
-This is a non-operational baseline for review. `registry.json` defines the
-requested names and namespace-level defaults. Its status and each label's
-lifecycle are `proposed`; all automatic assignment is disabled. Descriptions
-are initial proposals, not evidence of deployed semantics. In particular, a
-control label does not enforce a merge restriction by itself. Existing native
-rules, checks, and review policy remain authoritative.
+`registry.json` is an active registry with per-label lifecycle status. Only
+`review: required`, `review-type: triage`, and `status: needs-triage` are active;
+all other labels remain proposed. The three active entries identify the
+`initial-issue-triage` automation as their narrowly scoped owner. Namespace
+`autoAssignable` defaults remain false; this ownership does not enable other
+labels or automation. The initial workflow is separately disabled by default.
+Registry activation alone does not create labels or establish live operation.
+Existing native rules, checks, and review policy remain authoritative.
 
 `legacy-dispositions.json` records all 56 labels observed on 2026-12-23. Target
 names are suggestions only, and `mutationApproved: false` means this file does
@@ -22,8 +24,8 @@ has exactly one state only for an applicable open item; derived review and
 attention labels must be based on actual evidence and may not override native
 GitHub rules. Closed and merged items do not become active review obligations.
 Namespace defaults apply to both issue and PR labels pending a reviewed policy.
-No classification rules, exemptions, state evaluator, live synchronization,
-organization inheritance, or workflow that changes labels is implemented here.
+The initial issue adapter is limited to fresh opened events and must be enabled
+separately. It does not establish live synchronization or organization inheritance.
 Repository-specific definitions and shared organization inheritance require a
 separate reviewed extension model; `organizationInheritance` records the
 current absence of such a model.

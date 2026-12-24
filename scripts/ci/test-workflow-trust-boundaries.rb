@@ -107,7 +107,7 @@ class WorkflowTrustBoundaryTests < Minitest::Test
 
     allow[0]['workflow'] = '.github/workflows/invalid-issue-write.yml'
     result = messages(validate('invalid-issue-write.yml', allowlist: allow))
-    assert_includes result, 'interpolates contributor-controlled event data into shell'
+    assert_includes result, 'interpolates contributor-controlled event data'
     assert_includes result, 'must check out only the event repository default-branch SHA'
   end
 
