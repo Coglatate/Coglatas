@@ -62,9 +62,11 @@ jobs:
           fi
           python3 -B scripts/review-lifecycle/select_review_batch.py --mode "$mode" --after "$after" --limit "$limit" > "$RUNNER_TEMP/review-batch.json"
           cat "$RUNNER_TEMP/review-batch.json"
-          printf 'numbers=%s\n' "$(jq -c '.numbers' "$RUNNER_TEMP/review-batch.json")" >> "$GITHUB_OUTPUT"
-          printf 'count=%s\n' "$(jq '.numbers | length' "$RUNNER_TEMP/review-batch.json")" >> "$GITHUB_OUTPUT"
-          printf 'active=%s\n' "$(jq '.activeLabels | length' "$RUNNER_TEMP/review-batch.json")" >> "$GITHUB_OUTPUT"
+          {
+            printf 'numbers=%s\n' "$(jq -c '.numbers' "$RUNNER_TEMP/review-batch.json")"
+            printf 'count=%s\n' "$(jq '.numbers | length' "$RUNNER_TEMP/review-batch.json")"
+            printf 'active=%s\n' "$(jq '.activeLabels | length' "$RUNNER_TEMP/review-batch.json")"
+          } >> "$GITHUB_OUTPUT"
           jq -r '"## Review attention batch\n- Open PRs observed: \(.openPRsObserved)\n- Selected: \(.numbers | length)\n- Active owned attention labels: \(.activeLabels | length)\n- Manual continuation after: \(.nextAfter // "none")\n- Rotation page: \(.rotationPage // "manual") of \(.rotationPages // "manual")\n- Selection is non-atomic; incomplete or failed items require investigation."' "$RUNNER_TEMP/review-batch.json" >> "$GITHUB_STEP_SUMMARY"
 
   observe:
