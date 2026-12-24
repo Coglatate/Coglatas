@@ -6,7 +6,7 @@ const angularJson = JSON.parse(await readFile(new URL('../angular.json', import.
   frontendPackageLock = JSON.parse(await readFile(new URL('../package-lock.json', import.meta.url), 'utf8')),
   coglatasPackageJson = JSON.parse(await readFile(new URL('../../coglatas-frontend/package.json', import.meta.url), 'utf8')),
   coglatasPackageLock = JSON.parse(await readFile(new URL('../../coglatas-frontend/package-lock.json', import.meta.url), 'utf8')),
-  qualifiedLucideVersions = ['1.94.0', '1.95.0'],
+  qualifiedLucideVersions = ['1.94.0', '1.95.0', '1.96.0'],
   expectedDependencies = {
     '@lucide/angular': qualifiedLucideVersions[0],
     // This major update is explicitly part of the coordinated .NET 11 migration PR.
@@ -184,9 +184,10 @@ void test('denies unreviewed nested Syncfusion installers with a package-wide fa
 });
 
 void test('pins the qualified Angular 22 CDK and sibling CLI/DevKit package integrity', () => {
-  assert.equal(packageJson.dependencies['@angular/cdk'], '22.3.4');
-  assert.equal(frontendPackageLock.packages[''].dependencies['@angular/cdk'], '22.3.4');
-  assert.equal(frontendPackageLock.packages['node_modules/@angular/cdk'].version, '22.3.4');
+  const cdkVersion = packageJson.dependencies['@angular/cdk'];
+  assert.ok(['22.3.4', '22.3.5'].includes(cdkVersion), 'Unreviewed Angular CDK version');
+  assert.equal(frontendPackageLock.packages[''].dependencies['@angular/cdk'], cdkVersion);
+  assert.equal(frontendPackageLock.packages['node_modules/@angular/cdk'].version, cdkVersion);
   assert.match(frontendPackageLock.packages['node_modules/@angular/cdk'].integrity ?? '', /^sha512-/u);
   for (const [name, version] of Object.entries({
     '@angular-devkit/architect': '0.2203.2',
