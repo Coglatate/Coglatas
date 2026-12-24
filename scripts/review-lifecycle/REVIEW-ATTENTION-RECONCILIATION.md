@@ -1,6 +1,6 @@
 # Bounded review-attention reconciliation
 
-The scheduled workflow observes open pull requests every two hours. It obtains
+The scheduled workflow observes open pull requests every six hours. It obtains
 paginated PR identities and compares the returned count with independent native
 counts before and after traversal. A changed count, duplicate, low API budget,
 or exhausted page budget fails selection. Equal counts do not make the capture
@@ -23,7 +23,10 @@ it never executes PR code. Jobs serialize per PR with the manual review canary,
 use a maximum of two concurrent writers, and retain per-item receipts for seven
 days. A failed item does not cancel other matrix items. GitHub concurrency can
 cancel older pending jobs in the same group; the next rotation or manual batch
-must repair any missed item.
+must repair any missed item. Receipts begin in runner temporary storage and
+are uploaded after execution; abrupt runner loss or cancellation can prevent
+upload, so they are not a durable write-ahead journal. Inspect GitHub state and
+run logs before recovering an uncertain item.
 
 Only approved additions are attempted. Resolved labels are reported for manual
 review and are not automatically removed because ownership of later manual

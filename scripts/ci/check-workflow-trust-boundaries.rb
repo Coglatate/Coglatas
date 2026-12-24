@@ -126,6 +126,11 @@ class WorkflowTrustValidator
       if job['environment']
         add(CONTROL_TRUST, path, job['environment'].line, "scheduled write job #{job_id} must not bind a protected environment")
       end
+      run_nodes(job).each do |node|
+        if normalized_action_expression_bodies(node.scalar.to_s).any? { |body| body.match?(/\b(?:github\.event|inputs)(?:\.|\[)/i) }
+          add(CONTROL_TRUST, path, node.line, "scheduled write job #{job_id} interpolates event or dispatch input into shell")
+        end
+      end
     end
   end
 
