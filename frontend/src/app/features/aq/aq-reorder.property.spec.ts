@@ -2,6 +2,9 @@ import * as fc from 'fast-check';
 import { expect, test } from 'vitest';
 import { reordered } from './aq-reorder';
 
+const runtime = globalThis as typeof globalThis & { process?: { env: Record<string, string | undefined> } };
+const propertyRuns = runtime.process?.env['COGLATAS_EXTENDED_PROPERTIES'] === '1' ? 512 : 80;
+
 const cases = fc.record({
   ids: fc.uniqueArray(fc.integer(), { minLength: 2, maxLength: 10 }),
   moves: fc.array(fc.tuple(fc.nat(31), fc.nat(31)), { minLength: 1, maxLength: 20 }),
@@ -26,7 +29,7 @@ function compare(mutate: boolean) {
 }
 
 test('question moves preserve stable IDs and match an independent list model', async () => {
-  await fc.assert(compare(false), { seed: 3240, numRuns: 80 });
+  await fc.assert(compare(false), { seed: 3240, numRuns: propertyRuns });
 });
 
 test('reversing valid moves restores the baseline and out-of-range moves preserve identity', async () => {
@@ -46,7 +49,7 @@ test('reversing valid moves restores the baseline and out-of-range moves preserv
       current = reordered(current, to, from);
     }
     expect(current).toEqual(original);
-  }), { seed: 3255, numRuns: 80 });
+  }), { seed: 3255, numRuns: propertyRuns });
 });
 
 async function captureFailure(path?: string) {
