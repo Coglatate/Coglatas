@@ -48,7 +48,7 @@ fail() {
 }
 
 curl_network() {
-  docker run --rm -i \
+  docker run --rm --label "coglatas.security.scanner-project=${project:?scanner project is required}" -i \
     --user 0:0 \
     --network "$network" \
     -v "$runtime_state_dir:/state" \

@@ -220,7 +220,7 @@ security_schemathesis_run_role() {
     "$lane" "$role" "$seed" "$phases" "$examples"
 
   set +e
-  docker run --rm \
+  docker run --rm --label "coglatas.security.scanner-project=${project:?scanner project is required}" \
     --user "$(id -u):$(id -g)" \
     --network "$network" \
     --read-only \
@@ -322,17 +322,17 @@ security_schemathesis_run_matrix() {
   [[ "$base_seed" =~ ^[0-9]+$ ]] || security_schemathesis_fail "COGLATAS_SECURITY_SCHEMATHESIS_SEED must be an integer" || return 1
 
   docker pull "$SCHEMATHESIS_IMAGE" >/dev/null
-  version="$(docker run --rm "$SCHEMATHESIS_IMAGE" --version | tr -d '\r')"
+  version="$(docker run --rm --label "coglatas.security.scanner-project=${project:?scanner project is required}" "$SCHEMATHESIS_IMAGE" --version | tr -d '\r')"
   [[ "$version" == *"$SCHEMATHESIS_VERSION"* ]] ||
     security_schemathesis_fail "pinned image did not report Schemathesis $SCHEMATHESIS_VERSION" || return 1
 
-  docker run --rm --network none --read-only --cap-drop ALL \
+  docker run --rm --label "coglatas.security.scanner-project=${project:?scanner project is required}" --network none --read-only --cap-drop ALL \
     --security-opt no-new-privileges --entrypoint python \
     -e PYTHONDONTWRITEBYTECODE=1 -v "$PWD:/work:ro" "$SCHEMATHESIS_IMAGE" \
     /work/scripts/security/test-schemathesis-query-wire.py \
     "/work/$SCHEMATHESIS_CONTRACT" || return 1
 
-  docker run --rm --network none --read-only --cap-drop ALL \
+  docker run --rm --label "coglatas.security.scanner-project=${project:?scanner project is required}" --network none --read-only --cap-drop ALL \
     --security-opt no-new-privileges --tmpfs /tmp --entrypoint python \
     -e PYTHONDONTWRITEBYTECODE=1 -v "$PWD:/work:ro" "$SCHEMATHESIS_IMAGE" \
     /work/scripts/security/test-schemathesis-input-attribution.py \
