@@ -7,6 +7,12 @@ on:
         description: Open pull request number
         required: true
         type: string
+      attention:
+        description: Review evidence to reconcile
+        required: true
+        type: choice
+        options: [threads, requests]
+        default: threads
       mode:
         description: Read-only plan or guarded apply
         required: true
@@ -42,8 +48,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ inputs.pr_number }}
+          ATTENTION_KIND: ${{ inputs.attention }}
         run: |
-          python3 -B scripts/review-lifecycle/thread_attention_canary.py --number "$PR_NUMBER" > "$RUNNER_TEMP/thread-plan.json"
+          case "$ATTENTION_KIND" in
+            threads) script=scripts/review-lifecycle/thread_attention_canary.py ;;
+            requests) script=scripts/review-lifecycle/request_attention_canary.py ;;
+            *) exit 1 ;;
+          esac
+          python3 -B "$script" --number "$PR_NUMBER" > "$RUNNER_TEMP/thread-plan.json"
           cat "$RUNNER_TEMP/thread-plan.json"
           printf 'status=%s\n' "$(jq -r '.status' "$RUNNER_TEMP/thread-plan.json")" >> "$GITHUB_OUTPUT"
 
@@ -65,9 +77,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ inputs.pr_number }}
+          ATTENTION_KIND: ${{ inputs.attention }}
         run: |
           set -o pipefail
-          python3 -B scripts/review-lifecycle/thread_attention_canary.py --number "$PR_NUMBER" --apply | tee "$RUNNER_TEMP/thread-receipt.jsonl"
+          case "$ATTENTION_KIND" in
+            threads) script=scripts/review-lifecycle/thread_attention_canary.py ;;
+            requests) script=scripts/review-lifecycle/request_attention_canary.py ;;
+            *) exit 1 ;;
+          esac
+          python3 -B "$script" --number "$PR_NUMBER" --apply | tee "$RUNNER_TEMP/thread-receipt.jsonl"
       - name: Retain canary receipt
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
