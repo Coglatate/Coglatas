@@ -152,8 +152,9 @@ def run(api, number, registry, apply, emit):
         raise ValueError('PR or labels changed before write')
     registry_digest = hashlib.sha256(json.dumps(registry, sort_keys=True, separators=(',', ':'),
                                                 ensure_ascii=False).encode('utf-8')).hexdigest()
-    emit({'event': 'before-write', 'number': number, 'head': first['head'], 'beforeLabels': before,
+    emit({'event': 'before-write', 'number': number, 'nodeId': first['id'], 'head': first['head'], 'beforeLabels': before,
           'unresolvedThreads': unresolved, 'intendedAdditions': [LABEL], 'registrySha256': registry_digest,
+          'reason': 'Complete current native review-thread evidence contains unresolved threads.',
           'runId': os.environ.get('GITHUB_RUN_ID')})
     try:
         api.add(number)
@@ -165,7 +166,7 @@ def run(api, number, registry, apply, emit):
             or set(after_labels) != set(before) | {LABEL}):
         emit({'event': 'postcondition-drift', 'number': number, 'afterLabels': after_labels})
         raise RuntimeError('concurrent change requires manual reconciliation')
-    return {'event': 'after-write', 'status': 'added-and-observed', 'number': number,
+    return {'event': 'after-write', 'status': 'added-and-observed', 'number': number, 'nodeId': first['id'],
             'head': first['head'], 'unresolvedThreads': unresolved, 'beforeLabels': before,
             'afterLabels': after_labels, 'registrySha256': registry_digest, 'runId': os.environ.get('GITHUB_RUN_ID'),
             'limitations': ['No atomic compare-and-swap exists; concurrent changes can race the reads.',
