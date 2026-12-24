@@ -1,9 +1,12 @@
 import unittest
 import subprocess
+import json
+import tempfile
 from copy import deepcopy
+from pathlib import Path
 from unittest.mock import patch
 
-from provision_minimum import MINIMUM, REPOSITORY, REPOSITORY_ID, execute, gh, prepare
+from provision_minimum import MINIMUM, REPOSITORY, REPOSITORY_ID, execute, gh, main, prepare
 
 
 def registry():
@@ -157,6 +160,29 @@ class ProvisionTests(unittest.TestCase):
         run.return_value.stdout = '{"description":"日本語"}'
         self.assertEqual(gh(['gh', 'api', 'repos/example/repo'])['description'], '日本語')
         self.assertEqual(run.call_args.kwargs['encoding'], 'utf-8')
+
+    def test_apply_persists_exclusive_receipts_before_and_after_write(self):
+        api = FakeGitHub()
+        plan = prepare(registry(), {'entries': []}, api)
+        with tempfile.TemporaryDirectory() as tmp:
+            plan_file = Path(tmp) / 'plan.json'
+            receipt_file = Path(tmp) / 'receipt.jsonl'
+            plan_file.write_text(json.dumps(plan), encoding='utf-8')
+            arguments = ['provision_minimum.py', '--apply', '--plan-file', str(plan_file),
+                         '--approve-plan', plan['plan_sha256'], '--max-create', '1', '--receipt-file', str(receipt_file)]
+            def read_fixture(path):
+                return registry() if path.name == 'registry.json' else {'entries': []}
+            with patch('provision_minimum.sys.argv', arguments), patch('provision_minimum.gh', api), \
+                 patch('provision_minimum.read_json', side_effect=read_fixture), \
+                 patch('provision_minimum.validate', return_value=[]), \
+                 patch('provision_minimum.json.dump'), patch('builtins.print'):
+                self.assertEqual(main(), 1)  # One-label budget leaves an explicit partial result.
+                events = [json.loads(line) for line in receipt_file.read_text(encoding='utf-8').splitlines()]
+                self.assertEqual([event['event'] for event in events], ['start', 'write-started', 'label', 'partial'])
+                self.assertTrue(all(event['recordedAtUtc'] for event in events))
+                self.assertEqual(api.writes, 1)
+                self.assertEqual(main(), 1)  # Existing receipt is never overwritten.
+                self.assertEqual(api.writes, 1)
 
 
 if __name__ == '__main__':
