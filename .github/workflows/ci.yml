@@ -265,7 +265,7 @@ jobs:
           path: ${{ runner.temp }}/functional-dotnet-build/dotnet-release-build.tar
           if-no-files-found: error
           retention-days: 1
-          compression-level: 0
+          compression-level: 3
 
       - name: Generate PR security OpenAPI from shared build
         if: needs.changes.outputs.avmig_contract == 'true'
