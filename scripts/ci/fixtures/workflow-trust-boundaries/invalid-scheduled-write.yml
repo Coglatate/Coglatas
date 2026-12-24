@@ -1,7 +1,7 @@
 name: Invalid scheduled writer
 on:
   schedule:
-    - cron: '23 */2 * * *'
+    - cron: '23 */6 * * *'
 permissions:
   contents: read
 jobs:

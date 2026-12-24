@@ -91,7 +91,7 @@ def main():
         if not re.fullmatch(r'(0|[1-9][0-9]{0,8})', args.after) or not re.fullmatch(r'[1-9][0-9]?', args.limit):
             raise ValueError('invalid numeric selection input')
         now = datetime.now(timezone.utc)
-        window = int(now.timestamp()) // 7200
+        window = int(now.timestamp()) // 21600
         numbers = collect(GitHub())
         result = select(numbers, scheduled=args.mode == 'scheduled', window=window,
                         after=int(args.after), limit=int(args.limit))
