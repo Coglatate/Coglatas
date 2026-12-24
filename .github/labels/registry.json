@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "status": "proposed",
+  "status": "active",
   "organizationInheritance": "not-configured",
   "namespacePolicies": {
     "type": {
@@ -1199,8 +1199,9 @@
       "name": "status: needs-triage",
       "namespace": "status",
       "description": "Work status: needs triage",
-      "lifecycle": "proposed",
-      "aliases": []
+      "lifecycle": "active",
+      "aliases": [],
+      "automationOwner": "initial-issue-triage"
     },
     {
       "name": "status: needs-design",
@@ -1402,8 +1403,9 @@
       "name": "review: required",
       "namespace": "review",
       "description": "Initial review is required",
-      "lifecycle": "proposed",
-      "aliases": []
+      "lifecycle": "active",
+      "aliases": [],
+      "automationOwner": "initial-issue-triage"
     },
     {
       "name": "review: pending",
@@ -1549,8 +1551,9 @@
       "name": "review-type: triage",
       "namespace": "review-type",
       "description": "Review category: triage",
-      "lifecycle": "proposed",
-      "aliases": []
+      "lifecycle": "active",
+      "aliases": [],
+      "automationOwner": "initial-issue-triage"
     },
     {
       "name": "review-type: technical",

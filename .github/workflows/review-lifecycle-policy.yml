@@ -5,11 +5,13 @@ on:
     paths:
       - 'scripts/review-lifecycle/**'
       - '.github/workflows/review-lifecycle-policy.yml'
+      - '.github/workflows/initial-issue-triage.yml'
   push:
     branches: [main]
     paths:
       - 'scripts/review-lifecycle/**'
       - '.github/workflows/review-lifecycle-policy.yml'
+      - '.github/workflows/initial-issue-triage.yml'
   merge_group:
     types: [checks_requested]
   workflow_dispatch:

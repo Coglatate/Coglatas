@@ -19,3 +19,24 @@ review evidence, initial-event identity, and exception handling before live use.
 Arbitrary contributor text cannot assert these facts.
 
 Run `python3 -B -m unittest discover -s scripts/review-lifecycle -p 'test_*.py' -v`.
+
+## Initial issue adapter (disabled)
+
+`apply_initial_issue.py` and `initial-issue-triage.yml` provide an additive
+opened-issue path behind the repository variable `INITIAL_ISSUE_TRIAGE_ENABLED`.
+The variable is not enabled by this change. The adapter requires an active
+registry, active selected labels, explicit per-label ownership by this adapter, and matching live label metadata.
+Review and merge the policy and provision labels before enabling the variable;
+do not enable it from an unreviewed branch.
+
+The workflow checks out the trusted event commit, separates read-only planning
+from the write job and re-reads the item immediately before adding labels. It
+only handles freshly opened issues, and skips existing competing review, review
+type, or status classifications. It never removes labels. A write failure may
+have had an unknown outcome; a postcondition mismatch also requires manual
+inspection of the run log and live issue. GitHub does not offer atomic
+compare-and-swap, and external actors are not serialized by workflow concurrency.
+Events delayed over ten minutes fail closed and need a separate repair path.
+Reopened issues, PRs, review transitions, batch repair, rollback and historical
+migration are not implemented by this adapter. No approval or merge eligibility
+is inferred from a label.

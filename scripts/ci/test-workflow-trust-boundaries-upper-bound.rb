@@ -26,7 +26,10 @@ class WorkflowTrustBoundaryTests
       }
       root.join(TRUST_REGISTRY_PATH).write(JSON.pretty_generate(registry) + "\n")
       fixtures.each do |fixture|
-        FileUtils.cp(FIXTURE_DIR.join(fixture), root.join('.github/workflows', fixture))
+        text = FIXTURE_DIR.join(fixture).read(encoding: 'UTF-8')
+        # Build the intentionally unsafe expression only inside the temporary fixture.
+        text = text.gsub('UNTRUSTED_EVENT_EXPRESSION', '$' + '{{ github.event.issue.title }}')
+        root.join('.github/workflows', fixture).write(text)
       end
       return WorkflowTrustValidator.new(root).validate
     end

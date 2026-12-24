@@ -63,7 +63,10 @@ class WorkflowTrustBoundaryTests < Minitest::Test
       }
       root.join(TRUST_REGISTRY_PATH).write(JSON.pretty_generate(registry) + "\n")
       fixtures.each do |fixture|
-        FileUtils.cp(FIXTURE_DIR.join(fixture), root.join('.github/workflows', fixture))
+        text = FIXTURE_DIR.join(fixture).read(encoding: 'UTF-8')
+        # Build the intentionally unsafe expression only inside the temporary fixture.
+        text = text.gsub('UNTRUSTED_EVENT_EXPRESSION', '$' + '{{ github.event.issue.title }}')
+        root.join('.github/workflows', fixture).write(text)
       end
       return WorkflowTrustValidator.new(root).validate
     end
@@ -94,6 +97,34 @@ class WorkflowTrustBoundaryTests < Minitest::Test
     result = validate('invalid-write-all.yml')
     assert_includes messages(result), 'write-all is forbidden'
     assert_includes messages(result), CONTROL_PERMISSION
+  end
+
+  def test_issue_event_write_requires_explicit_allowlist_and_safe_data_boundary
+    allow = [{
+      'workflow' => '.github/workflows/valid-issue-write.yml',
+      'permissions' => ['issues:write'], 'events' => ['issues'], 'jobs' => ['apply'],
+      'reason' => 'exercise issue event trust boundary'
+    }]
+    assert_empty validate('valid-issue-write.yml', allowlist: allow)
+    assert_includes messages(validate('valid-issue-write.yml')), 'not allowlisted'
+
+    allow[0]['workflow'] = '.github/workflows/invalid-issue-write.yml'
+    result = messages(validate('invalid-issue-write.yml', allowlist: allow))
+    assert_includes result, 'interpolates contributor-controlled event data'
+    assert_includes result, 'must check out only the event repository default-branch SHA'
+  end
+
+  def test_issue_event_secret_only_job_is_rejected
+    result = messages(validate('invalid-issue-secret.yml'))
+    assert_includes result, 'must not reference repository/environment secrets'
+    assert_includes result, 'must not bind a protected environment'
+    assert_includes result, CONTROL_TRUST
+  end
+
+  def test_issue_event_reusable_workflow_cannot_inherit_secrets
+    result = messages(validate('invalid-issue-inherit.yml'))
+    assert_includes result, 'must not pass secrets'
+    assert_includes result, CONTROL_TRUST
   end
 
   def test_pull_request_target_fails

@@ -25,6 +25,9 @@ class WorkflowTrustValidator
       'merge_group',
       'branch_protection_rule'
     ],
+    # Issue event payloads are contributor-controlled even though workflow code
+    # comes from the default branch. Write jobs receive additional checks below.
+    'issue_event' => Set['issues'],
     'scheduled_read_only' => Set['schedule'],
     'release_deploy' => Set[
       'release',
@@ -99,6 +102,7 @@ class WorkflowTrustValidator
   def validate_workflow(path, doc)
     validate_workflow_without_event_classification(path, doc)
     validate_event_trust_classification(path, doc)
+    validate_issue_event_jobs(path, doc) if event_names(doc['on']).include?('issues')
     validate_privileged_runner_routing(path, doc)
   end
 
@@ -120,6 +124,48 @@ class WorkflowTrustValidator
         on_node.line,
         "event #{event.inspect} has no GOV-04 trust classification; fail-closed until explicitly classified"
       )
+    end
+  end
+
+  def validate_issue_event_jobs(path, doc)
+    jobs = doc['jobs']
+    return unless jobs&.map?
+
+    jobs.value.each do |job_id, job|
+      next unless job.map?
+
+      effective_secret_nodes(path, job).each do |node|
+        add(CONTROL_TRUST, path, node.line, "issue-event job #{job_id} must not reference repository/environment secrets")
+      end
+      if job['environment']
+        add(CONTROL_TRUST, path, job['environment'].line, "issue-event job #{job_id} must not bind a protected environment")
+      end
+      secrets_node = job['secrets']
+      if secrets_node && (!secrets_node.map? || !secrets_node.value.empty?)
+        add(CONTROL_TRUST, path, secrets_node.line, "issue-event reusable-workflow caller #{job_id} must not pass secrets")
+      end
+
+      writes = write_permissions(job['permissions'] || doc['permissions'])
+      next unless job_privileged?(path, job, writes)
+
+      each_scalar(job) do |node|
+        if normalized_action_expression_bodies(node.scalar.to_s).any? { |body| body.match?(/\bgithub\.event(?:\.|\[)/i) }
+          add(CONTROL_TRUST, path, node.line, "issue-event write job #{job_id} interpolates contributor-controlled event data")
+        end
+      end
+      steps = job['steps']
+      next unless steps&.seq?
+
+      steps.value.each do |step|
+        next unless step.map? && step['uses']&.scalar? && step['uses'].scalar.to_s.match?(%r{\Aactions/checkout@}i)
+
+        with = step['with']
+        ref = with&.map? ? with['ref'] : nil
+        repo = with&.map? ? with['repository'] : nil
+        unless repo.nil? && (ref.nil? || (ref.scalar? && ref.scalar.to_s.strip == '${{ github.sha }}'))
+          add(CONTROL_TRUST, path, step.line, "issue-event write job #{job_id} must check out only the event repository default-branch SHA")
+        end
+      end
     end
   end
 

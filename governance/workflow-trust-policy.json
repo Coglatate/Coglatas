@@ -131,6 +131,19 @@
         "id-token:write"
       ],
       "reason": "Permit only the protected Main AQ Azure deployment job to acquire a short-lived Azure OIDC token after exact-commit Main CI qualification. The read-only gate and PR workflows have no deployment authority."
+    },
+    {
+      "workflow": ".github/workflows/initial-issue-triage.yml",
+      "jobs": [
+        "apply"
+      ],
+      "events": [
+        "issues"
+      ],
+      "permissions": [
+        "issues:write"
+      ],
+      "reason": "Permit only the gated initial issue triage job to add reviewed labels from revalidated issue evidence. Contributor event data is not executed as code."
     }
   ]
 }

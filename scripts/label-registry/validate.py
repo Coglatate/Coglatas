@@ -40,6 +40,12 @@ def validate(registry, dispositions, registry_schema, dispositions_schema, obser
         namespace = label['namespace']
         if namespace not in namespaces or not name.startswith(namespace + ': '):
             errors.append(f'namespace mismatch: {name}')
+        if label.get('automationOwner'):
+            allowed = {'review: required', 'review-type: triage', 'status: needs-triage'}
+            if (label['name'] not in allowed or label['automationOwner'] != 'initial-issue-triage'
+                    or label['lifecycle'] != 'active' or registry['status'] != 'active'
+                    or namespaces.get(namespace, {}).get('protected') is not False):
+                errors.append(f'invalid automated label ownership: {name}')
         for alias in label['aliases']:
             normalized_alias = alias.casefold()
             if normalized_alias in aliases:
