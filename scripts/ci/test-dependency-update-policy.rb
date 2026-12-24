@@ -135,6 +135,14 @@ def update_errors(config)
     npm_updates['postUpdateOptions'] == ['npmInstallTwice']
 
 
+  checker = find_rule.call('Hold Storybook checker override pending minimatch remediation')
+  errors << 'Storybook checker overrides must remain pinned until the vulnerable minimatch graph is remediated' unless
+    checker.is_a?(Hash) && checker['matchManagers'] == ['npm'] &&
+    checker['matchPackageNames'] == ['fork-ts-checker-webpack-plugin'] &&
+    checker['matchFileNames'] == ['frontend/package.json', 'coglatas-frontend/package.json'] &&
+    checker['allowedVersions'] == '9.1.0' && checker['enabled'] != false &&
+    !checker.key?('matchUpdateTypes') && !checker.key?('matchDepTypes')
+
   playwright_npm = find_rule.call('Keep Playwright npm updates tied to the reviewed browser image')
   errors << 'Playwright npm updates must remain aligned with the qualified browser image' unless
     playwright_npm.is_a?(Hash) && playwright_npm['matchManagers'] == ['npm'] &&
@@ -394,6 +402,8 @@ mutations = {
   'broaden broken-version exclusion to unrelated packages' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Exclude Angular 22.2.5-22.2.7 tooling with invalid optional peer trees' }['matchPackageNames'] << '@angular/core' },
   'disable all Angular build updates' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Exclude Angular 22.2.5-22.2.7 tooling with invalid optional peer trees' }['enabled'] = false },
   'disable npm double-install workaround' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Group compatible npm updates per review' }.delete('postUpdateOptions') },
+  'vulnerable Storybook checker override' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Hold Storybook checker override pending minimatch remediation' }['allowedVersions'] = '9.2.4' },
+  'remove Storybook checker workspace' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Hold Storybook checker override pending minimatch remediation' }['matchFileNames'] = ['frontend/package.json'] },
   'unreviewed Playwright npm version' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Keep Playwright npm updates tied to the reviewed browser image' }['allowedVersions'] = '1.65.0' },
   'drop Playwright root package scope' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Keep Playwright npm updates tied to the reviewed browser image' }.delete('matchFileNames') },
   'unqualified minimatch override version' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Hold malformed npm minimatch override updates for lockfile repair' }['allowedVersions'] = '11.0.5' },
