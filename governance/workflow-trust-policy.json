@@ -27,6 +27,13 @@
   },
   "write_permissions": [
     {
+      "workflow": ".github/workflows/review-thread-canary.yml",
+      "jobs": ["apply"],
+      "events": ["workflow_dispatch"],
+      "permissions": ["issues:write"],
+      "reason": "Permit the disabled-by-default, manually dispatched review-thread canary to add one allowlisted attention label after fresh native evidence checks."
+    },
+    {
       "workflow": ".github/workflows/qodana_cloud_quality.yml",
       "jobs": [
         "qodana-cloud"

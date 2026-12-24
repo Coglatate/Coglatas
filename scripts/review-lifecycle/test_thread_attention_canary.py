@@ -1,0 +1,174 @@
+import json
+import unittest
+from copy import deepcopy
+from pathlib import Path
+
+from thread_attention_canary import LABEL, REPO, REPO_ID, names, run, snapshot
+
+ROOT = Path(__file__).resolve().parents[2]
+REGISTRY = json.loads((ROOT / '.github/labels/registry.json').read_text(encoding='utf-8'))
+
+
+def approved_registry():
+    registry = deepcopy(REGISTRY)
+    registry['status'] = 'active'
+    for entry in registry['labels']:
+        if entry['name'] == LABEL:
+            entry['lifecycle'] = 'active'
+            entry['automationOwner'] = 'review-thread-attention'
+    return registry
+
+
+class FakeGitHub:
+    def __init__(self):
+        self.nodes = [{'id': 'human-thread', 'isResolved': False}, {'id': 'bot-thread', 'isResolved': False}]
+        self.current = [{'name': 'manual'}]
+        self.count = 0
+        self.writes = 0
+        self.change_after_first = False
+        self.fail_write = False
+
+    def threads(self, number, cursor):
+        self.count += 1
+        nodes = deepcopy(self.nodes)
+        if self.change_after_first and self.count > 1:
+            nodes[0]['isResolved'] = True
+        return {'data': {'rateLimit': {'remaining': 500}, 'repository': {'databaseId': REPO_ID,
+                'nameWithOwner': REPO, 'pullRequest': {'id': 'PR_node', 'number': number, 'state': 'OPEN',
+                'headRefOid': 'abc', 'updatedAt': '2026-12-24T12:00:00Z', 'reviewThreads': {
+                    'totalCount': len(nodes), 'nodes': nodes,
+                    'pageInfo': {'hasNextPage': False, 'endCursor': None}}}}}}
+
+    def labels(self, number):
+        return deepcopy(self.current)
+
+    def definition(self):
+        entry = next(entry for entry in REGISTRY['labels'] if entry['name'] == LABEL)
+        color = REGISTRY['namespacePolicies'][entry['namespace']]['color']
+        return {'name': LABEL, 'color': color, 'description': entry['description']}
+
+    def add(self, number):
+        self.writes += 1
+        if self.fail_write:
+            raise RuntimeError('unknown outcome')
+        self.current.append({'name': LABEL})
+
+
+class ThreadCanaryTests(unittest.TestCase):
+    def setUp(self):
+        self.api = FakeGitHub()
+        self.receipts = []
+
+    def execute(self, apply=True, registry=None):
+        return run(self.api, 5, registry or approved_registry(), apply, self.receipts.append)
+
+    def test_human_and_bot_threads_receive_attention_without_other_label_changes(self):
+        result = self.execute()
+        self.assertEqual(result['unresolvedThreads'], 2)
+        self.assertEqual(result['status'], 'write-accepted-and-observed')
+        self.assertEqual(set(result['afterLabels']), {'manual', LABEL})
+        self.assertEqual(self.receipts[0]['event'], 'before-write')
+        self.assertEqual(self.execute()['status'], 'unchanged')
+        self.assertEqual(self.api.writes, 1)
+
+    def test_unapproved_registry_never_writes(self):
+        with self.assertRaises(ValueError):
+            self.execute(registry=REGISTRY)
+        self.assertEqual(self.api.writes, 0)
+
+    def test_dry_run_and_resolved_state_do_not_remove_manual_labels(self):
+        self.assertEqual(self.execute(apply=False)['status'], 'planned')
+        self.api.nodes = []
+        self.api.current.append({'name': LABEL})
+        self.assertEqual(self.execute()['status'], 'manual-removal-review')
+        self.assertEqual(self.api.writes, 0)
+
+    def test_thread_drift_stops_before_write(self):
+        self.api.change_after_first = True
+        with self.assertRaises(ValueError):
+            self.execute()
+        self.assertEqual(self.api.writes, 0)
+
+    def test_partial_graphql_or_count_mismatch_fails_closed(self):
+        original = self.api.threads
+        self.api.threads = lambda n, c: {**original(n, c), 'errors': [{'message': 'partial'}]}
+        with self.assertRaises(ValueError):
+            self.execute()
+        self.api = FakeGitHub()
+        original = self.api.threads
+        def mismatch(n, c):
+            result = original(n, c)
+            result['data']['repository']['pullRequest']['reviewThreads']['totalCount'] = 99
+            return result
+        self.api.threads = mismatch
+        with self.assertRaises(ValueError):
+            self.execute()
+        self.assertEqual(self.api.writes, 0)
+
+    def test_uncertain_write_is_not_retried(self):
+        self.api.fail_write = True
+        with self.assertRaises(RuntimeError):
+            self.execute()
+        self.assertEqual(self.api.writes, 1)
+        self.assertEqual(self.receipts[-1]['event'], 'write-outcome-uncertain')
+
+    def test_post_write_race_is_reported_without_removal(self):
+        def add_with_race(number):
+            self.api.writes += 1
+            self.api.current.extend([{'name': LABEL}, {'name': 'new-manual'}])
+        self.api.add = add_with_race
+        with self.assertRaises(RuntimeError):
+            self.execute()
+        self.assertEqual(self.receipts[-1]['event'], 'postcondition-drift')
+        self.assertIn('new-manual', names(self.api.current))
+        self.assertIn(LABEL, names(self.api.current))
+
+    def test_low_rate_budget_and_closed_pr_fail_before_write(self):
+        original = self.api.threads
+        def low_budget(number, cursor):
+            response = original(number, cursor)
+            response['data']['rateLimit']['remaining'] = 0
+            return response
+        self.api.threads = low_budget
+        with self.assertRaises(ValueError):
+            self.execute()
+        self.api = FakeGitHub()
+        original = self.api.threads
+        def closed(number, cursor):
+            response = original(number, cursor)
+            response['data']['repository']['pullRequest']['state'] = 'CLOSED'
+            return response
+        self.api.threads = closed
+        with self.assertRaises(ValueError):
+            self.execute()
+        self.assertEqual(self.api.writes, 0)
+
+    def test_paginates_all_threads_and_rejects_repeated_cursor(self):
+        original = self.api.threads
+        def paginated(number, cursor):
+            result = original(number, cursor)
+            connection = result['data']['repository']['pullRequest']['reviewThreads']
+            connection['totalCount'] = 2
+            connection['nodes'] = [self.api.nodes[0] if cursor is None else self.api.nodes[1]]
+            connection['pageInfo'] = {'hasNextPage': cursor is None, 'endCursor': 'cursor-1'}
+            return result
+        self.api.threads = paginated
+        self.assertEqual(len(snapshot(self.api, 5)['threads']), 2)
+        def repeated(number, cursor):
+            result = paginated(number, cursor)
+            result['data']['repository']['pullRequest']['reviewThreads']['pageInfo']['hasNextPage'] = True
+            return result
+        self.api.threads = repeated
+        with self.assertRaises(ValueError):
+            snapshot(self.api, 5)
+
+    def test_case_variant_or_duplicate_labels_fail(self):
+        self.api.current.append({'name': LABEL.upper()})
+        with self.assertRaises(ValueError):
+            self.execute()
+        with self.assertRaises(ValueError):
+            names([{'name': 'manual'}, {'name': 'MANUAL'}])
+
+
+if __name__ == '__main__':
+    unittest.main()
