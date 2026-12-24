@@ -6,6 +6,8 @@ on:
       - '.github/labels/**'
       - 'scripts/label-registry/**'
       - 'scripts/label-governance/verify-inventory.py'
+      - 'scripts/review-lifecycle/apply_initial_issue.py'
+      - 'scripts/review-lifecycle/issue_triage.py'
       - '.github/workflows/label-registry-validation.yml'
   push:
     branches: [main]
@@ -13,6 +15,8 @@ on:
       - '.github/labels/**'
       - 'scripts/label-registry/**'
       - 'scripts/label-governance/verify-inventory.py'
+      - 'scripts/review-lifecycle/apply_initial_issue.py'
+      - 'scripts/review-lifecycle/issue_triage.py'
       - '.github/workflows/label-registry-validation.yml'
   merge_group:
     types: [checks_requested]
