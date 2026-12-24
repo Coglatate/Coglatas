@@ -21,7 +21,7 @@ const angularJson = JSON.parse(await readFile(new URL('../angular.json', import.
     tslib: '2.9.1',
     'zone.js': '0.16.4',
   },
-  qualifiedJsdomRanges = Object.freeze({ '30.1.3': '^30.1.3', '31.0.0': '^31.0.0', '31.0.1': '^31.0.0', '31.2.0': '^31.0.0' }),
+  qualifiedJsdomRanges = Object.freeze({ '30.1.3': '^30.1.3', '31.0.0': '^31.0.0', '31.0.1': '^31.0.0', '31.2.0': '^31.0.0', '31.3.0': '^31.0.0' }),
   qualifiedStorybookVersions = ['11.0.7', '11.1.0'],
   expectedDevDependencies = {
     '@angular-devkit/build-angular': '22.3.2',
