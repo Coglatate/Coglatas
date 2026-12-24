@@ -142,8 +142,11 @@ def run(api, number, registry, apply, emit):
             or entries[0].get('automationOwner') != 'review-thread-attention'):
         raise ValueError('review-thread label ownership and activation are not approved')
     desired = entries[0]
+    namespace_policy = registry['namespacePolicies'][desired['namespace']]
+    if namespace_policy.get('protected') is not False or 'pull-request' not in namespace_policy.get('appliesTo', []):
+        raise ValueError('label namespace is protected or does not apply to pull requests')
     definition = api.definition()
-    expected_color = registry['namespacePolicies'][desired['namespace']]['color']
+    expected_color = namespace_policy['color']
     if (not isinstance(definition, dict) or definition.get('name') != LABEL
             or not isinstance(definition.get('color'), str) or definition['color'].upper() != expected_color.upper()
             or definition.get('description') != desired['description']):

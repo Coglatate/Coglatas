@@ -21,8 +21,8 @@ def approved_registry():
 
 class FakeGitHub:
     def __init__(self):
-        self.nodes = [{'id': 'r1', 'requestedReviewer': {'__typename': 'User'}},
-                      {'id': 'r2', 'requestedReviewer': {'__typename': 'Team'}}]
+        self.nodes = [{'id': 'r1', 'requestedReviewer': {'__typename': 'User', 'id': 'user-1'}},
+                      {'id': 'r2', 'requestedReviewer': {'__typename': 'Team', 'id': 'team-1'}}]
         self.current = [{'name': 'manual'}]
         self.calls, self.writes = 0, 0
         self.drift = False
@@ -75,6 +75,13 @@ class RequestCanaryTests(unittest.TestCase):
             self.execute(registry=REGISTRY)
         self.assertEqual(self.api.writes, 0)
 
+    def test_protected_namespace_is_never_written(self):
+        registry = approved_registry()
+        registry['namespacePolicies']['review-attention']['protected'] = True
+        with self.assertRaises(ValueError):
+            self.execute(registry=registry)
+        self.assertEqual(self.api.writes, 0)
+
     def test_no_request_does_not_remove_existing_label(self):
         self.api.nodes = []
         self.api.current.append({'name': LABEL})
@@ -87,6 +94,18 @@ class RequestCanaryTests(unittest.TestCase):
             self.execute()
         self.api = FakeGitHub()
         self.api.nodes[0]['requestedReviewer'] = None
+        with self.assertRaises(ValueError):
+            self.execute()
+        self.assertEqual(self.api.writes, 0)
+
+    def test_same_request_id_with_changed_reviewer_is_detected(self):
+        original = self.api.requests
+        def changed(number, cursor):
+            result = original(number, cursor)
+            if self.api.calls > 1:
+                result['data']['repository']['pullRequest']['reviewRequests']['nodes'][0]['requestedReviewer']['id'] = 'other-user'
+            return result
+        self.api.requests = changed
         with self.assertRaises(ValueError):
             self.execute()
         self.assertEqual(self.api.writes, 0)

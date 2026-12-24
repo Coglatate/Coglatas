@@ -76,6 +76,13 @@ class ThreadCanaryTests(unittest.TestCase):
             self.execute(registry=REGISTRY)
         self.assertEqual(self.api.writes, 0)
 
+    def test_protected_namespace_is_never_written(self):
+        registry = approved_registry()
+        registry['namespacePolicies']['review-attention']['protected'] = True
+        with self.assertRaises(ValueError):
+            self.execute(registry=registry)
+        self.assertEqual(self.api.writes, 0)
+
     def test_dry_run_and_resolved_state_do_not_remove_manual_labels(self):
         self.assertEqual(self.execute(apply=False)['status'], 'planned')
         self.api.nodes = []

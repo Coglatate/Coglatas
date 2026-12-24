@@ -22,7 +22,7 @@ QUERY = '''query($number:Int!, $cursor:String) {
       id number state headRefOid updatedAt
       reviewRequests(first:100,after:$cursor) {
         totalCount pageInfo { hasNextPage endCursor }
-        nodes { id requestedReviewer { __typename } }
+        nodes { id requestedReviewer { __typename ... on Node { id } } }
       }
     }
   }
@@ -76,9 +76,10 @@ def snapshot(api, number, max_pages=20):
                 reviewer = node.get('requestedReviewer') if isinstance(node, dict) else None
                 if (not isinstance(node, dict) or not isinstance(node.get('id'), str) or not node['id']
                         or node['id'] in requests or not isinstance(reviewer, dict)
+                        or not isinstance(reviewer.get('id'), str) or not reviewer['id']
                         or reviewer.get('__typename') not in ('User', 'Team', 'Bot', 'EnterpriseTeam', 'Mannequin')):
                     raise ValueError('invalid or unavailable review-request identity')
-                requests[node['id']] = reviewer['__typename']
+                requests[node['id']] = (reviewer['__typename'], reviewer['id'])
             if not page['hasNextPage']:
                 if len(requests) != total:
                     raise ValueError('review-request total mismatch')
@@ -109,8 +110,11 @@ def run(api, number, registry, apply, emit):
             or entries[0].get('automationOwner') != 'review-request-attention'):
         raise ValueError('review-request label ownership and activation are not approved')
     desired = entries[0]
+    namespace_policy = registry['namespacePolicies'][desired['namespace']]
+    if namespace_policy.get('protected') is not False or 'pull-request' not in namespace_policy.get('appliesTo', []):
+        raise ValueError('label namespace is protected or does not apply to pull requests')
     definition = api.request_definition()
-    color = registry['namespacePolicies'][desired['namespace']]['color']
+    color = namespace_policy['color']
     if (not isinstance(definition, dict) or definition.get('name') != LABEL
             or not isinstance(definition.get('color'), str) or definition['color'].upper() != color.upper()
             or definition.get('description') != desired['description']):
