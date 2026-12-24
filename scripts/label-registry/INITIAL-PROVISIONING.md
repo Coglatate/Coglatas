@@ -19,6 +19,7 @@ and current permissions. Then preserve newline-delimited receipts in approved
 storage:
 
 ```sh
+set -o pipefail
 python3 -B scripts/label-registry/provision_initial.py --apply \
   --plan-file initial-plan.json --approve-plan APPROVED_SHA256 --max-create 1 \
   | tee initial-receipts.jsonl
