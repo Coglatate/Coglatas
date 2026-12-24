@@ -29,6 +29,7 @@ class WorkflowTrustBoundaryTests
         text = FIXTURE_DIR.join(fixture).read(encoding: 'UTF-8')
         # Build the intentionally unsafe expression only inside the temporary fixture.
         text = text.gsub('UNTRUSTED_EVENT_EXPRESSION', '$' + '{{ github.event.issue.title }}')
+        text = text.gsub('UNTRUSTED_INPUT_EXPRESSION', '$' + '{{ inputs.mode }}')
         root.join('.github/workflows', fixture).write(text)
       end
       return WorkflowTrustValidator.new(root).validate

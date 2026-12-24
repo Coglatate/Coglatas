@@ -1,0 +1,15 @@
+name: Invalid scheduled writer interpolation
+on:
+  schedule:
+    - cron: '23 */6 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - run: echo UNTRUSTED_INPUT_EXPRESSION

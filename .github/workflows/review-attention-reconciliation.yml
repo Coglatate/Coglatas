@@ -1,0 +1,143 @@
+name: Review Attention Reconciliation
+
+on:
+  schedule:
+    - cron: '23 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Read-only observation or guarded apply
+        type: choice
+        options: [plan, apply]
+        default: plan
+        required: true
+      after:
+        description: Resume manually after this PR number
+        type: string
+        default: '0'
+        required: true
+      limit:
+        description: Maximum PRs in this batch (1 to 30)
+        type: string
+        default: '30'
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: review-attention-batch-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  select:
+    if: github.ref == 'refs/heads/main' && github.repository == 'Coglatate/Coglatas'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      numbers: ${{ steps.select.outputs.numbers }}
+      count: ${{ steps.select.outputs.count }}
+      active: ${{ steps.select.outputs.active }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Select bounded open-PR batch
+        id: select
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          AFTER: ${{ inputs.after }}
+          LIMIT: ${{ inputs.limit }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == schedule ]]; then
+            mode=scheduled; after=0; limit=30
+          else
+            mode=manual; after="${AFTER:-0}"; limit="${LIMIT:-30}"
+          fi
+          python3 -B scripts/review-lifecycle/select_review_batch.py --mode "$mode" --after "$after" --limit "$limit" > "$RUNNER_TEMP/review-batch.json"
+          cat "$RUNNER_TEMP/review-batch.json"
+          {
+            printf 'numbers=%s\n' "$(jq -c '.numbers' "$RUNNER_TEMP/review-batch.json")"
+            printf 'count=%s\n' "$(jq '.numbers | length' "$RUNNER_TEMP/review-batch.json")"
+            printf 'active=%s\n' "$(jq '.activeLabels | length' "$RUNNER_TEMP/review-batch.json")"
+          } >> "$GITHUB_OUTPUT"
+          jq -r '"## Review attention batch\n- Open PRs observed: \(.openPRsObserved)\n- Selected: \(.numbers | length)\n- Active owned attention labels: \(.activeLabels | length)\n- Manual continuation after: \(.nextAfter // "none")\n- Rotation page: \(.rotationPage // "manual") of \(.rotationPages // "manual")\n- Selection is non-atomic; incomplete or failed items require investigation."' "$RUNNER_TEMP/review-batch.json" >> "$GITHUB_STEP_SUMMARY"
+
+  observe:
+    needs: select
+    if: needs.select.outputs.count != '0'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Observe request and thread evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SELECTED_NUMBERS: ${{ needs.select.outputs.numbers }}
+        run: |
+          set -o pipefail
+          status=0
+          python3 -B scripts/review-lifecycle/review_batch_observe.py --numbers "$SELECTED_NUMBERS" | tee "$RUNNER_TEMP/review-observation.jsonl" || status=$?
+          summary="$(jq -rs '[.[] | select(.event == "observation-complete")] | last // empty | "- Observed PRs: \(.items)\n- Candidate additions (not authorization): \(.planned)\n- Manual removal reviews: \(.manualRemovalReview)\n- Evidence failures: \(.failures)"' "$RUNNER_TEMP/review-observation.jsonl")"
+          if [[ -n "$summary" ]]; then
+            printf '%s\n' "$summary" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo '- Observation did not produce a complete summary.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$status"
+
+  apply:
+    needs: select
+    if: needs.select.outputs.count != '0' && needs.select.outputs.active != '0' && vars.REVIEW_RECONCILIATION_ENABLED == 'true' && (github.event_name == 'schedule' || inputs.mode == 'apply')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+    concurrency:
+      group: review-thread-canary-${{ matrix.number }}
+      cancel-in-progress: false
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        number: ${{ fromJSON(needs.select.outputs.numbers) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Recheck and reconcile active attention labels
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ matrix.number }}
+        run: |
+          set -o pipefail
+          head_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')"
+          if [[ "$head_sha" != "$GITHUB_SHA" ]]; then
+            echo 'Default branch changed; a new run must re-evaluate policy.' >&2
+            exit 1
+          fi
+          python3 -B scripts/review-lifecycle/review_batch_item.py --number "$PR_NUMBER" --apply | tee "$RUNNER_TEMP/review-batch-receipt.jsonl"
+      - name: Retain item receipt
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: review-reconciliation-${{ matrix.number }}
+          path: ${{ runner.temp }}/review-batch-receipt.jsonl
+          if-no-files-found: warn
+          retention-days: 7
