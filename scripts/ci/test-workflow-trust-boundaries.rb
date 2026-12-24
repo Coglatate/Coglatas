@@ -114,6 +114,19 @@ class WorkflowTrustBoundaryTests < Minitest::Test
     assert_includes result, 'must check out only the event repository default-branch SHA'
   end
 
+  def test_issue_event_secret_only_job_is_rejected
+    result = messages(validate('invalid-issue-secret.yml'))
+    assert_includes result, 'must not reference repository/environment secrets'
+    assert_includes result, 'must not bind a protected environment'
+    assert_includes result, CONTROL_TRUST
+  end
+
+  def test_issue_event_reusable_workflow_cannot_inherit_secrets
+    result = messages(validate('invalid-issue-inherit.yml'))
+    assert_includes result, 'must not pass secrets'
+    assert_includes result, CONTROL_TRUST
+  end
+
   def test_pull_request_target_fails
     result = validate('invalid-pr-target-head.yml')
     assert_includes messages(result), 'pull_request_target is forbidden'

@@ -133,7 +133,20 @@ class WorkflowTrustValidator
 
     jobs.value.each do |job_id, job|
       next unless job.map?
-      next if write_permissions(job['permissions'] || doc['permissions']).empty?
+
+      effective_secret_nodes(path, job).each do |node|
+        add(CONTROL_TRUST, path, node.line, "issue-event job #{job_id} must not reference repository/environment secrets")
+      end
+      if job['environment']
+        add(CONTROL_TRUST, path, job['environment'].line, "issue-event job #{job_id} must not bind a protected environment")
+      end
+      secrets_node = job['secrets']
+      if secrets_node && (!secrets_node.map? || !secrets_node.value.empty?)
+        add(CONTROL_TRUST, path, secrets_node.line, "issue-event reusable-workflow caller #{job_id} must not pass secrets")
+      end
+
+      writes = write_permissions(job['permissions'] || doc['permissions'])
+      next unless job_privileged?(path, job, writes)
 
       each_scalar(job) do |node|
         if normalized_action_expression_bodies(node.scalar.to_s).any? { |body| body.match?(/\bgithub\.event(?:\.|\[)/i) }
