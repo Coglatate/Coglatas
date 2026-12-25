@@ -5,7 +5,7 @@ from contextlib import closing
 from pathlib import Path
 
 from review_webhook_worker import Ledger
-from upgrade_pr_projection import upgrade
+from upgrade_pr_projection import SCHEMAS, upgrade
 
 
 class UpgradeTests(unittest.TestCase):
@@ -53,6 +53,46 @@ class UpgradeTests(unittest.TestCase):
             upgrade(self.path)
         with closing(sqlite3.connect(self.path)) as db, db:
             self.assertEqual([r[1] for r in db.execute('PRAGMA table_info(pr_projection)')], ['digest'])
+
+    def test_incompatible_legacy_constraints_are_refused(self):
+        variants = [
+            ('deliveries', SCHEMAS['deliveries'].replace('digest TEXT PRIMARY KEY', 'digest TEXT')),
+            ('deliveries', SCHEMAS['deliveries'].replace('delivery_id TEXT UNIQUE NOT NULL', 'delivery_id TEXT NOT NULL')),
+            ('deliveries', SCHEMAS['deliveries'].replace('number INTEGER NOT NULL', 'number INTEGER')),
+            ('deliveries', SCHEMAS['deliveries'].replace('status TEXT NOT NULL', "status TEXT GENERATED ALWAYS AS ('pending') STORED")),
+            ('journal', SCHEMAS['journal'].replace(', FOREIGN KEY(digest) REFERENCES deliveries(digest)', '')),
+            ('journal', SCHEMAS['journal'].replace('REFERENCES deliveries(digest)', 'REFERENCES deliveries(digest) ON DELETE CASCADE')),
+            ('journal', SCHEMAS['journal'].replace('REFERENCES deliveries(digest)', 'REFERENCES deliveries(digest) DEFERRABLE INITIALLY DEFERRED')),
+        ]
+        for name, ddl in variants:
+            with self.subTest(schema=ddl), closing(sqlite3.connect(self.path)) as db, db:
+                db.execute('DROP TABLE journal')
+                db.execute('DROP TABLE deliveries')
+                db.execute(ddl if name == 'deliveries' else SCHEMAS['deliveries'])
+                db.execute(ddl if name == 'journal' else SCHEMAS['journal'])
+                db.commit()
+                with self.assertRaises(ValueError):
+                    upgrade(self.path)
+                self.assertIsNone(db.execute("SELECT 1 FROM sqlite_master WHERE name='pr_projection'").fetchone())
+
+    def test_unexpected_trigger_or_index_is_refused(self):
+        for ddl in ('CREATE TRIGGER delivery_change AFTER INSERT ON deliveries BEGIN DELETE FROM deliveries; END',
+                    'CREATE INDEX delivery_number ON deliveries(number)'):
+            with self.subTest(ddl=ddl), closing(sqlite3.connect(self.path)) as db, db:
+                db.execute(ddl)
+                db.commit()
+                with self.assertRaises(ValueError):
+                    upgrade(self.path)
+                self.assertIsNone(db.execute("SELECT 1 FROM sqlite_master WHERE name='pr_projection'").fetchone())
+                db.execute('DROP TRIGGER IF EXISTS delivery_change')
+                db.execute('DROP INDEX IF EXISTS delivery_number')
+
+    def test_existing_projection_trigger_is_refused(self):
+        self.assertEqual(upgrade(self.path), 'upgraded')
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute('CREATE TRIGGER projection_change AFTER INSERT ON pr_projection BEGIN DELETE FROM deliveries; END')
+        with self.assertRaises(ValueError):
+            upgrade(self.path)
 
 
 if __name__ == '__main__':
