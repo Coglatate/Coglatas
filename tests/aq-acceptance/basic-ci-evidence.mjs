@@ -263,12 +263,27 @@ export function browserFailureSummary(suite, report) {
       annotation?.type === statusType)?.description : undefined;
     const httpStatus = typeof observedStatus === 'string' && /^[2-5]\d{2}$/.test(observedStatus)
       ? Number(observedStatus) : null;
+    let activation;
+    if (suite === 'cross-tenant' && ['event-draft-create-request-without-response', 'event-draft-create-request-not-observed'].includes(checkpoint)) {
+      try {
+        const raw = annotations.findLast(annotation => annotation?.type === 'aq-event-create-observation')?.description;
+        const parsed = JSON.parse(raw);
+        if (validActivation(parsed)) activation = parsed;
+      } catch { /* Invalid private annotations provide no evidence. */ }
+    }
     failures.push({ title: item.title, project: item.project, status,
       ...(line === null ? {} : { line }),
       ...(isKnownCheckpoint(suite, item.title, checkpoint) ? { checkpoint } : {}),
-      ...(isDraftHttpStatus(suite, checkpoint, httpStatus) ? { httpStatus } : {}) });
+      ...(isDraftHttpStatus(suite, checkpoint, httpStatus) ? { httpStatus } : {}),
+      ...(activation === undefined ? {} : { activation }) });
   }
   return { suite, reason: report.errors?.length ? 'runner-error' : 'case-failure', failures };
+}
+
+function validActivation(value) {
+  const keys = ['click', 'disabled', 'focused', 'keydown', 'request'];
+  return value && typeof value === 'object' && !Array.isArray(value) &&
+    JSON.stringify(Object.keys(value).sort()) === JSON.stringify(keys) && keys.every(key => typeof value[key] === 'boolean');
 }
 
 // The host treats private result JSON as untrusted and reconstructs every
@@ -286,11 +301,14 @@ export function validatedBrowserFailureSummary(value, profile) {
         failures.some(row => row.title === match.title && row.project === match.project) ||
         (item.line !== undefined && boundedLine(item.line) === null) ||
         (item.checkpoint !== undefined && !isKnownCheckpoint(value.suite, match.title, item.checkpoint)) ||
-        (item.httpStatus !== undefined && !isDraftHttpStatus(value.suite, item.checkpoint, item.httpStatus))) return null;
+        (item.httpStatus !== undefined && !isDraftHttpStatus(value.suite, item.checkpoint, item.httpStatus)) ||
+        (item.activation !== undefined && (value.suite !== 'cross-tenant' ||
+          !['event-draft-create-request-without-response', 'event-draft-create-request-not-observed'].includes(item.checkpoint) || !validActivation(item.activation)))) return null;
     failures.push({ title: match.title, project: match.project, status: item.status,
       ...(item.line === undefined ? {} : { line: item.line }),
       ...(item.checkpoint === undefined ? {} : { checkpoint: item.checkpoint }),
-      ...(item.httpStatus === undefined ? {} : { httpStatus: item.httpStatus }) });
+      ...(item.httpStatus === undefined ? {} : { httpStatus: item.httpStatus }),
+      ...(item.activation === undefined ? {} : { activation: item.activation }) });
   }
   return { suite: value.suite, reason: value.reason, failures };
 }
