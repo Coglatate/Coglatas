@@ -43,7 +43,7 @@ def validate_item(item):
     if (type(item['number']) is not int or item['number'] != pre['number']
             or not isinstance(item['headSha'], str) or not re.fullmatch(r'[0-9a-f]{40}', item['headSha'])
             or item['add'] != ['review: required']
-            or any(x.casefold().startswith('review:') for x in pre['labels'])
+            or any(re.match(r'^review\s*:', x.strip(), re.IGNORECASE) for x in pre['labels'])
             or not isinstance(item['investigationReasons'], list)
             or any(not isinstance(x, str) or not x for x in item['investigationReasons'])
             or not isinstance(item['cardinalityConflicts'], list)

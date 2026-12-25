@@ -118,6 +118,26 @@ class PullMigrationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             verify_plan(self.plan, self.registry, DISPOSITIONS, '0' * 64)
 
+    def test_manual_review_namespace_variants_reject_plan_and_execution(self):
+        for label in ('review : approved', ' Review: approved ', 'REVIEW\t: approved'):
+            with self.subTest(label=label):
+                candidate = pr(3)
+                candidate['labels'].append({'name': label})
+                report = source(self.registry, [candidate])
+                with self.assertRaises(ValueError):
+                    build_plan(report, [{'number': 3, 'headSha': 'a' * 40}], self.registry, DISPOSITIONS)
+                forged = deepcopy(self.plan)
+                forged['items'][0]['preState'] = prestate(candidate)
+                forged['items'][0]['number'] = 3
+                forged['items'] = forged['items'][:1]
+                forged['planSha256'] = fingerprint({k: v for k, v in forged.items() if k != 'planSha256'})
+                api = FakeGitHub([candidate])
+                with self.assertRaises(ValueError):
+                    execute(forged, self.registry, DISPOSITIONS, api, forged['planSha256'], 0, 1,
+                            self.events.append, verifier=verify_plan, allowed_labels=ALLOWED,
+                            kind='pull-request', item_matches=matches, post_matches=pr_evidence)
+                self.assertEqual(api.writes, [])
+
     def test_post_write_head_change_interrupts_following_writes(self):
         original = self.api.add
         def add(number, additions):
