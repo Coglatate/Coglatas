@@ -10,6 +10,10 @@ label write. Native merge rules and approvals are unchanged. The newest signed
 PR-update, review-submission or comment-update timestamp must be at most ten
 minutes old. Review-thread resolution may have no recent signed timestamp even
 for a genuine event; such events fail closed and need scheduled reconciliation.
+GitHub documents `thread.updated_at` on the resolved-thread webhook as nullable;
+it does not establish that the value advances when a thread is resolved or
+unresolved. The worker does not use that field as freshness evidence without
+verified semantics from real deliveries.
 Real webhook coverage has not been demonstrated and is a deployment blocker.
 
 The webhook event header and delivery identifier are not signed. They are used
