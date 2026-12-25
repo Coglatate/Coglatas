@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { chromium, expect, webkit } from '@playwright/test';
-import { dismissButtonFailurePhase, observeManagerIssue, transportFailureKind } from './shared-registration-browser-evidence.mjs';
+import { dismissButtonFailurePhase, observeDismissClick, observeManagerIssue, transportFailureKind } from './shared-registration-browser-evidence.mjs';
 
 function requireStatus(response, expected, label) {
   if (response.status() !== expected) throw new Error(label + ' returned an unexpected HTTP status.');
@@ -274,7 +274,10 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
     const browser = await profile.engine.launch();
     let phase = 'manager';
     onPhase(profile.name, phase);
-    const checkpoint = (next, transportFailure) => { phase = next; onPhase(profile.name, phase, transportFailure); };
+    const checkpoint = (next, transportFailure, dismissEvidence) => {
+      phase = next;
+      onPhase(profile.name, phase, transportFailure, dismissEvidence);
+    };
     try {
       const options = { baseURL, viewport: profile.viewport, extraHTTPHeaders: { 'X-Tenant-Slug': 'default' } };
       const manager = await browser.newContext({ ...options, storageState });
@@ -321,11 +324,17 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
       }
       checkpoint('manager-share-dismiss-click');
       const dismiss = panel.getByTestId('shared-registration-dismiss');
+      const dismissObserver = await observeDismissClick(page);
       try {
         await dismiss.click();
       } catch (error) {
-        checkpoint(await dismissButtonFailurePhase(dismiss));
+        const failurePhase = await dismissButtonFailurePhase(dismiss);
+        const evidence = await dismissObserver?.evaluate(observer => observer.read()).catch(() => undefined);
+        checkpoint(failurePhase, undefined, evidence);
         throw error;
+      } finally {
+        await dismissObserver?.evaluate(observer => observer.stop()).catch(() => {});
+        await dismissObserver?.dispose().catch(() => {});
       }
       checkpoint('manager-share-dismiss-url');
       await expect(urlInput).toHaveCount(0);
