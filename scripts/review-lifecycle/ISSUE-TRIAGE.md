@@ -41,6 +41,16 @@ registry, active selected labels, explicit per-label ownership by this adapter, 
 Review and merge the policy and provision labels before enabling the variable;
 do not enable it from an unreviewed branch.
 
+For an approved reopened-issue canary, set the repository variable
+`REOPENED_ISSUE_TRIAGE_CANARY_NUMBER` to the issue number in decimal digits,
+without a `#`, leading zeros, or whitespace. Read back the selector before
+enabling `REOPENED_ISSUE_TRIAGE_ENABLED`. A configured nonempty selector admits
+only the exact issue number, while an empty or unset selector admits all reopened
+issues when the switch is enabled. This selector applies only to reopened events.
+After the canary, set the reopened switch to `false` and verify it before clearing
+the selector. Inspect any admitted first attempts and their receipts because a
+variable change does not stop work that has already started.
+
 The workflow checks out the trusted event commit, separates read-only planning
 from the write job and re-reads the item immediately before adding labels. It
 checks the event and live immutable repository ID and fails the write job if

@@ -12,7 +12,13 @@ concurrency:
 
 jobs:
   plan:
-    if: ${{ github.repository == 'Coglatate/Coglatas' && vars.INITIAL_ISSUE_TRIAGE_ENABLED == 'true' && (github.event.action == 'opened' || (github.event.action == 'reopened' && vars.REOPENED_ISSUE_TRIAGE_ENABLED == 'true') || (github.event.action == 'edited' && vars.EDITED_ISSUE_TRIAGE_ENABLED == 'true')) }}
+    if: >-
+      ${{ github.repository == 'Coglatate/Coglatas' && vars.INITIAL_ISSUE_TRIAGE_ENABLED == 'true' &&
+          (github.event.action == 'opened' ||
+           (github.event.action == 'reopened' && vars.REOPENED_ISSUE_TRIAGE_ENABLED == 'true' &&
+            (vars.REOPENED_ISSUE_TRIAGE_CANARY_NUMBER == '' ||
+             vars.REOPENED_ISSUE_TRIAGE_CANARY_NUMBER == format('{0}', github.event.issue.number))) ||
+           (github.event.action == 'edited' && vars.EDITED_ISSUE_TRIAGE_ENABLED == 'true')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
