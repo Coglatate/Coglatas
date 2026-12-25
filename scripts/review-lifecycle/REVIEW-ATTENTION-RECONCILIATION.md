@@ -39,7 +39,8 @@ how existing manually applied labels are handled before that gate is activated.
 Removal requires a complete empty current observation, repeated fresh PR and
 label evidence, matching live metadata, a current main/checkout revision check,
 a before-write receipt and a verified
-after-state. An uncertain outcome stops further writes for that PR. No unrelated
+after-state. After recording the intent, it checks the PR, labels, label metadata,
+and trusted revision again before deletion. An uncertain outcome stops further writes for that PR. No unrelated
 labels are deliberately removed. GitHub provides no atomic compare-and-swap;
 the executor reports observed races and uncertain writes without retrying a
 write. This does not establish reviewer eligibility, approval, merge policy,

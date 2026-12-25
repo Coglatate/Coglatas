@@ -127,6 +127,18 @@ class RequestCanaryTests(unittest.TestCase):
             self.execute(registry=registry)
         self.assertEqual(self.api.writes, 0)
 
+    def test_request_arriving_during_receipt_stops_before_delete(self):
+        self.api.nodes = []
+        self.api.current.append({'name': LABEL})
+        registry = approved_registry()
+        next(e for e in registry['labels'] if e['name'] == LABEL)['removalPolicy'] = 'exclusive-automation'
+        def emit(receipt):
+            if receipt['event'] == 'before-write':
+                self.api.nodes.append({'id': 'new', 'requestedReviewer': {'__typename': 'Team', 'id': 'team'}})
+        with self.assertRaises(ValueError):
+            run(self.api, 5, registry, True, emit)
+        self.assertEqual(self.api.writes, 0)
+
     def test_request_drift_and_unknown_reviewer_fail_closed(self):
         self.api.drift = True
         with self.assertRaises(ValueError):

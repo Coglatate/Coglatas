@@ -8,6 +8,7 @@ import re
 import subprocess
 import sys
 import time
+from copy import deepcopy
 from pathlib import Path
 from urllib.parse import quote
 
@@ -149,6 +150,7 @@ def names(labels):
 
 def remove_obsolete(api, number, registry, label, owner, first, before, evidence_key, observe, definition, apply, emit):
     """Remove one obsolete derived label only under an explicit exclusive-ownership policy."""
+    registry, first, before = deepcopy(registry), deepcopy(first), list(before)
     evidence = first.get(evidence_key)
     if (evidence_key == 'threads' and (not isinstance(evidence, list)
             or any(not isinstance(thread, (list, tuple)) or len(thread) != 2 or thread[1] is not True
@@ -168,7 +170,7 @@ def remove_obsolete(api, number, registry, label, owner, first, before, evidence
             or policy.get('derived') is not True or policy.get('manualAssignable') is not False
             or 'pull-request' not in policy.get('appliesTo', [])):
         raise ValueError('exclusive automatic removal is not approved')
-    actual = definition()
+    actual = deepcopy(definition())
     if (not isinstance(actual, dict) or actual.get('name') != label
             or not isinstance(actual.get('color'), str) or actual['color'].upper() != policy['color'].upper()
             or actual.get('description') != entry['description']):
@@ -179,8 +181,12 @@ def remove_obsolete(api, number, registry, label, owner, first, before, evidence
     registry_sha = hashlib.sha256(json.dumps(registry, sort_keys=True, separators=(',', ':'),
                                              ensure_ascii=False).encode('utf-8')).hexdigest()
     emit({'event': 'before-write', 'number': number, 'nodeId': first['id'], 'head': first['head'],
-          'beforeLabels': before, 'intendedRemovals': [label], 'registrySha256': registry_sha,
+          'beforeLabels': list(before), 'intendedRemovals': [label], 'registrySha256': registry_sha,
           'runId': os.environ.get('GITHUB_RUN_ID'), 'reason': 'Complete native evidence no longer requires attention.'})
+    if (observe(api, number) != first or names(api.labels(number)) != before
+            or definition() != actual):
+        raise ValueError('PR, labels or label metadata changed after removal intent')
+    api.assert_current_revision()
     try:
         api.remove_label(number, label)
         after, after_labels = observe(api, number), names(api.labels(number))

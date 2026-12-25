@@ -142,6 +142,48 @@ class ThreadCanaryTests(unittest.TestCase):
         self.assertEqual(self.api.writes, 1)
         self.assertEqual(self.receipts[-1]['event'], 'write-outcome-uncertain')
 
+    def test_receipt_time_drift_stops_before_removal(self):
+        for drift in ('thread', 'labels', 'metadata', 'revision'):
+            with self.subTest(drift=drift):
+                api = FakeGitHub()
+                api.nodes = []
+                api.current.append({'name': LABEL})
+                definition = api.definition()
+                api.definition = lambda: deepcopy(definition)
+                registry = approved_registry()
+                next(e for e in registry['labels'] if e['name'] == LABEL)['removalPolicy'] = 'exclusive-automation'
+                def emit(receipt):
+                    if receipt['event'] != 'before-write':
+                        return
+                    if drift == 'thread':
+                        api.nodes.append({'id': 'new', 'isResolved': False})
+                    elif drift == 'labels':
+                        api.current.append({'name': 'new-manual'})
+                    elif drift == 'metadata':
+                        definition['color'] = '000000'
+                    else:
+                        def changed_revision():
+                            raise ValueError('main moved')
+                        api.assert_current_revision = changed_revision
+                with self.assertRaises(ValueError):
+                    run(api, 5, registry, True, emit)
+                self.assertEqual(api.writes, 0)
+
+    def test_receipt_cannot_mutate_bound_removal_evidence(self):
+        api = FakeGitHub()
+        api.nodes = []
+        api.current.append({'name': LABEL})
+        registry = approved_registry()
+        next(e for e in registry['labels'] if e['name'] == LABEL)['removalPolicy'] = 'exclusive-automation'
+        def emit(receipt):
+            if receipt['event'] == 'before-write':
+                receipt['beforeLabels'].append('forged')
+                registry['status'] = 'disabled'
+        result = run(api, 5, registry, True, emit)
+        self.assertEqual(result['status'], 'removal-accepted-and-observed')
+        self.assertNotIn('forged', result['beforeLabels'])
+        self.assertEqual(api.writes, 1)
+
     def test_removal_requires_protected_policy_and_matching_live_metadata(self):
         self.api.nodes = []
         self.api.current.append({'name': LABEL})
