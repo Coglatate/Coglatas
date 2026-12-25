@@ -327,7 +327,7 @@
       "dependencies",
       "security"
     ],
-    "prConcurrentLimit": 0
+    "prConcurrentLimit": 5
   },
   "constraints": {
     "npm": "11.17.0",
