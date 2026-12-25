@@ -104,6 +104,34 @@ class TransitionTests(unittest.TestCase):
                 run(api, ledger)
             self.assertEqual(api.operations, [])
             self.assertEqual(ledger.records, ['begin', 'uncertain'])
+    def test_shared_api_snapshot_cannot_hide_head_drift(self):
+        class SharedSnapshotAPI(API):
+            def snapshot(self, number): return self.state
+        api = SharedSnapshotAPI()
+        class ChangingLedger(Ledger):
+            def begin(self, plan, digest):
+                api.state['headRefOid'] = 'b' * 40
+                return super().begin(plan, digest)
+        ledger = ChangingLedger()
+        with self.assertRaises(ValueError): run(api, ledger)
+        self.assertEqual(api.operations, [])
+        self.assertEqual(ledger.records, ['begin', 'uncertain'])
+    def test_shared_definition_cannot_hide_metadata_drift(self):
+        class SharedDefinitionAPI(API):
+            def __init__(self):
+                super().__init__()
+                self.definitions = {label: {'name': label, 'description': label, 'color': 'AABBCC'}
+                                    for label in (SOURCE, TARGET)}
+            def definition(self, label): return self.definitions[label]
+        api = SharedDefinitionAPI()
+        class ChangingLedger(Ledger):
+            def begin(self, plan, digest):
+                api.definitions[TARGET]['description'] = 'changed'
+                return super().begin(plan, digest)
+        ledger = ChangingLedger()
+        with self.assertRaises(ValueError): run(api, ledger)
+        self.assertEqual(api.operations, [])
+        self.assertEqual(ledger.records, ['begin', 'uncertain'])
     def test_interrupted_add_stops_before_removal(self):
         api, ledger = API(), Ledger(); api.fail_action = 'add'
         with self.assertRaises(RuntimeError): run(api, ledger)
