@@ -131,10 +131,33 @@ class ExecutorTests(unittest.TestCase):
         self.assertEqual(api.writes, 0)
     def test_durable_intent_failure_prevents_write(self):
         class BrokenLedger(Ledger):
-            def prepare(self, intent): raise OSError('storage failed')
-        api = API()
-        with self.assertRaises(OSError): executor.execute(42, registry(), api, BrokenLedger(), True, 'a' * 40, lambda *args: None)
+            def prepare(self, intent):
+                self.events.append('prepared')  # The fence may already have persisted.
+                raise OSError('storage failed')
+        api, log = API(), BrokenLedger()
+        with self.assertRaises(OSError): executor.execute(42, registry(), api, log, True, 'a' * 40, lambda *args: None)
         self.assertEqual(api.writes, 0)
+        self.assertEqual(log.events, ['prepared', 'uncertain'])
+
+    def test_shared_api_baselines_cannot_hide_drift_during_prepare(self):
+        for target in ('snapshot', 'definition'):
+            class SharedAPI(API):
+                def __init__(self):
+                    super().__init__()
+                    self.metadata = super().definition(LABEL)
+                def snapshot(self, number): return self.state
+                def definition(self, label): return self.metadata
+            api = SharedAPI()
+            class MutatingLedger(Ledger):
+                def prepare(self, intent):
+                    receipt = super().prepare(intent)
+                    if target == 'snapshot': api.state['headRefOid'] = 'b' * 40
+                    else: api.metadata['description'] = 'changed'
+                    return receipt
+            log = MutatingLedger()
+            with self.subTest(target=target), self.assertRaises(RuntimeError):
+                executor.execute(42, registry(), api, log, True, 'a' * 40, lambda *args: None)
+            self.assertEqual((api.writes, log.events), (0, ['prepared', 'uncertain']))
 
     def test_changed_evidence_after_intent_retains_fence(self):
         api = API()

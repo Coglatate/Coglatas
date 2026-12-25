@@ -45,8 +45,9 @@ class LiveAPI(GitHub):
 def execute(number, registry, api, ledger, enabled=False, expected_main=None, revision_guard=trusted_revision):
     if type(number) is not int or number <= 0 or type(enabled) is not bool:
         raise ValueError('invalid number or gate')
-    first = api.snapshot(number)
-    proposal = native.project(first, api.snapshot(number))
+    registry = deepcopy(registry)
+    first = deepcopy(api.snapshot(number))
+    proposal = native.project(first, deepcopy(api.snapshot(number)))
     label = proposal['proposedLabel']
     if label is None:
         return {'status': proposal['status']}
@@ -71,7 +72,7 @@ def execute(number, registry, api, ledger, enabled=False, expected_main=None, re
             or policy.get('protected') is not False or policy.get('autoAssignable') is not True
             or 'pull-request' not in policy.get('appliesTo', [])):
         raise ValueError('lifecycle ownership is not active')
-    definition = api.definition(label)
+    definition = deepcopy(api.definition(label))
     if (definition.get('name') != label or definition.get('description') != entry.get('description')
             or str(definition.get('color', '')).upper() != policy['color'].upper()):
         raise ValueError('live label metadata differs from registry')
@@ -82,16 +83,16 @@ def execute(number, registry, api, ledger, enabled=False, expected_main=None, re
     # This callback must atomically retain the intent and fence the PR before returning.
     # Failures or interruption after this point require explicit recovery; no retry here.
     intent_hash = registry_digest(intent)
-    receipt = ledger.prepare(deepcopy(intent))
-    if receipt != {'status': 'durable-fenced', 'intentSha256': intent_hash, 'number': number}:
-        raise RuntimeError('durable intent and fence were not acknowledged')
     try:
+        receipt = ledger.prepare(deepcopy(intent))
+        if receipt != {'status': 'durable-fenced', 'intentSha256': intent_hash, 'number': number}:
+            raise RuntimeError('durable intent and fence were not acknowledged')
         revision_guard(expected_main, digest)
         if (registry_digest(registry) != digest or api.definition(label) != definition
                 or api.snapshot(number) != first or names(api.labels(number)) != before):
             raise RuntimeError('evidence changed after durable intent')
         api.add(number, label)
-        after_snapshot = api.snapshot(number)
+        after_snapshot = deepcopy(api.snapshot(number))
         after = names(api.labels(number))
         if (any(after_snapshot[key] != first[key] for key in ('number', 'state', 'isDraft', 'headRefOid', 'reviewDecision'))
                 or set(after) != set(before) | {label}):
