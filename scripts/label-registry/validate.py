@@ -50,6 +50,13 @@ def validate(registry, dispositions, registry_schema, dispositions_schema, obser
                     or label['lifecycle'] != 'active' or registry['status'] != 'active'
                     or namespaces.get(namespace, {}).get('protected') is not False):
                 errors.append(f'invalid automated label ownership: {name}')
+        if 'automationOwners' in label:
+            if (name != 'review: required' or label.get('automationOwner') != 'initial-issue-triage'
+                    or set(label['automationOwners']) != {'initial-issue-triage', 'initial-pr-triage'}
+                    or label['lifecycle'] != 'active' or registry['status'] != 'active'
+                    or namespaces.get(namespace, {}).get('protected') is not False
+                    or not {'issue', 'pull-request'} <= set(namespaces.get(namespace, {}).get('appliesTo', []))):
+                errors.append(f'invalid shared automated label ownership: {name}')
         for alias in label['aliases']:
             normalized_alias = alias.casefold()
             if normalized_alias in aliases:

@@ -2,6 +2,7 @@ import copy
 import unittest
 
 from validate import LABEL_DIR, read_json, validate
+from ownership import is_owner
 
 
 class RegistryValidationTests(unittest.TestCase):
@@ -34,6 +35,32 @@ class RegistryValidationTests(unittest.TestCase):
         registry = copy.deepcopy(self.registry)
         next(item for item in registry['labels'] if item['name'] == 'review-attention: outstanding-request')['automationOwner'] = 'review-thread-attention'
         self.assertTrue(any('invalid automated label ownership' in error for error in self.check(registry)))
+
+    def test_shared_ownership_is_exact_and_keeps_issue_owner(self):
+        label = next(item for item in self.registry['labels'] if item['name'] == 'review: required')
+        self.assertEqual(label['automationOwner'], 'initial-issue-triage')
+        self.assertTrue(is_owner(label, 'initial-issue-triage'))
+        self.assertTrue(is_owner(label, 'initial-pr-triage'))
+        self.assertFalse(is_owner(label, 'review-thread-attention'))
+        for invalid in (['initial-pr-triage'], ['initial-issue-triage', 'initial-issue-triage'],
+                        ['initial-issue-triage', 'unknown'], []):
+            registry = copy.deepcopy(self.registry)
+            candidate = next(item for item in registry['labels'] if item['name'] == 'review: required')
+            candidate['automationOwners'] = invalid
+            self.assertTrue(self.check(registry))
+            self.assertFalse(is_owner(candidate, 'initial-pr-triage'))
+        registry = copy.deepcopy(self.registry)
+        candidate = next(item for item in registry['labels'] if item['name'] == 'review-type: triage')
+        candidate['automationOwners'] = ['initial-issue-triage', 'initial-pr-triage']
+        self.assertTrue(any('invalid shared automated label ownership' in error for error in self.check(registry)))
+        self.assertFalse(is_owner(candidate, 'initial-pr-triage'))
+        registry = copy.deepcopy(self.registry)
+        candidate = next(item for item in registry['labels'] if item['name'] == 'review: required')
+        candidate.pop('automationOwners')
+        self.assertFalse(is_owner(candidate, 'initial-pr-triage'))
+        self.assertFalse(is_owner({'name': 'control: do-not-merge', 'automationOwner': 'unknown'}, 'unknown'))
+        self.assertFalse(is_owner({'name': 'review: required', 'automationOwner': 'initial-issue-triage',
+                                   'automationOwners': ['initial-pr-triage', {}]}, 'initial-pr-triage'))
 
     def test_bad_schema_fields_and_duplicate_names_are_rejected(self):
         registry = copy.deepcopy(self.registry)
