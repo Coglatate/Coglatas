@@ -191,6 +191,26 @@ class IssueMigrationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             build_plan(source([row]), selection(3), REGISTRY, DISPOSITIONS)
 
+    def test_existing_review_category_blocks_triage_but_not_other_additions(self):
+        row = item(3)
+        row['labels'].append({'name': 'Review-Type: security'})
+        report = source([row])
+        with self.assertRaisesRegex(ValueError, 'existing review category'):
+            build_plan(report, [{'number': 3, 'add': ['review-type: triage']}], REGISTRY, DISPOSITIONS)
+        plan = build_plan(report, [{'number': 3, 'add': ['status: needs-triage']}], REGISTRY, DISPOSITIONS)
+        verify_plan(plan, REGISTRY, DISPOSITIONS, plan['planSha256'])
+
+    def test_previously_approved_plan_with_review_category_conflict_is_rejected(self):
+        plan = deepcopy(self.plan)
+        plan['items'][0]['preState']['labels'].append('review-type: security')
+        plan['items'][0]['preState']['labels'].sort()
+        plan['items'][0]['add'] = ['review-type: triage']
+        del plan['planSha256']
+        plan['planSha256'] = fingerprint(plan)
+        with self.assertRaisesRegex(ValueError, 'existing review category'):
+            self.apply(plan=plan)
+        self.assertEqual(self.api.writes, [])
+
     def test_invalid_cursor_budget_or_partial_source_fails_closed(self):
         for after, maximum in [(3, 1), (0, MAX_ITEMS + 1)]:
             with self.assertRaises(ValueError):

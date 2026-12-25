@@ -4,7 +4,7 @@ This operator tool supports a narrow, human-selected, additive subset of active
 issue migration. It does not automatically determine whether an existing issue
 needs review: an authorized reviewer must inspect each selected issue and its
 investigation flags. Only `review: required`, `review-type: triage`, and
-`status: needs-triage` are allowed. Existing review and status conflicts stop
+`status: needs-triage` are allowed. Existing review, review-category and status conflicts stop
 the affected selection. Pull requests, closed items, removals, protected
 controls, review approvals and automated historical reconstruction are outside
 its scope.
