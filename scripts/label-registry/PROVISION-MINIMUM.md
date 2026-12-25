@@ -6,6 +6,15 @@ metadata and the authenticated `gh` CLI for GitHub access. The repository is
 hard-coded. It does not assign labels, modify existing metadata, remove labels,
 or change rules or selectors.
 
+The `--group review-attention` option selects the outstanding-request and
+unresolved-conversations labels together. Its plan includes both selected names
+and is bound to the complete registry digest and current inventory. These labels
+are currently proposed, so apply will fail until their registry activation has
+been reviewed and merged. Activation changes the registry digest: generate a new
+plan from the reviewed revision and obtain approval for that exact fingerprint
+before applying. The group has a maximum creation budget of two; enabling label
+creation does not itself enable or authorize item-labeling workflows.
+
 Run `python3 scripts/label-registry/provision_minimum.py > plan.json` for a live
 inventory comparison. It emits the exact definitions, repository identity,
 registry digest, and a reproducible plan fingerprint. A case collision or

@@ -6,7 +6,7 @@ from copy import deepcopy
 from pathlib import Path
 from unittest.mock import patch
 
-from provision_minimum import MINIMUM, REPOSITORY, REPOSITORY_ID, execute, gh, main, prepare
+from provision_minimum import MINIMUM, REVIEW_ATTENTION, REPOSITORY, REPOSITORY_ID, execute, gh, main, prepare
 
 
 def registry():
@@ -36,6 +36,24 @@ class FakeGitHub:
 
 
 class ProvisionTests(unittest.TestCase):
+    def test_review_attention_requires_active_registry_and_exact_group_plan(self):
+        reg = registry()
+        reg['labels'] = [{'name': name, 'namespace': 'example', 'description': name,
+                          'lifecycle': 'proposed'} for name in sorted(REVIEW_ATTENTION)]
+        api = FakeGitHub()
+        plan = prepare(reg, {'entries': []}, api, REVIEW_ATTENTION)
+        self.assertEqual(plan['selected_labels'], sorted(REVIEW_ATTENTION))
+        with self.assertRaises(ValueError):
+            execute(reg, {'entries': []}, api, plan, plan['plan_sha256'], 2, lambda _: None, REVIEW_ATTENTION)
+        for label in reg['labels']:
+            label['lifecycle'] = 'active'
+        with self.assertRaises(ValueError):
+            execute(reg, {'entries': []}, api, plan, plan['plan_sha256'], 2, lambda _: None, REVIEW_ATTENTION)
+        fresh = prepare(reg, {'entries': []}, api, REVIEW_ATTENTION)
+        result = execute(reg, {'entries': []}, api, fresh, fresh['plan_sha256'], 2, lambda _: None, REVIEW_ATTENTION)
+        self.assertTrue(result['complete'])
+        self.assertEqual(api.writes, 2)
+
     def apply(self, reg, api, budget=3, plan=None, approved=None, receipts=None):
         plan = plan or prepare(reg, {'entries': []}, api)
         receipts = receipts if receipts is not None else []

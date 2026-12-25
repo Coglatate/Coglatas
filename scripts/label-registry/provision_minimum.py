@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Provision the initial triage labels, without updating or deleting labels.
+"""Provision a fixed label group, without updating or deleting labels.
 
 Apply requires an explicitly activated registry and selected labels. Run it only
 from a reviewed trusted revision. This tool does not assign labels to items.
@@ -20,12 +20,16 @@ from validate import LABEL_DIR, read_json, validate
 REPOSITORY = 'Coglatate/Coglatas'
 REPOSITORY_ID = 1261244608
 MINIMUM = frozenset({'review: required', 'review-type: triage', 'status: needs-triage'})
+REVIEW_ATTENTION = frozenset({'review-attention: outstanding-request',
+                              'review-attention: unresolved-conversations'})
 
 
-def select(registry):
-    labels = [item for item in registry['labels'] if item['name'] in MINIMUM]
-    if {item['name'] for item in labels} != MINIMUM or len(labels) != len(MINIMUM):
-        raise ValueError('minimum labels missing or duplicated in registry')
+def select(registry, names=MINIMUM):
+    if names not in (MINIMUM, REVIEW_ATTENTION):
+        raise ValueError('unknown provisioning group')
+    labels = [item for item in registry['labels'] if item['name'] in names]
+    if {item['name'] for item in labels} != names or len(labels) != len(names):
+        raise ValueError('selected labels missing or duplicated in registry')
     return {**registry, 'labels': labels}
 
 
@@ -52,26 +56,28 @@ def verify_repository(run):
         raise ValueError('repository identity could not be verified')
 
 
-def prepare(registry, dispositions, run):
-    selected = select(registry)
+def prepare(registry, dispositions, run, names=MINIMUM):
+    selected = select(registry, names)
     verify_repository(run)
     result = plan_sync(selected, dispositions, inventory(run))
     if result['conflicts'] or result['update']:
-        raise ValueError('minimum label name or metadata conflict; no writes attempted')
+        raise ValueError('selected label name or metadata conflict; no writes attempted')
     plan = {'repository': REPOSITORY, 'repository_id': REPOSITORY_ID, 'registry_sha256': fingerprint(registry),
             'create': result['create'], 'unchanged': result['unchanged'],
             'mode': 'reviewable-plan', 'executable': False}
+    if names != MINIMUM:
+        plan['selected_labels'] = sorted(names)
     plan['plan_sha256'] = fingerprint(plan)
     return plan
 
 
-def execute(registry, dispositions, run, approved_plan, approved_hash, max_create, emit):
-    selected = select(registry)
+def execute(registry, dispositions, run, approved_plan, approved_hash, max_create, emit, names=MINIMUM):
+    selected = select(registry, names)
     if registry.get('status') != 'active' or any(x.get('lifecycle') != 'active' for x in selected['labels']):
-        raise ValueError('apply requires an active registry and active minimum labels')
-    if type(max_create) is not int or not 1 <= max_create <= len(MINIMUM):
+        raise ValueError('apply requires an active registry and active selected labels')
+    if type(max_create) is not int or not 1 <= max_create <= len(names):
         raise ValueError('invalid creation budget')
-    plan = prepare(registry, dispositions, run)
+    plan = prepare(registry, dispositions, run, names)
     if plan != approved_plan or approved_hash != plan['plan_sha256']:
         raise ValueError('approved plan does not match fresh label inventory and registry')
     emit({'event': 'start', 'plan_sha256': approved_hash, 'registry_sha256': plan['registry_sha256'],
@@ -143,7 +149,9 @@ def main():
     parser.add_argument('--approve-plan')
     parser.add_argument('--max-create', type=int, default=1)
     parser.add_argument('--receipt-file', type=Path)
+    parser.add_argument('--group', choices=['minimum', 'review-attention'], default='minimum')
     args = parser.parse_args()
+    names = MINIMUM if args.group == 'minimum' else REVIEW_ATTENTION
     try:
         registry = read_json(LABEL_DIR / 'registry.json')
         dispositions = read_json(LABEL_DIR / 'legacy-dispositions.json')
@@ -163,11 +171,11 @@ def main():
                     stream.write(json.dumps(record, sort_keys=True) + '\n')
                     stream.flush()
                     os.fsync(stream.fileno())
-                result = execute(registry, dispositions, gh, approved_plan, args.approve_plan, args.max_create, emit)
+                result = execute(registry, dispositions, gh, approved_plan, args.approve_plan, args.max_create, emit, names)
         else:
             if args.plan_file or args.approve_plan or args.receipt_file:
                 raise ValueError('plan and receipt arguments require --apply')
-            result = prepare(registry, dispositions, gh)
+            result = prepare(registry, dispositions, gh, names)
         json.dump(result, sys.stdout, indent=2)
         print()
         if args.apply and not result['complete']:
