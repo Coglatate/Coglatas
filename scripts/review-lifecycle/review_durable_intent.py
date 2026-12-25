@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[2]
 REGISTRY = ROOT / '.github/labels/registry.json'
 MAX_AGE = timedelta(minutes=5)
 MODULES = {'threads': threads, 'requests': requests}
-UNCERTAIN_ATTENTION_PRS = frozenset({1399, 2596})
+UNCERTAIN_ATTENTION_PRS = frozenset({1399, 2596, 3647})
 
 
 def digest(value):

@@ -9,8 +9,8 @@ approval, reviewer eligibility, or merge policy.
 
 The optional apply job requires `REVIEW_THREAD_CANARY_ENABLED=true`, exact
 matching repository variables `REVIEW_THREAD_CANARY_TARGET_NUMBER` and
-`REVIEW_THREAD_CANARY_TARGET_KIND`, and the first run attempt. PRs 1399 and
-2596 are quarantined from writes in both the workflow and the shared durable
+`REVIEW_THREAD_CANARY_TARGET_KIND`, and the first run attempt. PRs 1399,
+2596 and 3647 are quarantined from writes in both the workflow and the shared durable
 apply path; read-only plans remain available. A newly observed target and
 explicit scoped approval are required before configuring these variables. This restriction does not provide
 a durable fence against a separately started later run after an uncertain
