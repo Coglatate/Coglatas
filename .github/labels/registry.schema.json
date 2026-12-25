@@ -37,6 +37,8 @@
         "description": {"type": "string", "minLength": 1, "maxLength": 100},
         "lifecycle": {"enum": ["proposed", "active", "deprecated"]},
         "automationOwner": {"enum": ["initial-issue-triage", "review-request-attention", "review-thread-attention"]},
+        "automationOwners": {"type": "array", "minItems": 2, "maxItems": 2, "uniqueItems": true,
+          "items": {"enum": ["initial-issue-triage", "initial-pr-triage"]}},
         "aliases": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1, "maxLength": 50}}
       }
     }

@@ -1405,7 +1405,8 @@
       "description": "Initial review is required",
       "lifecycle": "active",
       "aliases": [],
-      "automationOwner": "initial-issue-triage"
+      "automationOwner": "initial-issue-triage",
+      "automationOwners": ["initial-issue-triage", "initial-pr-triage"]
     },
     {
       "name": "review: pending",
