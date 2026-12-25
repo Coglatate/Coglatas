@@ -29,8 +29,8 @@ python3 -B scripts/label-registry/historical_migration.py --build-plan \
 ```
 
 Review every item, its legacy evidence and investigation reasons, then obtain
-approval for the exact `planSha256`. Apply only from reviewed trusted main,
-after confirming the registry digest and inventory remain unchanged:
+approval for the exact `planSha256`. Apply from a clean checkout matching
+remote main. Keep plans, receipts, and stop files outside the checkout:
 
 ```sh
 python3 -B scripts/label-registry/historical_migration.py --apply \

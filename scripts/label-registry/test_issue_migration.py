@@ -2,12 +2,13 @@ import unittest
 import contextlib
 import io
 import json
+import subprocess
 import tempfile
 from copy import deepcopy
 from pathlib import Path
 from unittest.mock import patch
 
-from issue_migration import MAX_ITEMS, MINIMUM, REPOSITORY, REPOSITORY_ID, build_plan, execute, main, resume_cursor, verify_plan
+from issue_migration import GitHub, MAX_ITEMS, MINIMUM, REPOSITORY, REPOSITORY_ID, build_plan, execute, main, resume_cursor, verify_plan
 from preflight_item import prestate
 from provision_minimum import fingerprint
 from validate import LABEL_DIR, read_json
@@ -88,6 +89,20 @@ class FakeGitHub:
 
 
 class IssueMigrationTests(unittest.TestCase):
+    def test_live_adapter_checks_local_checkout_against_main(self):
+        current = 'a' * 40
+        for local, dirty, allowed in ((current, '', True), ('b' * 40, '', False),
+                                      (current, ' M scripts/label-registry/issue_migration.py', False)):
+            with self.subTest(local=local, dirty=dirty):
+                responses = [subprocess.CompletedProcess([], 0, stdout=value) for value in
+                             (local, dirty, json.dumps({'object': {'sha': current}}))]
+                with patch('review_webhook_worker.subprocess.run', side_effect=responses):
+                    if allowed:
+                        self.assertEqual(GitHub().revision(), current)
+                    else:
+                        with self.assertRaisesRegex(ValueError, 'dirty or main revision changed'):
+                            GitHub().revision()
+
     def setUp(self):
         self.items = [item(1), item(2)]
         self.report = source(self.items)
