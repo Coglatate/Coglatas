@@ -186,8 +186,11 @@ class GitHub:
             raise RuntimeError('write failed or outcome is uncertain')
 
 
-def execute(plan, registry, dispositions, api, approved_hash, after, max_items, emit, stop_requested=lambda: False):
-    verify_plan(plan, registry, dispositions, approved_hash)
+def execute(plan, registry, dispositions, api, approved_hash, after, max_items, emit, stop_requested=lambda: False,
+            *, verifier=verify_plan, allowed_labels=MINIMUM, kind='issue', item_matches=None, post_matches=None):
+    verifier(plan, registry, dispositions, approved_hash)
+    if item_matches is None:
+        item_matches = lambda item, current: compare(item['preState'], current)['evidenceMatches']
     if type(after) is not int or after < 0 or type(max_items) is not int or not 1 <= max_items <= MAX_ITEMS:
         raise ValueError('invalid continuation cursor or batch budget')
     numbers = [item['number'] for item in plan['items']]
@@ -196,7 +199,7 @@ def execute(plan, registry, dispositions, api, approved_hash, after, max_items, 
     if api.rate_remaining() < MIN_CORE_REMAINING:
         raise ValueError('core API rate budget is too low')
     api.repository()
-    selected_registry = {**registry, 'labels': [entry for entry in registry['labels'] if entry['name'] in MINIMUM]}
+    selected_registry = {**registry, 'labels': [entry for entry in registry['labels'] if entry['name'] in allowed_labels]}
     label_plan = plan_sync(selected_registry, dispositions, api.labels())
     if label_plan['create'] or label_plan['update'] or label_plan['conflicts']:
         raise ValueError('canonical labels are missing or have metadata conflicts')
@@ -220,13 +223,13 @@ def execute(plan, registry, dispositions, api, approved_hash, after, max_items, 
                 emit({'event': 'batch-end', **result})
                 return result
             first = api.issue(number)
-            if not compare(item['preState'], first)['evidenceMatches']:
+            if not item_matches(item, first):
                 emit({'event': 'skipped-drift', 'number': number})
                 skipped += 1
                 completed = number
                 continue
             second = api.issue(number)
-            if not compare(item['preState'], second)['evidenceMatches']:
+            if not item_matches(item, second):
                 emit({'event': 'skipped-drift', 'number': number})
                 skipped += 1
                 completed = number
@@ -236,7 +239,7 @@ def execute(plan, registry, dispositions, api, approved_hash, after, max_items, 
             if current_labels['create'] or current_labels['update'] or current_labels['conflicts']:
                 emit({'event': 'label-metadata-drift', 'number': number})
                 return {'status': 'interrupted', 'resumeAfter': completed}
-            if not compare(item['preState'], api.issue(number))['evidenceMatches']:
+            if not item_matches(item, api.issue(number)):
                 emit({'event': 'skipped-drift', 'number': number})
                 skipped += 1
                 completed = number
@@ -253,13 +256,15 @@ def execute(plan, registry, dispositions, api, approved_hash, after, max_items, 
               'beforeLabels': item['preState']['labels'], 'intendedAdditions': item['add']})
         try:
             api.add(number, item['add'])
-            observed = prestate(api.issue(number))
+            current = api.issue(number)
+            observed = prestate(current)
         except (OSError, ValueError, RuntimeError, KeyError, TypeError, subprocess.SubprocessError):
             emit({'event': 'write-outcome-uncertain', 'number': number})
             return {'status': 'interrupted', 'resumeAfter': completed}
         expected = set(item['preState']['labels']) | set(item['add'])
         if (not observed['evidenceComplete'] or observed['nodeId'] != item['preState']['nodeId']
-                or observed['kind'] != 'issue' or observed['state'] != 'open' or set(observed['labels']) != expected):
+                or observed['kind'] != kind or observed['state'] != 'open' or set(observed['labels']) != expected
+                or (post_matches is not None and not post_matches(item, current))):
             emit({'event': 'postcondition-drift', 'number': number, 'afterLabels': observed['labels']})
             return {'status': 'interrupted', 'resumeAfter': completed}
         emit({'event': 'write-accepted-and-observed', 'number': number, 'afterLabels': observed['labels'],

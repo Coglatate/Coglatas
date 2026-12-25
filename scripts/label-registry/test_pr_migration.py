@@ -1,0 +1,89 @@
+import unittest
+from copy import deepcopy
+
+from issue_migration import execute
+from preflight_item import prestate
+from pr_migration import ALLOWED, build_plan, matches, policy, pr_evidence, verify_plan
+from provision_minimum import fingerprint
+from test_issue_migration import DISPOSITIONS, REGISTRY, FakeGitHub, item
+
+
+def pr(number):
+    value = item(number)
+    value['pull_request'] = {}
+    value['_pr_migration_evidence'] = {'number': number, 'node_id': value['node_id'], 'state': 'open',
+                                       'draft': False, 'head': {'sha': 'a' * 40}}
+    return value
+
+
+def registry_with_pr_owner():
+    result = deepcopy(REGISTRY)
+    next(x for x in result['labels'] if x['name'] == 'review: required')['automationOwner'] = 'initial-pr-triage'
+    result['namespacePolicies']['review']['appliesTo'] = ['issue', 'pull-request']
+    return result
+
+
+def source(registry, items):
+    report = {'mode': 'proposal-only', 'executable': False,
+              'capture': {'repository': 'Coglatate/Coglatas', 'repositoryId': 1059352319, 'issuesAndPullRequests': len(items)},
+              'inputDigests': {'registrySha256': fingerprint(registry), 'dispositionsSha256': fingerprint(DISPOSITIONS)},
+              'itemProposal': {'itemsProcessed': len(items), 'items': [
+                  {'number': x['number'], 'kind': 'pull-request', 'state': 'open', 'preState': prestate(x),
+                   'investigationReasons': [], 'cardinalityConflicts': []} for x in items]}}
+    from provision_minimum import REPOSITORY_ID
+    report['capture']['repositoryId'] = REPOSITORY_ID
+    report['proposalSha256'] = fingerprint(report)
+    return report
+
+
+class PullMigrationTests(unittest.TestCase):
+    def setUp(self):
+        self.registry = registry_with_pr_owner()
+        self.items = [pr(1), pr(2)]
+        self.report = source(self.registry, self.items)
+        self.plan = build_plan(self.report, [{'number': x['number'], 'headSha': 'a' * 40} for x in self.items], self.registry, DISPOSITIONS)
+        self.api = FakeGitHub(self.items)
+        self.events = []
+
+    def run_batch(self):
+        return execute(self.plan, self.registry, DISPOSITIONS, self.api, self.plan['planSha256'], 0, 10,
+                       self.events.append, verifier=verify_plan, allowed_labels=ALLOWED, kind='pull-request',
+                       item_matches=matches, post_matches=pr_evidence)
+
+    def test_current_policy_rejects_pr_migration(self):
+        with self.assertRaises(ValueError):
+            policy(REGISTRY)
+
+    def test_bounded_addition_preserves_existing_labels(self):
+        self.assertEqual(self.run_batch()['status'], 'complete')
+        self.assertEqual(self.api.writes, [1, 2])
+        self.assertIn('manual', [x['name'] for x in self.api.items[1]['labels']])
+
+    def test_draft_or_new_head_is_skipped(self):
+        self.api.items[1]['_pr_migration_evidence']['draft'] = True
+        self.api.items[2]['_pr_migration_evidence']['head']['sha'] = 'b' * 40
+        result = self.run_batch()
+        self.assertEqual(result['skipped'], 2)
+        self.assertEqual(self.api.writes, [])
+
+    def test_conflicting_review_state_and_wrong_approval_fail(self):
+        self.items[0]['labels'].append({'name': 'review: approved'})
+        report = source(self.registry, self.items)
+        with self.assertRaises(ValueError):
+            build_plan(report, [{'number': 1, 'headSha': 'a' * 40}], self.registry, DISPOSITIONS)
+        with self.assertRaises(ValueError):
+            verify_plan(self.plan, self.registry, DISPOSITIONS, '0' * 64)
+
+    def test_post_write_head_change_interrupts_following_writes(self):
+        original = self.api.add
+        def add(number, additions):
+            original(number, additions)
+            self.api.items[number]['_pr_migration_evidence']['head']['sha'] = 'b' * 40
+        self.api.add = add
+        self.assertEqual(self.run_batch()['status'], 'interrupted')
+        self.assertEqual(self.api.writes, [1])
+        self.assertEqual(self.events[-1]['event'], 'postcondition-drift')
+
+
+if __name__ == '__main__':
+    unittest.main()
