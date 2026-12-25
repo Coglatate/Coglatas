@@ -16,6 +16,7 @@ import re
 import shutil
 import sqlite3
 import subprocess
+import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -31,14 +32,18 @@ from provision_minimum import fingerprint
 from thread_attention_canary import REPO, REPO_ID
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'scripts/label-classification'))
+import apply_pr_classification
+import pr_classification_event
 REGISTRY = ROOT / '.github/labels/registry.json'
+RULES = ROOT / 'scripts/label-classification/rules.json'
 MAX_BODY = 1024 * 1024
 MAX_PENDING = 10000
 MAX_DELIVERIES = 50000
 MAX_JOURNAL = 250000
 # Two attention adapters emit at most a handful of records per delivery; this
 # reserves room for intents, outcomes, cancellation and failure records.
-JOURNAL_RESERVE_PER_DELIVERY = 13
+JOURNAL_RESERVE_PER_DELIVERY = 16
 MIN_FREE_BYTES = 64 * 1024 * 1024
 MAX_AGE_SECONDS = 600
 EVENTS = {
@@ -470,11 +475,12 @@ class GuardedAPI:
 
 def process_one(ledger, pause, apply, revision=verify_revision, process=review_batch_item.process, now=None,
                 token_provider=None, thread_api=None, request_api=None, writer_gate=None, pr_apply=False, pr_api=gh,
-                native_observe=False, native_reader=native_review_decision.read_snapshot):
+                native_observe=False, native_reader=native_review_decision.read_snapshot,
+                classify_apply=False, classifier_api=None):
     """Run one claimed delivery; interrupted or uncertain writes block its PR."""
-    if (apply or pr_apply or native_observe) and token_provider is None:
+    if (apply or pr_apply or native_observe or classify_apply) and token_provider is None:
         raise ValueError('explicit restricted installation-token provider required')
-    if (apply or pr_apply) and writer_gate is None:
+    if (apply or pr_apply or classify_apply) and writer_gate is None:
         raise ValueError('external-writer gate required for writes')
     try:
         check_pause(pause)
@@ -487,7 +493,7 @@ def process_one(ledger, pause, apply, revision=verify_revision, process=review_b
     write_started = False
     try:
         check_pause(pause)
-        if apply or pr_apply or native_observe:
+        if apply or pr_apply or native_observe or classify_apply:
             token_provider.ensure()
         if apply or pr_apply:
             writer_gate()
@@ -536,6 +542,41 @@ def process_one(ledger, pause, apply, revision=verify_revision, process=review_b
                     now=None if now is None else datetime.fromtimestamp(now, timezone.utc))
                 ledger.record(digest, {'event': 'initial-pr-result', 'status': result['status']})
                 if result['status'] in ('write-or-verification-unknown', 'postcondition-drift'):
+                    ledger.finish(digest, 'uncertain')
+                    return True
+        if classify_apply:
+            projection = ledger.projection(digest)
+            if projection is not None:
+                if projection.get('number') != number:
+                    raise ValueError('delivery projection identity mismatch')
+                raw_rules = RULES.read_bytes()
+                rules = json.loads(raw_rules)
+                rules_hash = hashlib.sha256(raw_rules).hexdigest()
+                def classification_revision(expected):
+                    token_provider.ensure()
+                    writer_gate()
+                    return (revision() == expected and
+                            hashlib.sha256(REGISTRY.read_bytes()).hexdigest() == registry_hash and
+                            hashlib.sha256(RULES.read_bytes()).hexdigest() == rules_hash)
+                def classification_paused():
+                    try:
+                        check_pause(pause)
+                        return False
+                    except ValueError:
+                        return True
+                def record_classification(entry):
+                    nonlocal write_started
+                    ledger.record(digest, {'deliverySha256': digest, 'eventSha256': fingerprint(projection),
+                                           'kind': 'pr-classification', **entry})
+                    write_started = True
+                result = pr_classification_event.reconcile_projection(
+                    classifier_api or apply_pr_classification.GitHub(), registry, rules, projection,
+                    event_evidence=pr_webhook_adapter.event_evidence, expected_main=commit,
+                    revision_is_current=classification_revision, paused=classification_paused,
+                    record_intent=record_classification, apply=True,
+                    now=None if now is None else datetime.fromtimestamp(now, timezone.utc))
+                ledger.record(digest, {'event': 'pr-classification-result', 'status': result['status']})
+                if result['status'] in ('write-outcome-uncertain', 'postcondition-drift'):
                     ledger.finish(digest, 'uncertain')
                     return True
         def before_post(kind, cancelled=False):
@@ -718,7 +759,8 @@ def schedule_once(ledger, api, pause, gate, now, revision=verify_revision, limit
 
 
 def serve(ledger, secret, installation_id, pause, apply, port, token_provider=None,
-          schedule=False, writer_gate=None, scheduler_api=None, pr_apply=False, native_observe=False):
+          schedule=False, writer_gate=None, scheduler_api=None, pr_apply=False, native_observe=False,
+          classify_apply=False):
     if not 1 <= port <= 65535:
         raise ValueError('invalid localhost port')
     if schedule and token_provider is None:
@@ -753,7 +795,7 @@ def serve(ledger, secret, installation_id, pause, apply, port, token_provider=No
                         completed_window = window
                     processed = process_one(ledger, pause, apply, token_provider=token_provider,
                                             writer_gate=writer_gate, pr_apply=pr_apply,
-                                            native_observe=native_observe)
+                                            native_observe=native_observe, classify_apply=classify_apply)
                 except Exception as error:
                     worker_error.append(type(error).__name__)
                     stop.set()
@@ -762,7 +804,8 @@ def serve(ledger, secret, installation_id, pause, apply, port, token_provider=No
                 if not processed:
                     stop.wait(1)
         thread = threading.Thread(target=worker, daemon=True)
-        server = HTTPServer(('127.0.0.1', port), handler_for(ledger, secret, installation_id, capture_pr=pr_apply))
+        server = HTTPServer(('127.0.0.1', port), handler_for(ledger, secret, installation_id,
+                            capture_pr=pr_apply or classify_apply))
         thread.start()
         try:
             server.serve_forever()
@@ -792,33 +835,36 @@ def main():
     schedule = os.environ.get('REVIEW_WEBHOOK_SCHEDULE_ENABLED') == 'true'
     pr_apply = os.environ.get('INITIAL_PR_WEBHOOK_APPLY') == 'true'
     native_observe = os.environ.get('NATIVE_REVIEW_WEBHOOK_OBSERVE') == 'true'
+    classify_apply = os.environ.get('PR_CLASSIFICATION_WEBHOOK_APPLY') == 'true'
     if len(secret) < 32 or not re.fullmatch(r'[1-9][0-9]{0,18}', installation) or args.pause_file is None:
         raise ValueError('webhook secret, installation ID and pause file are required')
     check_pause(args.pause_file)
     provider = None
-    if apply or pr_apply or native_observe or schedule:
+    writer_enabled = apply or pr_apply or classify_apply
+    if writer_enabled or native_observe or schedule:
         jwt_path = os.environ.get('REVIEW_APP_JWT_FILE', '')
         if not jwt_path:
             raise ValueError('explicit App JWT file required for authenticated operation')
         provider = InstallationToken(jwt_path, int(installation),
-                                     observation_only=native_observe and not (apply or schedule or pr_apply),
-                                     scheduled_read_only=schedule and not (apply or pr_apply))
+                                     observation_only=native_observe and not (writer_enabled or schedule),
+                                     scheduled_read_only=schedule and not writer_enabled)
         provider.ensure()  # Mint and verify before serving; never fall back to gh's ambient auth.
     def worker_gate():
         if pr_apply:
             external_writer_gate(include_initial_pr=True)
         else:
             external_writer_gate()
-    gate = worker_gate if apply or schedule or pr_apply else None
+    gate = worker_gate if writer_enabled or schedule else None
     if gate:
         if os.environ.get('REVIEW_EXTERNAL_WRITERS_DISABLED') != 'true':
             raise ValueError('explicit external-writer disable acknowledgement required')
         gate()
     ledger = Ledger(args.ledger)
-    if pr_apply:
+    if pr_apply or classify_apply:
         ledger.require_projection_schema()
     serve(ledger, secret, int(installation), args.pause_file, apply, args.port, provider,
-          schedule=schedule, writer_gate=gate, pr_apply=pr_apply, native_observe=native_observe)
+          schedule=schedule, writer_gate=gate, pr_apply=pr_apply, native_observe=native_observe,
+          classify_apply=classify_apply)
 
 
 if __name__ == '__main__':

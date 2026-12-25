@@ -148,7 +148,7 @@ def definition_allowed(api, registry, name):
 
 
 def reconcile(api, registry, rules, subject, label, *, expected_main, expected_registry, expected_rules,
-              revision_is_current, paused, record_intent=None, apply=False):
+              revision_is_current, paused, record_intent=None, apply=False, expected_draft=None):
     """Reconcile one label from authenticated worker evidence, never remove labels.
 
     The worker authenticates and durably records the original event. These
@@ -162,6 +162,7 @@ def reconcile(api, registry, rules, subject, label, *, expected_main, expected_r
             or not isinstance(expected_registry, str) or not re.fullmatch(r'[0-9a-f]{64}', expected_registry)
             or not isinstance(expected_rules, str) or not re.fullmatch(r'[0-9a-f]{64}', expected_rules)
             or type(apply) is not bool
+            or (expected_draft is not None and type(expected_draft) is not bool)
             or not callable(revision_is_current) or not callable(paused)
             or (apply and not callable(record_intent))):
         raise ValueError('worker identity, trusted revision, or controls are incomplete')
@@ -174,8 +175,9 @@ def reconcile(api, registry, rules, subject, label, *, expected_main, expected_r
     def verify():
         guard()
         current = snapshot(api, subject['number'])
-        if current['id'] != subject['id'] or current['head'] != subject['head']:
-            raise ValueError('PR identity or head differs from authenticated event')
+        if (current['id'] != subject['id'] or current['head'] != subject['head']
+                or (expected_draft is not None and current['draft'] != expected_draft)):
+            raise ValueError('PR identity, head or draft differs from authenticated event')
         bot_verified = (current['authorId'] == DEPENDABOT_ID and current['authorType'] == 'Bot'
                         and current['authorLogin'] == 'dependabot[bot]')
         author = {'metadata_verified': bot_verified, 'type': current['authorType'], 'login': current['authorLogin']}
