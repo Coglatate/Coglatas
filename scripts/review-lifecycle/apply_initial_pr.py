@@ -105,13 +105,17 @@ def snapshot(api, source):
     return issue
 
 
-def run(api, registry, event, *, trusted_event=False, apply=False, now=None, audit=None, before_post=None):
+def run(api, registry, event, *, trusted_event=False, apply=False, now=None, audit=None, before_post=None,
+        clock=None):
     """Reconcile one event; caller must attest trusted provenance, persist audit and enforce policy revision."""
     if trusted_event is not True:
         raise ValueError('authenticated trusted event bridge required')
     if apply and not callable(audit):
         raise ValueError('write-ahead receipt required')
-    source = event_evidence(event, now or datetime.now(timezone.utc))
+    current_time = clock if clock is not None else lambda: now or datetime.now(timezone.utc)
+    if not callable(current_time):
+        raise ValueError('clock must be callable')
+    source = event_evidence(event, current_time())
     repository(api)
     registered_label(api, registry)
     before_item = snapshot(api, source)
@@ -139,6 +143,14 @@ def run(api, registry, event, *, trusted_event=False, apply=False, now=None, aud
     # assigning an initial-review state; GitHub offers no atomic review/label CAS.
     if not no_existing_reviews(api, source['number']):
         return {**result, 'status': 'skipped-existing-native-review'}
+    # The review lookup may block while the event expires or the PR changes.
+    # Repeat event, policy, identity and label checks after that lookup.
+    source = event_evidence(event, current_time())
+    repository(api)
+    registered_label(api, registry)
+    fresh = snapshot(api, source)
+    if not compare(before, fresh)['evidenceMatches']:
+        return {**result, 'status': 'skipped-drift'}
     if before_post is not None:
         before_post()
     try:

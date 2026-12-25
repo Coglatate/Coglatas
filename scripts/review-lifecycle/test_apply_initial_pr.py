@@ -1,6 +1,6 @@
 import unittest
 from copy import deepcopy
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import json
 
@@ -39,6 +39,7 @@ class FakeAPI:
         self.reviews = []
         self.review_reads = 0
         self.review_after_read = 0
+        self.review_hook = None
     def __call__(self, args):
         if args[0] == '--method':
             self.writes += 1
@@ -51,6 +52,8 @@ class FakeAPI:
             self.review_reads += 1
             if self.review_reads == self.review_after_read:
                 self.reviews = [{'state': 'APPROVED'}]
+            if self.review_hook:
+                self.review_hook(self.review_reads)
             return deepcopy(self.reviews)
         if path == f'repos/{REPOSITORY}':
             return {'id': self.repo_id, 'full_name': REPOSITORY}
@@ -133,6 +136,34 @@ class InitialPRTests(unittest.TestCase):
             self.invoke(apply=True, audit=self.receipts.append, before_post=paused)
         self.assertEqual(self.api.writes, 0)
 
+    def test_event_expiration_during_second_review_read_prevents_post(self):
+        state = {'now': NOW}
+        self.api.review_hook = lambda read: state.update(now=NOW + timedelta(minutes=11)) if read == 2 else None
+        with self.assertRaises(ValueError):
+            self.invoke(apply=True, audit=self.receipts.append, clock=lambda: state['now'])
+        self.assertEqual(self.api.writes, 0)
+
+    def test_pr_and_label_drift_during_second_review_read_prevent_post(self):
+        for drift in ('head', 'draft', 'labels'):
+            with self.subTest(drift=drift):
+                self.api = FakeAPI()
+                def mutate(read):
+                    if read != 2:
+                        return
+                    if drift == 'head':
+                        self.api.pr['head']['sha'] = 'b' * 40
+                    elif drift == 'draft':
+                        self.api.pr['draft'] = True
+                    else:
+                        self.api.labels.append('review: approved')
+                self.api.review_hook = mutate
+                if drift == 'labels':
+                    self.assertEqual(self.invoke(apply=True, audit=self.receipts.append)['status'], 'skipped-drift')
+                else:
+                    with self.assertRaises(ValueError):
+                        self.invoke(apply=True, audit=self.receipts.append)
+                self.assertEqual(self.api.writes, 0)
+
     def test_whitespace_and_case_variants_of_manual_review_are_preserved(self):
         for label in (' review: approved', '  ReViEw: pending  ', '\treview: changes-requested',
                       'Review : approved', 'review\t: pending'):
@@ -172,7 +203,7 @@ class InitialPRTests(unittest.TestCase):
         self.api.uncertain = True
         self.assertEqual(self.invoke(apply=True, audit=self.receipts.append)['status'], 'write-or-verification-unknown')
         self.api = FakeAPI()
-        self.api.change_head_on_read = 4
+        self.api.change_head_on_read = 5
         self.assertEqual(self.invoke(apply=True, audit=self.receipts.append)['status'], 'postcondition-drift')
 
 
