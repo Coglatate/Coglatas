@@ -35,10 +35,16 @@ export function validIssueAbortEvidence(phase, kind, value) {
 function validAbortEvidence(value, allowPanel) {
   if (!value || typeof value !== 'object') return false;
   const keys = Object.keys(value);
-  return keys.every(key => ['responseObserved', 'mainFrameNavigated', 'panel'].includes(key)) &&
+  return keys.every(key => ['responseObserved', 'mainFrameNavigated', 'panel',
+    'componentPresentAfterAbort', 'accessReadDispatchedBeforeAbort'].includes(key)) &&
     keys.includes('responseObserved') && typeof value.responseObserved === 'boolean' &&
     keys.includes('mainFrameNavigated') && typeof value.mainFrameNavigated === 'boolean' &&
-    (!keys.includes('panel') || (allowPanel && ['absent', 'manage-opener', 'other'].includes(value.panel)));
+    (!keys.includes('panel') || (allowPanel && ['absent', 'manage-opener', 'other'].includes(value.panel))) &&
+    (!keys.includes('componentPresentAfterAbort') || (allowPanel && keys.includes('panel') &&
+      typeof value.componentPresentAfterAbort === 'boolean' &&
+      (value.componentPresentAfterAbort || value.panel === 'absent'))) &&
+    (!keys.includes('accessReadDispatchedBeforeAbort') || (allowPanel &&
+      typeof value.accessReadDispatchedBeforeAbort === 'boolean'));
 }
 
 export function validTemplateSaveAbortEvidence(phase, kind, value) {
@@ -73,20 +79,23 @@ const exactKeys = (value, keys) => {
 };
 
 export function observeManagerIssue(page, path) {
-  return observeMutation(page, { method: 'POST', path, samplePanel: true });
+  const accessPath = path.replace(/\/registration-links$/u, '/members/management/options');
+  return observeMutation(page, { method: 'POST', path, samplePanel: true, accessPath });
 }
 
-export function observeMutation(page, { method, path, samplePanel = false, onDispatch, onTransportFailure }) {
+export function observeMutation(page, { method, path, samplePanel = false, accessPath, onDispatch, onTransportFailure }) {
   let phase;
   let failureKind;
   let abortEvidence;
   let mainFrameEpoch = 0;
+  let accessReadEpoch = 0;
   const dispatchEpochs = new WeakMap();
   const observedResponses = new WeakSet();
   const matches = request => request.method() === method && new URL(request.url()).pathname === path;
   const onRequest = request => {
+    if (accessPath && request.method() === 'GET' && new URL(request.url()).pathname === accessPath) accessReadEpoch++;
     if (matches(request)) {
-      dispatchEpochs.set(request, mainFrameEpoch);
+      dispatchEpochs.set(request, { mainFrameEpoch, accessReadEpoch });
       phase ??= 'manager-issue-dispatched';
       onDispatch?.();
     }
@@ -107,10 +116,13 @@ export function observeMutation(page, { method, path, samplePanel = false, onDis
       failureKind = transportFailureKind(request);
       abortEvidence = undefined;
       if (failureKind === 'aborted' && dispatchEpochs.has(request)) {
+        const dispatch = dispatchEpochs.get(request);
         const evidence = {
           responseObserved: observedResponses.has(request),
-          mainFrameNavigated: dispatchEpochs.get(request) !== mainFrameEpoch,
+          mainFrameNavigated: dispatch.mainFrameEpoch !== mainFrameEpoch,
         };
+        // Browser event order can bracket a recheck, but cannot establish why it ran or what it returned.
+        if (accessPath) evidence.accessReadDispatchedBeforeAbort = dispatch.accessReadEpoch !== accessReadEpoch;
         abortEvidence = evidence;
         // Sample opportunistically while the existing action settles. Never wait for this
         // diagnostic on the failure path or publish data from the document.
@@ -138,11 +150,16 @@ export function observeMutation(page, { method, path, samplePanel = false, onDis
 
 async function sampleIssuePanel(page, evidence) {
   try {
-    evidence.panel = await page.evaluate(() => {
+    // This describes the DOM when evaluation ran, which may be after another render.
+    const sample = await page.evaluate(() => {
       const panel = document.querySelector('[data-testid="shared-registration-links"]');
-      if (!panel) return 'absent';
-      return panel.querySelector('[data-testid="shared-registration-open"]') ? 'manage-opener' : 'other';
+      return {
+        componentPresentAfterAbort: document.querySelector('app-shared-registration-links') !== null,
+        panel: !panel ? 'absent' : panel.querySelector('[data-testid="shared-registration-open"]') ? 'manage-opener' : 'other',
+      };
     });
+    evidence.panel = sample.panel;
+    evidence.componentPresentAfterAbort = sample.componentPresentAfterAbort;
   } catch {
     // The failure can destroy the browser document before the sample is available.
   }

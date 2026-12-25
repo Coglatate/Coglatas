@@ -136,8 +136,10 @@ test('records headers and main-frame navigation for the aborted request without 
   page.mainFrame = () => mainFrame;
   const opener = {};
   const panel = { querySelector: selector => selector === '[data-testid="shared-registration-open"]' ? opener : null };
+  let renderedPanel = panel;
   const document = {
-    querySelector: selector => selector === '[data-testid="shared-registration-links"]' ? panel : null,
+    querySelector: selector => selector === 'app-shared-registration-links' ? {} :
+      selector === '[data-testid="shared-registration-links"]' ? renderedPanel : null,
   };
   let completePanelSample;
   page.evaluate = callback => new Promise(resolve => {
@@ -147,25 +149,39 @@ test('records headers and main-frame navigation for the aborted request without 
   const request = { method: () => 'POST', url: () => 'http://localhost' + path,
     failure: () => ({ errorText: 'net::ERR_ABORTED' }) };
   const observer = observeManagerIssue(page, path);
+  const accessRead = { method: () => 'GET',
+    url: () => 'http://localhost/api/workspaces/synthetic/members/management/options' };
 
   page.emit('framenavigated', mainFrame);
+  page.emit('request', accessRead);
   page.emit('request', request);
+  page.emit('request', { ...accessRead, url: () => accessRead.url().replace('synthetic', 'other') });
   page.emit('response', { request: () => ({ ...request }) });
   page.emit('framenavigated', {});
   page.emit('requestfailed', request);
-  assert.deepEqual(observer.abortEvidence(), { responseObserved: false, mainFrameNavigated: false });
+  const withoutAccessRead = { responseObserved: false, mainFrameNavigated: false, accessReadDispatchedBeforeAbort: false };
+  assert.deepEqual(observer.abortEvidence(), withoutAccessRead);
+  page.emit('request', accessRead);
+  completePanelSample();
+  await Promise.resolve();
+  assert.deepEqual(observer.abortEvidence(), {
+    ...withoutAccessRead, panel: 'manage-opener', componentPresentAfterAbort: true,
+  });
 
   const other = { ...request };
   page.emit('request', other);
+  page.emit('request', accessRead);
   page.emit('response', { request: () => other });
   page.emit('framenavigated', mainFrame);
   page.emit('requestfailed', other);
   const snapshot = observer.abortEvidence();
-  assert.deepEqual(snapshot, { responseObserved: true, mainFrameNavigated: true });
+  const withAccessRead = { responseObserved: true, mainFrameNavigated: true, accessReadDispatchedBeforeAbort: true };
+  assert.deepEqual(snapshot, withAccessRead);
+  renderedPanel = null;
   completePanelSample();
   await Promise.resolve();
-  assert.deepEqual(snapshot, { responseObserved: true, mainFrameNavigated: true });
-  assert.deepEqual(observer.abortEvidence(), { ...snapshot, panel: 'manage-opener' });
+  assert.deepEqual(snapshot, withAccessRead);
+  assert.deepEqual(observer.abortEvidence(), { ...snapshot, panel: 'absent', componentPresentAfterAbort: true });
   observer.stop();
 });
 
@@ -174,10 +190,14 @@ test('admits abort evidence only for exact flags and a bounded optional panel st
   const flags = { responseObserved: false, mainFrameNavigated: true };
   assert.ok(validIssueAbortEvidence(phase, 'aborted', flags));
   assert.ok(validIssueAbortEvidence(phase, 'aborted', { ...flags, panel: 'absent' }));
+  assert.ok(validIssueAbortEvidence(phase, 'aborted', { ...flags, panel: 'absent',
+    componentPresentAfterAbort: false, accessReadDispatchedBeforeAbort: true }));
   assert.ok(!validIssueAbortEvidence(phase, 'connection-reset', flags));
   assert.ok(!validIssueAbortEvidence('workspace-default-template-save-request-failed', 'aborted', flags));
   for (const invalid of [{ ...flags, responseObserved: 'false' }, { ...flags, panel: 'private' },
-    { ...flags, url: 'private' }, { responseObserved: false }, undefined]) {
+    { ...flags, url: 'private' }, { ...flags, accessReadDispatchedBeforeAbort: 'false' },
+    { ...flags, componentPresentAfterAbort: true }, { ...flags, componentPresentAfterAbort: false, panel: 'other' },
+    { responseObserved: false }, undefined]) {
     assert.ok(!validIssueAbortEvidence(phase, 'aborted', invalid));
   }
 });
@@ -212,6 +232,7 @@ test('records a template save abort only for its exact PUT and admits the two bo
   assert.deepEqual(failureRecords, [{ kind: 'aborted', evidence }]);
   assert.ok(validTemplateSaveAbortEvidence(phase, 'aborted', evidence));
   assert.ok(!validTemplateSaveAbortEvidence(phase, 'aborted', { ...evidence, panel: 'absent' }));
+  assert.ok(!validTemplateSaveAbortEvidence(phase, 'aborted', { ...evidence, accessReadDispatchedBeforeAbort: false }));
   assert.ok(!validTemplateSaveAbortEvidence(phase, 'other', evidence));
   assert.ok(!validTemplateSaveAbortEvidence('manager-issue-transport-failed', 'aborted', evidence));
 });
