@@ -1,7 +1,7 @@
 # Disabled PR path-classifier worker integration
 
 The authenticated review worker can optionally call the guarded PR path
-classifier for an `opened` or `ready_for_review` delivery whose signed
+classifier for an `opened`, `ready_for_review`, `reopened`, or `synchronize` delivery whose signed
 projection was durably retained. `PR_CLASSIFICATION_WEBHOOK_APPLY=true` is a
 separate, disabled-by-default switch; it does not activate any registry entry.
 The worker uses the explicit repository-scoped App token, the existing
@@ -29,3 +29,8 @@ fence remains set; never retry without investigating the outcome. This is not
 authorization to activate registry definitions or deploy a worker. Production
 requires independently reviewed definitions, a qualified App, TLS, protected
 durable storage, backup, exclusive writers, monitoring and real-event evidence.
+
+Reopened and synchronize deliveries use the signed current head/draft projection
+and fresh native file evidence; they do not invoke the initial review-default
+operation. Existing manual namespaces remain untouched. Eventual consistency,
+non-atomic reads and writes, and missed events remain limitations.

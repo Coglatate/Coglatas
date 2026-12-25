@@ -41,8 +41,8 @@ def registered_label(api, registry):
         raise ValueError('review label metadata mismatch')
 
 
-def event_evidence(event, now):
-    if not isinstance(event, dict) or event.get('action') not in ('opened', 'ready_for_review'):
+def event_evidence(event, now, *, allowed_actions=('opened', 'ready_for_review')):
+    if not isinstance(event, dict) or event.get('action') not in allowed_actions:
         raise ValueError('unsupported PR event')
     repo = event.get('repository')
     pr = event.get('pull_request')
