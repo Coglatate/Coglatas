@@ -15,6 +15,7 @@ from preflight_item import prestate, compare
 from issue_triage import IssueEvidence, evaluate_issue
 
 REPO = 'Coglatate/Coglatas'
+REPO_ID = 1261244608
 REGISTRY = Path(__file__).resolve().parents[2] / '.github/labels/registry.json'
 
 
@@ -46,6 +47,13 @@ def read_item(api, number):
     return item
 
 
+def verify_repository(api):
+    repository = api([f'repos/{REPO}'])
+    if (not isinstance(repository, dict) or type(repository.get('id')) is not int
+            or repository['id'] != REPO_ID or repository.get('full_name') != REPO):
+        raise ValueError('repository identity does not match the allowlist')
+
+
 def run(api, registry, event, apply=False, now=None, audit=None):
     if event.get('action') != 'opened' or not isinstance(event.get('issue'), dict):
         raise ValueError('only an issue opened event is supported')
@@ -60,8 +68,11 @@ def run(api, registry, event, apply=False, now=None, audit=None):
             raise ValueError('opened event is stale or has a future timestamp')
     except (KeyError, TypeError):
         raise ValueError('event creation timestamp is missing')
-    if event.get('repository', {}).get('full_name') != REPO:
+    if (event.get('repository', {}).get('full_name') != REPO
+            or type(event.get('repository', {}).get('id')) is not int
+            or event['repository']['id'] != REPO_ID):
         raise ValueError('repository is not allowlisted')
+    verify_repository(api)
     projection = evaluate_issue(IssueEvidence(True, True, None, True, None, False, None))
     wanted = {projection.state, *projection.categories, *projection.statuses}
     registered = {entry['name']: entry for entry in registry['labels']}
@@ -101,6 +112,7 @@ def run(api, registry, event, apply=False, now=None, audit=None):
     if not compare(before, fresh)['evidenceMatches']:
         receipt['status'] = 'skipped-drift'
         return receipt
+    verify_repository(api)
     if audit is not None:
         audit({'event': 'write-started', 'number': number, 'node_id': node,
                'before': sorted(existing), 'add': add})
