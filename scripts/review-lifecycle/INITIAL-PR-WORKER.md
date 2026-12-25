@@ -29,3 +29,18 @@ pending and uncertain deliveries. A reviewed migration and recovery procedure
 is required before using an existing deployment. The switch is separate from
 `REVIEW_WEBHOOK_APPLY`; enabling either requires an explicitly scoped App token.
 This integration has not been deployed or verified against real GitHub events.
+### Existing ledger upgrade
+
+Before enabling PR-event capture on a ledger created by an earlier worker,
+stop every worker and writer, retain and verify a recoverable SQLite backup,
+and use the same canonical absolute ledger path used by the worker. Run
+`python scripts/review-lifecycle/upgrade_pr_projection.py --ledger /absolute/path/to/ledger.sqlite`.
+The offline tool obtains the worker lock, checks database integrity and the
+recognized schema, and adds only the empty projection table in a transaction.
+It refuses a running claim or a lock held by a worker. Existing uncertain
+deliveries and journals remain unchanged; this operation does not resolve them.
+Repeated upgrades validate the projection schema and perform no further change.
+The lock is cooperative: aliases, different hosts, or external writers can evade
+it, so operations must separately ensure all writers are stopped. Backups,
+storage integrity and exclusive deployment remain operator responsibilities.
+
