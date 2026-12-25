@@ -59,6 +59,7 @@ class RegistryValidationTests(unittest.TestCase):
         candidate.pop('automationOwners')
         self.assertFalse(is_owner(candidate, 'initial-pr-triage'))
         self.assertFalse(is_owner({'name': 'control: do-not-merge', 'automationOwner': 'unknown'}, 'unknown'))
+        self.assertFalse(is_owner({'name': [], 'automationOwner': 'unknown'}, 'unknown'))
         self.assertFalse(is_owner({'name': 'review: required', 'automationOwner': 'initial-issue-triage',
                                    'automationOwners': ['initial-pr-triage', {}]}, 'initial-pr-triage'))
 

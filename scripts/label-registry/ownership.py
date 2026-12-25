@@ -2,7 +2,8 @@
 
 
 def is_owner(entry, owner):
-    if not isinstance(entry, dict) or not isinstance(owner, str):
+    if (not isinstance(entry, dict) or not isinstance(entry.get('name'), str)
+            or not isinstance(owner, str)):
         return False
     allowed = {'review: required': 'initial-issue-triage',
                'review-type: triage': 'initial-issue-triage',
