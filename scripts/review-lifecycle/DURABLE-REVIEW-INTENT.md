@@ -1,6 +1,6 @@
 # Review-attention write-ahead intent
 
-When the existing scheduled or manual-canary apply gates allow a write, the
+When the manual reconciliation or manual-canary apply gates allow a write, the
 apply job first captures a fresh one-PR intent, uploads it as an Actions artifact,
 downloads that retained artifact, and verifies the downloaded file against the
 original digest. Upload or download failure stops the job before mutation. The
