@@ -69,3 +69,50 @@ while an App, local process, or other authorized writer can operate outside it.
 An external writer acknowledgement does not prove exclusive control. Keep the
 production write path unavailable until operators can verify these prerequisites
 and a narrowly scoped workflow permission exception is reviewed.
+
+### Local admission adapter
+
+`initial_pr_canary_admission.verify` reads an operator-pinned commit on
+`refs/heads/initial-pr-canary-authorization`. That independently protected
+ref must carry `governance/initial-pr-canary-authorizations.json` with
+`schemaVersion: 1` and a bounded `reservations` list. Each reservation
+binds `repositoryId`, `runId`, `attempt`, `number`, `headSha`, `mainSha`,
+and `planSha256`, with state `consumed`. An operator records `consumed`
+before releasing approval, even if the workflow never issues a POST. The
+adapter rejects duplicate PRs and runs. Retained entries quarantine those
+targets across runner loss. The register's review policy must forbid
+removing or rewriting them; this adapter cannot prove that property or
+recover an uncertain operation.
+
+The caller must obtain the expected register SHA from independent operator
+authorization and the run ID and attempt from trusted Actions context. It
+must recheck this adapter immediately before the POST alongside the trusted
+revision and external-writer guards. The parser alone does not prove reviewer
+approval, branch protection, or exclusion of another writer.
+
+### Manual canary draft
+
+The separate manual-only canary workflow plans one selected PR. Its write
+job is disabled unless the repository opts in and the dispatch explicitly
+requests apply. Before opting in, provision the independently protected
+authorization ref and the `initial-pr-triage-canary` environment with
+main-only branches, required independent reviewer, self-review disabled,
+and administrator bypass disabled. Independently verify the advanced worker
+and other writers are excluded. The read credential for the existing external
+writer gate needs Actions, Pull requests, and Variables read on this repository.
+
+Dispatch on current main. While the protected environment job is waiting,
+inspect the read-only plan artifact, record the exact run and first attempt as
+consumed on the separate register ref, and pin that register commit through
+the environment secret `PR_CANARY_REGISTER_SHA`. The environment supplies
+the separately verified environment and reviewer IDs, exclusion acknowledgement
+and external-gate read credential. Confirm these belong to this environment
+and are never supplied as repository-wide secret fallbacks. The job checks
+approval history for the expected independent reviewer and environment, and
+rechecks the reservation, current main, and writer gate before its single
+POST. A main advance during approval invalidates the dispatch. If interrupted,
+leave the PR quarantined even when the runner never uploads an outcome.
+
+The write-permission exception in this draft still requires review. Do not
+provision, dispatch or enable this canary until the operator prerequisites
+and live API permissions have been verified.
