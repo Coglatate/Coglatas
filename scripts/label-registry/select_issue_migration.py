@@ -9,11 +9,16 @@ from provision_minimum import MINIMUM, fingerprint
 from validate import LABEL_DIR, read_json
 
 
-def select(proposal):
+def select(proposal, dispositions):
     if not isinstance(proposal, dict) or proposal.get('mode') != 'proposal-only' or proposal.get('executable') is not False:
         raise ValueError('invalid source proposal')
     if fingerprint({k: v for k, v in proposal.items() if k != 'proposalSha256'}) != proposal.get('proposalSha256'):
         raise ValueError('source proposal fingerprint mismatch')
+    if proposal['inputDigests']['dispositionsSha256'] != fingerprint(dispositions):
+        raise ValueError('source dispositions fingerprint mismatch')
+    entries = {entry['name'].casefold(): entry for entry in dispositions['entries']}
+    if len(entries) != len(dispositions['entries']):
+        raise ValueError('ambiguous legacy dispositions')
     rows = proposal['itemProposal']['items']
     selections = []
     for row in rows:
@@ -24,7 +29,10 @@ def select(proposal):
             continue
         additions = sorted({c['name'] for c in candidates if isinstance(c, dict) and c.get('name') in MINIMUM
                             and isinstance(c.get('evidenceLegacyLabels'), list) and c['evidenceLegacyLabels']
-                            and all(isinstance(x, str) and x in row['preState']['labels'] for x in c['evidenceLegacyLabels'])})
+                            and all(isinstance(x, str) and x in row['preState']['labels']
+                                    and x.casefold() in entries
+                                    and c['name'] in entries[x.casefold()]['suggestedTargets']
+                                    for x in c['evidenceLegacyLabels'])})
         if additions:
             selections.append({'number': row['number'], 'add': additions})
     return selections
@@ -36,9 +44,10 @@ def main():
     args = parser.parse_args()
     try:
         proposal = read_json(args.proposal)
-        choices = select(proposal)
+        dispositions = read_json(LABEL_DIR / 'legacy-dispositions.json')
+        choices = select(proposal, dispositions)
         if choices:
-            build_plan(proposal, choices, read_json(LABEL_DIR / 'registry.json'), read_json(LABEL_DIR / 'legacy-dispositions.json'))
+            build_plan(proposal, choices, read_json(LABEL_DIR / 'registry.json'), dispositions)
         print(json.dumps(choices, indent=2, sort_keys=True))
         return 0
     except (OSError, KeyError, TypeError, ValueError) as error:
