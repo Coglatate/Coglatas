@@ -340,12 +340,14 @@ class InstallationToken:
     """Mint narrowly scoped installation credentials without ambient gh auth."""
     PERMISSIONS = {'contents': 'read', 'issues': 'write', 'pull_requests': 'read',
                    'actions': 'read', 'variables': 'read'}
+    OBSERVATION_PERMISSIONS = {'contents': 'read', 'pull_requests': 'read'}
 
-    def __init__(self, jwt_file, installation_id, run=subprocess.run):
+    def __init__(self, jwt_file, installation_id, run=subprocess.run, *, observation_only=False):
         self.jwt_file = Path(jwt_file)
         if not self.jwt_file.is_absolute() or type(installation_id) is not int or installation_id <= 0:
             raise ValueError('absolute App JWT path and installation ID required')
         self.installation_id, self.run, self.token, self.expiry = installation_id, run, None, 0
+        self.permissions = dict(self.OBSERVATION_PERMISSIONS if observation_only else self.PERMISSIONS)
 
     def api(self, token, args, payload=None):
         env = dict(os.environ, GH_TOKEN=token, GH_HOST='github.com', GH_PROMPT_DISABLED='1')
@@ -360,12 +362,12 @@ class InstallationToken:
             jwt = self.jwt_file.read_text(encoding='utf-8').strip()
             if len(jwt) > 16384 or not re.fullmatch(r'[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+', jwt):
                 raise ValueError('invalid App JWT')
-            payload = json.dumps({'repository_ids': [REPO_ID], 'permissions': self.PERMISSIONS})
+            payload = json.dumps({'repository_ids': [REPO_ID], 'permissions': self.permissions})
             issued = self.api(jwt, ['--method', 'POST', f'app/installations/{self.installation_id}/access_tokens',
                                     '--input', '-'], payload)
             permissions = issued.get('permissions')
-            allowed = {**self.PERMISSIONS, 'metadata': 'read'}
-            if (not isinstance(permissions, dict) or any(permissions.get(k) != v for k, v in self.PERMISSIONS.items())
+            allowed = {**self.permissions, 'metadata': 'read'}
+            if (not isinstance(permissions, dict) or any(permissions.get(k) != v for k, v in self.permissions.items())
                     or any(allowed.get(k) != v for k, v in permissions.items())):
                 raise ValueError('installation token permission scope mismatch')
             token = issued.get('token')
@@ -750,7 +752,8 @@ def main():
         jwt_path = os.environ.get('REVIEW_APP_JWT_FILE', '')
         if not jwt_path:
             raise ValueError('explicit App JWT file required for authenticated operation')
-        provider = InstallationToken(jwt_path, int(installation))
+        provider = InstallationToken(jwt_path, int(installation),
+                                     observation_only=native_observe and not (apply or schedule or pr_apply))
         provider.ensure()  # Mint and verify before serving; never fall back to gh's ambient auth.
     gate = external_writer_gate if apply or schedule or pr_apply else None
     if gate:
