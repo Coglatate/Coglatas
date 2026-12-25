@@ -35,3 +35,9 @@ previous path or an unsupported file status fails the observation closed.
 This operation does not provide PR review defaults, approval or merge
 authorization, ownership-aware removal, historical migration, or event-driven
 production verification. Unknown and unmapped files remain marked for triage.
+
+The reviewed path rules include the application and web Realtime directories as
+`component: realtime` evidence. This is an additive candidate only: the component
+namespace and label must be separately approved, active, owned by `pr-path-classifier`,
+auto-assignable, and match live metadata before any write. Existing manual component
+classifications are preserved. This change does not activate the policy or worker.

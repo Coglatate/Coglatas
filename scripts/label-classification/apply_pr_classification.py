@@ -21,7 +21,7 @@ DEPENDABOT_ID = 49699333
 MAX_FILE_PAGES = 30  # GitHub's endpoint returns at most 3,000 files.
 MAX_LABEL_PAGES = 5
 MIN_REMAINING = 80
-ALLOWED_NAMESPACES = frozenset({'type', 'area', 'layer', 'tech', 'ci', 'automation'})
+ALLOWED_NAMESPACES = frozenset({'type', 'area', 'layer', 'component', 'tech', 'ci', 'automation'})
 
 
 def digest(value):

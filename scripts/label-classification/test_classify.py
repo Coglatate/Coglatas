@@ -19,6 +19,15 @@ class ClassificationTests(unittest.TestCase):
         self.assertFalse(result['needsInvestigation'])
         self.assertFalse(result['executable'])
 
+    def test_realtime_component_uses_specific_path_evidence(self):
+        paths = ['src/Coglatas.Application/Realtime/RealtimeContracts.cs',
+                 'src/Coglatas.Web/Realtime/AppHub.cs', 'src/Coglatas.Web/Controllers/FilesController.cs']
+        result = classify(paths, True, HUMAN, RULES)
+        labels = {entry['name']: entry['evidencePaths'] for entry in result['candidates']}
+        self.assertEqual(labels['component: realtime'], paths[:2])
+        self.assertNotIn('component: realtime', {entry['name'] for entry in
+                         classify([paths[2]], True, HUMAN, RULES)['candidates']})
+
     def test_mixed_changes_do_not_get_documentation_only_type(self):
         result = classify(['docs/guide.md', 'frontend/src/app/a.ts'], True, HUMAN, RULES)
         self.assertNotIn('type: documentation', [x['name'] for x in result['candidates']])
