@@ -7,6 +7,7 @@ import hashlib
 import json
 import re
 import subprocess
+from copy import deepcopy
 from pathlib import Path
 from urllib.parse import quote
 
@@ -80,8 +81,9 @@ def execute(number, registry, api, ledger, enabled=False, expected_main=None, re
               'beforeLabels': before, 'add': label, 'registrySha256': digest, 'mainSha': expected_main}
     # This callback must atomically retain the intent and fence the PR before returning.
     # Failures or interruption after this point require explicit recovery; no retry here.
-    receipt = ledger.prepare(intent)
-    if receipt != {'status': 'durable-fenced', 'intentSha256': registry_digest(intent), 'number': number}:
+    intent_hash = registry_digest(intent)
+    receipt = ledger.prepare(deepcopy(intent))
+    if receipt != {'status': 'durable-fenced', 'intentSha256': intent_hash, 'number': number}:
         raise RuntimeError('durable intent and fence were not acknowledged')
     try:
         revision_guard(expected_main, digest)
@@ -94,11 +96,18 @@ def execute(number, registry, api, ledger, enabled=False, expected_main=None, re
         if (any(after_snapshot[key] != first[key] for key in ('number', 'state', 'isDraft', 'headRefOid', 'reviewDecision'))
                 or set(after) != set(before) | {label}):
             raise RuntimeError('postcondition drift')
-        ledger.complete(intent, after)
+        # The host must durably retain the postcondition and ownership evidence
+        # before reporting success. A missing or mismatched acknowledgment is
+        # uncertain even when the label was observed in the preceding read.
+        after_hash = registry_digest(after)
+        completion = ledger.complete(deepcopy(intent), deepcopy(after))
+        if completion != {'status': 'durable-complete', 'intentSha256': intent_hash,
+                          'afterSha256': after_hash, 'number': number}:
+            raise RuntimeError('durable completion was not acknowledged')
     except Exception:
         # The fence remains active even if writing the uncertainty record fails.
         try:
-            ledger.uncertain(intent)
+            ledger.uncertain(deepcopy(intent))
         except Exception:
             pass
         raise

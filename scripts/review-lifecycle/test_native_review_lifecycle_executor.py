@@ -33,7 +33,10 @@ class Ledger:
     def prepare(self, intent):
         self.events.append('prepared')
         return {'status': 'durable-fenced', 'intentSha256': executor.registry_digest(intent), 'number': intent['number']}
-    def complete(self, intent, after): self.events.append('complete')
+    def complete(self, intent, after):
+        self.events.append('complete')
+        return {'status': 'durable-complete', 'intentSha256': executor.registry_digest(intent),
+                'afterSha256': executor.registry_digest(after), 'number': intent['number']}
     def uncertain(self, intent): self.events.append('uncertain')
 
 
@@ -65,6 +68,45 @@ class ExecutorTests(unittest.TestCase):
         with self.assertRaises(RuntimeError): executor.execute(42, registry(), api, log, True, 'a' * 40, lambda *args: None)
         self.assertEqual(log.events, ['prepared', 'uncertain'])
         self.assertEqual(api.writes, 1)
+    def test_missing_or_mismatched_completion_stays_uncertain(self):
+        for change in ('missing', 'intent', 'after', 'number', 'exception'):
+            class BadCompletion(Ledger):
+                def complete(self, intent, after):
+                    receipt = super().complete(intent, after)
+                    if change == 'exception': raise OSError('storage failed')
+                    if change == 'missing': return None
+                    if change == 'intent': receipt['intentSha256'] = '0' * 64
+                    if change == 'after': receipt['afterSha256'] = '0' * 64
+                    if change == 'number': receipt['number'] += 1
+                    return receipt
+            api, log = API(), BadCompletion()
+            with self.subTest(change=change), self.assertRaises((RuntimeError, OSError)):
+                executor.execute(42, registry(), api, log, True, 'a' * 40, lambda *args: None)
+            self.assertEqual(api.writes, 1)
+            self.assertEqual(log.events, ['prepared', 'complete', 'uncertain'])
+
+    def test_mutating_completion_arguments_cannot_forge_receipt(self):
+        for target in ('intent', 'after'):
+            class MutatingLedger(Ledger):
+                def complete(self, intent, after):
+                    if target == 'intent': intent['add'] = 'review: approved'
+                    else: after.append('review: approved')
+                    return super().complete(intent, after)
+            api, log = API(), MutatingLedger()
+            with self.subTest(target=target), self.assertRaises(RuntimeError):
+                executor.execute(42, registry(), api, log, True, 'a' * 40, lambda *args: None)
+            self.assertEqual(api.current, [LABEL])
+            self.assertEqual(log.events, ['prepared', 'complete', 'uncertain'])
+
+    def test_mutating_prepare_argument_cannot_forge_receipt_or_write(self):
+        class MutatingLedger(Ledger):
+            def prepare(self, intent):
+                intent['add'] = 'review: approved'
+                return super().prepare(intent)
+        api, log = API(), MutatingLedger()
+        with self.assertRaises(RuntimeError):
+            executor.execute(42, registry(), api, log, True, 'a' * 40, lambda *args: None)
+        self.assertEqual(api.writes, 0)
     def test_missing_or_changed_revision_denies_write(self):
         api, log = API(), Ledger()
         with self.assertRaises(ValueError): executor.execute(42, registry(), api, log, True)
