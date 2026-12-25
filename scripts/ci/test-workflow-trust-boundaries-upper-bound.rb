@@ -61,4 +61,20 @@ class WorkflowTrustBoundaryTests
 
     assert_empty validate('valid-retired-write-lane.yml', allowlist: allow)
   end
+  def test_diagnostic_allowlist_is_limited_to_exact_workflow_job_scope_and_event
+    allow = [{
+      'workflow' => '.github/workflows/review-canary-permission-diagnostic.yml',
+      'permissions' => ['issues:write'], 'events' => ['workflow_dispatch'], 'jobs' => ['diagnostic'],
+      'reason' => 'exercise bounded read-only permission diagnostic'
+    }]
+    assert_empty validate('review-canary-permission-diagnostic.yml', allowlist: allow)
+    wrong_job = Marshal.load(Marshal.dump(allow)); wrong_job[0]['jobs'] = ['other']
+    assert_includes messages(validate('review-canary-permission-diagnostic.yml', allowlist: wrong_job)), 'not allowlisted'
+    wrong_scope = Marshal.load(Marshal.dump(allow)); wrong_scope[0]['permissions'] = ['contents:write']
+    assert_includes messages(validate('review-canary-permission-diagnostic.yml', allowlist: wrong_scope)), 'unallowlisted write permissions'
+    wrong_event = Marshal.load(Marshal.dump(allow)); wrong_event[0]['events'] = ['push']
+    assert_includes messages(validate('review-canary-permission-diagnostic.yml', allowlist: wrong_event)), 'workflow_dispatch'
+    wrong_workflow = Marshal.load(Marshal.dump(allow)); wrong_workflow[0]['workflow'] = '.github/workflows/other.yml'
+    assert_includes messages(validate('review-canary-permission-diagnostic.yml', allowlist: wrong_workflow)), 'not allowlisted'
+  end
 end
