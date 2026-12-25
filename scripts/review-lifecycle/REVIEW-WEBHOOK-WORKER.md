@@ -106,13 +106,17 @@ necessary for missed events, stale signals, failures, and state drift.
 ## Optional in-process scheduled repair
 
 `REVIEW_WEBHOOK_SCHEDULE_ENABLED=true` enables a six-hour producer that collects
-fresh open-PR identities, compares before/after counts, and queues at most five
-items from a rotating shard into the same durable ledger and uncertainty fence
-as authenticated webhooks. It is disabled by default. Stable inventories rotate
-through all pages; equal counts do not prove an atomic snapshot, churn can delay
-coverage, and an item delayed over ten minutes expires and requires later repair.
-Repeating a window or restarting deduplicates scheduled entries. The producer
-stops while the operator pause file exists; partial batches can be retried.
+fresh open-PR identities, compares before/after counts, and atomically persists
+at most five selected identities and a keyset cursor in the same durable ledger
+and uncertainty fence as authenticated webhooks. It is disabled by default. A
+round's fixed high-water PR number prevents newer higher-numbered arrivals from
+indefinitely delaying older items. Equal counts do not prove an atomic snapshot,
+churn can delay coverage, and an item delayed over ten minutes expires and
+requires later repair. Repeating a window or restarting preserves its original
+selection and cannot exceed its budget. The producer stops while the operator
+pause file exists; the atomic queue transaction may finish if pause arrives after
+its final check, but the consumer rechecks pause before any write. Scheduled
+window records share a 50,000-row hard limit and are not automatically pruned.
 
 Before scheduled selection or any worker write, this branch requires
 `REVIEW_EXTERNAL_WRITERS_DISABLED=true`, explicit repository values `false` for
@@ -127,10 +131,8 @@ the check. Deployment still requires single-writer operational control, monitori
 and a reviewed recovery procedure. No Actions workflow or production setting is
 changed by this code.
 
-**Production coverage blocker:** Page numbers are recomputed from each current
-shard inventory. Under repeated membership changes across page boundaries, a
-persistent open PR can be skipped indefinitely even if every scheduled tick
-succeeds. The rotating-page selector therefore does not guarantee coverage.
-Do not enable this scheduler for production until a durable keyset or round-robin
-cursor is implemented and qualified against sustained churn, or an alternative
-coverage guarantee is independently established.
+The keyset algorithm and transactional window selection have local regression
+tests, not a production coverage guarantee. The non-atomic API traversal,
+delivery expiry, outages and recurring failures still require monitoring and
+repair. Do not activate without independent sustained-churn qualification and a
+reviewed policy for recovery and replay retention.

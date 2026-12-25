@@ -1,4 +1,5 @@
 import json
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -28,7 +29,8 @@ class API:
         if '/actions/workflows/' in endpoint:
             return {'total_count': self.active, 'workflow_runs': []}
         if '/pulls?' in endpoint:
-            return [{'number': n, 'state': 'open'} for n in self.numbers]
+            page = int(endpoint.rsplit('page=', 1)[1])
+            return [{'number': n, 'state': 'open'} for n in self.numbers[(page - 1) * 100:page * 100]]
         raise AssertionError(endpoint)
 
 
@@ -82,21 +84,41 @@ class SchedulerTests(unittest.TestCase):
         with self.ledger.connect() as db:
             self.assertEqual(db.execute('SELECT count(*) FROM deliveries').fetchone()[0], 0)
 
-    def test_pause_mid_batch_can_resume_without_duplicate_or_loss(self):
-        api = API([1, 5, 9])
-        enqueue = self.ledger.enqueue
-        def pause_after_first(*args):
-            result = enqueue(*args)
-            self.pause.touch()
-            return result
-        with patch.object(self.ledger, 'enqueue', side_effect=pause_after_first):
-            with self.assertRaises(worker.PauseActive):
-                self.schedule(api, 1)
+    def test_pause_before_atomic_batch_and_churn_preserves_window(self):
+        self.pause.touch()
+        with self.assertRaises(worker.PauseActive):
+            self.schedule(API([1, 5, 9]), 1)
         self.pause.unlink()
-        result = self.schedule(api, 1)
-        self.assertEqual(result['inserted'], 2)
+        result = self.schedule(API([1, 5, 9]), 1)
+        self.assertEqual(result['inserted'], 3)
+        # A restarted worker sees changed membership but cannot change this window.
+        self.ledger = worker.Ledger(self.ledger.path)
+        repeated = self.schedule(API([2, 4, 6, 8, 10, 12]), 1)
+        self.assertEqual(repeated['numbers'], [1, 5, 9])
+        self.assertEqual(repeated['inserted'], 0)
         with self.ledger.connect() as db:
             self.assertEqual(db.execute('SELECT count(*) FROM deliveries').fetchone()[0], 3)
+
+    def test_keyset_round_high_water_prevents_arrival_starvation(self):
+        self.assertEqual(self.schedule(API(range(1, 11)), 0)['numbers'], [1, 2, 3, 4, 5])
+        # More than a page of newer arrivals must not displace persistent PR 10.
+        second = self.schedule(API(range(1, 101)), 1)
+        self.assertEqual(second['numbers'], [6, 7, 8, 9, 10])
+        self.assertEqual(second['highWater'], 10)
+        self.assertEqual(self.schedule(API(range(1, 101)), 2)['numbers'], [1, 2, 3, 4, 5])
+
+    def test_atomic_rollback_preserves_cursor_and_window_budget(self):
+        with self.ledger.connect() as db:
+            db.execute("CREATE TRIGGER fail_nine BEFORE INSERT ON deliveries WHEN NEW.number=9 BEGIN SELECT RAISE(ABORT, 'injected'); END")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.schedule(API([1, 5, 9]), 1)
+        with self.ledger.connect() as db:
+            self.assertEqual(db.execute('SELECT count(*) FROM deliveries').fetchone()[0], 0)
+            db.execute('DROP TRIGGER fail_nine')
+        self.assertEqual(self.schedule(API([1, 5, 9, 13, 17, 21]), 1)['numbers'], [1, 5, 9, 13, 17])
+        again = self.schedule(API([2, 3, 4, 6, 7, 8]), 1)
+        self.assertEqual(again['numbers'], [1, 5, 9, 13, 17])
+        self.assertEqual(again['inserted'], 0)
 
     def test_external_writer_gate_requires_explicit_disabled_vars_and_no_runs(self):
         api = API([1])

@@ -163,8 +163,83 @@ class Ledger:
                 raise RuntimeError('insufficient reserved journal capacity')
             if not 0 <= now - signed_at <= MAX_AGE_SECONDS:
                 raise ValueError('stale signed event')
-            db.execute('INSERT INTO deliveries VALUES (?,?,?,?,?,?)', (digest, delivery_id, number, now, signed_at, 'pending'))
+            db.execute('INSERT INTO deliveries(digest,delivery_id,number,received,signed_at,status) VALUES (?,?,?,?,?,?)',
+                       (digest, delivery_id, number, now, signed_at, 'pending'))
             return True
+
+    def schedule_window(self, window, numbers, now, limit):
+        """Atomically persist the window selection, cursor and queue entries."""
+        if (type(window) is not int or window < 0 or type(limit) is not int or not 1 <= limit <= 5
+                or not isinstance(numbers, list) or any(type(n) is not int or n <= 0 for n in numbers)
+                or numbers != sorted(set(numbers))):
+            raise ValueError('invalid scheduled inventory or budget')
+        if shutil.disk_usage(self.path.parent).free < MIN_FREE_BYTES:
+            raise RuntimeError('ledger disk space below safety threshold')
+        with self.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            db.execute('CREATE TABLE IF NOT EXISTS schedule_cursor (id INTEGER PRIMARY KEY CHECK(id=1), cursor INTEGER NOT NULL, high_water INTEGER NOT NULL)')
+            db.execute('CREATE TABLE IF NOT EXISTS schedule_windows (window INTEGER PRIMARY KEY, selected TEXT NOT NULL, cursor INTEGER NOT NULL, high_water INTEGER NOT NULL)')
+            existing = db.execute('SELECT selected,cursor,high_water FROM schedule_windows WHERE window=?', (window,)).fetchone()
+            if existing:
+                selected = json.loads(existing[0])
+                if (not isinstance(selected, list) or len(selected) > 5 or any(type(n) is not int or n <= 0 for n in selected)
+                        or len(set(selected)) != len(selected)):
+                    raise ValueError('persisted schedule window is invalid')
+                for number in selected:
+                    digest = hashlib.sha256(f'scheduled-review-v1:{window}:{number}'.encode('ascii')).hexdigest()
+                    if db.execute('SELECT number FROM deliveries WHERE digest=?', (digest,)).fetchone() != (number,):
+                        raise ValueError('persisted scheduled delivery is missing')
+                return {'numbers': selected, 'inserted': 0, 'cursor': existing[1], 'highWater': existing[2]}
+            last_window = db.execute('SELECT max(window) FROM schedule_windows').fetchone()[0]
+            if last_window is not None and window <= last_window:
+                raise ValueError('scheduled window moved backwards')
+            if db.execute('SELECT count(*) FROM schedule_windows').fetchone()[0] >= MAX_DELIVERIES:
+                raise RuntimeError('scheduled window storage budget exhausted')
+            state = db.execute('SELECT cursor,high_water FROM schedule_cursor WHERE id=1').fetchone()
+            cursor, high = state if state else (0, max(numbers, default=0))
+            if type(cursor) is not int or type(high) is not int or not 0 <= cursor <= high:
+                raise ValueError('invalid durable schedule cursor')
+            eligible = [n for n in numbers if cursor < n <= high]
+            if not eligible:
+                cursor, high = 0, max(numbers, default=0)
+                eligible = [n for n in numbers if n <= high]
+            selected = eligible[:limit]
+            if selected:
+                cursor = selected[-1]
+            count = len(selected)
+            pending = db.execute("SELECT count(*) FROM deliveries WHERE status='pending'").fetchone()[0]
+            total = db.execute('SELECT count(*) FROM deliveries').fetchone()[0]
+            active = db.execute("SELECT count(*) FROM deliveries WHERE status IN ('pending','running')").fetchone()[0]
+            entries = db.execute('SELECT count(*) FROM journal').fetchone()[0]
+            if (pending + count > MAX_PENDING or total + count > MAX_DELIVERIES
+                    or entries + (active + count) * JOURNAL_RESERVE_PER_DELIVERY > MAX_JOURNAL):
+                raise RuntimeError('scheduled batch exceeds ledger capacity')
+            for number in selected:
+                digest = hashlib.sha256(f'scheduled-review-v1:{window}:{number}'.encode('ascii')).hexdigest()
+                db.execute('INSERT INTO deliveries(digest,delivery_id,number,received,signed_at,status) VALUES (?,?,?,?,?,?)',
+                           (digest, f'schedule-{window}-{number}', number, now, now, 'pending'))
+            db.execute('INSERT INTO schedule_windows VALUES (?,?,?,?)',
+                       (window, json.dumps(selected), cursor, high))
+            db.execute('INSERT INTO schedule_cursor VALUES (1,?,?) ON CONFLICT(id) DO UPDATE SET cursor=excluded.cursor,high_water=excluded.high_water',
+                       (cursor, high))
+            return {'numbers': selected, 'inserted': count, 'cursor': cursor, 'highWater': high}
+
+    def scheduled_window(self, window):
+        with self.connect() as db:
+            if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='schedule_windows'").fetchone():
+                return None
+            row = db.execute('SELECT selected,cursor,high_water FROM schedule_windows WHERE window=?', (window,)).fetchone()
+            if row is None:
+                return None
+            selected = json.loads(row[0])
+            if (not isinstance(selected, list) or len(selected) > 5 or any(type(n) is not int or n <= 0 for n in selected)
+                    or len(set(selected)) != len(selected)):
+                raise ValueError('persisted schedule window is invalid')
+            for number in selected:
+                digest = hashlib.sha256(f'scheduled-review-v1:{window}:{number}'.encode('ascii')).hexdigest()
+                if db.execute('SELECT number FROM deliveries WHERE digest=?', (digest,)).fetchone() != (number,):
+                    raise ValueError('persisted scheduled delivery is missing')
+            return {'numbers': selected, 'inserted': 0, 'cursor': row[1], 'highWater': row[2]}
 
     def claim(self, now):
         with self.connect() as db:
@@ -494,26 +569,24 @@ def external_writer_gate(api=None):
 
 
 def schedule_once(ledger, api, pause, gate, now, revision=verify_revision, limit=5):
-    """Add one bounded shard to the same fenced delivery queue."""
+    """Atomically add one durable keyset window to the fenced queue."""
     if gate is None:
         raise ValueError('external-writer gate required')
     check_pause(pause)
     gate()
     commit = revision()
-    numbers = select_review_batch.collect(api)
     window = int(now) // 21600
-    selected = select_review_batch.select(numbers, scheduled=True, window=window, after=0, limit=limit)
+    previous = ledger.scheduled_window(window)
+    if previous is not None:
+        return {**previous, 'window': window, 'observed': None}
+    numbers = select_review_batch.collect(api)
     check_pause(pause)
     gate()
     if revision() != commit:
         raise ValueError('trusted main changed during selection')
-    inserted = 0
-    for number in selected['numbers']:
-        check_pause(pause)
-        source = f'scheduled-review-v1:{window}:{number}'
-        digest = hashlib.sha256(source.encode('ascii')).hexdigest()
-        inserted += bool(ledger.enqueue(digest, f'schedule-{window}-{number}', number, now, now))
-    return {**selected, 'window': window, 'observed': len(numbers), 'inserted': inserted}
+    check_pause(pause)
+    selected = ledger.schedule_window(window, numbers, now, limit)
+    return {**selected, 'window': window, 'observed': len(numbers)}
 
 
 def serve(ledger, secret, installation_id, pause, apply, port, token_provider=None,
