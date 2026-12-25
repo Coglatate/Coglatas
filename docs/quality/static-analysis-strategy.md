@@ -94,20 +94,22 @@ The new Sonar workflow declares `contents: read` and
 permission grants are not used; this resolves the SonarCloud finding
 about globally declared GitHub Actions permissions.
 
-The new Sonar workflow uses only **`push` events in this repository**.
-A read-only routing job first distinguishes:
+The Sonar workflow uses only **`push` events in this repository**.
+The read-only router and downstream analysis jobs pin the immutable repository
+ID and current owning organization ID before routing. The router distinguishes:
 
 - `main`: scan the exact pushed Main SHA.
 - Another branch: only owner-initiated pushes are eligible. Query GitHub
   for an open PR targeting `main` and require the exact same upstream
-  repository, head branch and pushed SHA. Only one uniquely verified PR
+  repository (both full name and immutable ID for head and base), head branch
+  and pushed SHA. Only one uniquely verified PR
   is eligible; explicit Sonar PR identifiers are then supplied by the workflow.
   Renovate/other GitHub App branch pushes are intentionally skipped.
 - No matching PR (including fork PRs and obsolete heads): skip analysis,
   without accessing `SONAR_TOKEN`.
 
-This covers owner-pushed updates to PR branches in `NYGsatoshi/Coglatas`,
-not arbitrary external contributor forks or bot-pushed PR heads.
+In `Coglatate/Coglatas`, this path admits pushes by the designated maintainer
+`NYGsatoshi` (GitHub user ID `285141121`) to matching same-repository PR branches.
 Main is analyzed regardless of actor because it is the protected integration
 branch. The owner-actor check is defense in depth, **not an authorization
 boundary**: an actor who can edit and push workflow YAML can change it.
@@ -185,7 +187,7 @@ not promise the unchanged 80% New Code Coverage condition will pass.
 
 ### One-time SonarCloud/GitHub activation
 
-1. Keep the current SonarCloud project bound to `NYGsatoshi/Coglatas`
+1. Verify that the existing SonarCloud project is bound to `Coglatate/Coglatas`
    and retain the official SonarQube Cloud GitHub App integration.
 2. In **Administration > Analysis Method**, **disable Automatic Analysis**
    before enabling the CI-based GitHub Actions method. Do not run both
@@ -390,7 +392,7 @@ Runner-local package stores are intentionally not redistributed. Consumers may s
 
 `.github/workflows/resharper_pr.yml` is the fast .NET inspection lane. It runs on every pull request targeting `main`, but skips the expensive analysis when the diff contains no .NET source, project, solution, SDK, NuGet, ReSharper, or MSBuild configuration inputs.
 
-The PR workflow builds the Release .NET graph once in the `dotnet-build` producer, packages the resulting `bin/Release` and `obj` trees with an exact-revision SHA stamp, and publishes that archive once per workflow run. `build-test` and the ReSharper reusable workflow consume the same artifact rather than repeating compilation; consumers may perform a lightweight NuGet restore when runner-local package files are required. The ReSharper workflow pins `JetBrains.ReSharper.GlobalTools` to version `2026.2.2`; ordinary C# changes are mapped to their owning projects and passed to `InspectCode` with `--project`, while repository-wide MSBuild/ReSharper configuration changes fall back to the full solution. InspectCode runs with `--severity=WARNING`, `--no-swea`, `--no-build`, and `RunAnalyzers=false`. Compile correctness and Roslyn analyzers remain covered by the authoritative producer/build-test path, while trusted `main` Qodana retains the full build-aware deep inspection. The SARIF guard fails only when a reported issue is located in a file changed by the pull request. The full SARIF report is retained as a short-lived workflow artifact. The lane uses read-only repository permissions and no JetBrains license secret.
+The PR workflow builds the Release .NET graph once in the `dotnet-build` producer, packages the resulting `bin/Release` and `obj` trees with an exact-revision SHA stamp, and publishes that archive once per workflow run. `build-test` and the ReSharper reusable workflow consume the same artifact rather than repeating compilation; consumers may perform a lightweight NuGet restore when runner-local package files are required. The ReSharper workflow pins `JetBrains.ReSharper.GlobalTools` to version `2026.3.0.2`, which supports .NET 11 and C# 15; ordinary C# changes are mapped to their owning projects and passed to `InspectCode` with `--project`, while repository-wide MSBuild/ReSharper configuration changes fall back to the full solution. InspectCode runs with `--severity=WARNING`, `--no-swea`, `--no-build`, and `RunAnalyzers=false`. Compile correctness and Roslyn analyzers remain covered by the authoritative producer/build-test path, while trusted `main` Qodana retains the full build-aware deep inspection. The SARIF guard fails only when a reported issue is located in a file changed by the pull request. The full SARIF report is retained as a short-lived workflow artifact. The lane uses read-only repository permissions and no JetBrains license secret.
 
 ## Qodana policy
 

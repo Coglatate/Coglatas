@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 import re
 import xml.etree.ElementTree as ET
+from ci_safe_xml import parse_xml_bytes
 
 from sec_arch_evidence import digest, instant, NS, observed_trx, reconcile_identity
 from sec_arch_assembly_binding import (ASSEMBLIES, LEGACY_ASSEMBLIES,
@@ -85,6 +86,7 @@ METHOD_ENVIRONMENTS = {method: ENTRY_POINT if method in {AUTH, PUBLIC, CAPABILIT
 PUBLIC_PATHS = {
     ("POST", "/api/auth/login"), ("POST", "/api/auth/register-by-invite"),
     ("POST", "/api/invites/accept"), ("GET", "/api/invites/validate"),
+    ("POST", "/api/invites/validate"),
     ("GET", "/api/auth/status"), ("GET", "/api/security/csrf-token"),
     ("GET", "/api/ui/runtime-config.js"), ("GET", "/health/live"),
     ("GET", "/health/ready"), ("GET", "/health/realtime"), ("GET", "/health/task-deadline-digests"),
@@ -334,7 +336,7 @@ def account(root: Path, inventory: dict, recordings: list[dict], trx: bytes, now
             raise ValueError("Missing or unsupported finite verifier case identity.")
     execution = observed_trx(trx, now, {method: len(THEORY_CASES[method]) if method in THEORY_CASES else 1 for method in methods})
     passed = {(row["method"], row.get("verifierCaseId")) for row in execution["cases"] if row["outcome"] == "PASS"}
-    xml = ET.fromstring(trx)
+    xml = parse_xml_bytes(trx)
     intervals = {}
     definitions = {row.attrib["id"]: row for row in xml.findall("t:TestDefinitions/t:UnitTest", NS)}
     for result in xml.findall("t:Results/t:UnitTestResult", NS):

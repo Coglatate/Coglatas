@@ -84,6 +84,10 @@
       "sha": "1e69f48acb82d1966a394da916b4c1698aa569d6",
       "version": "v4.2.2",
       "purpose": "Short-lived GitHub/Sigstore shadow subject signature in the isolated SecurityTestImplimation push-only attestor; no storage record or Cloud publication",
+    "azure/login": {
+      "sha": "a641126d1b8aa4d1fa005f4f92df94a3a4c4c906",
+      "version": "v3.1.0",
+      "purpose": "OIDC authentication in the explicitly opted-in and protected Main AQ Azure CD deploy job; no persistent client secret",
       "privilegedAllowed": true
     }
   }

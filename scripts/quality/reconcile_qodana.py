@@ -15,7 +15,7 @@ import urllib.parse
 import urllib.request
 import zipfile
 
-REPOSITORY = "NYGsatoshi/Coglatas"
+REPOSITORY = "Coglatate/Coglatas"
 AUDIT_SHA = "9ff983078f2ddf85f21e4e16e0c9b7d6b1a403f6"
 AUDIT_SARIF_SHA256 = "95a0556a7cedce7b9d4d6a6a49af9af710ffd2c414289d946b84ae4f6ff0bb4c"
 ORIGINAL_SHA = "64db0f5aaf8b4283360f4c6d7934c8ed89256024"
@@ -159,6 +159,8 @@ def reconcile(baseline: list[dict], head: list[dict], removed_indices: set[int],
 
 def diagnostic_identity_pairs(baseline: list[dict], head: list[dict], removed_indices: set[int],
                               evidence: Path) -> None:
+    if ".." in str(evidence):
+        raise ValueError("Invalid file path")
     old_results = [r for i, r in enumerate(baseline) if i not in removed_indices]
     before = collections.Counter(identity(r) for r in old_results)
     after = collections.Counter(identity(r) for r in head)
@@ -242,6 +244,8 @@ def raw_sarif_from_zip(data: bytes) -> bytes:
 
 
 def read_snapshot(revision: dict, token: str, evidence: Path, label: str) -> tuple[bytes, dict]:
+    if ".." in str(evidence):
+        raise ValueError("Invalid file path")
     run = api(f"actions/runs/{revision['run_id']}", token)
     artifact = api(f"actions/artifacts/{revision['artifact_id']}", token)
     expected_name = "Qodana Deep Analysis" if label == "identity-anchor" else "Qodana Cloud Full Analysis"

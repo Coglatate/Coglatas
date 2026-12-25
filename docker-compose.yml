@@ -54,7 +54,7 @@ services:
         condition: service_completed_successfully
 
   migrate:
-    image: mcr.microsoft.com/dotnet/sdk:11.0.100@sha256:65f3c7c6a25a239ab3e6719f2896147e7b68242ff2d8818dd70498bde6ef8bea
+    image: mcr.microsoft.com/dotnet/sdk:11.0.101@sha256:6a14ece77c00a311b43289dd63ba7ae5aec70242374648fb9c32e629a1434f7d
     working_dir: /src
     restart: "no"
     volumes:
@@ -75,7 +75,7 @@ services:
       dotnet ef database update --project src/Coglatas.Infrastructure --startup-project src/Coglatas.Web"
 
   postgres:
-    image: postgres:18-alpine
+    image: postgres:19-alpine
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${DB_NAME:-coglatas}

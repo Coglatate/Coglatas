@@ -73,6 +73,7 @@ describe('AppShellComponent', () => {
     const pinned = desktopMenu?.querySelector<HTMLElement>('[data-testid="pinned-navigation-section"]');
 
     expect(primary?.querySelector('[data-testid="nav-workspaces"]')).toBeTruthy();
+    expect(primary?.querySelector('[data-testid="nav-forms"]')?.getAttribute('href')).toBe('/aq/manage');
     expect(primary?.querySelector('a[href="/dm"]')).toBeTruthy();
     expect(primary?.querySelector('a[href="/teams"]')).toBeTruthy();
     expect(primary?.querySelector('[data-testid="nav-projects"]')).toBeNull();

@@ -11,11 +11,13 @@ import subprocess
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
+from ci_safe_xml import parse_xml_file
 from pathlib import Path
 
 SCRIPT = Path(__file__).with_name("verify-sonar-dotnet-coverage.py")
 SPEC = importlib.util.spec_from_file_location("sonar_coverage", SCRIPT)
-assert SPEC and SPEC.loader
+if not (SPEC and SPEC.loader):
+    raise AssertionError
 MODULE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(MODULE)
 
@@ -72,7 +74,7 @@ class CoverageTests(unittest.TestCase):
                      "/_/src/App/obj/Generated.cs", "/_/src/App/Logic.cs/../Logic.cs"):
             with self.subTest(path=path):
                 self.write_report()
-                document = ET.parse(self.report)
+                document = ET.ElementTree(parse_xml_file(self.report))
                 document.find("./Modules/Module/Files/File").set("fullPath", path)
                 document.write(self.report, encoding="utf-8")
                 with self.assertRaises(ValueError):
