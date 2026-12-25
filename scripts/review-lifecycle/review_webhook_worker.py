@@ -25,6 +25,7 @@ from urllib.parse import quote
 import review_batch_item
 import select_review_batch
 import pr_webhook_adapter
+import native_review_decision
 from apply_initial_issue import gh
 from provision_minimum import fingerprint
 from thread_attention_canary import REPO, REPO_ID
@@ -37,7 +38,7 @@ MAX_DELIVERIES = 50000
 MAX_JOURNAL = 250000
 # Two attention adapters emit at most a handful of records per delivery; this
 # reserves room for intents, outcomes, cancellation and failure records.
-JOURNAL_RESERVE_PER_DELIVERY = 12
+JOURNAL_RESERVE_PER_DELIVERY = 13
 MIN_FREE_BYTES = 64 * 1024 * 1024
 MAX_AGE_SECONDS = 600
 EVENTS = {
@@ -459,10 +460,13 @@ class GuardedAPI:
 
 
 def process_one(ledger, pause, apply, revision=verify_revision, process=review_batch_item.process, now=None,
-                token_provider=None, thread_api=None, request_api=None, writer_gate=None, pr_apply=False, pr_api=gh):
+                token_provider=None, thread_api=None, request_api=None, writer_gate=None, pr_apply=False, pr_api=gh,
+                native_observe=False, native_reader=native_review_decision.read_snapshot):
     """Run one claimed delivery; interrupted or uncertain writes block its PR."""
-    if (apply or pr_apply) and (token_provider is None or writer_gate is None):
-        raise ValueError('restricted installation token and external-writer gate required')
+    if (apply or pr_apply or native_observe) and token_provider is None:
+        raise ValueError('explicit restricted installation-token provider required')
+    if (apply or pr_apply) and writer_gate is None:
+        raise ValueError('external-writer gate required for writes')
     try:
         check_pause(pause)
     except PauseActive:
@@ -474,13 +478,28 @@ def process_one(ledger, pause, apply, revision=verify_revision, process=review_b
     write_started = False
     try:
         check_pause(pause)
-        if apply or pr_apply:
+        if apply or pr_apply or native_observe:
             token_provider.ensure()
+        if apply or pr_apply:
             writer_gate()
         commit = revision()
         raw_registry = REGISTRY.read_bytes()
         registry = json.loads(raw_registry)
         registry_hash = hashlib.sha256(raw_registry).hexdigest()
+        if native_observe:
+            # Deliveries are authenticated triggers only. State is obtained
+            # from GitHub; no event action or payload text asserts a decision.
+            first = native_reader(number)
+            second = native_reader(number)
+            check_pause(pause)
+            token_provider.ensure()
+            if revision() != commit or hashlib.sha256(REGISTRY.read_bytes()).hexdigest() != registry_hash:
+                raise ValueError('trusted policy revision changed during native observation')
+            result = native_review_decision.project(first, second)
+            ledger.record(digest, {'event': 'native-review-observation', 'number': number,
+                                   'head': second['headRefOid'], 'status': result['status'],
+                                   'proposedLabel': result['proposedLabel'], 'mainSha': commit,
+                                   'registryFileSha256': registry_hash})
         if pr_apply:
             projection = ledger.projection(digest)
             if projection is not None:
@@ -650,7 +669,7 @@ def schedule_once(ledger, api, pause, gate, now, revision=verify_revision, limit
 
 
 def serve(ledger, secret, installation_id, pause, apply, port, token_provider=None,
-          schedule=False, writer_gate=None, scheduler_api=None, pr_apply=False):
+          schedule=False, writer_gate=None, scheduler_api=None, pr_apply=False, native_observe=False):
     if not 1 <= port <= 65535:
         raise ValueError('invalid localhost port')
     # A crash leaves the lock in place. An operator must verify no worker is
@@ -683,7 +702,8 @@ def serve(ledger, secret, installation_id, pause, apply, port, token_provider=No
                             continue
                         completed_window = window
                     processed = process_one(ledger, pause, apply, token_provider=token_provider,
-                                            writer_gate=writer_gate, pr_apply=pr_apply)
+                                            writer_gate=writer_gate, pr_apply=pr_apply,
+                                            native_observe=native_observe)
                 except Exception as error:
                     worker_error.append(type(error).__name__)
                     stop.set()
@@ -721,14 +741,15 @@ def main():
     apply = os.environ.get('REVIEW_WEBHOOK_APPLY') == 'true'
     schedule = os.environ.get('REVIEW_WEBHOOK_SCHEDULE_ENABLED') == 'true'
     pr_apply = os.environ.get('INITIAL_PR_WEBHOOK_APPLY') == 'true'
+    native_observe = os.environ.get('NATIVE_REVIEW_WEBHOOK_OBSERVE') == 'true'
     if len(secret) < 32 or not re.fullmatch(r'[1-9][0-9]{0,18}', installation) or args.pause_file is None:
         raise ValueError('webhook secret, installation ID and pause file are required')
     check_pause(args.pause_file)
     provider = None
-    if apply or pr_apply:
+    if apply or pr_apply or native_observe:
         jwt_path = os.environ.get('REVIEW_APP_JWT_FILE', '')
         if not jwt_path:
-            raise ValueError('explicit App JWT file required for write mode')
+            raise ValueError('explicit App JWT file required for authenticated operation')
         provider = InstallationToken(jwt_path, int(installation))
         provider.ensure()  # Mint and verify before serving; never fall back to gh's ambient auth.
     gate = external_writer_gate if apply or schedule or pr_apply else None
@@ -740,7 +761,7 @@ def main():
     if pr_apply:
         ledger.require_projection_schema()
     serve(ledger, secret, int(installation), args.pause_file, apply, args.port, provider,
-          schedule=schedule, writer_gate=gate, pr_apply=pr_apply)
+          schedule=schedule, writer_gate=gate, pr_apply=pr_apply, native_observe=native_observe)
 
 
 if __name__ == '__main__':

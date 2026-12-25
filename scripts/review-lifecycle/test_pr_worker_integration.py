@@ -49,6 +49,26 @@ class InitialWorkerTests(unittest.TestCase):
                                pr_apply=True, pr_api=self.api, now=self.now)
         self.assertEqual(self.api.writes, 0)
 
+    def test_native_observation_with_pr_write_retains_writer_gate_and_journal(self):
+        calls = []
+        snapshot = {'number': 1, 'state': 'OPEN', 'isDraft': False, 'headRefOid': 'a' * 40,
+                    'updatedAt': self.event['pull_request']['updated_at'], 'reviewDecision': None}
+        with patch.object(worker, 'REGISTRY', self.registry):
+            self.assertTrue(worker.process_one(
+                self.ledger, self.pause, False, revision=lambda: 'b' * 40,
+                process=lambda *args, **kwargs: [], now=self.now, token_provider=FakeToken(),
+                writer_gate=lambda: calls.append(1), pr_apply=True, pr_api=self.api,
+                native_observe=True, native_reader=lambda number: dict(snapshot)))
+        self.assertGreaterEqual(len(calls), 2)
+        self.assertEqual(self.api.writes, 1)
+        with self.ledger.connect() as db:
+            status = db.execute('SELECT status FROM deliveries').fetchone()[0]
+            entries = [json.loads(row[0]) for row in db.execute('SELECT entry FROM journal ORDER BY id')]
+        self.assertEqual(status, 'done')
+        self.assertTrue(any(entry.get('event') == 'native-review-observation' for entry in entries))
+        self.assertTrue(any(entry.get('event') == 'write-started' for entry in entries))
+        self.assertLessEqual(len(entries), worker.JOURNAL_RESERVE_PER_DELIVERY)
+
     def test_writer_gate_is_rechecked_after_intent(self):
         calls = []
         def gate():
@@ -124,3 +144,43 @@ class InitialWorkerTests(unittest.TestCase):
         projected = self.ledger.projection(hashlib.sha256(raw).hexdigest())
         self.assertNotIn('title', projected['pull_request'])
         self.assertEqual(projected['number'], 1)
+
+    def test_signed_lifecycle_events_trigger_native_reads_not_initial_writes(self):
+        with self.ledger.connect() as db:
+            db.execute("UPDATE deliveries SET status='done'")
+        secret = b'1234567890abcdef' * 2
+        server = HTTPServer(('127.0.0.1', 0), worker.handler_for(self.ledger, secret, 123, capture_pr=True))
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        for action, draft, decision, expected in (
+            ('reopened', False, None, 'unknown'),
+            ('synchronize', False, 'CHANGES_REQUESTED', 'observed'),
+            ('converted_to_draft', True, 'APPROVED', 'draft'),
+        ):
+            with self.subTest(action=action):
+                event = fixture()
+                event['action'] = action
+                event['installation'] = {'id': 123}
+                event['pull_request']['updated_at'] = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+                raw = json.dumps(event).encode()
+                signature = 'sha256=' + hmac.new(secret, raw, hashlib.sha256).hexdigest()
+                conn = http.client.HTTPConnection('127.0.0.1', server.server_port)
+                conn.request('POST', '/github', body=raw, headers={'X-Hub-Signature-256': signature,
+                    'X-GitHub-Event': 'pull_request', 'X-GitHub-Delivery': 'native-' + action.replace('_', '-')})
+                self.assertEqual(conn.getresponse().status, 202)
+                conn.close()
+                digest = hashlib.sha256(raw).hexdigest()
+                snapshot = {'number': 1, 'state': 'OPEN', 'isDraft': draft, 'headRefOid': 'a' * 40,
+                            'updatedAt': event['pull_request']['updated_at'], 'reviewDecision': decision}
+                with patch.object(worker, 'REGISTRY', self.registry):
+                    worker.process_one(self.ledger, self.pause, False, revision=lambda: 'b' * 40,
+                                       process=lambda *args, **kwargs: [], token_provider=FakeToken(),
+                                       native_observe=True, native_reader=lambda n: dict(snapshot))
+                with self.ledger.connect() as db:
+                    entries = [json.loads(row[0]) for row in db.execute(
+                        'SELECT entry FROM journal WHERE digest=?', (digest,))]
+                self.assertEqual(entries[0]['status'], expected)
+                self.assertEqual(self.api.writes, 0)
