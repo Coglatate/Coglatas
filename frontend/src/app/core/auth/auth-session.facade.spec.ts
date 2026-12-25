@@ -113,6 +113,45 @@ describe('AuthSessionFacade logout', () => {
     httpMock.expectOne('/api/security/csrf-token').flush({ token: 'csrf-authenticated', headerName: 'X-CSRF-Token' });
   });
 
+  it('registers a shared link with CSRF and confirms the fresh cookie-backed workspace session', () => {
+    authSession.clearSessionState('anonymous');
+    const model = { token: 'a'.repeat(64), displayName: 'New member', email: 'new@example.test', password: 'test-password' };
+    const snapshots: (AuthSessionSnapshot | null)[] = [];
+    authSession.registerBySharedLink(model, () => true).subscribe(snapshot => snapshots.push(snapshot));
+
+    httpMock.expectOne('/api/security/csrf-token').flush({ token: 'csrf-register', headerName: 'X-CSRF-Token' });
+    const request = httpMock.expectOne('/api/auth/register-by-shared-link');
+    expect(request.request.method).toBe('POST');
+    expect(request.request.withCredentials).toBe(true);
+    expect(request.request.headers.get('X-CSRF-Token')).toBe('csrf-register');
+    expect(request.request.body).toEqual(model);
+    const user = { userId: 'new-user', displayName: model.displayName, email: model.email, systemRole: 'User',
+      status: 'Active', capabilities: ['workspace:view'], currentWorkspace: null,
+      workspaces: [{ id: 'workspace-1', name: 'Workspace 1' }] };
+    request.flush(user);
+    expect(snapshots).toEqual([]);
+    httpMock.expectOne('/api/auth/me').flush(user);
+    httpMock.expectOne('/api/tenants/current').flush({
+      tenantId: 'tenant-1', tenantSlug: 'default', isAvailable: true, isPlatformScope: false,
+      displayName: 'Default', status: 'Active', currentUserRole: 'Member', appMode: 'OnPremSingleTenant', allowTenantSwitching: false
+    });
+    expect(snapshots.at(-1)?.currentUser?.userId).toBe('new-user');
+    expect(snapshots.at(-1)?.currentUser?.workspaces.map(workspace => workspace.id)).toEqual(['workspace-1']);
+  });
+
+  it('does not dispatch shared registration after the entry is abandoned during CSRF acquisition', () => {
+    authSession.clearSessionState('anonymous');
+    let current = true;
+    const snapshots: (AuthSessionSnapshot | null)[] = [];
+    authSession.registerBySharedLink({
+      token: 'a'.repeat(64), displayName: 'New member', email: 'new@example.test', password: 'test-password'
+    }, () => current).subscribe(snapshot => snapshots.push(snapshot));
+    current = false;
+    httpMock.expectOne('/api/security/csrf-token').flush({ token: 'csrf-register', headerName: 'X-CSRF-Token' });
+    httpMock.expectNone('/api/auth/register-by-shared-link');
+    expect(snapshots).toEqual([null]);
+  });
+
   it('retains normal-user capabilities from the backend without adding admin grants', () => {
     const snapshots: AuthSessionSnapshot[] = [];
 
@@ -149,6 +188,35 @@ describe('AuthSessionFacade logout', () => {
     ]);
     expect(snapshots.at(-1)?.capabilities).not.toContain('admin:access');
     expect(snapshots.at(-1)?.capabilities).not.toContain('invite:create');
+  });
+
+  it('keeps a request guard through identical read-only session refreshes but rejects changed authority', () => {
+    const user = { userId: 'user-1', displayName: 'Member', email: 'member@example.test',
+      systemRole: 'User', status: 'Active', capabilities: ['workspace:view'],
+      currentWorkspace: null, workspaces: [] };
+    const tenant = { tenantId: 'tenant-1', tenantSlug: 'default', isAvailable: true,
+      isPlatformScope: false, displayName: 'Default', status: 'Active', currentUserRole: 'Admin',
+      appMode: 'OnPremSingleTenant', allowTenantSwitching: false };
+    authSession.bootstrap().subscribe();
+    httpMock.expectOne('/api/auth/me').flush(user);
+    httpMock.expectOne('/api/tenants/current').flush(tenant);
+
+    const original = authSession.session();
+    const current = authSession.captureCurrentRequestGuard();
+    authSession.refreshSessionContext().subscribe();
+    httpMock.expectOne('/api/auth/status').flush({ isAuthenticated: true, user: { ...user } });
+    authSession.refreshCurrentTenant().subscribe();
+    httpMock.expectOne('/api/tenants/current').flush({ ...tenant });
+    expect(authSession.session()).toBe(original);
+    expect(current()).toBe(true);
+
+    authSession.refreshCurrentTenant().subscribe();
+    httpMock.expectOne('/api/tenants/current').flush({ ...tenant, currentUserRole: 'Member' });
+    expect(current()).toBe(false);
+    const next = authSession.captureCurrentRequestGuard();
+    authSession.refreshCurrentUser().subscribe();
+    httpMock.expectOne('/api/auth/me').flush({ ...user, userId: 'replacement-user' });
+    expect(next()).toBe(false);
   });
 
   it('does not choose the first auth Workspace when multiple authorized Workspaces require selection', () => {

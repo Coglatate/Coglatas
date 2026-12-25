@@ -17,7 +17,7 @@ import sec_arch_reconcile as binding
 REPOSITORY = "Coglatate/Coglatas"
 REPOSITORY_ID = 1261244608
 WORKFLOW = ".github/workflows/main-build-artifacts.yml"
-REQUIRED_JOBS = ("Main .NET producer", "Main Test / Frontend / Security / Main Test",
+REQUIRED_JOBS = ("Main .NET producer", "Main Backend validation / Main Test",
                  "Main Test / Frontend / Security / Main Security")
 ARTIFACT_NAMES = ("main-dotnet-build", "main-sec-arch-kafka")
 MAX_RESPONSE = 2 * 1024 * 1024

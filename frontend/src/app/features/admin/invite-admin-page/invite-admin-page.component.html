@@ -1,10 +1,7 @@
 <section class="admin-invites" data-testid="invite-admin-page">
   <header class="admin-invites__header">
-    <div>
-      <p class="admin-invites__eyebrow">Live API data</p>
-      <h1>Invites</h1>
-    </div>
-    <button type="button" class="admin-invites__refresh" (click)="load()">Refresh</button>
+    <h1>Invites</h1>
+    <button type="button" class="admin-invites__refresh" (click)="load()" [disabled]="operationBusy() || createDialogOpen() || revokeDialogOpen()" data-testid="invite-admin-refresh">Refresh</button>
   </header>
 
   @if (status() === 'loading') {
@@ -16,34 +13,53 @@
   } @else if (status() === 'empty') {
     <app-empty-state title="No workspace available" message="Create or seed a workspace before issuing invites." />
   } @else {
-    <button type="button" class="admin-invites__refresh" (click)="createDialogOpen.set(true)" data-testid="invite-admin-open-create">Create invite</button>
-    <app-coglatas-dialog [open]="createDialogOpen()" size="wide" title="Create invite" description="The link is shown only on the authorized creation response." confirmLabel="Create invite" [busy]="submitting()" (confirm)="createInvite()" (cancel)="createDialogOpen.set(false)" (closed)="createDialogOpen.set(false)">
-    <form class="admin-invites__form" aria-label="Create invite">
+    @if (operationBusy() && !createDialogOpen() && !revokeDialogOpen()) {
+      <p role="status">Loading invitation data. Please wait.</p>
+    }
+    <div class="admin-invites__actions">
+      <button type="button" class="admin-invites__refresh" (click)="openCreateDialog('single')" [disabled]="operationBusy()" data-testid="invite-admin-open-create">Create invite</button>
+      <button type="button" class="admin-invites__refresh" (click)="openCreateDialog('bulk')" [disabled]="operationBusy()" data-testid="invite-admin-open-bulk">Create bulk invites</button>
+    </div>
+    <app-coglatas-dialog
+      [open]="createDialogOpen()"
+      size="wide"
+      [title]="createMode() === 'bulk' ? 'Create bulk invites' : 'Create invite'"
+      description="Links are shown only on the authorized creation response. Creating another batch clears the previous links."
+      [confirmLabel]="createMode() === 'bulk' ? 'Create bulk invites' : 'Create invite'"
+      [confirmDisabled]="createMode() === 'bulk' ? !canSubmitBulk() : !canSubmit()"
+      [busy]="submitting()"
+      confirmForm="invite-admin-create-form"
+      (cancel)="createDialogOpen.set(false)"
+      (closed)="createDialogOpen.set(false)">
+    <form id="invite-admin-create-form" (ngSubmit)="confirmCreateInvite()" class="admin-invites__form" [attr.aria-label]="createMode() === 'bulk' ? 'Create bulk invites' : 'Create invite'">
       <label>
         Workspace
-        <select name="workspaceId" [ngModel]="selectedWorkspaceId()" (ngModelChange)="selectedWorkspaceId.set($event)" required>
+        <select name="workspaceId" [disabled]="submitting()" [ngModel]="selectedWorkspaceId()" (ngModelChange)="selectedWorkspaceId.set($event)" required>
           @for (workspace of workspaces(); track workspace.id) {
             <option [value]="workspace.id">{{ workspace.name }}</option>
           }
         </select>
       </label>
 
-      <label>
-        Email
-        <input
-          type="email"
-          name="email"
-          autocomplete="email"
-          [ngModel]="email()"
-          (ngModelChange)="email.set($event)"
-          required
-          data-testid="invite-admin-email"
-        />
-      </label>
+      @if (createMode() === 'single') {
+        <label>
+          Email
+          <input
+            type="email"
+            name="email"
+            autocomplete="email"
+            [ngModel]="email()"
+            (ngModelChange)="email.set($event)"
+            [disabled]="submitting()"
+            required
+            data-testid="invite-admin-email"
+          />
+        </label>
+      }
 
       <label>
         Role
-        <select name="role" [ngModel]="role()" (ngModelChange)="role.set($event)" required>
+        <select name="role" [disabled]="submitting()" [ngModel]="role()" (ngModelChange)="role.set($event)" required>
           @for (roleOption of roleOptions; track roleOption) {
             <option [ngValue]="roleOption.value">{{ roleOption.label }}</option>
           }
@@ -52,11 +68,34 @@
 
       <div class="admin-form-field">
         <span>Expires at</span>
-        <app-coglatas-date-time-picker [value]="expiresAt() || null" ariaLabel="Expires at" (valueChanged)="expiresAt.set($event ?? '')" />
+        <app-coglatas-date-time-picker [value]="expiresAt() || null" ariaLabel="Expires at" [readOnly]="submitting()" (valueChanged)="expiresAt.set($event ?? '')" />
       </div>
+      @if (createDialogOpen() && createMode() === 'bulk') {
+        <app-invite-roster-import class="admin-invites__roster" [disabled]="submitting()" (recipientsConfirmed)="bulkEmails.set($event.join('\n'))" />
+        <label class="admin-invites__bulk-label">
+          Bulk email addresses
+          <textarea
+            [ngModel]="bulkEmails()"
+            (ngModelChange)="bulkEmails.set($event)"
+            [disabled]="submitting()"
+            name="bulkEmails"
+            aria-describedby="invite-admin-bulk-help invite-admin-bulk-count"
+            data-testid="invite-admin-bulk-emails"
+            rows="6"
+            required></textarea>
+        </label>
+        <p id="invite-admin-bulk-help" class="admin-invites__bulk-help">Separate addresses with line breaks, commas or semicolons. Duplicate addresses are ignored. Each recipient receives a separate link.</p>
+        <p id="invite-admin-bulk-count" class="admin-invites__bulk-count" role="status" data-testid="invite-admin-bulk-count">
+          {{ bulkInviteEmails().length }} unique addresses (maximum 500).
+        </p>
+      }
+      @if (!submitting() && (createMode() === 'bulk' ? !canSubmitBulk() : !canSubmit())) {
+        <p role="status">Select a workspace and role, enter the required email addresses, and resolve any pending CSV import before creating invitations.</p>
+      }
     </form>
-    <label class="admin-invites__bulk-label">Bulk email addresses (one per line)<textarea [ngModel]="bulkEmails()" (ngModelChange)="bulkEmails.set($event)" name="bulkEmails"></textarea></label>
-    <button type="button" (click)="createBulkInvites()" [disabled]="!canSubmit() || !bulkEmails().trim()">Create bulk invites</button>
+    @if (createDialogOpen() && message()) {
+      <p class="admin-invites__error" role="alert">{{ message() }}</p>
+    }
     </app-coglatas-dialog>
 
     @if (createdNotice()) {
@@ -90,7 +129,33 @@
       </section>
     }
 
-    @if (message()) {
+    @if (createdBulkInvites().length > 0) {
+      <section class="admin-invites__bulk-results" aria-labelledby="invite-admin-bulk-results-heading" data-testid="invite-admin-bulk-results">
+        <div class="admin-invites__bulk-results-header">
+          <h2 id="invite-admin-bulk-results-heading">Created invite links</h2>
+          <button type="button" class="admin-invites__refresh" (click)="clearCreatedInvites()">Dismiss links</button>
+        </div>
+        <p class="admin-invites__delivery-note">Send each link privately to its intended recipient. Do not share the entire list. Refreshing, leaving this page, dismissing or creating another batch removes these one-time response links from this view.</p>
+        <ul class="admin-invites__bulk-result-list" aria-label="Created invite links">
+          @for (invite of createdBulkInvites(); track $index) {
+            <li class="admin-invites__bulk-result">
+              @if (invite.email && invite.inviteUrl) {
+                <div>
+                  <strong>{{ invite.email }}</strong>
+                  <p class="admin-invites__bulk-meta">{{ invite.role }} · {{ invite.expiresAt }}</p>
+                  <p class="admin-invites__created-url">{{ invite.inviteUrl }}</p>
+                </div>
+                <button type="button" class="admin-invites__copy" [attr.aria-label]="'Copy invite URL for ' + invite.email" (click)="copyBulkInviteUrl(invite)">Copy</button>
+              } @else {
+                <p>Invite details are incomplete. Review the invitation list before attempting another creation.</p>
+              }
+            </li>
+          }
+        </ul>
+      </section>
+    }
+
+    @if (message() && !createDialogOpen()) {
       <p class="admin-invites__error" role="alert">{{ message() }}</p>
     }
 
@@ -98,7 +163,7 @@
       <app-empty-state title="No invites" message="No invites were returned by the API." />
     } @else {
       <div class="admin-invites__desktop"><app-data-grid ariaLabel="Invites" migrationTarget="admin-invites" [rows]="invites()" [columns]="inviteColumns" (actionInvoked)="handleGridAction($event)" /></div>
-      <ul class="admin-invites__mobile" aria-label="Invites">@for (invite of invites(); track invite.id) { <li><strong>{{ invite.email }}</strong><span>{{ invite.role }} · {{ invite.status }} · {{ invite.expiresAt }}</span>@if (invite.status === 'Pending') { <button type="button" (click)="requestRevoke(invite)">Revoke</button> }</li> }</ul>
+      <ul class="admin-invites__mobile" aria-label="Invites">@for (invite of invites(); track invite.id) { <li><strong>{{ invite.email }}</strong><span>{{ invite.role }} · {{ invite.status }} · {{ invite.expiresAt }}</span>@if (invite.status === 'Pending') { <button type="button" [disabled]="operationBusy()" (click)="requestRevoke(invite)">Revoke</button> }</li> }</ul>
     }
   }
 </section>

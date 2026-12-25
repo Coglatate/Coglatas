@@ -16,8 +16,18 @@ public sealed class FeedbackInvitationsController(FeedbackInvitationService invi
     [ProducesResponseType<ApiSuccessEnvelope<FeedbackPage<FeedbackInvitationSummary>>>(StatusCodes.Status200OK, "application/json")]
     [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status400BadRequest, "application/json")]
     public async Task<IActionResult> List(string? cursor, string? direction, string? status, int pageSize = 25,
-        CancellationToken cancellationToken = default) =>
-        ToResponse(await invitations.ListAsync(cursor, direction, status, pageSize, cancellationToken));
+        CancellationToken cancellationToken = default)
+    {
+        // Check the wire representation before relying on the numeric model binder.
+        if (Request.Query.TryGetValue(nameof(pageSize), out var values) &&
+            (values.Count != 1 || values[0] is not { Length: > 0 } value || value.Any(c => !char.IsAsciiDigit(c))))
+        {
+            return BadRequest(ApiEnvelope.Error(HttpContext, StatusCodes.Status400BadRequest,
+                "ValidationFailed", "The request parameters are invalid."));
+        }
+
+        return ToResponse(await invitations.ListAsync(cursor, direction, status, pageSize, cancellationToken));
+    }
 
     [HttpGet("events/{id:guid}/feedback-invitations/approval-queue")]
     [ProducesResponseType<ApiSuccessEnvelope<FeedbackPage<FeedbackInvitationApprovalRow>>>(StatusCodes.Status200OK, "application/json")]

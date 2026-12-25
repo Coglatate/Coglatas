@@ -1,0 +1,157 @@
+<section class="aq-page aq-event-analytics" [attr.lang]="localeTag()" aria-labelledby="aq-event-analytics-title">
+  <nav class="aq-actions aq-analytics-navigation" [attr.aria-label]="labels().navigation">
+    <a class="coglatas-button coglatas-button--secondary" [routerLink]="['/aq/manage', eventId()]">{{ labels().back }}</a>
+    @if (event()) {
+      <a class="coglatas-button coglatas-button--secondary" [routerLink]="['/aq/manage', eventId(), 'feedback']">{{ labels().eventFeedback }}</a>
+      <a class="coglatas-button coglatas-button--secondary" [routerLink]="['/aq/manage', eventId(), 'exports']">{{ labels().exports }}</a>
+    }
+  </nav>
+  <header class="aq-analytics-header">
+    <h1 id="aq-event-analytics-title">{{ labels().title }}</h1>
+    @if (event()?.title; as title) { <p class="aq-meta">{{ title }}</p> }
+  </header>
+  @if (catalogState() === 'loading') { <p role="status">{{ labels().loading }}</p> }
+  @if (catalogState() === 'unavailable') {
+    <p role="alert">{{ labels().unavailable }}</p>
+    <button type="button" class="coglatas-button coglatas-button--secondary" (click)="load()">{{ labels().reload }}</button>
+  }
+  @if (capacityState() !== 'idle') {
+    <section class="aq-panel aq-analytics-capacity" aria-labelledby="aq-event-capacity-title">
+      <h2 id="aq-event-capacity-title">{{ labels().operations }}</h2>
+      <button type="button" class="coglatas-button coglatas-button--secondary"
+              [disabled]="capacityState() === 'loading'" (click)="refreshReception()">{{ labels().refreshReception }}</button>
+      @if (capacityState() === 'loading') { <p role="status">{{ labels().loadingCapacity }}</p> }
+      @if (capacityState() === 'unavailable') { <p role="status">{{ labels().capacityUnavailable }}</p> }
+      @if (capacity(); as metrics) {
+        @if (metrics.capacityTotalsAgree === false) {
+          <p role="status">{{ labels().capacityMismatch }}</p>
+        } @else if (acceptedCount() === null) {
+          <p role="status">{{ labels().capacityPending }}</p>
+        }
+        @if (metrics.feedback?.partial) { <p role="status">{{ labels().partialFeedback }}</p> }
+        <dl>
+          @if (metrics.feedback; as feedback) {
+            @if (formatCount(feedback.responses); as responses) {
+              <div><dt>{{ labels().eventResponses }}</dt><dd>{{ responses }}</dd></div>
+            }
+            @if (formatCount(feedback.respondingPresentations); as count) {
+              <div><dt>{{ labels().respondingPresentations }}</dt><dd>{{ count }}</dd></div>
+            }
+          }
+          @if (acceptedCount(); as total) {
+            <div><dt>{{ labels().accepted }}</dt><dd>{{ total }}</dd></div>
+          }
+          @if (formatCount(metrics.openModerationReports ?? null); as count) {
+            <div><dt>{{ labels().openReports }}</dt><dd>{{ count }}</dd></div>
+          }
+          @if (metrics.campaigns.unreconciledCount) {
+            <div><dt>{{ labels().campaignHistoryPending }}</dt><dd>{{ metrics.campaigns.unreconciledCount }}</dd></div>
+          } @else {
+            <div><dt>{{ labels().exhaustedCampaigns }}</dt><dd>{{ metrics.campaigns.exhaustedCount }}</dd></div>
+          }
+          @if (metrics.targets.unreconciledCount) {
+            <div><dt>{{ labels().targetHistoryPending }}</dt><dd>{{ metrics.targets.unreconciledCount }}</dd></div>
+          } @else {
+            <div><dt>{{ labels().exhaustedTargets }}</dt><dd>{{ metrics.targets.exhaustedCount }}</dd></div>
+          }
+        </dl>
+      }
+    </section>
+  }
+  @if (capacity()?.reception; as reception) {
+    <section class="aq-panel aq-analytics-capacity" aria-labelledby="aq-event-reception-window">
+      <h2 id="aq-event-reception-window">{{ labels().reception }}</h2>
+      <p role="status">{{ labels().receptionStates[reception.state] }}</p>
+      <dl>
+        @if (reception.timeZoneId; as zone) {
+          @if (reception.startsAtUtc; as start) {
+            <div><dt>{{ labels().opensAt }}</dt><dd><time [attr.datetime]="start">{{ formatReceptionDate(start, zone) }}</time></dd></div>
+          }
+          @if (reception.endsAtUtc; as end) {
+            <div><dt>{{ labels().closesAt }}</dt><dd><time [attr.datetime]="end">{{ formatReceptionDate(end, zone) }}</time></dd></div>
+          }
+        }
+        @if (reception.remainingSeconds !== null) {
+          <div><dt>{{ labels().remaining }}</dt><dd>{{ formatRemaining(reception.remainingSeconds) }}</dd></div>
+        }
+      </dl>
+    </section>
+  }
+  @if (capacity()?.assignments; as assignments) {
+    <section class="aq-panel aq-analytics-capacity" aria-labelledby="aq-event-assignments-title">
+      <h2 id="aq-event-assignments-title">{{ labels().assignments }}</h2>
+      <dl>
+        <div><dt>{{ labels().presentationTotal }}</dt><dd>{{ assignments.presentations }}</dd></div>
+        <div><dt>{{ labels().withoutPresenter }}</dt><dd>{{ assignments.withoutPresenter }}</dd></div>
+        <div><dt>{{ labels().withoutReviewer }}</dt><dd>{{ assignments.withoutReviewer }}</dd></div>
+        <div><dt>{{ labels().pendingRoster }}</dt><dd>{{ assignments.pendingRoster }}</dd></div>
+      </dl>
+    </section>
+  }
+  @if (presentations().length || cursor()) {
+    <div class="aq-panel aq-analytics-filter">
+      @if (presentations().length) {
+        <label for="aq-analytics-presentation">{{ labels().selector }}</label>
+        <select id="aq-analytics-presentation" #presentation [value]="selected()?.id ?? ''" (change)="select(presentation.value)">
+          <option value="">{{ labels().choose }}</option>
+          @for (row of presentations(); track row.id) { <option [value]="row.id">{{ row.title }}</option> }
+        </select>
+        @if (summaryState() === 'unavailable') {
+          <p role="alert">{{ labels().summaryUnavailable }}</p>
+          <button type="button" class="coglatas-button coglatas-button--secondary" (click)="presentation.focus(); loadSummary()">{{ labels().retrySummary }}</button>
+        }
+      }
+      @if (cursor(); as next) {
+        <button type="button" class="coglatas-button coglatas-button--secondary"
+                [attr.aria-disabled]="catalogState() === 'loading' ? 'true' : null"
+                (click)="load(next)">{{ labels().more }}</button>
+        @if (catalogState() === 'page-unavailable') { <p role="alert">{{ labels().moreUnavailable }}</p> }
+      }
+    </div>
+  } @else if (catalogState() === 'ready') {
+    <p class="aq-notice" role="status">{{ labels().empty }}</p>
+  }
+  @if (publicationVersions(); as versions) {
+    @if (versions.items.length || versionRef()) {
+      <div class="aq-panel aq-analytics-filter">
+        <label for="aq-analytics-version">{{ labels().publicationVersion }}</label>
+        <select id="aq-analytics-version" #version [value]="versionRef()" (change)="selectVersion(version.value)">
+          <option value="">{{ labels().allVersions }}</option>
+          @if (versionRef() && !selectedVersionIsListed()) {
+            <option [value]="versionRef()">{{ versionRef() }}</option>
+          }
+          @for (publication of versions.items; track publication.versionRef) {
+            <option [value]="publication.versionRef">{{ publicationLabel(publication) }}</option>
+          }
+        </select>
+        @if (versions.hasMore) {
+          <button type="button" class="coglatas-button coglatas-button--secondary"
+                  [disabled]="olderVersionsState() === 'loading' || summaryState() === 'loading'"
+                  (click)="loadOlderVersions()">{{ labels().olderVersions }}</button>
+        }
+        @if (olderVersionsState() === 'error') { <p role="alert">{{ labels().olderVersionsError }}</p> }
+      </div>
+    }
+  }
+  @if (summaryState() === 'loading') { <p role="status">{{ labels().loadingSummary }}</p> }
+  @if (summary(); as current) {
+    <section class="aq-analytics-results" aria-labelledby="aq-event-analytics-presentation-heading">
+      <header class="aq-panel aq-analytics-summary">
+        <div class="aq-analytics-context">
+          <h2 id="aq-event-analytics-presentation-heading">{{ selected()?.title }}</h2>
+          <a [routerLink]="['/aq/feedback', selected()?.id]" [queryParams]="versionRef() ? { versionRef: versionRef() } : null">{{ labels().feedback }}</a>
+        </div>
+        <p class="aq-analytics-count" role="status">{{ labels().responses }} <strong>{{ current.responses }}</strong></p>
+      </header>
+      @if (current.questions.length) {
+        <ul class="aq-list aq-feedback-summary-list" role="list">
+          @for (question of current.questions; track question.fieldKey) {
+            <li class="aq-feedback-summary-visual"><app-aq-question-summary-card [question]="question" /></li>
+          }
+        </ul>
+      } @else {
+        <p class="aq-notice">{{ labels().noQuestions }}</p>
+      }
+    </section>
+  }
+</section>

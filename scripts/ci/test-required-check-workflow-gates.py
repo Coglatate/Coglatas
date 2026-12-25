@@ -24,14 +24,17 @@ import required_check_contract as contract
 
 ROOT = Path(__file__).resolve().parents[2]
 CI = ".github/workflows/ci.yml"
+AQ = ".github/workflows/aq-browser-validation.yml"
+AQ_CONDITION = "needs.changes.outputs.aq_browser_required == 'true'"
 PUBLICATION = ".github/workflows/publication-readiness.yml"
 PERFORMANCE = ".github/workflows/performance-api.yml"
 SHA = "a" * 40
 INVALID_STATES = ("failure", "cancelled", "skipped", "", "unknown")
 INVALID_FLAGS = ("", "unknown", "TRUE", "false ", None)
 GUARDS = {
-    "build-test": ("dotnet-build", "Require successful build producer", (
+    "backend-execution": ("dotnet-build", "Require successful build producer", (
         "backend", "backend_ef", "backend_tests",
+        "backend_pr07b", "backend_pr07c", "backend_pr07d",
     )),
     "frontend-test": ("frontend-build", "Require successful frontend producer", (
         "frontend", "frontend_build", "frontend_unit", "frontend_architecture",
@@ -129,13 +132,24 @@ class ProducerGateTests(WorkflowBashTests):
         # Functional reuse can need a build without unit tests; a manifest can
         # need one security lane without the live scanner/contract lanes.
         for context, selected in {
-            "build-test": ("backend",),
+            "backend-execution": ("backend",),
             "frontend-test": ("frontend", "frontend_build"),
             "security-scan": ("security", "security_dotnet"),
         }.items():
             with self.subTest(context=context, selected=selected):
                 values = self.guard_inputs(context, "false") | {f"ROUTE_{flag.upper()}": "true" for flag in selected}
                 self.assert_exit(workflow_step(CI, context, GUARDS[context][1]), values, success=True)
+
+    def test_pr07_selection_requires_the_backend_and_test_producer_routes(self) -> None:
+        step = workflow_step(CI, "backend-execution", GUARDS["backend-execution"][1])
+        for flag in ("ROUTE_BACKEND_PR07B", "ROUTE_BACKEND_PR07C", "ROUTE_BACKEND_PR07D"):
+            with self.subTest(flag=flag):
+                values = self.guard_inputs("backend-execution", "false") | {
+                    flag: "true", "ROUTE_BACKEND": "true", "ROUTE_BACKEND_TESTS": "true",
+                }
+                self.assert_exit(step, values, success=True)
+                for required in ("ROUTE_BACKEND", "ROUTE_BACKEND_TESTS"):
+                    self.assert_exit(step, values | {required: "false"}, success=False)
 
     def test_every_producer_rejects_failed_cancelled_skipped_missing_or_unknown_results(self) -> None:
         for context, (_, name, _) in GUARDS.items():
@@ -165,10 +179,38 @@ class ProducerGateTests(WorkflowBashTests):
                 self.assertNotIn("if", step)
                 self.assertNotIn("continue-on-error", step)
                 self.assertEqual(step, job["steps"][0])
-                consumed = set(re.findall(rf"needs\.{re.escape(producer)}\.outputs\.([a-z_]+)",
+                consumed = set(re.findall(rf"needs\.{re.escape(producer)}\.outputs\.([a-z0-9_]+)",
                                           json.dumps(job["steps"][1:])))
                 consumed -= {"backend_test_scope", "backend_test_filter"}
                 self.assertEqual(set(flags), consumed)
+
+
+class BackendVerdictTests(WorkflowBashTests):
+    def test_only_successful_execution_for_this_candidate_can_pass(self) -> None:
+        step = workflow_step(CI, "build-test", "Require completed backend validation for this candidate")
+        observed = {"EXECUTION_RESULT": "success", "COMPLETED_SHA": SHA}
+        self.assert_exit(step, observed, success=True)
+        for result in (*INVALID_STATES, None):
+            with self.subTest(result=result):
+                self.assert_exit(step, observed | {"EXECUTION_RESULT": result}, success=False)
+        for completed_sha in ("b" * 40, "", None):
+            with self.subTest(completed_sha=completed_sha):
+                self.assert_exit(step, observed | {"COMPLETED_SHA": completed_sha}, success=False)
+
+    def test_receipt_is_emitted_after_validation_and_bound_to_the_verdict(self) -> None:
+        jobs = workflow_jobs(CI)
+        execution = jobs["backend-execution"]
+        self.assertEqual("dotnet-build", execution["needs"])
+        receipt = execution["steps"][-1]
+        self.assertEqual("complete", receipt["id"])
+        self.assertNotIn("if", receipt)
+        self.assertNotIn("continue-on-error", receipt)
+        self.assert_exit(receipt, {}, success=True)
+        self.assertEqual(f"sha={SHA}\n", (self.work / "outputs").read_text())
+        self.assertEqual({"completed_sha": "${{ steps.complete.outputs.sha }}"}, execution["outputs"])
+        self.assertEqual({"EXECUTION_RESULT": "${{ needs.backend-execution.result }}",
+                          "COMPLETED_SHA": "${{ needs.backend-execution.outputs.completed_sha }}"},
+                         jobs["build-test"]["steps"][0]["env"])
 
 
 class FunctionalGateTests(WorkflowBashTests):
@@ -179,30 +221,124 @@ class FunctionalGateTests(WorkflowBashTests):
     @staticmethod
     def applicable() -> dict:
         return {"ROUTE_RESULT": "success", "REQUIRED": "true", "ROUTING_REASON": "runtime-or-unclassified-change",
-                "RUNTIME_RESULT": "success", "FUNCTIONAL_RESULT": "success", "PR_HEAD_SHA": SHA}
+                "GITHUB_EVENT_NAME": "merge_group", "RUNTIME_RESULT": "success", "FUNCTIONAL_RESULT": "skipped",
+                "QUEUE_FULL_RESULT": "success", "ACTOR_RESULT": "success",
+                "AQ_REQUIRED": "true", "AQ_PR_PROFILES": '["basic","cross-tenant","workspace-survey"]', "AQ_RESULT": "success",
+                "SHARED_REQUIRED": "true", "SHARED_RESULT": "success", "PR_HEAD_SHA": SHA}
 
     def test_success_and_only_the_documentation_exemption_pass(self) -> None:
         self.assert_exit(self.step(), self.applicable(), success=True)
-        exempt = self.applicable() | {"REQUIRED": "false", "ROUTING_REASON": "validated-documentation-only",
-                                     "RUNTIME_RESULT": "skipped", "FUNCTIONAL_RESULT": "skipped"}
+        exempt = self.applicable() | {"GITHUB_EVENT_NAME": "pull_request", "QUEUE_FULL_RESULT": "skipped", "ACTOR_RESULT": "skipped", "REQUIRED": "false", "ROUTING_REASON": "validated-documentation-only",
+                                     "RUNTIME_RESULT": "skipped", "FUNCTIONAL_RESULT": "skipped",
+                                     "AQ_REQUIRED": "false", "AQ_PR_PROFILES": "[]", "AQ_RESULT": "skipped",
+                                     "SHARED_REQUIRED": "false", "SHARED_RESULT": "skipped"}
         self.assert_exit(self.step(), exempt, success=True)
         for key, values in {
             "ROUTING_REASON": ("", "unknown-diff-run-all", "runtime-or-unclassified-change"),
             "RUNTIME_RESULT": ("success", "failure", "cancelled", ""),
             "FUNCTIONAL_RESULT": ("success", "failure", "cancelled", ""),
+            "AQ_REQUIRED": ("true", *INVALID_FLAGS),
+            "AQ_RESULT": ("success", "failure", "cancelled", "", "unknown", None),
+            "SHARED_REQUIRED": ("true", *INVALID_FLAGS),
+            "SHARED_RESULT": ("success", "failure", "cancelled", "", "unknown", None),
         }.items():
             for value in values:
                 with self.subTest(key=key, value=value):
                     self.assert_exit(self.step(), exempt | {key: value}, success=False)
+        self.assert_exit(self.step(), exempt | {"AQ_REQUIRED": "true", "AQ_RESULT": "success"}, success=False)
+        self.assert_exit(self.step(), exempt | {"SHARED_REQUIRED": "true", "SHARED_RESULT": "success"}, success=False)
 
     def test_applicable_route_requires_both_successful_children_and_a_valid_router(self) -> None:
-        for key in ("ROUTE_RESULT", "RUNTIME_RESULT", "FUNCTIONAL_RESULT"):
+        for key in ("ROUTE_RESULT", "RUNTIME_RESULT", "QUEUE_FULL_RESULT", "ACTOR_RESULT", "AQ_RESULT", "SHARED_RESULT"):
             for value in (*INVALID_STATES, None):
                 with self.subTest(key=key, value=value):
                     self.assert_exit(self.step(), self.applicable() | {key: value}, success=False)
-        for value in INVALID_FLAGS:
-            with self.subTest(required=value):
-                self.assert_exit(self.step(), self.applicable() | {"REQUIRED": value}, success=False)
+        for flag in ("REQUIRED", "AQ_REQUIRED", "SHARED_REQUIRED"):
+            for value in INVALID_FLAGS:
+                with self.subTest(flag=flag, value=value):
+                    self.assert_exit(self.step(), self.applicable() | {flag: value}, success=False)
+
+    def test_unselected_aq_matrix_may_skip_without_waiving_functional(self) -> None:
+        unselected = self.applicable() | {"AQ_REQUIRED": "false", "AQ_PR_PROFILES": "[]", "AQ_RESULT": "skipped"}
+        self.assert_exit(self.step(), unselected, success=True)
+        for result in ("success", "failure", "cancelled", "", "unknown", None):
+            with self.subTest(result=result):
+                self.assert_exit(self.step(), unselected | {"AQ_RESULT": result}, success=False)
+        self.assert_exit(self.step(), unselected | {"QUEUE_FULL_RESULT": "skipped"}, success=False)
+
+    def test_unselected_shared_registration_may_skip_without_waiving_other_children(self) -> None:
+        unselected = self.applicable() | {"SHARED_REQUIRED": "false", "SHARED_RESULT": "skipped"}
+        self.assert_exit(self.step(), unselected, success=True)
+        for result in ("success", "failure", "cancelled", "", "unknown", None):
+            with self.subTest(result=result):
+                self.assert_exit(self.step(), unselected | {"SHARED_RESULT": result}, success=False)
+        self.assert_exit(self.step(), unselected | {"AQ_RESULT": "skipped"}, success=False)
+
+    def test_pr_defers_only_queue_children_and_requires_fast(self) -> None:
+        pr = self.applicable() | {"GITHUB_EVENT_NAME": "pull_request", "FUNCTIONAL_RESULT": "success",
+                                  "QUEUE_FULL_RESULT": "skipped", "ACTOR_RESULT": "skipped",
+                                  "AQ_PR_PROFILES": "[]", "AQ_RESULT": "skipped", "SHARED_RESULT": "skipped"}
+        self.assert_exit(self.step(), pr, success=True)
+        for child in ("QUEUE_FULL_RESULT", "ACTOR_RESULT", "AQ_RESULT", "SHARED_RESULT"):
+            for result in ("success", "failure", "cancelled", None):
+                self.assert_exit(self.step(), pr | {child: result}, success=False)
+        self.assert_exit(self.step(), pr | {"FUNCTIONAL_RESULT": "skipped"}, success=False)
+        for profiles in ('["basic"]', '["basic","workspace-survey"]', '["basic","cross-tenant","workspace-survey"]'):
+            selected = pr | {"AQ_PR_PROFILES": profiles, "AQ_RESULT": "success"}
+            self.assert_exit(self.step(), selected, success=True)
+            for bad in (*INVALID_STATES, None):
+                self.assert_exit(self.step(), selected | {"AQ_RESULT": bad}, success=False)
+        for profiles in ("", "unknown", '["cross-tenant"]', None):
+            self.assert_exit(self.step(), pr | {"AQ_PR_PROFILES": profiles}, success=False)
+
+    def test_aq_reusable_profile_guard(self) -> None:
+        step = workflow_step(AQ, "validate-profiles", "Enforce stage-specific finite AQ profiles")
+        for event, profile, success in (
+            ("pull_request", '["basic"]', True),
+            ("pull_request", '["basic","workspace-survey"]', True),
+            ("merge_group", '["basic","cross-tenant","workspace-survey"]', True),
+            ("merge_group", '["basic"]', False),
+            ("pull_request", '[]', False),
+            ("workflow_dispatch", '["basic"]', False),
+        ):
+            self.assert_exit(step, {"GITHUB_EVENT_NAME": event, "PROFILES": profile}, success=success)
+
+    def test_selected_shared_registration_runs_without_step_exemptions(self) -> None:
+        job = workflow_jobs(CI)["shared-registration-browser"]
+        self.assertEqual("github.event_name == 'merge_group' && needs.changes.outputs.shared_registration_browser == 'true'", job["if"])
+        self.assertEqual(["changes", "functional-runtime"], job["needs"])
+        self.assertNotIn("continue-on-error", job)
+        for step in job["steps"]:
+            self.assertNotIn("continue-on-error", step)
+            if step.get("name") != "Publish only the finite shared registration receipt":
+                self.assertNotIn("if", step)
+        run = workflow_step(CI, "shared-registration-browser", "Execute shared registration real-browser journeys")
+        self.assertEqual("node tests/ui/run-shared-registration-host.mjs", run["run"])
+        receipt = workflow_step(CI, "shared-registration-browser", "Publish only the finite shared registration receipt")
+        self.assertEqual("always()", receipt["if"])
+        self.assertEqual("error", receipt["with"]["if-no-files-found"])
+
+    def test_selected_aq_matrix_runs_each_profile_without_step_exemptions(self) -> None:
+        caller = workflow_jobs(CI)["aq-basic-browser"]
+        self.assertEqual(AQ_CONDITION, caller["if"])
+        self.assertEqual(["changes", "functional-runtime"], caller["needs"])
+        self.assertEqual("./" + AQ, caller["uses"])
+        self.assertEqual("""${{ github.event_name == 'merge_group' && '["basic","cross-tenant","workspace-survey"]' || needs.changes.outputs.aq_pr_profiles }}""", caller["with"]["profiles"])
+        job = workflow_jobs(AQ)["aq-browser"]
+        self.assertEqual("validate-profiles", job["needs"])
+        self.assertEqual("${{ fromJSON(inputs.profiles) }}", job["strategy"]["matrix"]["profile"])
+        self.assertNotIn("continue-on-error", job)
+        for step in job["steps"]:
+            self.assertNotIn("continue-on-error", step)
+            if step.get("name") != "Publish finite AQ browser receipt":
+                self.assertNotIn("if", step)
+        run = next(step for step in job["steps"] if step.get("id") == "run")
+        self.assertEqual("node tests/aq-acceptance/run-basic-host.mjs", run["run"])
+        receipt = workflow_step(AQ, "aq-browser", "Publish finite AQ browser receipt")
+        self.assertEqual("always()", receipt["if"])
+        self.assertEqual("error", receipt["with"]["if-no-files-found"])
+        self.assertEqual(["changes", "functional-runtime", "functional-run", "aq-basic-browser", "shared-registration-browser", "queue-functional-full", "actor-replacement"],
+                         workflow_jobs(CI)["functional-fast"]["needs"])
 
     def test_actual_gate_bindings_and_registered_child_conditions_remain_strict(self) -> None:
         self.assertNotIn("if", self.step())
@@ -213,10 +349,63 @@ class FunctionalGateTests(WorkflowBashTests):
             "ROUTING_REASON": "${{ needs.changes.outputs.functional_reason }}",
             "RUNTIME_RESULT": "${{ needs.functional-runtime.result }}",
             "FUNCTIONAL_RESULT": "${{ needs.functional-run.result }}",
+            "QUEUE_FULL_RESULT": "${{ needs.queue-functional-full.result }}",
+            "ACTOR_RESULT": "${{ needs.actor-replacement.result }}",
+            "AQ_REQUIRED": "${{ needs.changes.outputs.aq_browser }}",
+            "AQ_PR_PROFILES": "${{ needs.changes.outputs.aq_pr_profiles }}",
+            "AQ_RESULT": "${{ needs.aq-basic-browser.result }}",
+            "SHARED_REQUIRED": "${{ needs.changes.outputs.shared_registration_browser }}",
+            "SHARED_RESULT": "${{ needs.shared-registration-browser.result }}",
             "PR_HEAD_SHA": "${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}",
         }, self.step()["env"])
-        for child in ("functional-runtime", "functional-run"):
-            self.assertEqual("needs.changes.outputs.functional == 'true'", workflow_jobs(CI)[child]["if"])
+        self.assertEqual("needs.changes.outputs.functional == 'true'", workflow_jobs(CI)["functional-runtime"]["if"])
+        self.assertEqual("github.event_name == 'pull_request' && needs.changes.outputs.functional == 'true'", workflow_jobs(CI)["functional-run"]["if"])
+        self.assertEqual("${{ needs.changes.outputs.functional_domains }}", workflow_jobs(CI)["functional-run"]["with"]["domains"])
+        self.assertNotIn("domains", workflow_jobs(CI)["queue-functional-full"]["with"])
+        self.assertEqual("${{ steps.route.outputs.functional_domains }}", workflow_jobs(CI)["changes"]["outputs"]["functional_domains"])
+        for child in ("queue-functional-full", "actor-replacement"):
+            self.assertEqual("github.event_name == 'merge_group' && needs.changes.outputs.functional == 'true'", workflow_jobs(CI)[child]["if"])
+        self.assertEqual(AQ_CONDITION, workflow_jobs(CI)["aq-basic-browser"]["if"])
+        self.assertEqual("${{ steps.route.outputs.aq_browser }}", workflow_jobs(CI)["changes"]["outputs"]["aq_browser"])
+        self.assertEqual("github.event_name == 'merge_group' && needs.changes.outputs.shared_registration_browser == 'true'", workflow_jobs(CI)["shared-registration-browser"]["if"])
+        self.assertEqual("${{ steps.route.outputs.shared_registration_browser }}",
+                         workflow_jobs(CI)["changes"]["outputs"]["shared_registration_browser"])
+
+
+    def test_actor_runtime_retry_uses_isolated_inputs_and_preserves_the_receipt_gate(self) -> None:
+        job = workflow_jobs(CI)["actor-replacement"]
+        steps = {step["name"]: step for step in job["steps"]}
+        first = steps["Download same-run canonical PR runtime"]
+        retry = steps["Retry same-run canonical PR runtime download"]
+        select = steps["Select successful actor runtime download"]
+        frontend = steps["Download same-run frontend provenance"]
+        restore = steps["Restore exact producer runtime without rebuilding"]
+        journey = steps["Require the fixed real-browser actor journey"]
+        receipt = steps["Publish only the finite actor receipt"]
+        self.assertEqual("actor-runtime-download", first["id"])
+        self.assertEqual("true", first["continue-on-error"])
+        self.assertEqual("steps.actor-runtime-download.outcome == 'failure'", retry["if"])
+        self.assertNotIn("continue-on-error", job)
+        for step in (retry, select, frontend, restore, journey, receipt):
+            self.assertNotIn("continue-on-error", step)
+        self.assertEqual("6", first["timeout-minutes"])
+        self.assertEqual("6", retry["timeout-minutes"])
+        self.assertEqual(first["uses"], retry["uses"])
+        self.assertEqual("pr-functional-runtime", first["with"]["name"])
+        self.assertEqual(first["with"]["name"], retry["with"]["name"])
+        self.assertEqual("${{ runner.temp }}/actor-inputs", first["with"]["path"])
+        self.assertEqual("${{ runner.temp }}/actor-retry-inputs", retry["with"]["path"])
+        self.assertEqual("actor-runtime-retry", retry["id"])
+        self.assertEqual(
+            "${{ steps.actor-runtime-download.outcome == 'success' && 'actor-inputs' || "
+            "steps.actor-runtime-retry.outcome == 'success' && 'actor-retry-inputs' || '' }}",
+            select["env"]["ACTOR_INPUT_DIRECTORY"],
+        )
+        self.assertIn('test -n "$ACTOR_INPUT_DIRECTORY"', select["run"])
+        self.assertEqual("${{ env.ACTOR_ARTIFACT_ROOT }}", frontend["with"]["path"])
+        self.assertIn('"$ACTOR_ARTIFACT_ROOT" "$GITHUB_SHA"', restore["run"])
+        self.assertNotIn("if", journey)
+        self.assertEqual("error", receipt["with"]["if-no-files-found"])
 
 
 class PerformanceGateTests(WorkflowBashTests):
@@ -433,6 +622,32 @@ raise SystemExit(int(os.environ["SCANNER_EXIT"]))
             self.assertNotIn("continue-on-error", step)
 
 
+class CanonicalArtifactOwnershipTests(unittest.TestCase):
+    def test_canonical_artifacts_have_one_required_publisher(self) -> None:
+        expected_owners = {
+            "dotnet-release-build": "dotnet-build",
+            "security-openapi-build": "dotnet-build",
+            "frontend-build-artifacts": "frontend-build",
+            "pr-functional-runtime": "functional-runtime",
+            "sec06-zap-evidence": "security-scan",
+        }
+        uploads = {name: [] for name in expected_owners}
+        for job_id, job in workflow_jobs(CI).items():
+            for step in job.get("steps", []):
+                if not step.get("uses", "").startswith("actions/upload-artifact@"):
+                    continue
+                name = step["with"]["name"]
+                if name in uploads:
+                    uploads[name].append((job_id, step))
+
+        for name, owner in expected_owners.items():
+            with self.subTest(artifact=name):
+                self.assertEqual([owner], [job_id for job_id, _ in uploads[name]])
+                step = uploads[name][0][1]
+                self.assertEqual("error", step["with"]["if-no-files-found"])
+                self.assertIs(step.get("continue-on-error", False), False)
+
+
 class RequiredContextContractTests(unittest.TestCase):
     def test_all_six_registered_contexts_keep_unconditional_gates_and_dependency_topology(self) -> None:
         self.assertEqual([], contract.repository_errors())
@@ -451,8 +666,12 @@ class RequiredContextContractTests(unittest.TestCase):
         self.assertEqual({
             "BASE_SHA": "${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}",
             "HEAD_SHA": "${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}",
+            "BASE_REF": "${{ github.event.pull_request.base.ref || github.event.merge_group.base_ref }}",
+            "HEAD_REF": "${{ github.event.pull_request.head.ref || github.event.merge_group.head_ref }}",
         }, step["env"])
-        self.assertEqual("bash scripts/ci/route-main-ci-changes.sh", step["run"])
+        self.assertIn("git merge-base --is-ancestor", step["run"])
+        self.assertIn("BASE_SHA=\'\' bash scripts/ci/route-main-ci-changes.sh", step["run"])
+        self.assertIn('test "$HEAD_SHA" = "$GITHUB_SHA"', step["run"])
 
     def test_each_context_rejects_failed_cancelled_skipped_missing_and_unknown_check_evidence(self) -> None:
         registry = contract.load_required_check_registry()

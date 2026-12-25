@@ -25,6 +25,8 @@ public class FormSubmission : AuditableEntity, ITenantEntity
     public Guid FormDefinitionId { get; private set; }
     public Guid FormVersionId { get; private set; }
     public Guid? SurveyTargetId { get; private init; }
+    public Guid? WorkspaceSurveyPublicationId { get; private init; }
+    public bool ResponseCapacityAccounted { get; private init; }
     public Guid? PublishedSurveySchemaId { get; private init; }
     public Guid? RespondentUserId { get; private set; }
     public DateTimeOffset SubmittedAtUtc { get; private init; }
@@ -35,7 +37,8 @@ public class FormSubmission : AuditableEntity, ITenantEntity
 
     public static FormSubmission SubmitSurvey(
         FormDefinition definition, SurveyTarget target, PublishedSurveySchema schema,
-        IReadOnlyDictionary<string, JsonElement> answers, DateTimeOffset submittedAt)
+        IReadOnlyDictionary<string, JsonElement> answers, DateTimeOffset submittedAt,
+        PublishedSurveyComponentSnapshots? components = null)
     {
         if (definition.IsDeleted || definition.Purpose != FormPurpose.Survey
             || target.TenantId != definition.TenantId || schema.TenantId != definition.TenantId
@@ -46,24 +49,37 @@ public class FormSubmission : AuditableEntity, ITenantEntity
             throw new ArgumentException("New survey answers must use the target's current published version.");
         }
 
-        if (answers.Count == 0)
-            throw new ArgumentException("A survey response needs at least one valid answer.", nameof(answers));
+        var byKey = answers.ToDictionary(answer => answer.Key, answer => answer.Value, StringComparer.Ordinal);
+        var validation = schema.ValidateSubmissionAnswers(byKey, components);
+        if (validation.Error is { } error)
+        {
+            throw new ArgumentException(error switch
+            {
+                SurveyBranchAnswerError.Empty => "A survey response needs at least one valid answer.",
+                SurveyBranchAnswerError.Required => "A required field has no answer.",
+                SurveyBranchAnswerError.Invalid => "An answer does not match its published field.",
+                _ => "An answer refers to an unknown or unreached published field.",
+            }, nameof(answers));
+        }
 
-        var fields = schema.Fields.OrderBy(link => link.SortOrder).Select(link =>
-            link.FormFieldDefinition ?? throw new ArgumentException("The published fields are required.", nameof(schema)))
-            .ToArray();
+        var fields = schema.ReadSubmissionFields();
         var submission = new FormSubmission
         {
             TenantId = definition.TenantId,
             FormDefinitionId = definition.Id,
             FormVersionId = schema.FormVersionId,
             SurveyTargetId = target.Id,
+            ResponseCapacityAccounted = true,
             PublishedSurveySchemaId = schema.Id,
             SubmittedAtUtc = submittedAt.ToUniversalTime(),
             FieldLockSnapshotJson = SurveySchemaSnapshot.WritePart(
-                new { mode = "permanent", fieldKeys = fields.Select(field => field.FieldKey).ToArray() })
+                new { mode = "permanent", fieldKeys = validation.ReachedFields })
         };
-        submission.AddValues(fields, answers);
+        foreach (var field in fields)
+        {
+            if (byKey.TryGetValue(field.FieldKey, out var value))
+                submission._values.Add(new FormSubmissionValue(submission, field, value));
+        }
         return submission;
     }
 
@@ -93,6 +109,42 @@ public class FormSubmission : AuditableEntity, ITenantEntity
             FieldLockSnapshotJson = fieldLockSnapshotJson
         };
         submission.AddValues(version.Fields, answers);
+        return submission;
+    }
+
+    public static FormSubmission SubmitWorkspaceSurvey(
+        WorkspaceSurveyPublication publication, FormVersion version,
+        IReadOnlyDictionary<string, JsonElement> answers, DateTimeOffset submittedAt)
+    {
+        if (!publication.IsReceptionOpen || version.Id != publication.FormVersionId ||
+            version.TenantId != publication.TenantId || version.FormDefinitionId != publication.FormDefinitionId ||
+            submittedAt < version.PublishedAtUtc || answers.Count == 0)
+        {
+            throw new ArgumentException("A Workspace Survey response requires open reception, answers and the active version.");
+        }
+
+        var fields = version.Fields;
+        if (version.ReadWorkspaceBranches() is { } branches)
+        {
+            var validation = branches.ValidateAnswers(answers);
+            if (validation.Error is not null)
+                throw new ArgumentException("Answers do not match the active Workspace Survey path.", nameof(answers));
+
+            var reached = validation.ReachedFields.ToHashSet(StringComparer.Ordinal);
+            fields = fields.Where(field => reached.Contains(field.FieldKey)).ToArray();
+        }
+
+        var submission = new FormSubmission
+        {
+            TenantId = publication.TenantId,
+            FormDefinitionId = publication.FormDefinitionId,
+            FormVersionId = version.Id,
+            WorkspaceSurveyPublicationId = publication.Id,
+            SubmittedAtUtc = submittedAt.ToUniversalTime(),
+            FieldLockSnapshotJson = SurveySchemaSnapshot.WritePart(
+                new { mode = "permanent", fieldKeys = fields.Select(field => field.FieldKey) })
+        };
+        submission.AddValues(fields, answers);
         return submission;
     }
 
@@ -241,7 +293,8 @@ public sealed class SubmissionIdempotency : AuditableEntity, ITenantEntity
                 throw new InvalidOperationException("Tenant identity is immutable.");
         }
     }
-    public Guid SurveyTargetId { get; private set; }
+    public Guid? SurveyTargetId { get; private set; }
+    public Guid? WorkspaceSurveyPublicationId { get; private set; }
     public Guid FormSubmissionId { get; private set; }
     public string KeyDigest { get; private set; } = string.Empty;
     public string IntentDigest { get; private set; } = string.Empty;
@@ -252,7 +305,8 @@ public sealed class SubmissionIdempotency : AuditableEntity, ITenantEntity
     public static SubmissionIdempotency Record(
         FormSubmission submission, string keyDigest, string intentDigest, string receiptJson)
     {
-        if (submission.SurveyTargetId is not { } targetId || submission.Status != FormSubmissionStatus.Submitted)
+        if ((submission.SurveyTargetId is null) == (submission.WorkspaceSurveyPublicationId is null) ||
+            submission.Status != FormSubmissionStatus.Submitted)
             throw new ArgumentException("Only committed survey intent can bind a receipt.", nameof(submission));
 
         ArgumentException.ThrowIfNullOrWhiteSpace(keyDigest);
@@ -261,7 +315,8 @@ public sealed class SubmissionIdempotency : AuditableEntity, ITenantEntity
         return new SubmissionIdempotency
         {
             TenantId = submission.TenantId,
-            SurveyTargetId = targetId,
+            SurveyTargetId = submission.SurveyTargetId,
+            WorkspaceSurveyPublicationId = submission.WorkspaceSurveyPublicationId,
             FormSubmissionId = submission.Id,
             KeyDigest = keyDigest,
             IntentDigest = intentDigest,
@@ -292,6 +347,7 @@ public sealed class SurveyPublicCode : AuditableEntity, ITenantEntity
     }
     public Guid? EventId { get; private set; }
     public Guid? SurveyTargetId { get; private set; }
+    public Guid? WorkspaceSurveyPublicationId { get; private set; }
     public string CodeDigest { get; private set; } = string.Empty;
     public string? ProtectedReprintValue { get; private set; }
     public DateTimeOffset? RevokedAtUtc { get; private set; }
@@ -315,6 +371,20 @@ public sealed class SurveyPublicCode : AuditableEntity, ITenantEntity
         {
             TenantId = target.TenantId,
             SurveyTargetId = target.Id,
+            CodeDigest = codeDigest,
+            ProtectedReprintValue = protectedReprintValue
+        };
+    }
+
+    public static SurveyPublicCode ForWorkspaceSurvey(
+        WorkspaceSurveyPublication publication, string codeDigest, string protectedReprintValue)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(codeDigest);
+        ArgumentException.ThrowIfNullOrWhiteSpace(protectedReprintValue);
+        return new SurveyPublicCode
+        {
+            TenantId = publication.TenantId,
+            WorkspaceSurveyPublicationId = publication.Id,
             CodeDigest = codeDigest,
             ProtectedReprintValue = protectedReprintValue
         };

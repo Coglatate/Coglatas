@@ -397,6 +397,101 @@ def named_index_bytes(rows):
     return ("\n".join(json.dumps(row) for row in rows) + "\n").encode()
 
 
+class PortableProjectionDiagnosticContracts(unittest.TestCase):
+    @staticmethod
+    def fixture():
+        def row(name, generated):
+            identity = ["public", CANARY.decode(),
+                        ["generated-ri", "a", "public", "child", name,
+                         "pg_catalog", "RI_FKey_restrict_del", ""] if generated
+                        else ["exact-name", name]]
+            return dict(identity=identity, type=9, enabled="O", internal=generated,
+                        deferrable=False, initiallyDeferred=False, argumentCount=0,
+                        argumentsHex="", columns=[], qualificationPresent=False,
+                        oldTable=None, newTable=None, function={"source": CANARY.decode()},
+                        referencedRelation=None, supportingIndex=None, constraint=None,
+                        partition={}, parent=None, exactDefinition=None)
+
+        rows = [row("first", True), row("second", True), row("third", False)]
+        catalog = {key: [] for key in ("relations", "constraints", "indexes", "functions",
+                                       "policies", "schemas", "defaults", "roles",
+                                       "memberships", "migrations")}
+        catalog["triggers"] = {
+            "version": 1, "rowCount": len(rows), "rows": rows,
+            "firingOrders": [
+                [["public", CANARY.decode(), "AFTER", "ROW", "DELETE", "origin"],
+                 [rows[0]["identity"], rows[1]["identity"]]],
+                [["public", CANARY.decode(), "AFTER", "ROW", "DELETE", "replica"],
+                 [rows[0]["identity"], rows[2]["identity"]]],
+            ],
+        }
+        return {"version": 1, "catalog": catalog}
+
+    def diagnose(self, left, right):
+        diagnostic = caller.portable_catalog_diagnostic(json.dumps(left).encode(),
+                                                        json.dumps(right).encode())
+        self.assertEqual(set(diagnostic), {"availability", "counts"})
+        self.assertNotIn(CANARY.decode(), json.dumps(diagnostic))
+        self.assertTrue(all(type(value) is int and value >= 0
+                            for value in diagnostic["counts"].values()))
+        return diagnostic
+
+    def test_ri_order_only_and_mixed_order_are_distinct_from_row_change(self):
+        source = self.fixture()
+        restored = copy.deepcopy(source)
+        for order in restored["catalog"]["triggers"]["firingOrders"]:
+            order[1].reverse()
+        result = self.diagnose(source, restored)
+        self.assertEqual("AVAILABLE", result["availability"])
+        counts = result["counts"]
+        self.assertEqual(1, counts["CHANGED_CATEGORY_TRIGGERS"])
+        self.assertEqual(0, counts["CHANGED_TRIGGER_ROWS"])
+        self.assertEqual(2, counts["CHANGED_FIRING_GROUPS"])
+        self.assertEqual(1, counts["REORDERED_GENERATED_RI_ONLY_GROUPS"])
+        self.assertEqual(1, counts["REORDERED_MIXED_OR_EXACT_GROUPS"])
+        self.assertEqual(0, counts["CHANGED_FIRING_MEMBERSHIP"])
+
+    def test_row_property_and_other_category_changes_are_independent(self):
+        source = self.fixture()
+        restored = copy.deepcopy(source)
+        restored["catalog"]["constraints"].append([CANARY.decode()])
+        restored["catalog"]["triggers"]["rows"][0]["enabled"] = "D"
+        restored["catalog"]["triggers"]["firingOrders"][0][1].pop()
+        counts = self.diagnose(source, restored)["counts"]
+        self.assertEqual(1, counts["CHANGED_CATEGORY_CONSTRAINTS"])
+        self.assertEqual(1, counts["CHANGED_TRIGGER_ROWS"])
+        self.assertEqual(1, counts["CHANGED_TRIGGER_FIELD_ENABLED"])
+        self.assertEqual(1, counts["CHANGED_FIRING_MEMBERSHIP"])
+        self.assertEqual(0, counts["REORDERED_GENERATED_RI_ONLY_GROUPS"])
+
+    def test_unknown_category_duplicate_identity_and_dangling_order_fail_closed(self):
+        source = self.fixture()
+        for mutation in (
+            lambda doc: doc["catalog"].update({CANARY.decode(): []}),
+            lambda doc: doc["catalog"]["triggers"]["rows"].__setitem__(
+                1, doc["catalog"]["triggers"]["rows"][0]),
+            lambda doc: doc["catalog"]["triggers"]["firingOrders"][0][1].append(
+                ["public", "other", ["exact-name", CANARY.decode()]]),
+        ):
+            restored = copy.deepcopy(source)
+            mutation(restored)
+            self.assertEqual({"availability": "UNAVAILABLE", "counts": {}},
+                             self.diagnose(source, restored))
+
+    def test_equal_projection_and_malformed_json_never_affect_oracle(self):
+        source = self.fixture()
+        observed = self.diagnose(source, source)["counts"]
+        self.assertEqual(0, observed["CHANGED_CATEGORY_TRIGGERS"])
+        self.assertEqual(0, observed["CHANGED_FIRING_GROUPS"])
+        for invalid in (b"", b'{"version":1,"version":1}', b'{"x":NaN}'):
+            self.assertEqual({"availability": "UNAVAILABLE", "counts": {}},
+                             caller.portable_catalog_diagnostic(json.dumps(source).encode(), invalid))
+        result = complete()
+        result["portableCatalog"]["exactBytesEqual"] = False
+        result["catalogDiagnostic"]["portableProjection"] = self.diagnose(source, source)
+        self.assertFalse(caller.portable_comparisons_pass(result))
+
+
 class CatalogMetadataContracts(unittest.TestCase):
     def assert_closed(self, diagnostic):
         self.assertEqual(set(diagnostic), {"availability", "sourceCatalogSha256",
@@ -479,6 +574,96 @@ class CatalogMetadataContracts(unittest.TestCase):
             self.assertEqual(diagnostic["counts"]["OTHER_CHANGED_RECORDS"], 1)
             self.assertEqual(diagnostic["interpretation"], "OTHER_OR_UNMATCHED_RECORDS")
             self.assertEqual(diagnostic["counts"]["EXACT_RECORDS"], 3)
+
+    def test_changed_enrollment_objects_have_only_closed_owner_kind_and_field_counts(self):
+        source = catalog_rows()
+        source[0][1:5] = ["public", "shared_registration_links", CANARY.decode(), "c"]
+        source[2][1:4] = ["public", "workspaces", CANARY.decode()]
+        restored = copy.deepcopy(source)
+        restored[0][8] = "OTHER_RAW_TREE"
+        restored[0][9] = "OTHER_DEFINITION"
+        restored[2][6] = "OTHER_TRIGGER_DEFINITION"
+        observed = self.diagnose(source, restored)["counts"]
+        self.assertEqual(1, observed["OTHER_CHANGED_CONSTRAINT_ON_SHARED_REGISTRATION_LINKS"])
+        self.assertEqual(1, observed["OTHER_CHANGED_CONSTRAINT_KIND_CHECK"])
+        self.assertEqual(1, observed["OTHER_CHANGED_CONSTRAINT_FIELD_RAW_TREE"])
+        self.assertEqual(1, observed["OTHER_CHANGED_CONSTRAINT_FIELD_DEFINITION"])
+        self.assertEqual(0, observed["OTHER_CHANGED_CONSTRAINT_FIELD_VALIDATED"])
+        self.assertEqual(1, observed["OTHER_CHANGED_TRIGGER_ON_WORKSPACES"])
+        self.assertEqual(1, observed["OTHER_CHANGED_TRIGGER_KIND_USER_DEFINED"])
+        self.assertEqual(1, observed["OTHER_CHANGED_TRIGGER_FIELD_DEFINITION"])
+        self.assertEqual(0, observed["OTHER_CHANGED_TRIGGER_FIELD_ENABLED"])
+        self.assertEqual(2, observed["OTHER_CHANGED_RECORDS"])
+
+    def test_shared_check_identity_and_lexical_shape_are_closed_diagnostics(self):
+        for name, expected in (
+            ("CK_shared_registration_links_capacity", "CAPACITY"),
+            ("CK_shared_registration_links_dates", "DATES"),
+            ("CK_shared_registration_links_hash", "HASH"),
+            (CANARY.decode(), "OTHER"),
+        ):
+            with self.subTest(check=expected):
+                source = catalog_rows()
+                source[0][1:5] = ["public", "shared_registration_links", name, "c"]
+                source[0][9] = 'CHECK ((("RegistrationLimit" >= 1) AND ("RegistrationLimit" <= 500)))'
+                restored = copy.deepcopy(source)
+                restored[0][8] = "RAW_B"
+                restored[0][9] = 'CHECK (("RegistrationLimit" >= 1) AND ("RegistrationLimit" <= 500))'
+                diagnostic = self.diagnose(source, restored)
+                observed = diagnostic["counts"]
+                for candidate in ("CAPACITY", "DATES", "HASH", "OTHER"):
+                    self.assertEqual(int(candidate == expected),
+                                     observed[f"OTHER_CHANGED_SHARED_CHECK_{candidate}"])
+                self.assertEqual(1, observed["OTHER_CHANGED_SHARED_CHECK_DEFINITION_PARENTHESES_WHITESPACE_ONLY"])
+                self.assertEqual(0, observed["OTHER_CHANGED_SHARED_CHECK_DEFINITION_OTHER_TEXT"])
+                self.assertEqual(1, observed["OTHER_CHANGED_RECORDS"])
+                self.assertNotEqual(diagnostic["sourceCatalogSha256"], diagnostic["restoredCatalogSha256"])
+
+    def test_shared_check_substantive_and_literal_changes_are_not_lexical_only(self):
+        for left, right in (
+            ("CHECK (x >= 1)", "CHECK (x >= 2)"),
+            ("CHECK (x = 'a(b)')", "CHECK (x = 'ab')"),
+        ):
+            source = catalog_rows()
+            source[0][1:5] = ["public", "shared_registration_links",
+                              "CK_shared_registration_links_capacity", "c"]
+            source[0][9] = left
+            restored = copy.deepcopy(source)
+            restored[0][9] = right
+            observed = self.diagnose(source, restored)["counts"]
+            self.assertEqual(1, observed["OTHER_CHANGED_SHARED_CHECK_CAPACITY"])
+            self.assertEqual(1, observed["OTHER_CHANGED_SHARED_CHECK_DEFINITION_OTHER_TEXT"])
+            self.assertEqual(0, observed["OTHER_CHANGED_SHARED_CHECK_DEFINITION_PARENTHESES_WHITESPACE_ONLY"])
+
+    def test_shared_check_lookalike_scope_and_kind_do_not_claim_identity(self):
+        for schema, relation, kind in (
+            ("other", "shared_registration_links", "c"),
+            ("public", "other_relation", "c"),
+            ("public", "shared_registration_links", "f"),
+        ):
+            source = catalog_rows()
+            source[0][1:5] = [schema, relation, "CK_shared_registration_links_capacity", kind]
+            restored = copy.deepcopy(source)
+            restored[0][9] = "CHANGED"
+            observed = self.diagnose(source, restored)["counts"]
+            self.assertEqual(0, sum(observed[f"OTHER_CHANGED_SHARED_CHECK_{check}"]
+                                    for check in ("CAPACITY", "DATES", "HASH", "OTHER")))
+
+    def test_unknown_names_and_non_public_lookalikes_never_become_output_keys(self):
+        source = catalog_rows()
+        source[0][2] = "shared_registration_links"
+        source[2][1:4] = ["public", CANARY.decode(), "RI_ConstraintTrigger_a_100"]
+        source[2][5] = True
+        restored = copy.deepcopy(source)
+        restored[0][5] = False
+        restored[2][4] = "D"
+        observed = self.diagnose(source, restored)["counts"]
+        self.assertEqual(1, observed["OTHER_CHANGED_CONSTRAINT_ON_OTHER"])
+        self.assertEqual(0, observed["OTHER_CHANGED_CONSTRAINT_ON_SHARED_REGISTRATION_LINKS"])
+        self.assertEqual(1, observed["OTHER_CHANGED_CONSTRAINT_FIELD_VALIDATED"])
+        self.assertEqual(1, observed["OTHER_CHANGED_TRIGGER_ON_OTHER"])
+        self.assertEqual(1, observed["OTHER_CHANGED_TRIGGER_KIND_INTERNAL"])
+        self.assertEqual(1, observed["OTHER_CHANGED_TRIGGER_FIELD_ENABLED"])
 
     def test_added_removed_and_duplicate_records_do_not_invent_matches(self):
         rows = catalog_rows()
