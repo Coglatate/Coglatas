@@ -188,7 +188,8 @@ def reconcile(api, registry, rules, subject, label, *, expected_main, expected_r
         if not supported:
             raise ValueError('classification is not supported by complete current evidence')
         namespace = definition_allowed(api, registry, label)
-        if any(name.casefold().startswith(namespace.casefold() + ':') and name.casefold() != label.casefold()
+        if any(re.match(r'^' + re.escape(namespace) + r'\s*:', name.strip(), re.IGNORECASE)
+               and name.casefold() != label.casefold()
                for name in current['labels']):
             return current, proposal, 'skipped-existing-classification'
         if any(name.casefold() == label.casefold() and name != label for name in current['labels']):
