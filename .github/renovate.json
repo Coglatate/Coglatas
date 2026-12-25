@@ -327,7 +327,7 @@
       "dependencies",
       "security"
     ],
-    "prConcurrentLimit": 5
+    "prConcurrentLimit": 0
   },
   "constraints": {
     "npm": "11.17.0",
@@ -335,5 +335,9 @@
   },
   "statusCheckWhen": {
     "artifactError": "always"
+  },
+  "lockFileMaintenance": {
+    "enabled": true,
+    "automerge": false
   }
 }
