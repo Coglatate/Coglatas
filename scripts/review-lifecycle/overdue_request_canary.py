@@ -178,6 +178,8 @@ def run(api, number, registry, policy, apply, emit, verify_revision, now=None):
                 or api.overdue_definition() != definition):
             emit({'event': 'write-aborted-drift', 'number': number})
             return {'number': number, 'status': 'skipped-drift', 'overdueRequests': overdue}
+        # The final network reads can take time or overlap a main-branch update.
+        verify_revision()
     except (OSError, ValueError, RuntimeError, KeyError, TypeError):
         emit({'event': 'write-aborted-precondition', 'number': number})
         raise

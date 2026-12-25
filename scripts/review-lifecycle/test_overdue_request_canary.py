@@ -200,6 +200,27 @@ class OverdueRequestTests(unittest.TestCase):
         self.assertEqual(self.invoke(apply=True, emit=persist_and_change)['status'], 'skipped-drift')
         self.assertEqual(self.api.writes, 0)
 
+    def test_revision_change_during_final_metadata_read_stops_before_write(self):
+        self.policy['status'] = 'active'
+        changed = False
+        calls = 0
+        original = self.api.overdue_definition
+        def definition():
+            nonlocal changed, calls
+            calls += 1
+            if calls == 2:
+                changed = True
+            return original()
+        def verify():
+            if changed:
+                raise ValueError('main moved during final observation')
+        self.api.overdue_definition = definition
+        with self.assertRaises(ValueError):
+            self.invoke(apply=True, revision=verify)
+        self.assertEqual(calls, 2)
+        self.assertEqual(self.events[-1]['event'], 'write-aborted-precondition')
+        self.assertEqual(self.api.writes, 0)
+
     def test_receipt_cannot_mutate_caller_policy_or_label_baseline(self):
         self.policy['status'] = 'active'
         registry = copy.deepcopy(REGISTRY)
