@@ -200,11 +200,32 @@ export async function observeHostDetach(page, target) {
   const stop = () => {
     const prior = handle;
     handle = undefined;
-    if (prior) void prior.evaluate(observer => observer?.disconnect()).catch(() => {}).finally(() =>
+    if (prior) void prior.evaluate(observation => observation?.stop()).catch(() => {}).finally(() =>
       prior.dispose().catch(() => {}));
   };
   return {
     reported: () => detached,
+    async sampleSharePanel() {
+      try {
+        return await handle?.evaluate(observation => {
+          if (!observation) return undefined;
+          const current = document.querySelector('app-shared-registration-links');
+          const host = observation.host.isConnected ? 'original-intact' : 'original-detached';
+          const panel = current?.querySelector('[data-testid="shared-registration-links"]');
+          let state = 'absent';
+          if (panel) {
+            if (panel.querySelector('[data-testid="shared-registration-url"]')) state = 'issued';
+            else if (panel.querySelector('[data-testid="shared-registration-open"]')) state = 'manage-opener';
+            else if (panel.querySelector('[role="alert"]')) state = 'unavailable';
+            else if (panel.querySelector('[role="status"]')) state = 'working';
+            else state = 'other';
+          }
+          return { host, panel: state };
+        });
+      } catch {
+        return undefined;
+      }
+    },
     async arm() {
       stop();
       detached = undefined;
@@ -219,9 +240,9 @@ export async function observeHostDetach(page, target) {
             void window[binding](generation).catch(() => {});
           });
           observer.observe(document, { childList: true, subtree: true });
-          return observer;
+          return { host, stop: () => observer.disconnect() };
         }, { binding, generation, target });
-        const isArmed = await handle.evaluate(observer => observer !== null);
+        const isArmed = await handle.evaluate(observation => observation !== null);
         if (isArmed) detached ??= false;
       } catch {
         stop();
@@ -274,6 +295,19 @@ export function validDismissEvidence(phase, value) {
     Object.keys(value).length === 3 && ['before', 'trustedClick', 'after'].every(key => Object.hasOwn(value, key)) &&
     ['missing', 'one', 'multiple'].includes(value.before) && typeof value.trustedClick === 'boolean' &&
     ['panel-absent', 'manage-opener', 'share-present', 'panel-other'].includes(value.after);
+}
+
+export function isSharePanelFailurePhase(phase) {
+  return dismissFailurePhases.has(phase) || ['manager-share-url', 'manager-share-qr-projection',
+    'manager-share-qr-visible', 'manager-share-qr-decoded', 'manager-share-dismiss-url',
+    'manager-share-dismiss-qr'].includes(phase);
+}
+
+export function validSharePanelEvidence(phase, value) {
+  return isSharePanelFailurePhase(phase) && value && typeof value === 'object' &&
+    Object.keys(value).length === 2 && Object.hasOwn(value, 'host') && Object.hasOwn(value, 'panel') &&
+    ['original-intact', 'original-detached'].includes(value.host) &&
+    ['absent', 'issued', 'manage-opener', 'unavailable', 'working', 'other'].includes(value.panel);
 }
 
 export async function observeDismissClick(page) {

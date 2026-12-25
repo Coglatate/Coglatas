@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { dismissButtonFailurePhase, observeDismissClick, observeHostDetach, observeManagerIssue, observeTemplateSave, phases, profiles, transportFailureKind,
-  validDismissEvidence, validIssueAbortEvidence, validTemplateSaveAbortEvidence, validTransportFailure,
+  validDismissEvidence, validSharePanelEvidence, validIssueAbortEvidence, validTemplateSaveAbortEvidence, validTransportFailure,
   verifySharedRegistrationReceipt } from './shared-registration-browser-evidence.mjs';
 import { runInNewContext } from 'node:vm';
 
@@ -201,7 +201,7 @@ test('reports a detach only from the observed generation and main frame', async 
     async exposeBinding(_name, callback) { report = callback; },
     async evaluateHandle(_callback, options) {
       generation = options.generation;
-      const observer = { disconnect: () => disconnects++ };
+      const observer = { stop: () => disconnects++ };
       return { evaluate: async callback => callback(observer), dispose: async () => {} };
     },
   };
@@ -218,6 +218,43 @@ test('reports a detach only from the observed generation and main frame', async 
   assert.equal(observation.reported(), true);
   observation.stop();
   assert.equal(disconnects, 2);
+});
+
+test('samples the original share host and allowlists only fixed failure categories', async () => {
+  const original = { isConnected: true };
+  const markers = new Set();
+  const current = { querySelector: () => ({ querySelector: selector => markers.has(selector) ? {} : null }) };
+  const document = { querySelector: () => current };
+  const captured = { host: original, stop() {} };
+  const page = {
+    async exposeBinding() {},
+    async evaluateHandle() {
+      return {
+        evaluate: async callback => runInNewContext('(' + callback.toString() + ')(captured)', { captured, document }),
+        dispose: async () => {},
+      };
+    },
+  };
+  const observation = await observeHostDetach(page, 'app-shared-registration-links');
+  await observation.arm();
+  markers.add('[data-testid="shared-registration-open"]');
+  const intact = await observation.sampleSharePanel();
+  assert.equal(intact.host, 'original-intact');
+  assert.equal(intact.panel, 'manage-opener');
+  original.isConnected = false;
+  markers.clear();
+  markers.add('[role="status"]');
+  const detached = await observation.sampleSharePanel();
+  assert.equal(detached.host, 'original-detached');
+  assert.equal(detached.panel, 'working');
+  markers.add('[role="alert"]');
+  assert.equal((await observation.sampleSharePanel()).panel, 'unavailable');
+  assert.ok(validSharePanelEvidence('manager-share-url', detached));
+  assert.ok(validSharePanelEvidence('manager-share-dismiss-missing', detached));
+  assert.ok(!validSharePanelEvidence('manager-settings-row-ready', detached));
+  assert.ok(!validSharePanelEvidence('manager-share-url', { ...detached, panel: 'private' }));
+  assert.ok(!validSharePanelEvidence('manager-share-url', { ...detached, detail: 'private' }));
+  observation.stop();
 });
 
 test('admits abort evidence only for exact flags and a bounded optional panel state', () => {
