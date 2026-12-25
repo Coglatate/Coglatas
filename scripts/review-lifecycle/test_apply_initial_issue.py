@@ -107,6 +107,25 @@ class InitialIssueTests(unittest.TestCase):
                 expected_plan=plan['plan_sha256'])
         self.assertEqual(api.writes, 0)
 
+    def test_reopened_uses_update_time_and_stops_if_it_expires_during_audit(self):
+        event = deepcopy(EVENT)
+        event['action'] = 'reopened'
+        event['issue']['created_at'] = '2026-01-01T00:00:00Z'
+        api = FakeApi()
+        api.item['created_at'] = event['issue']['created_at']
+        clock_now = [NOW]
+        clock = lambda: clock_now[0]
+        plan = run(deepcopy(api), REGISTRY, event, False, now=clock)
+        applied = run(deepcopy(api), REGISTRY, event, True, now=clock, audit=lambda _: None,
+                      expected_plan=plan['plan_sha256'])
+        self.assertEqual(applied['status'], 'applied-and-verified')
+        def audit(_):
+            clock_now[0] += timedelta(minutes=11)
+        with self.assertRaisesRegex(ValueError, 'stale'):
+            run(api, REGISTRY, event, True, now=clock, audit=audit,
+                expected_plan=plan['plan_sha256'])
+        self.assertEqual(api.writes, 0)
+
     def test_metadata_changed_during_audit_stops_before_post(self):
         api = FakeApi()
         plan = run(deepcopy(api), REGISTRY, EVENT, False, now=NOW)
@@ -139,9 +158,11 @@ class InitialIssueTests(unittest.TestCase):
 
     def test_whitespace_prefixed_manual_classification_is_preserved(self):
         api = FakeApi()
-        api.labels.append({'name': '  Review : approved'})
-        self.assertEqual(self.execute(api)['status'], 'skipped-existing-classification')
-        self.assertEqual(api.writes, 0)
+        for label in ('  Review : approved', 'review - type : manual'):
+            api = FakeApi()
+            api.labels.append({'name': label})
+            self.assertEqual(self.execute(api)['status'], 'skipped-existing-classification')
+            self.assertEqual(api.writes, 0)
 
     def test_workflow_reruns_cannot_apply_and_retained_artifact_is_verified(self):
         workflow = (Path(__file__).resolve().parents[2] / '.github/workflows/initial-issue-triage.yml').read_text(encoding='utf-8')
@@ -193,8 +214,59 @@ class InitialIssueTests(unittest.TestCase):
         result = run(api, REGISTRY, EVENT, True, now=NOW, audit=audit, expected_plan=planned['plan_sha256'])
         self.assertEqual(result['status'], 'write-or-verification-unknown')
         self.assertEqual(events, [{'event': 'write-started', 'number': 42, 'node_id': 'I_42',
+                                   'event_action': 'opened', 'event_updated_at': EVENT['issue']['updated_at'],
                                    'before': ['ci'], 'add': sorted(NAMES),
                                    'plan_sha256': planned['plan_sha256']}])
+
+    def test_reopened_unclassified_issue_gets_additive_triage_once(self):
+        event = deepcopy(EVENT)
+        event['action'] = 'reopened'
+        event['issue']['created_at'] = '2020-01-01T00:00:00Z'
+        api = FakeApi()
+        api.item['created_at'] = event['issue']['created_at']
+        first = self.execute(api, event)
+        self.assertEqual(first['status'], 'applied-and-verified')
+        self.assertEqual(first['event_action'], 'reopened')
+        self.assertIn('ci', first['after'])
+        self.assertEqual(self.execute(api, event)['status'], 'skipped-existing-classification')
+        self.assertEqual(api.writes, 1)
+
+    def test_reopened_existing_review_or_status_is_not_supplemented(self):
+        event = deepcopy(EVENT)
+        event['action'] = 'reopened'
+        for name in ('review: required', 'review: approved', 'review-type: triage',
+                     'status: needs-triage', 'Review: Pending', '  Review : approved', 'review - type : manual'):
+            api = FakeApi()
+            api.labels.append({'name': name})
+            self.assertEqual(self.execute(api, event)['status'], 'skipped-existing-classification')
+            self.assertEqual(api.writes, 0)
+
+    def test_reopened_event_requires_recent_matching_updated_at_and_open_state(self):
+        event = deepcopy(EVENT)
+        event['action'] = 'reopened'
+        for timestamp in ('2026-12-24T11:00:00Z', '2026-12-24T12:01:00Z'):
+            event['issue']['updated_at'] = timestamp
+            with self.assertRaises(ValueError):
+                self.execute(FakeApi(), event)
+        event['issue']['updated_at'] = EVENT['issue']['updated_at']
+        api = FakeApi()
+        api.item['updated_at'] = '2026-12-24T12:00:00Z'
+        with self.assertRaises(ValueError):
+            self.execute(api, event)
+        api = FakeApi()
+        api.item['state'] = 'closed'
+        with self.assertRaises(ValueError):
+            self.execute(api, event)
+        self.assertEqual(api.writes, 0)
+
+    def test_event_action_is_bound_to_retained_write_intent(self):
+        event = deepcopy(EVENT)
+        event['action'] = 'reopened'
+        plan = run(FakeApi(), REGISTRY, event, False, now=NOW)
+        api = FakeApi()
+        with self.assertRaisesRegex(ValueError, 'does not match'):
+            run(api, REGISTRY, EVENT, True, now=NOW, expected_plan=plan['plan_sha256'])
+        self.assertEqual(api.writes, 0)
 
     def test_audit_failure_prevents_write(self):
         api = FakeApi()

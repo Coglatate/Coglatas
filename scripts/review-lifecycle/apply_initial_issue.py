@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Apply only the initial issue triage labels from trusted opened-event evidence."""
+"""Apply initial triage labels from a trusted, fresh issue lifecycle event."""
 import argparse
 import hashlib
 import json
@@ -66,26 +66,37 @@ def run(api, registry, event, apply=False, now=None, audit=None, expected_plan=N
     # A callback must not be able to alter the evidence bound to this run.
     registry = deepcopy(registry)
     event = deepcopy(event)
-    if event.get('action') != 'opened' or not isinstance(event.get('issue'), dict):
-        raise ValueError('only an issue opened event is supported')
+    action = event.get('action')
+    if action not in ('opened', 'reopened') or not isinstance(event.get('issue'), dict):
+        raise ValueError('only opened or reopened issue events are supported')
     source = event['issue']
     number, node = source.get('number'), source.get('node_id')
     if type(number) is not int or number <= 0 or not isinstance(node, str) or not node:
         raise ValueError('event identity is incomplete')
     try:
         created = datetime.strptime(source['created_at'], '%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=timezone.utc)
-        age = (now() if callable(now) else now or datetime.now(timezone.utc)) - created
+        updated = datetime.strptime(source['updated_at'], '%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=timezone.utc)
+        if updated < created:
+            raise ValueError('issue update timestamp precedes creation')
+        age = (now() if callable(now) else now or datetime.now(timezone.utc)) - (created if action == 'opened' else updated)
         if age < timedelta(0) or age > timedelta(minutes=10):
-            raise ValueError('opened event is stale or has a future timestamp')
+            raise ValueError('issue event is stale or has a future timestamp')
     except (KeyError, TypeError):
-        raise ValueError('event creation timestamp is missing')
+        raise ValueError('event timestamps are missing')
     if (event.get('repository', {}).get('full_name') != REPO
             or type(event.get('repository', {}).get('id')) is not int
             or event['repository']['id'] != REPO_ID):
         raise ValueError('repository is not allowlisted')
     verify_repository(api)
-    projection = evaluate_issue(IssueEvidence(True, True, None, True, None, False, None))
-    wanted = {projection.state, *projection.categories, *projection.statuses}
+    if action == 'opened':
+        projection = evaluate_issue(IssueEvidence(True, True, None, True, None, False, None))
+        wanted = {projection.state, *projection.categories, *projection.statuses}
+        reason = projection.reason
+    else:
+        # Reopening with no classification creates a new triage obligation; it
+        # does not establish the outcome of a previous review.
+        wanted = {'review: required', 'review-type: triage', 'status: needs-triage'}
+        reason = 'A reopened issue without review or triage classifications needs triage.'
     registered = {entry['name']: entry for entry in registry['labels']}
     if registry.get('status') != 'active' or any(
         registered.get(name, {}).get('lifecycle') != 'active'
@@ -110,15 +121,17 @@ def run(api, registry, event, apply=False, now=None, audit=None, expected_plan=N
             or before['updatedAt'] != source.get('updated_at')):
         raise ValueError('fresh issue identity or lifecycle does not match the event')
     existing = set(before['labels'])
-    # Existing review or triage decisions could have been made after the event.
-    # Never overwrite or supplement them from a stale opened event.
-    if any(re.match(r'^(review|review-type|status)\s*:', name.strip(), re.IGNORECASE) and name not in wanted for name in existing):
+    # A reopened item may already have a human or historical review decision.
+    # Do not supplement any such classification from a reopening event alone.
+    classified = [name for name in existing if re.match(r'^(review(?:\s*-\s*type)?|status)\s*:', name.strip(), re.IGNORECASE)]
+    if (action == 'reopened' and classified) or any(name not in wanted for name in classified):
         return {'status': 'skipped-existing-classification', 'before': sorted(existing), 'add': []}
     add = tuple(sorted(wanted - existing))
-    receipt = {'number': number, 'node_id': node, 'before': sorted(existing), 'add': list(add),
+    receipt = {'number': number, 'node_id': node, 'event_action': action,
+               'event_updated_at': source['updated_at'], 'before': sorted(existing), 'add': list(add),
                'created_at': before_item['created_at'], 'updated_at': before['updatedAt'],
                'repository_id': REPO_ID, 'event_revision': expected_revision,
-               'reason': projection.reason, 'status': 'planned' if add else 'unchanged'}
+               'reason': reason, 'status': 'planned' if add else 'unchanged'}
     digest = plan_digest(receipt, registry)
     if not apply or not add:
         return {**receipt, 'plan_sha256': digest}
@@ -134,6 +147,7 @@ def run(api, registry, event, apply=False, now=None, audit=None, expected_plan=N
     if not callable(audit):
         raise ValueError('write-ahead audit is required before applying labels')
     audit({'event': 'write-started', 'number': number, 'node_id': node,
+           'event_action': action, 'event_updated_at': source['updated_at'],
            'before': sorted(existing), 'add': list(add), 'plan_sha256': digest})
     # The audit sink can block or yield to another writer. Revalidate the item
     # after it returns rather than relying on the pre-intent observation.
@@ -153,9 +167,9 @@ def run(api, registry, event, apply=False, now=None, audit=None, expected_plan=N
     revision = api([f'repos/{REPO}/git/ref/heads/main'])
     if not isinstance(revision, dict) or not isinstance(revision.get('object'), dict) or revision['object'].get('sha') != expected_revision:
         raise ValueError('trusted main revision changed before write')
-    age = (now() if callable(now) else now or datetime.now(timezone.utc)) - created
+    age = (now() if callable(now) else now or datetime.now(timezone.utc)) - (created if action == 'opened' else updated)
     if age < timedelta(0) or age > timedelta(minutes=10):
-        raise ValueError('opened event is stale or has a future timestamp')
+        raise ValueError('issue event is stale or has a future timestamp')
     try:
         # POST is additive; no unrelated label is replaced or removed.
         api(['--method', 'POST', f'repos/{REPO}/issues/{number}/labels',
