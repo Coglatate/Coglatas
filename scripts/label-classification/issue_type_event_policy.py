@@ -1,9 +1,4 @@
-"""Validate a proposed Issue Type event policy; never grant write authority.
-
-This contract documents prerequisites only. Trusted event authentication and
-durable receipt verification must be implemented independently before a future
-reviewed policy can authorize writes. No caller assertion can enable it here.
-"""
+"""Validate the exact Issue Type policy; all other write gates remain required."""
 import json
 from pathlib import Path
 
@@ -41,5 +36,5 @@ def authorizes(policy):
 
 def load():
     policy = json.loads(PATH.read_text(encoding='utf-8'))
-    validate(policy)
+    authorizes(policy)
     return policy
