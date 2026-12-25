@@ -44,14 +44,16 @@ events](https://docs.github.com/en/webhooks/webhook-events-and-payloads) and
 [signature validation](https://docs.github.com/en/webhooks/using-webhooks/validating-webhook-deliveries).
 
 Supply the App installation ID in `REVIEW_WEBHOOK_INSTALLATION_ID` and a secret
-of at least 32 bytes in `REVIEW_WEBHOOK_SECRET`. For apply mode, set
+of at least 32 bytes in `REVIEW_WEBHOOK_SECRET`. For apply mode, native review
+observation, or scheduled repair, set
 `REVIEW_APP_JWT_FILE` to a private absolute path containing a fresh short-lived
 GitHub App JWT from a trusted external signer. The worker mints an installation
-token for that exact installation, this repository ID only, and contents read,
-pull requests read and issues write. It verifies returned permissions, expiry
-and accessible repository before use; it never falls back to ambient `gh`
-credentials in apply mode. Arrange secure JWT refresh and isolation, and
-independently verify GitHub token-scoping behavior before deployment. The `gh`
+token for that exact installation and this repository ID only. Writer modes
+request Contents read, Pull requests read, Issues write, Actions read, and
+Variables read. The worker verifies returned permissions, expiry and accessible
+repository before use. These modes require explicit credentials. Arrange
+secure JWT refresh and isolation, and independently verify GitHub token-scoping
+behavior before deployment. The `gh`
 client and `git` must be available.
 
 Create a new ledger on a durable private filesystem using an absolute path:
@@ -122,10 +124,12 @@ Before scheduled selection or any worker write, this branch requires
 `REVIEW_EXTERNAL_WRITERS_DISABLED=true`, explicit repository values `false` for
 both `REVIEW_RECONCILIATION_ENABLED` and `REVIEW_THREAD_CANARY_ENABLED`, and no
 queued, pending, waiting, requested or running executions of either known Actions
-writer. The App token requests Actions read and Variables read in addition to its
-existing permissions; live token and endpoint behavior must be verified before
-deployment. The acknowledgement represents the operator's responsibility to
-disable independent services, which this code cannot discover. These checks are
+writer. With writers disabled, the worker requests Contents read, Pull requests
+read, Actions read and Variables read. It accepts GitHub's Metadata read and
+rejects other grants. It verifies the token before the startup checks, and
+ensures it is valid before each scheduled window. Live token and endpoint
+behavior must be verified before deployment. The acknowledgement represents
+the operator's responsibility to disable independent services, which this code cannot discover. These checks are
 not an atomic cross-system lock: an external writer or setting can change after
 the check. Deployment still requires single-writer operational control, monitoring,
 and a reviewed recovery procedure. No Actions workflow or production setting is

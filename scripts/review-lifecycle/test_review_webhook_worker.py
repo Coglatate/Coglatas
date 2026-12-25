@@ -200,30 +200,78 @@ class LedgerTests(unittest.TestCase):
                 worker.main()
             serve.assert_not_called()
 
+    def test_scheduler_requires_jwt_before_startup_gate_even_with_ambient_credentials(self):
+        args = ['worker', '--ledger', str(self.path), '--pause-file', str(self.pause)]
+        env = {'REVIEW_WEBHOOK_SCHEDULE_ENABLED': 'true', 'REVIEW_WEBHOOK_SECRET': 'x' * 32,
+               'REVIEW_WEBHOOK_INSTALLATION_ID': str(INSTALLATION),
+               'REVIEW_EXTERNAL_WRITERS_DISABLED': 'true', 'GH_TOKEN': 'ambient'}
+        with patch.object(sys, 'argv', args), patch.dict(worker.os.environ, env, clear=True), \
+             patch.object(worker, 'external_writer_gate') as gate, patch.object(worker, 'serve') as serve:
+            with self.assertRaisesRegex(ValueError, 'explicit App JWT file required'):
+                worker.main()
+            gate.assert_not_called()
+            serve.assert_not_called()
+
+    def test_direct_scheduler_rejects_missing_provider_with_injected_api(self):
+        with self.assertRaisesRegex(ValueError, 'installation-token provider required for scheduling'):
+            worker.serve(self.ledger, SECRET, INSTALLATION, self.pause, False, 8080,
+                         schedule=True, writer_gate=Mock(), scheduler_api=Mock())
+        self.assertFalse(Path(str(self.path) + '.worker-lock').exists())
+
     def test_apply_without_explicit_provider_never_claims(self):
         self.enqueue()
         with self.assertRaises(ValueError):
             worker.process_one(self.ledger, self.pause, True, now=NOW)
         self.assertEqual(self.status(), 'pending')
 
-    def test_main_requests_read_only_token_only_for_standalone_observation(self):
+    def test_main_selects_token_scope_and_verifies_before_startup_gate(self):
         args = ['worker', '--ledger', str(self.path), '--pause-file', str(self.pause)]
-        env = {'NATIVE_REVIEW_WEBHOOK_OBSERVE': 'true', 'REVIEW_WEBHOOK_SECRET': 'x' * 32,
+        env = {'REVIEW_WEBHOOK_SECRET': 'x' * 32, 'REVIEW_WEBHOOK_INSTALLATION_ID': str(INSTALLATION),
+               'REVIEW_APP_JWT_FILE': str(self.root / 'jwt'),
+               'REVIEW_EXTERNAL_WRITERS_DISABLED': 'true'}
+        observe = 'NATIVE_REVIEW_WEBHOOK_OBSERVE'
+        schedule = 'REVIEW_WEBHOOK_SCHEDULE_ENABLED'
+        apply = 'REVIEW_WEBHOOK_APPLY'
+        pr_apply = 'INITIAL_PR_WEBHOOK_APPLY'
+        for modes, observe_only, scheduled_read_only in (
+                ((observe,), True, False),
+                ((schedule,), False, True),
+                ((observe, schedule), False, True),
+                ((observe, apply), False, False),
+                ((observe, pr_apply), False, False),
+                ((schedule, apply), False, False),
+                ((schedule, pr_apply), False, False)):
+            with self.subTest(modes=modes), patch.object(sys, 'argv', args), \
+                 patch.dict(worker.os.environ, {**env, **dict.fromkeys(modes, 'true')}, clear=True), \
+                 patch.object(worker, 'InstallationToken') as token, \
+                 patch.object(worker, 'external_writer_gate', new_callable=Mock) as gate, \
+                 patch.object(worker, 'Ledger'), \
+                 patch.object(worker, 'serve') as serve:
+                calls = Mock()
+                calls.attach_mock(token.return_value.ensure, 'ensure')
+                calls.attach_mock(gate, 'gate')
+                calls.attach_mock(serve, 'serve')
+                worker.main()
+                token.assert_called_once_with(env['REVIEW_APP_JWT_FILE'], INSTALLATION,
+                                              observation_only=observe_only,
+                                              scheduled_read_only=scheduled_read_only)
+                self.assertEqual([call[0] for call in calls.mock_calls],
+                                 ['ensure', 'serve'] if observe_only else ['ensure', 'gate', 'serve'])
+
+    def test_scheduler_mint_failure_stops_before_startup_gate(self):
+        args = ['worker', '--ledger', str(self.path), '--pause-file', str(self.pause)]
+        env = {'REVIEW_WEBHOOK_SCHEDULE_ENABLED': 'true', 'REVIEW_WEBHOOK_SECRET': 'x' * 32,
                'REVIEW_WEBHOOK_INSTALLATION_ID': str(INSTALLATION),
                'REVIEW_APP_JWT_FILE': str(self.root / 'jwt'),
                'REVIEW_EXTERNAL_WRITERS_DISABLED': 'true'}
-        for other_mode in (None, 'REVIEW_WEBHOOK_APPLY', 'REVIEW_WEBHOOK_SCHEDULE_ENABLED',
-                           'INITIAL_PR_WEBHOOK_APPLY'):
-            with self.subTest(other_mode=other_mode), patch.object(sys, 'argv', args), \
-                 patch.dict(worker.os.environ, dict(env, **({other_mode: 'true'} if other_mode else {})),
-                            clear=True), patch.object(worker, 'InstallationToken') as token, \
-                 patch.object(worker, 'external_writer_gate') as gate, patch.object(worker, 'Ledger'), \
-                 patch.object(worker, 'serve'):
+        with patch.object(sys, 'argv', args), patch.dict(worker.os.environ, env, clear=True), \
+             patch.object(worker, 'InstallationToken') as token, \
+             patch.object(worker, 'external_writer_gate') as gate, patch.object(worker, 'serve') as serve:
+            token.return_value.ensure.side_effect = ValueError('installation token permission scope mismatch')
+            with self.assertRaisesRegex(ValueError, 'permission scope mismatch'):
                 worker.main()
-                token.assert_called_once_with(env['REVIEW_APP_JWT_FILE'], INSTALLATION,
-                                              observation_only=other_mode is None)
-                token.return_value.ensure.assert_called_once_with()
-                self.assertEqual(gate.call_count, int(other_mode is not None))
+            gate.assert_not_called()
+            serve.assert_not_called()
 
     def test_installation_token_is_minted_with_fixed_id_scope_and_verified(self):
         jwt_file = self.root / 'jwt'
@@ -259,6 +307,32 @@ class LedgerTests(unittest.TestCase):
                 run = Mock(side_effect=[SimpleNamespace(stdout=json.dumps(value))
                                         for value in (issued, repositories)])
                 provider = worker.InstallationToken(jwt_file, INSTALLATION, run, observation_only=True)
+                if granted == allowed:
+                    provider.ensure(NOW)
+                    self.assertEqual(worker.os.environ['GH_TOKEN'], 'ghs_explicit')
+                    self.assertEqual(run.call_count, 2)
+                else:
+                    with self.assertRaisesRegex(ValueError, 'permission scope mismatch'):
+                        provider.ensure(NOW)
+                    self.assertEqual(worker.os.environ['GH_TOKEN'], 'ambient')
+                    self.assertEqual(run.call_count, 1)
+                payload = json.loads(run.call_args_list[0].kwargs['input'])
+                self.assertEqual(payload, {'repository_ids': [worker.REPO_ID], 'permissions': requested})
+
+    def test_scheduler_token_requires_exact_read_permissions(self):
+        jwt_file = self.root / 'jwt'
+        jwt_file.write_text('header.payload.signature', encoding='utf-8')
+        expiration = datetime.fromtimestamp(NOW + 3600, timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+        requested = {'contents': 'read', 'pull_requests': 'read', 'actions': 'read', 'variables': 'read'}
+        allowed = {**requested, 'metadata': 'read'}
+        repositories = {'total_count': 1, 'repositories': [{'id': worker.REPO_ID, 'full_name': worker.REPO}]}
+        for granted in (allowed, {**allowed, 'issues': 'write'}, {**allowed, 'actions': 'write'},
+                        {**allowed, 'variables': 'write'}, {**allowed, 'variables': None}):
+            with self.subTest(granted=granted), patch.dict(worker.os.environ, {'GH_TOKEN': 'ambient'}):
+                issued = {'token': 'ghs_explicit', 'expires_at': expiration, 'permissions': granted}
+                run = Mock(side_effect=[SimpleNamespace(stdout=json.dumps(value))
+                                        for value in (issued, repositories)])
+                provider = worker.InstallationToken(jwt_file, INSTALLATION, run, scheduled_read_only=True)
                 if granted == allowed:
                     provider.ensure(NOW)
                     self.assertEqual(worker.os.environ['GH_TOKEN'], 'ghs_explicit')

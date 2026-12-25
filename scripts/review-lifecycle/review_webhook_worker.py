@@ -341,13 +341,20 @@ class InstallationToken:
     PERMISSIONS = {'contents': 'read', 'issues': 'write', 'pull_requests': 'read',
                    'actions': 'read', 'variables': 'read'}
     OBSERVATION_PERMISSIONS = {'contents': 'read', 'pull_requests': 'read'}
+    SCHEDULER_PERMISSIONS = {**OBSERVATION_PERMISSIONS, 'actions': 'read', 'variables': 'read'}
 
-    def __init__(self, jwt_file, installation_id, run=subprocess.run, *, observation_only=False):
+    def __init__(self, jwt_file, installation_id, run=subprocess.run, *, observation_only=False,
+                 scheduled_read_only=False):
         self.jwt_file = Path(jwt_file)
         if not self.jwt_file.is_absolute() or type(installation_id) is not int or installation_id <= 0:
             raise ValueError('absolute App JWT path and installation ID required')
         self.installation_id, self.run, self.token, self.expiry = installation_id, run, None, 0
-        self.permissions = dict(self.OBSERVATION_PERMISSIONS if observation_only else self.PERMISSIONS)
+        if scheduled_read_only:
+            self.permissions = dict(self.SCHEDULER_PERMISSIONS)
+        elif observation_only:
+            self.permissions = dict(self.OBSERVATION_PERMISSIONS)
+        else:
+            self.permissions = dict(self.PERMISSIONS)
 
     def api(self, token, args, payload=None):
         env = dict(os.environ, GH_TOKEN=token, GH_HOST='github.com', GH_PROMPT_DISABLED='1')
@@ -674,6 +681,8 @@ def serve(ledger, secret, installation_id, pause, apply, port, token_provider=No
           schedule=False, writer_gate=None, scheduler_api=None, pr_apply=False, native_observe=False):
     if not 1 <= port <= 65535:
         raise ValueError('invalid localhost port')
+    if schedule and token_provider is None:
+        raise ValueError('explicit restricted installation-token provider required for scheduling')
     # A crash leaves the lock in place. An operator must verify no worker is
     # running before removing it, then inspect all uncertain entries.
     lock = Path(str(ledger.path) + '.worker-lock')
@@ -694,8 +703,7 @@ def serve(ledger, secret, installation_id, pause, apply, port, token_provider=No
                         except PauseActive:
                             stop.wait(1)
                             continue
-                        if token_provider:
-                            token_provider.ensure()
+                        token_provider.ensure()
                         try:
                             schedule_once(ledger, scheduler_api or select_review_batch.GitHub(), pause,
                                           writer_gate, time.time())
@@ -748,12 +756,13 @@ def main():
         raise ValueError('webhook secret, installation ID and pause file are required')
     check_pause(args.pause_file)
     provider = None
-    if apply or pr_apply or native_observe:
+    if apply or pr_apply or native_observe or schedule:
         jwt_path = os.environ.get('REVIEW_APP_JWT_FILE', '')
         if not jwt_path:
             raise ValueError('explicit App JWT file required for authenticated operation')
         provider = InstallationToken(jwt_path, int(installation),
-                                     observation_only=native_observe and not (apply or schedule or pr_apply))
+                                     observation_only=native_observe and not (apply or schedule or pr_apply),
+                                     scheduled_read_only=schedule and not (apply or pr_apply))
         provider.ensure()  # Mint and verify before serving; never fall back to gh's ambient auth.
     gate = external_writer_gate if apply or schedule or pr_apply else None
     if gate:
