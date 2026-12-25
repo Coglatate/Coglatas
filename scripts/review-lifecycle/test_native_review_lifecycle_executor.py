@@ -84,6 +84,29 @@ class ExecutorTests(unittest.TestCase):
                 executor.execute(42, registry(), api, log, True, 'a' * 40, lambda *args: None)
             self.assertEqual(api.writes, 1)
             self.assertEqual(log.events, ['prepared', 'complete', 'uncertain'])
+
+    def test_mutating_completion_arguments_cannot_forge_receipt(self):
+        for target in ('intent', 'after'):
+            class MutatingLedger(Ledger):
+                def complete(self, intent, after):
+                    if target == 'intent': intent['add'] = 'review: approved'
+                    else: after.append('review: approved')
+                    return super().complete(intent, after)
+            api, log = API(), MutatingLedger()
+            with self.subTest(target=target), self.assertRaises(RuntimeError):
+                executor.execute(42, registry(), api, log, True, 'a' * 40, lambda *args: None)
+            self.assertEqual(api.current, [LABEL])
+            self.assertEqual(log.events, ['prepared', 'complete', 'uncertain'])
+
+    def test_mutating_prepare_argument_cannot_forge_receipt_or_write(self):
+        class MutatingLedger(Ledger):
+            def prepare(self, intent):
+                intent['add'] = 'review: approved'
+                return super().prepare(intent)
+        api, log = API(), MutatingLedger()
+        with self.assertRaises(RuntimeError):
+            executor.execute(42, registry(), api, log, True, 'a' * 40, lambda *args: None)
+        self.assertEqual(api.writes, 0)
     def test_missing_or_changed_revision_denies_write(self):
         api, log = API(), Ledger()
         with self.assertRaises(ValueError): executor.execute(42, registry(), api, log, True)
