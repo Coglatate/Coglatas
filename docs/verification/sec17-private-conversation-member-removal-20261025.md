@@ -35,10 +35,10 @@ All identities and messages are synthetic; no target deployment or live school d
 5. A fresh authenticated WebSocket for the same member must independently retain
    Workspace subscription authority but fail private Conversation subscription.
    A new real private Message must reach the owner and neither member socket.
-6. Re-invite the member while leaving both existing sockets unsubscribed. A new
-   private Message must still be excluded from both sockets, proving that the
-   old Conversation group was removed; after explicit successful resubscription,
-   both sockets must receive a new Message.
+6. The old Conversation and Workspace registrations must return `NotSubscribed`
+   before re-invitation. Re-invite the member while leaving both existing sockets
+   unsubscribed; a new private Message must be excluded from both sockets. After
+   explicit successful resubscription, both sockets must receive a new Message.
 7. Emit only bounded SEC-ARCH recorder categories, authorization verdicts and
    delivered/not-delivered flags; no raw messages, group keys, cookies or identities.
 

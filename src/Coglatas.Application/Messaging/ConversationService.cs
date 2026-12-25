@@ -439,7 +439,7 @@ public sealed class ConversationService(
         member.RemovedByUserId = userId;
         await AuditAsync(userId, "ConversationMemberRemoved", conversationId, cancellationToken);
         if (group is not null) await PublishGroupMembershipChangeAsync(group, removeUserId, "member_removed", cancellationToken);
-        if (authorizationChanges is not null)
+        else if (authorizationChanges is not null)
         {
             await authorizationChanges.PublishAsync(
                 conversation.TenantId, removeUserId, "conversation", conversationId, "revoked", cancellationToken);

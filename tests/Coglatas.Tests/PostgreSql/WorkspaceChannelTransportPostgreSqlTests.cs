@@ -199,6 +199,10 @@ public sealed class WorkspaceChannelTransportPostgreSqlTests
                     .Select(row => row.Id).SingleAsync();
             }
             await AssertDeliveredAsync(app, invalidationId, "Security.AuthorizationStateChanged.v1", member);
+            var oldConversation = await member.InvokeAsync("UnsubscribeConversation", privateId);
+            controls.ObserveInvocation("UnsubscribeConversation", oldConversation, expectedAllowed: true, "NotSubscribed");
+            var oldWorkspace = await member.InvokeAsync("UnsubscribeWorkspace", workspaceScope.Workspace);
+            controls.ObserveInvocation("UnsubscribeWorkspace", oldWorkspace, expectedAllowed: true, "NotSubscribed");
             await using (var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database))
             {
                 var invalidation = await db.OutboxEvents.AsNoTracking().SingleAsync(row => row.Id == invalidationId);
@@ -253,8 +257,6 @@ public sealed class WorkspaceChannelTransportPostgreSqlTests
                 "PRIVATE_MEMBER_RECONNECT_DENIED", owner, afterReconnect.Event, fresh, afterReconnect.Event);
 
             // Restore membership without resubscribing either existing socket.
-            // If revocation left the old Hub group behind, current authorization
-            // would now allow the removed socket to receive this event.
             using (var reinvited = await ownerClient.PostAsJsonAsync(
                 $"{channelRoute}/{privateId:D}/members",
                 new { userId = SecurityCiFixtureSeed.TenantAMemberUserId }))
