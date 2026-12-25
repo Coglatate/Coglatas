@@ -121,18 +121,37 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Recheck and reconcile active attention labels
+      - name: Prepare bounded write-ahead intent
+        id: intent
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ matrix.number }}
         run: |
-          set -o pipefail
-          head_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')"
-          if [[ "$head_sha" != "$GITHUB_SHA" ]]; then
-            echo 'Default branch changed; a new run must re-evaluate policy.' >&2
-            exit 1
-          fi
-          python3 -B scripts/review-lifecycle/review_batch_item.py --number "$PR_NUMBER" --apply | tee "$RUNNER_TEMP/review-batch-receipt.jsonl"
+          set -euo pipefail
+          python3 -B scripts/review-lifecycle/review_durable_intent.py --number "$PR_NUMBER" --intent-file "$RUNNER_TEMP/review-intent.json"
+          printf 'sha256=%s\n' "$(sha256sum "$RUNNER_TEMP/review-intent.json" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: Retain write-ahead intent before mutation
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: review-intent-${{ matrix.number }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/review-intent.json
+          if-no-files-found: error
+          retention-days: 90
+      - name: Retrieve retained intent
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: review-intent-${{ matrix.number }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/retained-review-intent
+      - name: Recheck and reconcile one attention label
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ matrix.number }}
+          INTENT_SHA256: ${{ steps.intent.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          intent="$RUNNER_TEMP/retained-review-intent/review-intent.json"
+          [[ "$(sha256sum "$intent" | cut -d' ' -f1)" == "$INTENT_SHA256" ]]
+          python3 -B scripts/review-lifecycle/review_durable_intent.py --number "$PR_NUMBER" --intent-file "$intent" --apply | tee "$RUNNER_TEMP/review-batch-receipt.jsonl"
       - name: Retain item receipt
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
