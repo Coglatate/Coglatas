@@ -64,10 +64,10 @@ def validate_selection(pre, additions):
         raise ValueError('existing status conflicts with proposed triage status')
 
 
-def build_plan(proposal, selections, registry, dispositions):
+def proposal_items(proposal, registry, dispositions):
     policy(registry)
-    if not isinstance(proposal, dict) or not isinstance(selections, list) or not selections:
-        raise ValueError('invalid proposal or empty selection')
+    if not isinstance(proposal, dict):
+        raise ValueError('invalid proposal')
     digest = proposal.get('proposalSha256')
     body = {key: value for key, value in proposal.items() if key != 'proposalSha256'}
     if (proposal.get('mode') != 'proposal-only' or proposal.get('executable') is not False
@@ -86,6 +86,14 @@ def build_plan(proposal, selections, registry, dispositions):
         if not isinstance(row, dict) or type(row.get('number')) is not int or row['number'] in indexed:
             raise ValueError('invalid or duplicate proposal item')
         indexed[row['number']] = row
+    return indexed
+
+
+def build_plan(proposal, selections, registry, dispositions):
+    if not isinstance(selections, list) or not selections:
+        raise ValueError('invalid proposal or empty selection')
+    indexed = proposal_items(proposal, registry, dispositions)
+    digest = proposal['proposalSha256']
     result = []
     for choice in selections:
         if (not isinstance(choice, dict) or set(choice) != {'number', 'add'}
