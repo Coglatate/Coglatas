@@ -335,5 +335,9 @@
   },
   "statusCheckWhen": {
     "artifactError": "always"
+  },
+  "lockFileMaintenance": {
+    "enabled": true,
+    "automerge": false
   }
 }
