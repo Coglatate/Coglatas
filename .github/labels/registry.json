@@ -53,7 +53,7 @@
       ],
       "cardinality": "multiple",
       "derived": false,
-      "autoAssignable": false,
+      "autoAssignable": true,
       "manualAssignable": true,
       "protected": false,
       "owner": "repository-maintainers",
@@ -640,6 +640,7 @@
       "namespace": "component",
       "description": "Component: export",
       "lifecycle": "active",
+      "automationOwner": "pr-path-classifier",
       "aliases": []
     },
     {
@@ -647,6 +648,7 @@
       "namespace": "component",
       "description": "Component: realtime",
       "lifecycle": "active",
+      "automationOwner": "pr-path-classifier",
       "aliases": []
     },
     {
