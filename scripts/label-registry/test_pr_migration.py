@@ -18,7 +18,9 @@ def pr(number):
 
 def registry_with_pr_owner():
     result = deepcopy(REGISTRY)
-    next(x for x in result['labels'] if x['name'] == 'review: required')['automationOwner'] = 'initial-pr-triage'
+    entry = next(x for x in result['labels'] if x['name'] == 'review: required')
+    entry['automationOwner'] = 'initial-issue-triage'
+    entry['automationOwners'] = ['initial-issue-triage', 'initial-pr-triage']
     result['namespacePolicies']['review']['appliesTo'] = ['issue', 'pull-request']
     return result
 
@@ -51,13 +53,25 @@ class PullMigrationTests(unittest.TestCase):
                        item_matches=matches, post_matches=pr_evidence)
 
     def test_current_policy_rejects_pr_migration(self):
+        original = deepcopy(REGISTRY)
+        next(x for x in original['labels'] if x['name'] == 'review: required').pop('automationOwners', None)
         with self.assertRaises(ValueError):
-            policy(REGISTRY)
+            policy(original)
         with self.assertRaises(ValueError):
-            execute(self.plan, REGISTRY, DISPOSITIONS, self.api, self.plan['planSha256'], 0, 1,
+            execute(self.plan, original, DISPOSITIONS, self.api, self.plan['planSha256'], 0, 1,
                     self.events.append, verifier=verify_plan, allowed_labels=ALLOWED, kind='pull-request',
                     item_matches=matches, post_matches=pr_evidence)
         self.assertEqual(self.api.writes, [])
+
+    def test_incomplete_or_forged_owner_pair_is_rejected(self):
+        for owners, primary in ((['initial-pr-triage'], 'initial-issue-triage'),
+                                (['initial-pr-triage', 'initial-issue-triage'], 'initial-pr-triage'),
+                                (['initial-pr-triage', 'other'], 'initial-issue-triage')):
+            registry = registry_with_pr_owner()
+            entry = next(x for x in registry['labels'] if x['name'] == 'review: required')
+            entry['automationOwner'], entry['automationOwners'] = primary, owners
+            with self.subTest(owners=owners, primary=primary), self.assertRaises(ValueError):
+                policy(registry)
 
     def test_completed_partial_receipt_can_resume(self):
         result = execute(self.plan, self.registry, DISPOSITIONS, self.api, self.plan['planSha256'], 0, 1,
@@ -103,6 +117,26 @@ class PullMigrationTests(unittest.TestCase):
             build_plan(report, [{'number': 1, 'headSha': 'a' * 40}], self.registry, DISPOSITIONS)
         with self.assertRaises(ValueError):
             verify_plan(self.plan, self.registry, DISPOSITIONS, '0' * 64)
+
+    def test_manual_review_namespace_variants_reject_plan_and_execution(self):
+        for label in ('review : approved', ' Review: approved ', 'REVIEW\t: approved'):
+            with self.subTest(label=label):
+                candidate = pr(3)
+                candidate['labels'].append({'name': label})
+                report = source(self.registry, [candidate])
+                with self.assertRaises(ValueError):
+                    build_plan(report, [{'number': 3, 'headSha': 'a' * 40}], self.registry, DISPOSITIONS)
+                forged = deepcopy(self.plan)
+                forged['items'][0]['preState'] = prestate(candidate)
+                forged['items'][0]['number'] = 3
+                forged['items'] = forged['items'][:1]
+                forged['planSha256'] = fingerprint({k: v for k, v in forged.items() if k != 'planSha256'})
+                api = FakeGitHub([candidate])
+                with self.assertRaises(ValueError):
+                    execute(forged, self.registry, DISPOSITIONS, api, forged['planSha256'], 0, 1,
+                            self.events.append, verifier=verify_plan, allowed_labels=ALLOWED,
+                            kind='pull-request', item_matches=matches, post_matches=pr_evidence)
+                self.assertEqual(api.writes, [])
 
     def test_post_write_head_change_interrupts_following_writes(self):
         original = self.api.add

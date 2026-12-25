@@ -12,6 +12,7 @@ from urllib.parse import quote
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'label-registry'))
 from preflight_item import compare, prestate
+from ownership import is_owner
 from provision_minimum import REPOSITORY, REPOSITORY_ID
 from apply_initial_issue import read_item
 
@@ -30,7 +31,7 @@ def registered_label(api, registry):
         raise ValueError('PR review policy is not active')
     entry = entries[0]
     scope = registry['namespacePolicies'][entry['namespace']]
-    if (entry.get('lifecycle') != 'active' or entry.get('automationOwner') != 'initial-pr-triage'
+    if (entry.get('lifecycle') != 'active' or not is_owner(entry, 'initial-pr-triage')
             or scope.get('protected') is not False or 'pull-request' not in scope.get('appliesTo', [])):
         raise ValueError('PR review ownership or applicability is not approved')
     observed = api([f'repos/{REPOSITORY}/labels/{quote(LABEL, safe="")}'])

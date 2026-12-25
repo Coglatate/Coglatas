@@ -1,11 +1,10 @@
 # Bounded pull-request additions
 
 This executor prepares individually selected, additive `review: required`
-changes for open pull requests. It is disabled by the current registry policy:
-the label is owned by `initial-issue-triage`, and the registry validator does
-not permit `initial-pr-triage`. Activating this tool requires an independently
-approved ownership and validator policy that preserves existing issue
-behavior. A successful test or merged code is not approval or activation.
+changes for open pull requests. It requires an active registry with the exact
+approved shared issue/PR ownership pair, plus all other safeguards below.
+A successful test, merged code, or registry policy alone is not approval for
+any item or activation of an automated caller.
 
 After policy approval, start from a current verified migration proposal and
 individually review selected pull requests. Create a selection file with each
