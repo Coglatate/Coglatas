@@ -1,7 +1,7 @@
 import unittest
 import subprocess
 from copy import deepcopy
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from urllib.parse import unquote
 from unittest.mock import patch
 from pathlib import Path
@@ -33,6 +33,7 @@ class FakeApi:
         self.repository_reads = 0
         self.wrong_repository_on_second_read = False
         self.revision_drift = False
+        self.metadata_drift = False
 
     def __call__(self, args):
         if args[0].endswith('/git/ref/heads/main'):
@@ -49,7 +50,7 @@ class FakeApi:
             return {'id': identity, 'full_name': 'Coglatate/Coglatas'}
         if '/labels/' in args[0]:
             name = unquote(args[0].split('/labels/', 1)[1])
-            return {'name': name, 'color': 'abcdef', 'description': name}
+            return {'name': name, 'color': '000000' if self.metadata_drift else 'abcdef', 'description': name}
         if '/labels?' in args[0]:
             return deepcopy(self.labels)
         self.reads += 1
@@ -60,6 +61,45 @@ class FakeApi:
 
 
 class InitialIssueTests(unittest.TestCase):
+    def test_audit_time_label_or_state_drift_stops_before_post(self):
+        for drift in ('manual-label', 'closed', 'timestamp'):
+            api = FakeApi()
+            plan = run(deepcopy(api), REGISTRY, EVENT, False, now=NOW)
+            def audit(_):
+                if drift == 'manual-label':
+                    api.labels.append({'name': 'review: approved'})
+                elif drift == 'closed':
+                    api.item['state'] = 'closed'
+                else:
+                    api.item['updated_at'] = '2026-12-24T12:00:00Z'
+            with self.subTest(drift=drift):
+                result = run(api, REGISTRY, EVENT, True, now=NOW, audit=audit,
+                             expected_plan=plan['plan_sha256'])
+                self.assertEqual(result['status'], 'skipped-drift')
+                self.assertEqual(api.writes, 0)
+
+    def test_event_expiring_during_audit_stops_before_post(self):
+        api = FakeApi()
+        current = [NOW]
+        clock = lambda: current[0]
+        plan = run(deepcopy(api), REGISTRY, EVENT, False, now=clock)
+        def audit(_):
+            current[0] += timedelta(minutes=11)
+        with self.assertRaisesRegex(ValueError, 'stale'):
+            run(api, REGISTRY, EVENT, True, now=clock, audit=audit,
+                expected_plan=plan['plan_sha256'])
+        self.assertEqual(api.writes, 0)
+
+    def test_metadata_changed_during_audit_stops_before_post(self):
+        api = FakeApi()
+        plan = run(deepcopy(api), REGISTRY, EVENT, False, now=NOW)
+        def audit(_):
+            api.metadata_drift = True
+        with self.assertRaisesRegex(ValueError, 'metadata changed'):
+            run(api, REGISTRY, EVENT, True, now=NOW, audit=audit,
+                expected_plan=plan['plan_sha256'])
+        self.assertEqual(api.writes, 0)
+
     def test_revision_drift_after_intent_stops_write(self):
         api = FakeApi()
         api.revision_drift = True

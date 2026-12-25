@@ -70,7 +70,7 @@ def run(api, registry, event, apply=False, now=None, audit=None, expected_plan=N
         raise ValueError('event identity is incomplete')
     try:
         created = datetime.strptime(source['created_at'], '%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=timezone.utc)
-        age = (now or datetime.now(timezone.utc)) - created
+        age = (now() if callable(now) else now or datetime.now(timezone.utc)) - created
         if age < timedelta(0) or age > timedelta(minutes=10):
             raise ValueError('opened event is stale or has a future timestamp')
     except (KeyError, TypeError):
@@ -131,9 +131,27 @@ def run(api, registry, event, apply=False, now=None, audit=None, expected_plan=N
         raise ValueError('write-ahead audit is required before applying labels')
     audit({'event': 'write-started', 'number': number, 'node_id': node,
            'before': sorted(existing), 'add': add, 'plan_sha256': digest})
+    # The audit sink can block or yield to another writer. Revalidate the item
+    # after it returns rather than relying on the pre-intent observation.
+    verify_repository(api)
+    for name in sorted(wanted):
+        desired = registered[name]
+        label = api([f'repos/{REPO}/labels/{quote(name, safe="")}'])
+        color = registry['namespacePolicies'][desired['namespace']]['color']
+        if (not isinstance(label, dict) or label.get('name') != name
+                or not isinstance(label.get('color'), str) or label['color'].upper() != color.upper()
+                or label.get('description') != desired['description']):
+            raise ValueError('live label metadata changed before write')
+    fresh = read_item(api, number)
+    if not compare(before, fresh)['evidenceMatches']:
+        receipt['status'] = 'skipped-drift'
+        return receipt
     revision = api([f'repos/{REPO}/git/ref/heads/main'])
     if not isinstance(revision, dict) or not isinstance(revision.get('object'), dict) or revision['object'].get('sha') != expected_revision:
         raise ValueError('trusted main revision changed before write')
+    age = (now() if callable(now) else now or datetime.now(timezone.utc)) - created
+    if age < timedelta(0) or age > timedelta(minutes=10):
+        raise ValueError('opened event is stale or has a future timestamp')
     try:
         # POST is additive; no unrelated label is replaced or removed.
         api(['--method', 'POST', f'repos/{REPO}/issues/{number}/labels',
