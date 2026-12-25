@@ -233,6 +233,7 @@ class LedgerTests(unittest.TestCase):
         schedule = 'REVIEW_WEBHOOK_SCHEDULE_ENABLED'
         apply = 'REVIEW_WEBHOOK_APPLY'
         pr_apply = 'INITIAL_PR_WEBHOOK_APPLY'
+        classify = 'PR_CLASSIFICATION_WEBHOOK_APPLY'
         for modes, observe_only, scheduled_read_only in (
                 ((observe,), True, False),
                 ((schedule,), False, True),
@@ -240,7 +241,11 @@ class LedgerTests(unittest.TestCase):
                 ((observe, apply), False, False),
                 ((observe, pr_apply), False, False),
                 ((schedule, apply), False, False),
-                ((schedule, pr_apply), False, False)):
+                ((schedule, pr_apply), False, False),
+                ((classify,), False, False),
+                ((observe, classify), False, False),
+                ((schedule, classify), False, False),
+                ((observe, schedule, classify), False, False)):
             with self.subTest(modes=modes), patch.object(sys, 'argv', args), \
                  patch.dict(worker.os.environ, {**env, **dict.fromkeys(modes, 'true')}, clear=True), \
                  patch.object(worker, 'InstallationToken') as token, \
