@@ -30,6 +30,16 @@ def normalized(value):
     return json.loads(json.dumps(value, sort_keys=True, allow_nan=False))
 
 
+def validate_canary_head(intent, expected_head, kind):
+    if not isinstance(expected_head, str) or not re.fullmatch(r'[0-9a-f]{40}', expected_head):
+        raise ValueError('approved PR head is invalid')
+    candidate = intent.get('candidate') if isinstance(intent, dict) else None
+    if (kind not in MODULES or not isinstance(candidate, dict) or candidate.get('kind') != kind
+            or candidate.get('action') != 'add' or not isinstance(candidate.get('snapshot'), dict)
+            or candidate['snapshot'].get('head') != expected_head):
+        raise ValueError('intent differs from approved additive PR head or kind')
+
+
 def context(env):
     sha, run_id, attempt = env.get('GITHUB_SHA', ''), env.get('GITHUB_RUN_ID', ''), env.get('GITHUB_RUN_ATTEMPT', '')
     if (env.get('GITHUB_REPOSITORY') != threads.REPO or not re.fullmatch(r'[0-9a-f]{40}', sha)
@@ -157,6 +167,7 @@ def main():
     parser.add_argument('--number', required=True)
     parser.add_argument('--kind', choices=('threads', 'requests', 'either'), default='either')
     parser.add_argument('--intent-file', type=Path, required=True)
+    parser.add_argument('--expected-head', help='approved head for scoped additive canary')
     parser.add_argument('--apply', action='store_true')
     args = parser.parse_args()
     try:
@@ -167,11 +178,15 @@ def main():
             intent = json.loads(args.intent_file.read_text(encoding='utf-8'))
             if intent.get('number') != int(args.number):
                 raise ValueError('intent PR number differs')
+            if args.expected_head is not None:
+                validate_canary_head(intent, args.expected_head, args.kind)
             result = apply(intent, registry, os.environ, lambda value: print(json.dumps(value, sort_keys=True), flush=True),
                            registry_loader=lambda: json.loads(REGISTRY.read_text(encoding='utf-8')))
         else:
             kinds = ('threads', 'requests') if args.kind == 'either' else (args.kind,)
             result = plan(int(args.number), registry, os.environ, kinds=kinds)
+            if args.expected_head is not None:
+                validate_canary_head(result, args.expected_head, args.kind)
             descriptor = os.open(args.intent_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             with os.fdopen(descriptor, 'w', encoding='utf-8') as stream:
                 json.dump(result, stream, sort_keys=True)
