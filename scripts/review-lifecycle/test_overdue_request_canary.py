@@ -23,12 +23,13 @@ class FakeGitHub:
         self.current_requests = [{'id': 'r1', 'requestedReviewer': {'__typename': 'User', 'id': 'user-1'}}]
         self.current_labels = [{'name': 'manual'}]
         self.is_draft = False
+        self.updated = '2026-12-25T10:00:00Z'
         self.writes = 0
         self.fail = False
 
     def pr(self):
         return {'id': 'PR_node', 'number': 5, 'state': 'OPEN', 'isDraft': self.is_draft,
-                'headRefOid': 'head', 'updatedAt': '2026-12-25T10:00:00Z'}
+                'headRefOid': 'head', 'updatedAt': self.updated}
 
     def response(self, pr):
         return {'data': {'rateLimit': {'remaining': 100}, 'repository': {
@@ -56,6 +57,7 @@ class FakeGitHub:
         if self.fail:
             raise RuntimeError('write uncertain')
         self.current_labels.append({'name': LABEL})
+        self.updated = '2026-12-25T10:01:00Z'
 
 
 class OverdueRequestTests(unittest.TestCase):

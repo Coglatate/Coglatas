@@ -182,7 +182,9 @@ def run(api, number, registry, policy, apply, emit, verify_revision, now=None):
     except (OSError, ValueError, RuntimeError, KeyError, TypeError):
         emit({'event': 'write-outcome-uncertain', 'number': number})
         raise
-    if after != first or set(labels) != set(before) | {LABEL}:
+    # GitHub may update the PR timestamp as a consequence of the label write.
+    if (any(after[key] != first[key] for key in ('number', 'id', 'head', 'isDraft', 'starts'))
+            or set(labels) != set(before) | {LABEL}):
         emit({'event': 'postcondition-drift', 'number': number, 'afterLabels': labels})
         raise RuntimeError('deadline write requires manual reconciliation')
     return {'number': number, 'status': 'write-accepted-and-observed', 'overdueRequests': overdue,
