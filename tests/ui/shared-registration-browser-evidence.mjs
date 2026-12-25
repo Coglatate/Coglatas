@@ -44,12 +44,10 @@ function validAbortEvidence(value, allowPanel) {
     (!keys.includes('componentPresentAfterAbort') || (allowPanel && keys.includes('panel') &&
       typeof value.componentPresentAfterAbort === 'boolean' &&
       (value.componentPresentAfterAbort || value.panel === 'absent'))) &&
-    (!keys.includes('accessReadDispatchedBeforeAbort') || (allowPanel &&
-      typeof value.accessReadDispatchedBeforeAbort === 'boolean')) &&
-    (!keys.includes('hostDetachReportedBeforeAbort') || (allowPanel &&
-      typeof value.hostDetachReportedBeforeAbort === 'boolean')) &&
-    (!keys.includes('inFlightAccessReadAtDispatch') || (allowPanel &&
-      ['none', 'pending', 'settled', 'mixed', 'overflow'].includes(value.inFlightAccessReadAtDispatch)));
+    (!keys.includes('accessReadDispatchedBeforeAbort') || typeof value.accessReadDispatchedBeforeAbort === 'boolean') &&
+    (!keys.includes('hostDetachReportedBeforeAbort') || typeof value.hostDetachReportedBeforeAbort === 'boolean') &&
+    (!keys.includes('inFlightAccessReadAtDispatch') ||
+      ['none', 'pending', 'settled', 'mixed', 'overflow'].includes(value.inFlightAccessReadAtDispatch));
 }
 
 export function validTemplateSaveAbortEvidence(phase, kind, value) {
@@ -85,10 +83,18 @@ const exactKeys = (value, keys) => {
 
 export function observeManagerIssue(page, path, hostDetachReported) {
   const accessPath = path.replace(/\/registration-links$/u, '/members/management/options');
-  return observeMutation(page, { method: 'POST', path, samplePanel: true, accessPath, hostDetachReported });
+  return observeMutation(page, { method: 'POST', path, samplePanel: true,
+    matchesAccessRead: url => url.pathname === accessPath, hostDetachReported });
 }
 
-export function observeMutation(page, { method, path, samplePanel = false, accessPath, hostDetachReported, onDispatch, onTransportFailure }) {
+export function observeTemplateSave(page, { path, workspaceId, hostDetachReported, onDispatch, onTransportFailure }) {
+  const matchesAccessRead = url => url.pathname === '/api/v1/core/forms/workspace-access' &&
+    url.searchParams.getAll('workspaceId').length === 1 && url.searchParams.get('workspaceId') === workspaceId &&
+    url.searchParams.getAll('templateManagement').length === 1 && url.searchParams.get('templateManagement') === 'true';
+  return observeMutation(page, { method: 'PUT', path, matchesAccessRead, hostDetachReported, onDispatch, onTransportFailure });
+}
+
+function observeMutation(page, { method, path, samplePanel = false, matchesAccessRead, hostDetachReported, onDispatch, onTransportFailure }) {
   let phase;
   let failureKind;
   let abortEvidence;
@@ -101,7 +107,7 @@ export function observeMutation(page, { method, path, samplePanel = false, acces
   const observedResponses = new WeakSet();
   const matches = request => request.method() === method && new URL(request.url()).pathname === path;
   const onRequest = request => {
-    if (accessPath && request.method() === 'GET' && new URL(request.url()).pathname === accessPath) {
+    if (matchesAccessRead && request.method() === 'GET' && matchesAccessRead(new URL(request.url()))) {
       accessReadEpoch++;
       if (accessReads.size < 8) accessReads.add(request);
       else {
@@ -142,7 +148,7 @@ export function observeMutation(page, { method, path, samplePanel = false, acces
           mainFrameNavigated: dispatch.mainFrameEpoch !== mainFrameEpoch,
         };
         // Browser event order can bracket a recheck, but cannot establish why it ran or what it returned.
-        if (accessPath) {
+        if (matchesAccessRead) {
           evidence.accessReadDispatchedBeforeAbort = dispatch.accessReadEpoch !== accessReadEpoch;
           const pending = dispatch.reads.filter(read => accessReads.has(read)).length;
           evidence.inFlightAccessReadAtDispatch = dispatch.overflow ? 'overflow' :
@@ -162,7 +168,7 @@ export function observeMutation(page, { method, path, samplePanel = false, acces
   page.on('request', onRequest);
   page.on('response', onResponse);
   page.on('requestfailed', onFailure);
-  if (accessPath) page.on('requestfinished', onAccessSettlement);
+  if (matchesAccessRead) page.on('requestfinished', onAccessSettlement);
   page.on('framenavigated', onNavigation);
   return {
     failurePhase: () => phase,
@@ -172,14 +178,14 @@ export function observeMutation(page, { method, path, samplePanel = false, acces
       page.off('request', onRequest);
       page.off('response', onResponse);
       page.off('requestfailed', onFailure);
-      if (accessPath) page.off('requestfinished', onAccessSettlement);
+      if (matchesAccessRead) page.off('requestfinished', onAccessSettlement);
       page.off('framenavigated', onNavigation);
     },
   };
 }
 
-export async function observeIssueHostDetach(page) {
-  const binding = '__sharedRegistrationIssueHostDetached';
+export async function observeHostDetach(page, target) {
+  const binding = '__sharedRegistrationHostDetached_' + target.replaceAll('-', '_');
   let generation = 0;
   let detached;
   let handle;
@@ -204,8 +210,8 @@ export async function observeIssueHostDetach(page) {
       detached = undefined;
       generation++;
       try {
-        handle = await page.evaluateHandle(({ binding, generation }) => {
-          const host = document.querySelector('app-shared-registration-links');
+        handle = await page.evaluateHandle(({ binding, generation, target }) => {
+          const host = document.querySelector(target);
           if (!host) return null;
           const observer = new MutationObserver(() => {
             if (host.isConnected) return;
@@ -214,7 +220,7 @@ export async function observeIssueHostDetach(page) {
           });
           observer.observe(document, { childList: true, subtree: true });
           return observer;
-        }, { binding, generation });
+        }, { binding, generation, target });
         const isArmed = await handle.evaluate(observer => observer !== null);
         if (isArmed) detached ??= false;
       } catch {

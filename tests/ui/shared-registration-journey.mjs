@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { chromium, expect, webkit } from '@playwright/test';
-import { dismissButtonFailurePhase, observeDismissClick, observeIssueHostDetach, observeManagerIssue, observeMutation } from './shared-registration-browser-evidence.mjs';
+import { dismissButtonFailurePhase, observeDismissClick, observeHostDetach, observeManagerIssue, observeTemplateSave } from './shared-registration-browser-evidence.mjs';
 
 function requireStatus(response, expected, label) {
   if (response.status() !== expected) throw new Error(label + ' returned an unexpected HTTP status.');
@@ -72,12 +72,12 @@ async function seedSharedLearnerTemplate(page, workspaceId, checkpoint) {
     versionId: requiredString(template, 'versionId', 'default-template publication') };
 }
 
-async function configureSharedLearnerDefault(page, workspaceId, mode, template, checkpoint) {
+async function configureSharedLearnerDefault(page, workspaceId, mode, template, checkpoint, hostDetach) {
   const policy = '/api/v1/core/forms/survey-template-defaults/workspace/' + workspaceId;
   for (let attempt = 0; attempt < 3; attempt++) {
     let dispatched = false;
-    const observation = observeMutation(page, {
-      method: 'PUT', path: policy,
+    const observation = observeTemplateSave(page, {
+      path: policy, workspaceId, hostDetachReported: hostDetach?.reported,
       onDispatch() {
         dispatched = true;
         checkpoint('workspace-default-template-save-dispatched');
@@ -87,7 +87,7 @@ async function configureSharedLearnerDefault(page, workspaceId, mode, template, 
       },
     });
     try {
-      await saveSharedLearnerDefault(page, policy, workspaceId, mode, template, checkpoint);
+      await saveSharedLearnerDefault(page, policy, workspaceId, mode, template, checkpoint, hostDetach);
       return;
     } catch (error) {
       // Reauthorization can clear the editor's settings or template selection independently.
@@ -99,7 +99,7 @@ async function configureSharedLearnerDefault(page, workspaceId, mode, template, 
   }
 }
 
-async function saveSharedLearnerDefault(page, policy, workspaceId, mode, template, checkpoint) {
+async function saveSharedLearnerDefault(page, policy, workspaceId, mode, template, checkpoint, hostDetach) {
   checkpoint('workspace-default-template-open');
   await page.goto('/app/workspaces/' + workspaceId + '/survey-templates', { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('link', { name: 'Browse templates', exact: true })).toBeVisible({ timeout: 30_000 });
@@ -125,6 +125,7 @@ async function saveSharedLearnerDefault(page, policy, workspaceId, mode, templat
   const save = settings.getByRole('button', { name: 'Save default template', exact: true });
   await expect(save).toBeEnabled({ timeout: 15_000 });
   checkpoint('workspace-default-template-save-actionability');
+  await hostDetach?.arm();
   await save.click({ trial: true });
   checkpoint('workspace-default-template-save-command');
   const [saved] = await Promise.all([observe(page, 'PUT', policy), save.click({ timeout: 10_000 })]);
@@ -280,15 +281,20 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
       page.setDefaultTimeout(30_000);
       checkpoint('workspace-template-source-csrf');
       const template = await seedSharedLearnerTemplate(page, workspaceId, checkpoint);
-      await configureSharedLearnerDefault(page, workspaceId,
-        profile.name === 'chromium-desktop' ? 'Default' : 'Required', template, checkpoint);
+      const templateHostDetach = await observeHostDetach(page, 'app-aq-default-template-settings');
+      try {
+        await configureSharedLearnerDefault(page, workspaceId,
+          profile.name === 'chromium-desktop' ? 'Default' : 'Required', template, checkpoint, templateHostDetach);
+      } finally {
+        templateHostDetach?.stop();
+      }
       phase = 'manager';
       onPhase(profile.name, phase);
       const open = page.getByTestId('shared-registration-open');
       const panel = page.getByTestId('shared-registration-links');
       const save = panel.getByTestId('shared-registration-save');
       const authoring = panel.getByRole('checkbox', { name: 'Allow new members to create and publish their own surveys' });
-      const hostDetach = await observeIssueHostDetach(page);
+      const hostDetach = await observeHostDetach(page, 'app-shared-registration-links');
       const observation = observeManagerIssue(page, path, hostDetach?.reported);
       let issued;
       try {

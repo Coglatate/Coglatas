@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { dismissButtonFailurePhase, observeDismissClick, observeIssueHostDetach, observeManagerIssue, observeMutation, phases, profiles, transportFailureKind,
+import { dismissButtonFailurePhase, observeDismissClick, observeHostDetach, observeManagerIssue, observeTemplateSave, phases, profiles, transportFailureKind,
   validDismissEvidence, validIssueAbortEvidence, validTemplateSaveAbortEvidence, validTransportFailure,
   verifySharedRegistrationReceipt } from './shared-registration-browser-evidence.mjs';
 import { runInNewContext } from 'node:vm';
@@ -205,7 +205,7 @@ test('reports a detach only from the observed generation and main frame', async 
       return { evaluate: async callback => callback(observer), dispose: async () => {} };
     },
   };
-  const observation = await observeIssueHostDetach(page);
+  const observation = await observeHostDetach(page, 'app-shared-registration-links');
   assert.equal(observation.reported(), undefined);
   await observation.arm();
   const firstGeneration = generation;
@@ -240,15 +240,15 @@ test('admits abort evidence only for exact flags and a bounded optional panel st
   }
 });
 
-test('records a template save abort only for its exact PUT and admits the two bounded flags', () => {
+test('records a template save abort and exact management access read', () => {
   const page = new EventEmitter();
   const mainFrame = {};
   page.mainFrame = () => mainFrame;
   const path = '/api/v1/core/forms/survey-template-defaults/workspace/synthetic';
   let dispatchCount = 0;
   const failureRecords = [];
-  const observer = observeMutation(page, {
-    method: 'PUT', path,
+  const observer = observeTemplateSave(page, {
+    path, workspaceId: 'synthetic', hostDetachReported: () => true,
     onDispatch: () => dispatchCount++,
     onTransportFailure: (kind, evidence) => failureRecords.push({ kind, evidence }),
   });
@@ -259,18 +259,26 @@ test('records a template save abort only for its exact PUT and admits the two bo
     page.emit('response', { request: () => other });
     page.emit('requestfailed', other);
   }
+  const access = { method: () => 'GET', url: () =>
+    'http://localhost/api/v1/core/forms/workspace-access?workspaceId=synthetic&templateManagement=true' };
+  page.emit('request', access);
   page.emit('request', put);
+  page.emit('request', { ...access, url: () => access.url().replace('synthetic', 'other') });
+  page.emit('request', { ...access, url: () => access.url().replace('true', 'false') });
+  page.emit('requestfinished', access);
   page.emit('response', { request: () => put });
   page.emit('framenavigated', mainFrame);
   page.emit('requestfailed', put);
   observer.stop();
-  const evidence = { responseObserved: true, mainFrameNavigated: true };
+  const evidence = { responseObserved: true, mainFrameNavigated: true, accessReadDispatchedBeforeAbort: false,
+    hostDetachReportedBeforeAbort: true, inFlightAccessReadAtDispatch: 'settled' };
   const phase = 'workspace-default-template-save-request-failed';
   assert.equal(dispatchCount, 1);
   assert.deepEqual(failureRecords, [{ kind: 'aborted', evidence }]);
   assert.ok(validTemplateSaveAbortEvidence(phase, 'aborted', evidence));
   assert.ok(!validTemplateSaveAbortEvidence(phase, 'aborted', { ...evidence, panel: 'absent' }));
-  assert.ok(!validTemplateSaveAbortEvidence(phase, 'aborted', { ...evidence, accessReadDispatchedBeforeAbort: false }));
+  assert.ok(validTemplateSaveAbortEvidence(phase, 'aborted', { responseObserved: false, mainFrameNavigated: false }));
+  assert.ok(!validTemplateSaveAbortEvidence(phase, 'aborted', { ...evidence, inFlightAccessReadAtDispatch: 'private' }));
   assert.ok(!validTemplateSaveAbortEvidence(phase, 'other', evidence));
   assert.ok(!validTemplateSaveAbortEvidence('manager-issue-transport-failed', 'aborted', evidence));
 });
