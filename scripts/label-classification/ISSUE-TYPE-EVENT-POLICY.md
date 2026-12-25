@@ -37,8 +37,9 @@ Rerun attempts fail closed because a previous attempt may have written before
 its outcome was recorded; recovery requires manual investigation and a new,
 independently authorized operation rather than replaying the event.
 
-The existing workflow trust policy does not allow `issues:write` for this new
-workflow's `apply` job. Its policy check is expected to report an unallowlisted
-write permission until the owner reviews a scoped trust-policy change. Do not
-bypass that check or activate this draft. A future policy must explicitly
-approve the automatic scope; operator per-item approval is not self-generated.
+The workflow trust registry permits only this workflow's `apply` job to use
+`issues:write` for issue events; a separate validator requires the trigger set
+to contain exactly `typed` and `untyped`. This scoped permission does not
+activate the disabled event policy, authorize registry ownership, or resolve
+interrupted writes. A future policy must explicitly approve the automatic
+scope; operator per-item approval is not self-generated.

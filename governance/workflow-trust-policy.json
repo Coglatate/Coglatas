@@ -27,6 +27,13 @@
   },
   "write_permissions": [
     {
+      "workflow": ".github/workflows/issue-type-event.yml",
+      "jobs": ["apply"],
+      "events": ["issues"],
+      "permissions": ["issues:write"],
+      "reason": "Permit only the disabled native Issue Type reconciliation apply job to add approved labels after retained-intent and current-evidence checks."
+    },
+    {
       "workflow": ".github/workflows/review-attention-reconciliation.yml",
       "jobs": ["apply"],
       "events": ["schedule", "workflow_dispatch"],
