@@ -181,9 +181,10 @@ def require_hosted_recovery_event(environment: dict) -> None:
     if environment.get("GITHUB_EVENT_NAME") == "pull_request":
         return
     require(environment.get("GITHUB_EVENT_NAME") == "push"
-            and environment.get("GITHUB_REPOSITORY") == "NYGsatoshi/Coglatas"
+            and environment.get("GITHUB_REPOSITORY_ID") == "1261244608"
             and environment.get("GITHUB_REF") == "refs/heads/main"
-            and re.fullmatch(r"[a-f0-9]{40}", environment.get("GITHUB_SHA", "")) is not None
+            and isinstance(environment.get("GITHUB_SHA"), str)
+            and re.fullmatch(r"[a-f0-9]{40}", environment["GITHUB_SHA"]) is not None
             and environment.get("COGLATAS_PR_HEAD_SHA", "") == ""
             and environment.get("COGLATAS_PR_BASE_SHA", "") == "")
 

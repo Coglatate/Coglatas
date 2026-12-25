@@ -12,7 +12,8 @@ from unittest import mock
 
 
 SPEC = importlib.util.spec_from_file_location("postgres_privacy", Path(__file__).with_name("verify-postgres-log-privacy.py"))
-assert SPEC is not None and SPEC.loader is not None
+if SPEC is None or SPEC.loader is None:
+    raise AssertionError
 privacy = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(privacy)
 ROOT = Path(__file__).resolve().parents[2]
@@ -47,13 +48,13 @@ class PrivacyTests(unittest.TestCase):
         self.assertTrue(privacy.validate_logs('ERROR: new row for relation "probe" violates check constraint',
                                              "probe", ("private-row", "private-statement")))
 
-    def exercise(self, failure=None):
+    def exercise(self, failure=None, reported_version="190000", expected_version="190000"):
         calls = []
 
         def child(arguments, *, sql=None):
             calls.append((arguments, sql))
             if sql and "pg_settings" in sql:
-                settings = dict(privacy.EXPECTED)
+                settings = dict(privacy.EXPECTED, server_version_num=reported_version)
                 if failure == "settings":
                     settings["log_error_verbosity"] = "default"
                 return subprocess.CompletedProcess(arguments, 0, json.dumps(settings), "")
@@ -73,7 +74,7 @@ class PrivacyTests(unittest.TestCase):
                 with self.assertRaises(privacy.PrivacyError):
                     privacy.verify("b" * 64)
             else:
-                privacy.verify("b" * 64)
+                self.assertEqual(expected_version, privacy.verify("b" * 64))
         return calls
 
     def test_settings_are_verified_before_any_probe_write(self):
@@ -91,6 +92,12 @@ class PrivacyTests(unittest.TestCase):
         for failure in ("probe", "logs", "disclosure"):
             with self.subTest(failure=failure):
                 self.exercise(failure)
+
+    def test_only_an_observed_numeric_version_can_be_published(self):
+        calls = self.exercise(reported_version="180007", expected_version="180007")
+        self.assertIn("'server_version_num'", calls[0][1])
+        self.exercise(reported_version="190000\nprotected-output", expected_version="unavailable")
+        self.exercise(reported_version=None, expected_version="unavailable")
 
     def test_silent_logs_fail_after_bounded_retries(self):
         with mock.patch.object(privacy, "run", side_effect=[

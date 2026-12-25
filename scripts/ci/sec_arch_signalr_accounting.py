@@ -11,6 +11,7 @@ import re
 import subprocess
 import xml.etree.ElementTree as ET
 
+from ci_safe_xml import parse_xml_bytes
 from sec_arch_evidence import NS, digest, instant, observed_trx, reconcile_identity
 from sec_arch_http_accounting import read_bounded, read_json
 from sec_arch_assembly_binding import ASSEMBLIES, validate_local_assemblies
@@ -41,6 +42,10 @@ METHOD_SOURCES = {method: "tests/Coglatas.Tests/SecurityArchitecture/" + method.
 METHOD_SOURCES[MANUAL_REPLAY] = MANUAL_SOURCE
 ENVIRONMENT = "ACTUAL_TEST_WEB_ENTRY_POINT_MIGRATED_POSTGRESQL_AND_REAL_WEBSOCKET"
 INVALIDATION = "Security.AuthorizationStateChanged.v1"
+PRE_AQ_EVENT_CATALOGUE = "SEC_ARCH_PRE_AQ_V1"
+AQ_EVENT_CATALOGUE = "AQ_ADDITIVE_V2"
+AQ_EVENT = "Feedback.PresentationInvalidated.v1"
+AQ_BOUNDARY = "CURRENT_SESSION_USER_ROUTE_AND_CURRENT_PRESENTATION_FEEDBACK_AUTHORITY_METADATA_ONLY"
 EVENT_TARGETS = {
     **{"Messaging." + event + ".v1": "Conversation" for event in ("MessageCreated", "MessageUpdated", "MessageDeleted", "ThreadChanged")},
     "Messaging.ConversationUnreadChanged.v1": "User",
@@ -147,9 +152,34 @@ def account(root: Path, inventory: dict, recordings: list[dict], trx: bytes, now
     if inventory.get("schemaVersion") != 1 or inventory.get("catalogScope") != "ACTUAL_COMPOSED_TEST_HOST":
         raise ValueError("Actual composed inventory required.")
     realtime = inventory["realtime"]
-    event_types = [row["eventType"] for row in realtime["events"]]
-    if len(event_types) != len(set(event_types)) or set(event_types) != set(EVENT_TARGETS):
+    event_catalogue = realtime.get("eventCatalogueGeneration", PRE_AQ_EVENT_CATALOGUE)
+    catalogue_boundaries = {
+        PRE_AQ_EVENT_CATALOGUE: {},
+        AQ_EVENT_CATALOGUE: {AQ_EVENT: AQ_BOUNDARY},
+        "AQ_ADDITIVE_V3": {
+            AQ_EVENT: AQ_BOUNDARY,
+            "Forms.WorkspaceDraftInvalidated.v1": "CURRENT_SESSION_WORKSPACE_ROUTE_AND_CURRENT_SURVEY_DRAFT_EDIT_AUTHORITY_METADATA_ONLY",
+        },
+    }
+    catalogue_boundaries["AQ_ADDITIVE_V4"] = {
+        **catalogue_boundaries["AQ_ADDITIVE_V3"],
+        "Forms.SurveyCatalogueInvalidated.v1": "CURRENT_SESSION_WORKSPACE_ROUTE_AND_CURRENT_SURVEY_MANAGEMENT_AUTHORITY_METADATA_ONLY",
+    }
+    if event_catalogue not in catalogue_boundaries:
+        raise ValueError("Unknown event catalogue generation requires review.")
+    events = realtime["events"]
+    event_types = [row["eventType"] for row in events]
+    additional_boundaries = catalogue_boundaries[event_catalogue]
+    additional_events = set(additional_boundaries)
+    if len(event_types) != len(set(event_types)) or set(event_types) != EVENT_TARGETS.keys() | additional_events:
         raise ValueError("Changed or incomplete event inventory requires review.")
+    for event in events:
+        boundary = additional_boundaries.get(event["eventType"])
+        if boundary is None:
+            continue
+        payload_version = event.get("payloadSchemaVersion")
+        if type(payload_version) is not int or payload_version != 1 or event.get("observedDeliveryBoundary") != boundary:
+            raise ValueError("Changed AQ event inventory requires review.")
     subscriptions = realtime["subscriptionTypes"]
     if len(subscriptions) != len(set(subscriptions)) or set(subscriptions) != {"User", "Tenant", "Workspace", "Project", "Conversation"}:
         raise ValueError("Changed subscription inventory requires review.")
@@ -163,7 +193,7 @@ def account(root: Path, inventory: dict, recordings: list[dict], trx: bytes, now
         raise ValueError("Missing, duplicate or unsupported transport verifier.")
     execution = observed_trx(trx, now, {method: 1 for method in methods})
     passed = {row["method"] for row in execution["cases"] if row["outcome"] == "PASS"}
-    xml = ET.fromstring(trx)
+    xml = parse_xml_bytes(trx)
     definitions = {row.attrib["id"]: row.find("t:TestMethod", NS) for row in xml.findall("t:TestDefinitions/t:UnitTest", NS)}
     intervals = {}
     for result in xml.findall("t:Results/t:UnitTestResult", NS):
@@ -270,7 +300,8 @@ def account(root: Path, inventory: dict, recordings: list[dict], trx: bytes, now
         transport = next(record for record in recordings if record["verifierMethod"] == MANUAL_REPLAY)
         manual = account_manual_replay(root, manual_replay_receipt, transport, intervals[MANUAL_REPLAY],
                                        MANUAL_REPLAY in passed, execution_receipt, identity)
-    return {"schemaVersion": 2, "verifierId": "SEC-ARCH-SIGNALR-ASSERTION-ACCOUNTING", "mode": "ADVISORY",
+    predecessor_coverage = "UNVERIFIED" if missing or missing_hub or missing_origin else "PASS"
+    report = {"schemaVersion": 2, "verifierId": "SEC-ARCH-SIGNALR-ASSERTION-ACCOUNTING", "mode": "ADVISORY",
             "inputReceiptSchemaVersions": sorted({record["schemaVersion"] for record in recordings}),
             "fullDependencyQualification": "SIX_ASSEMBLY_LOCAL_BYTES_RECONCILED" if all(record["schemaVersion"] == 2 for record in recordings) else "UNVERIFIED",
             "candidateBinding": candidate, "executionOutcome": execution["outcome"], "executionDigest": digest(trx),
@@ -278,7 +309,7 @@ def account(root: Path, inventory: dict, recordings: list[dict], trx: bytes, now
             "eventTypeCount": len(event_types), "reviewedRouteCount": len(ROUTES), "observedControlCount": len(observations),
             "controlCounts": dict(sorted(Counter(row["control"] for row in observations if row["accountingOutcome"] == "PASS").items())),
             "reviewedVerifierCount": len(RULES), "observedVerifierCount": len(methods), "unobservedScopedControls": missing,
-            "assertionCoverageOutcome": "UNVERIFIED" if missing or missing_hub or missing_origin else "PASS",
+            "assertionCoverageOutcome": "UNVERIFIED" if additional_events else predecessor_coverage,
             "observedHubInvocationCount": len(invocations), "unobservedInvocationAssertions": missing_hub,
             "observedOriginAssertionCount": len(origins), "originBoundaries": origins, "unobservedOriginAssertions": missing_origin,
             "observedBusinessProducerEventTypes": sorted({row["eventType"] for row in observations
@@ -304,6 +335,12 @@ def account(root: Path, inventory: dict, recordings: list[dict], trx: bytes, now
                        "Recorded actual HTTP messaging producers cover named flows only; complete producer, payload and capability matrices remain UNVERIFIED.",
                        "Manual replay qualification covers only the supplied-actor application seam; HTTP/CLI issuance, operational roles, RLS and normative approval remain UNVERIFIED.",
                        "Metadata invalidation retains separate recipient semantics and is not presumed subject to protected-event session denial."]}
+    if additional_events:
+        report.update(eventCatalogueGeneration=event_catalogue,
+                      reviewedAssertionCatalogueGeneration=PRE_AQ_EVENT_CATALOGUE,
+                      reviewedAssertionCoverageOutcome=predecessor_coverage,
+                      unverifiedAdditionalEventTypes=sorted(additional_events))
+    return report
 
 
 def main() -> int:

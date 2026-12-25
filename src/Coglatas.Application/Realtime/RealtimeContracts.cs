@@ -7,6 +7,8 @@ namespace Coglatas.Application.Realtime;
 public static class RealtimeEventCatalog
 {
     public const int PayloadSchemaVersion1 = 1;
+    public const string WorkspaceDraftInvalidated = "Forms.WorkspaceDraftInvalidated.v1";
+    public const string SurveyCatalogueInvalidated = "Forms.SurveyCatalogueInvalidated.v1";
 
     public static readonly IReadOnlySet<string> EventTypes = new HashSet<string>(StringComparer.Ordinal)
     {
@@ -24,8 +26,23 @@ public static class RealtimeEventCatalog
         "Projects.ProjectChanged.v1",
         "Announcements.AnnouncementChanged.v1",
         "Files.FileChanged.v1",
-        "Security.AuthorizationStateChanged.v1"
+        "Security.AuthorizationStateChanged.v1",
+        WorkspaceDraftInvalidated,
+        SurveyCatalogueInvalidated,
+        SurveyFeedback.SurveyFeedbackInvalidation.EventName
     };
+
+    public static bool IsWorkspaceDraftInvalidation(DurableEventEnvelope envelope) =>
+        envelope is { EventType: WorkspaceDraftInvalidated, AggregateType: "Form", AggregateVersion: null } &&
+        envelope.Actor == RealtimeActor.System() &&
+        envelope.CorrelationId is null && envelope.CausationId is null &&
+        envelope.Payload.ValueKind == JsonValueKind.Object && !envelope.Payload.EnumerateObject().Any();
+
+    public static bool IsSurveyCatalogueInvalidation(DurableEventEnvelope envelope) =>
+        envelope is { EventType: SurveyCatalogueInvalidated, AggregateType: "Workspace" } &&
+        envelope.AggregateId != Guid.Empty && envelope.AggregateVersion is null && envelope.Actor == RealtimeActor.System() &&
+        envelope.CorrelationId is null && envelope.CausationId is null &&
+        envelope.Payload.ValueKind == JsonValueKind.Object && !envelope.Payload.EnumerateObject().Any();
 
     public static bool IsSupported(string eventType, int payloadSchemaVersion)
     {

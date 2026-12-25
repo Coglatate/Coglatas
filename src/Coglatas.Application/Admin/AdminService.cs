@@ -1,5 +1,6 @@
 using System.Net.Mail;
 using System.Security.Cryptography;
+using Coglatas.Application.Audit;
 using Coglatas.Application.Auth;
 using Coglatas.Application.Common;
 using Coglatas.Application.Common.Interfaces;
@@ -232,7 +233,11 @@ public sealed class AdminService(
         return Result.Success();
     }
 
-    public async Task<Result<AdminUserDetailResponse>> ChangeSystemRoleAsync(Guid userId, ChangeSystemRoleRequest request, CancellationToken cancellationToken = default)
+    public Task<Result<AdminUserDetailResponse>> ChangeSystemRoleAsync(Guid userId, ChangeSystemRoleRequest request, CancellationToken cancellationToken = default) =>
+        unitOfWork.ExecuteInTransactionAsync(token => ChangeSystemRoleCoreAsync(userId, request, token), cancellationToken);
+
+    private async Task<Result<AdminUserDetailResponse>> ChangeSystemRoleCoreAsync(
+        Guid userId, ChangeSystemRoleRequest request, CancellationToken cancellationToken)
     {
         if (!await IsSystemAdminAsync(cancellationToken))
         {
@@ -240,7 +245,7 @@ public sealed class AdminService(
         }
 
         var user = await adminRepository.GetUserAsync(userId, cancellationToken);
-        if (user is null || user.DeletedAt.HasValue)
+        if (user is null || !await unitOfWork.LockAndReloadAccountAsync(user, cancellationToken) || user.DeletedAt.HasValue)
         {
             return Result<AdminUserDetailResponse>.Failure("User not found.");
         }
@@ -572,8 +577,18 @@ public sealed class AdminService(
             snapshot.OpenTaskCount,
             snapshot.OverdueTaskCount,
             snapshot.StorageUsageEstimateBytes,
-            snapshot.RecentAuditLogs,
-            snapshot.RecentSecurityEvents));
+            snapshot.RecentAuditLogs
+                .Select(log => log with
+                {
+                    MetadataJson = AuditMetadataDisclosurePolicy.ProjectJson(log.MetadataJson)
+                })
+                .ToList(),
+            snapshot.RecentSecurityEvents
+                .Select(item => item with
+                {
+                    MetadataJson = AuditMetadataDisclosurePolicy.ProjectJson(item.MetadataJson)
+                })
+                .ToList()));
     }
 
     private async Task<Result<(Invite Invite, string RawToken)>> BuildInviteAsync(Guid workspaceId, string email, WorkspaceRole role, DateTimeOffset? expiresAt, CancellationToken cancellationToken)

@@ -22,8 +22,11 @@
       { "method": "get", "path": "/health/ready" },
       { "method": "post", "path": "/api/auth/login" },
       { "method": "post", "path": "/api/auth/register-by-invite" },
+      { "method": "post", "path": "/api/auth/register-by-shared-link" },
+      { "method": "post", "path": "/api/auth/preview-shared-link" },
       { "method": "get", "path": "/api/auth/status" },
       { "method": "get", "path": "/api/invites/validate" },
+      { "method": "post", "path": "/api/invites/validate" },
       { "method": "post", "path": "/api/invites/accept" },
       { "method": "get", "path": "/api/projects/{projectId}/gantt" },
       { "method": "patch", "path": "/api/tasks/{taskItemId}/schedule" },
@@ -31,7 +34,11 @@
       { "method": "get", "path": "/api/tasks/{taskItemId}/dependencies" },
       { "method": "post", "path": "/api/tasks/{taskItemId}/dependencies" },
       { "method": "delete", "path": "/api/tasks/{taskItemId}/dependencies/{dependencyId}" },
-      { "method": "get", "path": "/api/security/csrf-token" }
+      { "method": "get", "path": "/api/security/csrf-token" },
+      { "method": "get", "path": "/api/v1/public/events/{code}/presentations" },
+      { "method": "get", "path": "/api/v1/public/surveys/{code}" },
+      { "method": "get", "path": "/api/v1/public/surveys/{code}/header/{headerId}" },
+      { "method": "post", "path": "/api/v1/public/surveys/{code}/submissions" }
     ]
   },
   "requiredOperations": [

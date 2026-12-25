@@ -10,7 +10,8 @@ public sealed class SyntheticRecoveryRunAdmissionTests
         ["COGLATAS_RECOVERY_RUNNER_ENVIRONMENT"] = "github-hosted",
         ["RUNNER_OS"] = "Linux",
         ["GITHUB_EVENT_NAME"] = "push",
-        ["GITHUB_REPOSITORY"] = "NYGsatoshi/Coglatas",
+        ["GITHUB_REPOSITORY_ID"] = "1261244608",
+        ["GITHUB_REPOSITORY"] = "Coglatate/Coglatas",
         ["GITHUB_REF"] = "refs/heads/main",
         ["GITHUB_SHA"] = "0123456789abcdef0123456789abcdef012345ab"
     };
@@ -41,8 +42,8 @@ public sealed class SyntheticRecoveryRunAdmissionTests
     [InlineData("GITHUB_EVENT_NAME", "pull_request_target")]
     [InlineData("GITHUB_EVENT_NAME", "workflow_dispatch")]
     [InlineData("GITHUB_EVENT_NAME", "")]
-    [InlineData("GITHUB_REPOSITORY", "other/Coglatas")]
-    [InlineData("GITHUB_REPOSITORY", null)]
+    [InlineData("GITHUB_REPOSITORY_ID", "98765")]
+    [InlineData("GITHUB_REPOSITORY_ID", null)]
     [InlineData("GITHUB_REF", "refs/heads/other")]
     [InlineData("GITHUB_REF", "refs/pull/2054/merge")]
     [InlineData("GITHUB_REF", null)]

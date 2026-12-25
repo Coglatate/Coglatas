@@ -308,10 +308,12 @@ class ContinuationContracts(unittest.TestCase):
     def test_main_admission_binds_receipt_and_rejects_before_preparation(self):
         main = {"COGLATAS_RECOVERY_RUNNER_ENVIRONMENT": "github-hosted",
                 "RUNNER_OS": "Linux", "GITHUB_EVENT_NAME": "push",
-                "GITHUB_REPOSITORY": "NYGsatoshi/Coglatas", "GITHUB_REF": "refs/heads/main",
+                "GITHUB_REPOSITORY_ID": "1261244608", "GITHUB_REPOSITORY": "Coglatate/Coglatas", "GITHUB_REF": "refs/heads/main",
                 "GITHUB_SHA": "a" * 40, "GITHUB_RUN_ID": "1", "GITHUB_RUN_ATTEMPT": "1",
                 "RUNNER_TEMP": "/unused"}
-        for update, admitted in (({}, True), ({"GITHUB_REF": "refs/heads/other"}, False),
+        for update, admitted in (({}, True), ({"GITHUB_REPOSITORY_ID": "98765"}, False),
+                                 ({"GITHUB_REPOSITORY_ID": ""}, False),
+                                 ({"GITHUB_REF": "refs/heads/other"}, False),
                                  ({"COGLATAS_PR_HEAD_SHA": "b" * 40}, False)):
             with self.subTest(update=update), patch.dict(os.environ, {**main, **update}, clear=True), \
                  patch.object(caller, "PUBLIC", Path("/unused-closed-outcome")), \

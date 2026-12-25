@@ -12,10 +12,13 @@ import sys
 import time
 import xml.etree.ElementTree as ET
 
+from ci_safe_xml import parse_xml_bytes
+
 NS = '{http://microsoft.com/schemas/VisualStudio/TeamTest/2010}'
 ASSEMBLY = 'tests/Coglatas.Tests/bin/Release/net11.0/Coglatas.Tests.dll'
 MANIFEST = 'scripts/ci/mbj02-issue527-required-tests.txt'
 TRX = 'mbj02-issue527-postgresql.trx'
+REQUIRED_FACT_COUNT = 10
 COUNTERS = ('total executed passed failed error timeout aborted inconclusive '
             'passedButRunAborted notRunnable notExecuted disconnected warning '
             'completed inProgress pending').split()
@@ -96,7 +99,7 @@ def paths(root, ident):
 
 def names(root):
     lines = read(root / MANIFEST, 4096).decode('ascii').splitlines()
-    require(len(lines) == len(set(lines)) == 8)
+    require(len(lines) == len(set(lines)) == REQUIRED_FACT_COUNT)
     require(all(re.fullmatch(r'Coglatas\.Tests\.PostgreSql\.InviteAcceptance(?:MembershipRace)?PostgreSqlTests\.[A-Za-z]+', n) for n in lines))
     return lines
 
@@ -112,12 +115,12 @@ def parse_trx(data, required, assembly_roots):
     # cannot bypass the closed producer format or DTD/entity rejection.
     text = data.decode('utf-8-sig')
     require('\x00' not in text and '<!DOCTYPE' not in text.upper() and '<!ENTITY' not in text.upper())
-    root = ET.fromstring(text)
+    root = parse_xml_bytes(text)
     require(root.tag == NS + 'TestRun')
     result_nodes = list(one(root, 'Results'))
     definitions = list(one(root, 'TestDefinitions'))
     entries = list(one(root, 'TestEntries'))
-    require(len(result_nodes) == len(definitions) == len(entries) == 8)
+    require(len(result_nodes) == len(definitions) == len(entries) == REQUIRED_FACT_COUNT)
     definitions_by_id = {}
     execution_ids = set()
     for definition in definitions:
@@ -148,7 +151,7 @@ def parse_trx(data, required, assembly_roots):
     require(set(observed) == set(required))
     entry_links = {(n.get('testId'), n.get('executionId'), n.get('testListId')) for n in entries}
     require(all(n.tag == NS + 'TestEntry' for n in entries))
-    require(len(result_links) == len(entry_links) == 8 and entry_links == result_links)
+    require(len(result_links) == len(entry_links) == REQUIRED_FACT_COUNT and entry_links == result_links)
     summary = one(root, 'ResultSummary')
     counters = one(summary, 'Counters').attrib
     require(set(counters) == set(COUNTERS))
@@ -157,7 +160,7 @@ def parse_trx(data, required, assembly_roots):
     passed = list(observed.values()).count('PASS')
     failed = list(observed.values()).count('FAIL')
     skipped = list(observed.values()).count('SKIP')
-    require(counters == {k: {'total': 8, 'executed': passed + failed,
+    require(counters == {k: {'total': REQUIRED_FACT_COUNT, 'executed': passed + failed,
                             'passed': passed, 'failed': failed, 'notExecuted': skipped}.get(k, 0)
                          for k in COUNTERS})
     require(summary.get('outcome') == ('Failed' if failed else 'Completed'))
@@ -200,7 +203,7 @@ def projection(root, private, ident, acceptance_exit):
         # and step-summary paths must never project untrusted TRX text.
         env = {k: v for k, v in os.environ.items() if k != 'GITHUB_STEP_SUMMARY'}
         checked = subprocess.run(['bash', 'scripts/ci/verify-trx-results.sh', str(trx),
-                                  '--minimum-total', '8', '--required-tests', MANIFEST,
+                                  '--minimum-total', str(REQUIRED_FACT_COUNT), '--required-tests', MANIFEST,
                                   '--label', 'MBJ-02 Issue527'], cwd=root, env=env,
                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
         receipt['verification'] = 'VERIFIED' if checked and state['exitCode'] == 0 else 'TEST_FAILED'
@@ -250,7 +253,7 @@ def main():
         if os.environ.get('GITHUB_OUTPUT'):
             with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
                 output.write('validated=true\n')
-        print('MBJ-02 fixed eight-fact receipt validated: ' + expected['status'])
+        print('MBJ-02 fixed ten-fact receipt validated: ' + expected['status'])
         return 0 if expected['status'] == 'PASS' else 1
     except (Invalid, OSError, ValueError, subprocess.SubprocessError):
         print('MBJ-02 evidence validation failed; no unvalidated receipt published.', file=sys.stderr)

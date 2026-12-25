@@ -67,14 +67,14 @@ class ClosedRecoveryPublicationTests(unittest.TestCase):
     def test_main_context_rejects_forgery_before_workspace_or_docker(self):
         admitted = {"COGLATAS_RECOVERY_RUNNER_ENVIRONMENT": "github-hosted",
                     "RUNNER_OS": "Linux", "GITHUB_EVENT_NAME": "push",
-                    "GITHUB_REPOSITORY": "NYGsatoshi/Coglatas",
+                    "GITHUB_REPOSITORY_ID": "1261244608", "GITHUB_REPOSITORY": "Coglatate/Coglatas",
                     "GITHUB_REF": "refs/heads/main", "GITHUB_SHA": "a" * 40,
                     "GITHUB_RUN_ID": "1", "GITHUB_RUN_ATTEMPT": "1", "RUNNER_TEMP": "/unused"}
         ci.require_hosted_recovery_event(admitted)
         ci.require_hosted_recovery_event({**admitted, "GITHUB_EVENT_NAME": "pull_request"})
         for change in ({"GITHUB_EVENT_NAME": "workflow_dispatch"},
                        {"GITHUB_EVENT_NAME": "pull_request_target"},
-                       {"GITHUB_REPOSITORY": "foreign/Coglatas"},
+                       {"GITHUB_REPOSITORY_ID": "98765"}, {"GITHUB_REPOSITORY_ID": ""},
                        {"GITHUB_REF": "refs/heads/other"}, {"GITHUB_REF": "refs/tags/main"},
                        {"GITHUB_SHA": "a" * 40 + "\n"}, {"GITHUB_SHA": "bad"},
                        {"COGLATAS_PR_HEAD_SHA": "b" * 40}, {"COGLATAS_PR_BASE_SHA": "b" * 40},
@@ -105,6 +105,7 @@ class ClosedRecoveryPublicationTests(unittest.TestCase):
     def test_full_qodana_caller_uses_existing_unmodified_local_gate_without_secrets(self):
         workflow = (ROOT / ".github/workflows/recovery-integration-quality.yml").read_text()
         self.assertIn("uses: ./.github/workflows/qodana_trusted_gate.yml", workflow)
+        self.assertIn("github.repository_id == '1261244608'", workflow)
         self.assertIn("  contents: read\n", workflow)
         self.assertIn("  push:\n", workflow)
         self.assertNotIn("secrets:", workflow)

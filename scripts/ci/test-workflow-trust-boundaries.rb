@@ -63,7 +63,11 @@ class WorkflowTrustBoundaryTests < Minitest::Test
       }
       root.join(TRUST_REGISTRY_PATH).write(JSON.pretty_generate(registry) + "\n")
       fixtures.each do |fixture|
-        FileUtils.cp(FIXTURE_DIR.join(fixture), root.join('.github/workflows', fixture))
+        text = FIXTURE_DIR.join(fixture).read(encoding: 'UTF-8')
+        # Build the intentionally unsafe expression only inside the temporary fixture.
+        text = text.gsub('UNTRUSTED_EVENT_EXPRESSION', '$' + '{{ github.event.issue.title }}')
+        text = text.gsub('UNTRUSTED_INPUT_EXPRESSION', '$' + '{{ inputs.mode }}')
+        root.join('.github/workflows', fixture).write(text)
       end
       return WorkflowTrustValidator.new(root).validate
     end
@@ -77,7 +81,7 @@ class WorkflowTrustBoundaryTests < Minitest::Test
     assert_empty validate('valid-untrusted.yml')
   end
 
-  def test_codeql_pull_request_security_events_write_is_narrowly_allowed
+  def test_retired_codeql_pull_request_write_is_rejected_even_with_legacy_allowlist
     allow = [{
       'workflow' => '.github/workflows/codeql.yml',
       'permissions' => ['security-events:write'],
@@ -85,13 +89,59 @@ class WorkflowTrustBoundaryTests < Minitest::Test
       'jobs' => ['analyze'],
       'reason' => 'publish CodeQL findings on pull requests and trusted scans'
     }]
-    assert_empty validate('codeql.yml', allowlist: allow)
+    result = validate('codeql.yml', allowlist: allow)
+    assert_includes messages(result), 'must not receive write permissions'
+    assert_includes messages(result), CONTROL_TRUST
   end
 
   def test_write_all_fails
     result = validate('invalid-write-all.yml')
     assert_includes messages(result), 'write-all is forbidden'
     assert_includes messages(result), CONTROL_PERMISSION
+  end
+
+  def test_issue_event_write_requires_explicit_allowlist_and_safe_data_boundary
+    allow = [{
+      'workflow' => '.github/workflows/valid-issue-write.yml',
+      'permissions' => ['issues:write'], 'events' => ['issues'], 'jobs' => ['apply'],
+      'reason' => 'exercise issue event trust boundary'
+    }]
+    assert_empty validate('valid-issue-write.yml', allowlist: allow)
+    assert_includes messages(validate('valid-issue-write.yml')), 'not allowlisted'
+
+    allow[0]['workflow'] = '.github/workflows/invalid-issue-write.yml'
+    result = messages(validate('invalid-issue-write.yml', allowlist: allow))
+    assert_includes result, 'interpolates contributor-controlled event data'
+    assert_includes result, 'must check out only the event repository default-branch SHA'
+  end
+
+  def test_issue_event_secret_only_job_is_rejected
+    result = messages(validate('invalid-issue-secret.yml'))
+    assert_includes result, 'must not reference repository/environment secrets'
+    assert_includes result, 'must not bind a protected environment'
+    assert_includes result, CONTROL_TRUST
+  end
+
+  def test_only_the_bounded_scheduled_reconciliation_may_write
+    allow = [{
+      'workflow' => '.github/workflows/review-attention-reconciliation.yml',
+      'permissions' => ['issues:write'], 'events' => ['schedule', 'workflow_dispatch'], 'jobs' => ['apply'],
+      'reason' => 'exercise bounded scheduled reconciliation boundary'
+    }]
+    assert_empty validate('review-attention-reconciliation.yml', allowlist: allow)
+    allow[0]['workflow'] = '.github/workflows/invalid-scheduled-write.yml'
+    result = messages(validate('invalid-scheduled-write.yml', allowlist: allow))
+    assert_includes result, 'outside the bounded reconciliation exception'
+    assert_includes result, CONTROL_TRUST
+    allow[0]['workflow'] = '.github/workflows/invalid-scheduled-unsafe.yml'
+    result = messages(validate('invalid-scheduled-unsafe.yml', allowlist: allow))
+    assert_includes result, 'interpolates event or dispatch input into shell'
+  end
+
+  def test_issue_event_reusable_workflow_cannot_inherit_secrets
+    result = messages(validate('invalid-issue-inherit.yml'))
+    assert_includes result, 'must not pass secrets'
+    assert_includes result, CONTROL_TRUST
   end
 
   def test_pull_request_target_fails
@@ -150,5 +200,16 @@ class WorkflowTrustBoundaryTests < Minitest::Test
     assert_includes text, 'reusable-secret-callee.yml'
     assert_includes text, 'references repository/environment secrets'
     assert_includes text, 'must not bind a protected environment'
+  end
+
+  def test_nested_reusable_workflow_inherits_untrusted_boundary
+    result = validate('nested-reusable-pr.yml', 'nested-reusable-bridge.yml', 'nested-reusable-leaf.yml')
+    leaf_findings = result.select { |finding| finding.path == '.github/workflows/nested-reusable-leaf.yml' }
+    assert_equal [CONTROL_RUNNER, CONTROL_PERMISSION].sort, leaf_findings.map(&:control_id).sort
+    assert_includes messages(leaf_findings), 'persist-credentials: false'
+  end
+
+  def test_nested_reusable_workflow_without_untrusted_caller
+    assert_empty validate('nested-reusable-bridge.yml', 'nested-reusable-leaf.yml')
   end
 end

@@ -1,0 +1,68 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net11.0": {
+      "Microsoft.Coyote.Test": {
+        "type": "Direct",
+        "requested": "[1.8.0, )",
+        "resolved": "1.8.0",
+        "contentHash": "9Qg86FsPuG/Pg/91YkVdwZj6RkXPBM7rcW5tkj28EbIxjflGv2z7U8xy7ak6E/r9DkIy9D0whlQzEUstCU2zsQ==",
+        "dependencies": {
+          "Microsoft.ApplicationInsights": "2.20.0",
+          "Microsoft.AspNetCore.Http.Abstractions": "2.2.0",
+          "Microsoft.Coyote.Actors": "1.8.0",
+          "Microsoft.Coyote.Core": "1.8.0",
+          "Microsoft.Extensions.DependencyModel": "11.0.0",
+          "Mono.Cecil": "0.11.4",
+          "xunit.abstractions": "2.0.3"
+        }
+      },
+      "Microsoft.ApplicationInsights": {
+        "type": "Transitive",
+        "resolved": "2.20.0",
+        "contentHash": "mb+EC5j06Msn5HhKrhrsMAst6JxvYUnphQMGY2cixCabgGAO3q79Y8o/p1Zce1Azgd1IVkRKAMzAV4vDCbXOqA=="
+      },
+      "Microsoft.AspNetCore.Http.Abstractions": {
+        "type": "Transitive",
+        "resolved": "2.2.0",
+        "contentHash": "Nxs7Z1q3f1STfLYKJSVXCs1iBl+Ya6E8o4Oy1bCxJ/rNI44E/0f6tbsrVqAWfB7jlnJfyaAtIalBVxPKUPQb4Q==",
+        "dependencies": {
+          "Microsoft.AspNetCore.Http.Features": "2.2.0"
+        }
+      },
+      "Microsoft.AspNetCore.Http.Features": {
+        "type": "Transitive",
+        "resolved": "2.2.0",
+        "contentHash": "ziFz5zH8f33En4dX81LW84I6XrYXKf9jg6aM39cM+LffN9KJahViKZ61dGMSO2gd3e+qe5yBRwsesvyqlZaSMg=="
+      },
+      "Microsoft.Coyote.Actors": {
+        "type": "Transitive",
+        "resolved": "1.8.0",
+        "contentHash": "lJjSY12e10B/eLC2yvyXy2DYoOrRzp2lM9BQJmv8JVdxsDNeLxMQtRhvs4J/z4hUY3T0PVucW6TgQibvCmSHPQ==",
+        "dependencies": {
+          "Microsoft.Coyote.Core": "1.8.0"
+        }
+      },
+      "Microsoft.Coyote.Core": {
+        "type": "Transitive",
+        "resolved": "1.8.0",
+        "contentHash": "0TUxeLATls01DAShJhTOL7V+HgI2uL+rNHZHeaGtAjjOexZPwwMdhNMsOgJv/U6FtNpac3JhkX9CvkQrnojK0A=="
+      },
+      "Microsoft.Extensions.DependencyModel": {
+        "type": "Transitive",
+        "resolved": "11.0.0",
+        "contentHash": "K6M9zulTQ3OU0myKAcBb/Gbfw/aTKa3wlxyDhwfOmT7Wavoxe0lzAkeDjS5+/1dqcgGDUZtIykJIo3T4W7zKbQ=="
+      },
+      "Mono.Cecil": {
+        "type": "Transitive",
+        "resolved": "0.11.4",
+        "contentHash": "IC1h5g0NeJGHIUgzM1P82ld57knhP0IcQfrYITDPXlNpMYGUrsG5TxuaWTjaeqDNQMBDNZkB8L0rBnwsY6JHuQ=="
+      },
+      "xunit.abstractions": {
+        "type": "Transitive",
+        "resolved": "2.0.3",
+        "contentHash": "pot1I4YOxlWjIb5jmwvvQNbTrZ3lJQ+jUGkGjWE3hEFM0l5gOnBWS+H3qsex68s5cO52g+44vpGzhAt+42vwKg=="
+      }
+    }
+  }
+}

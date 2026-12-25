@@ -161,7 +161,7 @@ jobs:
         errors = self.errors(text)
         self.assertTrue(any("write permission" in error for error in errors))
 
-    def test_codeql_analyze_security_events_write_is_allowed(self) -> None:
+    def test_retired_codeql_analyze_security_events_write_is_rejected(self) -> None:
         text = """
 on:
   pull_request:
@@ -174,7 +174,8 @@ jobs:
       security-events: write
       contents: read
 """
-        self.assertEqual([], self.errors(text, "codeql.yml"))
+        errors = self.errors(text, "codeql.yml")
+        self.assertTrue(any("write permission" in error for error in errors))
 
     def test_codeql_other_write_permission_is_rejected(self) -> None:
         text = """
@@ -238,6 +239,10 @@ jobs:
                     'scan_log_opts="${merge_base}..${PR_HEAD_SHA}"',
                     workflow,
                 )
+                self.assertTrue(guard.workflow_triggers(workflow, "merge_group"))
+                self.assertIn("MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}", workflow)
+                self.assertIn('git merge-base --is-ancestor "$MERGE_GROUP_BASE_SHA" "$GITHUB_SHA"', workflow)
+                self.assertIn('scan_log_opts="${MERGE_GROUP_BASE_SHA}..${GITHUB_SHA}"', workflow)
                 self.assertIn('--log-opts="$scan_log_opts"', workflow)
 
 

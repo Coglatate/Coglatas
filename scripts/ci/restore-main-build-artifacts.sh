@@ -4,6 +4,17 @@ set -Eeuo pipefail
 artifact_root="${1:?artifact directory is required}"
 expected_sha="${2:?expected source SHA is required}"
 repo_root="${3:-$PWD}"
+mode="${4:-full}"
+case "$mode" in
+  full) ;;
+  --image-only)
+    [[ "${GITHUB_EVENT_NAME:-}" == push && "${GITHUB_REF:-}" == refs/heads/main ]] || {
+      echo "Image-only restore is restricted to Main push consumers." >&2
+      exit 1
+    }
+    ;;
+  *) echo "Unknown artifact restore mode: $mode" >&2; exit 1 ;;
+esac
 
 source_sha_file="$artifact_root/source-sha"
 image_name_file="$artifact_root/runtime-image-name"
@@ -11,7 +22,13 @@ image_id_file="$artifact_root/runtime-image-id"
 image_archive="$artifact_root/runtime-image.tar.gz"
 dotnet_archive="$artifact_root/dotnet-release-build.tar"
 
-for required in "$source_sha_file" "$image_name_file" "$image_id_file" "$image_archive" "$dotnet_archive"; do
+if [[ "$mode" == full ]]; then
+  dotnet_input="$dotnet_archive"
+else
+  dotnet_input="$artifact_root/dotnet-build-sha"
+fi
+
+for required in "$source_sha_file" "$image_name_file" "$image_id_file" "$image_archive" "$dotnet_input"; do
   [[ -f "$required" ]] || {
     echo "Main build artifact is missing: $required" >&2
     exit 1
@@ -24,9 +41,15 @@ if [[ "$source_sha" != "$expected_sha" ]]; then
   exit 1
 fi
 
-tar -xf "$dotnet_archive" -C "$repo_root"
-
-dotnet_sha_file="$repo_root/artifacts/ci/dotnet-build-sha"
+if [[ "$mode" == full ]]; then
+  tar -xf "$dotnet_archive" -C "$repo_root"
+  dotnet_sha_file="$repo_root/artifacts/ci/dotnet-build-sha"
+else
+  # This is the actual stamp extracted from the producer tar by the trusted
+  # assembler, not a synthetic stamp derived from the caller SHA.
+  dotnet_sha_file="$dotnet_input"
+  mkdir -p "$repo_root/artifacts/ci"
+fi
 [[ -f "$dotnet_sha_file" ]] || {
   echo "Redistributed .NET artifact is missing its SHA stamp." >&2
   exit 1
@@ -40,7 +63,7 @@ fi
 image_name="$(tr -d '\r\n' < "$image_name_file")"
 image_id="$(tr -d '\r\n' < "$image_id_file")"
 expected_image_name="coglatas-main-runtime:$expected_sha"
-if [[ "${GITHUB_EVENT_NAME:-}" == pull_request ]]; then
+if [[ "${GITHUB_EVENT_NAME:-}" == pull_request || "${GITHUB_EVENT_NAME:-}" == merge_group ]]; then
   expected_image_name="coglatas-pr-functional:$expected_sha"
 fi
 [[ "$image_name" == "$expected_image_name" ]] || {
@@ -75,8 +98,10 @@ if [[ -n "${GITHUB_ENV:-}" ]]; then
     printf 'COGLATAS_REUSE_PREBUILT_APP_IMAGE_BINDING=%s\n' "$binding_file"
     printf 'COGLATAS_REUSE_PREBUILT_APP_IMAGE_ARCHIVE=%s\n' "$image_archive"
     printf 'COGLATAS_REUSE_PREBUILT_APP_SOURCE_SHA=%s\n' "$expected_sha"
-    printf 'COGLATAS_REUSE_PREBUILT_DOTNET_STAMP=%s\n' "$(realpath "$dotnet_sha_file")"
-    printf 'COGLATAS_REUSE_PREBUILT_DOTNET_BUILD=true\n'
+    if [[ "$mode" == full ]]; then
+      printf 'COGLATAS_REUSE_PREBUILT_DOTNET_STAMP=%s\n' "$(realpath "$dotnet_sha_file")"
+      printf 'COGLATAS_REUSE_PREBUILT_DOTNET_BUILD=true\n'
+    fi
   } >> "$GITHUB_ENV"
 else
   printf 'Loaded main runtime image: %s\n' "$image_name"

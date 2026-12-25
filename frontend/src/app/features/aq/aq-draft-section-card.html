@@ -1,0 +1,36 @@
+<section class="aq-management-section aq-section-card aq-draft-card" [class.is-selected]="selected()" (focusin)="selectedByFocus.emit()">
+  <div class="aq-card-heading">
+    <h3 #sectionHeading tabindex="-1">{{ copy().section }} {{ position() }}</h3>
+  </div>
+  <label>{{ copy().section }} {{ position() }}
+    <input #sectionLabel maxlength="1000" [value]="section().label" (input)="renamed.emit($any($event.target).value)">
+  </label>
+  <div class="aq-actions">
+    <button #sectionUp class="aq-icon-action" type="button" [disabled]="first()" [title]="copy().moveUp"
+      [attr.aria-label]="copy().section + ' ' + position() + ' ' + copy().moveUp"
+      (click)="moved.emit({ offset: -1, trigger: sectionUp, opposite: sectionDown })">
+      <svg lucideArrowUp width="18" height="18" aria-hidden="true"></svg>
+    </button>
+    <button #sectionDown class="aq-icon-action" type="button" [disabled]="last()" [title]="copy().moveDown"
+      [attr.aria-label]="copy().section + ' ' + position() + ' ' + copy().moveDown"
+      (click)="moved.emit({ offset: 1, trigger: sectionDown, opposite: sectionUp })">
+      <svg lucideArrowDown width="18" height="18" aria-hidden="true"></svg>
+    </button>
+    <button type="button" [attr.aria-label]="copy().sectionProperties + ' ' + position()"
+      (click)="propertiesOpened.emit()">{{ copy().inspector }}</button>
+    <button type="button" [disabled]="used() || pendingDeletion()"
+      [attr.aria-label]="copy().removeSection + ' ' + position()"
+      (click)="removed.emit()">{{ copy().removeSection }}</button>
+  </div>
+  @if (used()) { <p class="aq-meta">{{ copy().sectionEmpty }}</p> }
+  @else if (pendingDeletion()) { <p class="aq-meta">{{ copy().sectionHasUnsavedDeletion }}</p> }
+  <details>
+    <summary>{{ copy().translations }}</summary>
+    @for (language of translationLanguages; track language) {
+      <label>{{ copy().section }} {{ position() }} ({{ copy().languages[language] }})
+        <input maxlength="1000" [attr.lang]="language" [value]="section().labelTranslations?.[language] ?? ''"
+          (input)="translated.emit({ language, label: $any($event.target).value })">
+      </label>
+    }
+  </details>
+</section>

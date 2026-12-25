@@ -1,0 +1,89 @@
+# Read-only PR classification prototype
+
+This deterministic prototype proposes labels from a small set of observed source
+boundaries and trusted author metadata. It makes no GitHub calls or mutations,
+and does not remove or replace manual labels. A trusted caller must fetch all
+changed paths with pagination and set `filesComplete` truthfully. Partial,
+unmapped, or empty file lists are marked for investigation. Title and body text
+are intentionally not used. Dependabot provenance is proposed only when an
+adapter verifies GitHub's author type and login.
+
+```sh
+python3 -B scripts/label-classification/classify.py evidence.json
+python3 -B -m unittest discover -s scripts/label-classification -p 'test_*.py' -v
+```
+
+Example input shape:
+
+```json
+{"paths":[".github/workflows/ci.yml"],"filesComplete":true,"author":{"metadata_verified":true,"type":"User","login":"example"}}
+```
+
+Each path-derived candidate carries the specific evidence paths. The rules are
+incomplete: issue forms, live Issue Type retrieval, Projects, PR links, dependency changes,
+historical processing, manual-label reconciliation, review state, and GitHub
+integration remain unimplemented. Nothing infers priority, severity, risk,
+approval, exemptions, or protected operational controls from untrusted text.
+The PR classifier's output is not executable or authorized for live assignment.
+
+## Offline native issue type projection
+
+`classify_issue_type.py` proposes `type: bug` or `type: feature` only when a
+trusted caller supplies verified Bug or Feature evidence and a complete label
+set. The user-provided organization screenshot also lists Task; no mapping is
+established for it. Unknown types, incomplete evidence, legacy type labels and
+conflicting existing classifications require human investigation. The GitHub
+Issue Types API remains inaccessible to the current connection. This module is
+not a live adapter and does not change labels or authorize migrations.
+
+For a read-only single-issue observation using an authenticated `gh` session:
+
+```sh
+python3 -B scripts/label-classification/observe_issue_type.py --repo OWNER/REPO --issue NUMBER
+```
+
+The observation adapter rejects GraphQL errors and flags incomplete label connections. A null
+issue type is unknown or unset, not proof of organization-wide visibility. It
+produces no executable plan and does not change GitHub state.
+
+## Guarded native issue-type assignment
+
+`apply_issue_type.py` is an operator-only, single-item additive executor for a
+verified native Bug or Feature type. The current `type` namespace is not
+auto-assignable and its labels lack the required `issue-type-classifier` owner,
+so it cannot presently plan a write. Enabling it requires a separately reviewed
+registry policy, provisioned matching label metadata, and explicit approval for
+the exact item plan. It never replaces or removes an existing manual label.
+
+From a clean, reviewed checkout of the current main revision, with receipts and
+plans outside the checkout, create a plan and review its issue identity, native
+type, current labels, registry digest, and fingerprint:
+
+```sh
+python3 -B scripts/label-classification/apply_issue_type.py --number ISSUE \
+  --revision MAIN_SHA > /private/path/issue-type-plan.json
+```
+
+After exact-plan approval, within fifteen minutes of planning, execute once:
+
+```sh
+python3 -B scripts/label-classification/apply_issue_type.py --number ISSUE \
+  --revision MAIN_SHA --apply --plan-file /private/path/issue-type-plan.json \
+  --approve-plan PLAN_SHA256 --receipt-file /private/path/issue-type-receipt.jsonl
+```
+
+The executor rechecks repository identity, complete native type and label
+evidence, current main, registry ownership, metadata and pre-state; it creates
+and fsyncs an exclusive receipt before a single additive POST. It does not
+retry a write. An interrupted or uncertain write requires manual inspection of
+the receipt and live issue before a new plan; the API offers no atomic label
+compare-and-swap. A full 100-label connection with another page, partial GraphQL
+response or insufficient API budget fails closed. An observation with no native
+type, a conflicting canonical type, or an existing legacy type remains for
+triage rather than receiving a guessed classification.
+
+This operator path does not authenticate GitHub events or integrate a workflow.
+Any event-driven caller requires its own trusted event boundary, independent
+authorization and lifecycle reconciliation; it must not treat a passing CI run
+or issue title/body as authorization. Native Issue Type API access may be
+unavailable; errors leave labels unchanged.

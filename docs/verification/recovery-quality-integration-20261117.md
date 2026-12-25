@@ -2,6 +2,19 @@
 
 Status: **REVIEW CANDIDATE / no Main merge / production release NO_GO**.
 
+## Main synchronization — 2026-12-26 JST
+
+The PR branch was reconciled with Main `85c524a4ff6f6085e29bb0f949074e9a20e46632`.
+The two conflicting Python files preserve Main's immutable repository-ID admission
+and native SEC-ARCH registration/migration-boundary controls, along with this
+candidate's shared admission and composed-host copy controls. The combined
+closed catalogue requires 366 observations (361 from Main plus five copier
+observations). Physical, logical, continuation and the integration Qodana caller
+now use the same immutable repository ID rather than the pre-transfer name.
+The existing isolated-run restrictions and quality gates remain unchanged.
+All evidence below is historical; this synchronization does not establish native
+recovery execution, formal security acceptance, or Main/release authorization.
+
 ## Source and existing-work reconciliation
 
 One independent branch, `integration/recovery-qodana-completion-20261117`, starts at

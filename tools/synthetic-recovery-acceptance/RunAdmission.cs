@@ -13,7 +13,7 @@ internal static class RunAdmission
 
         var sha = environment("GITHUB_SHA");
         return environment("GITHUB_EVENT_NAME") == "push"
-            && environment("GITHUB_REPOSITORY") == "NYGsatoshi/Coglatas"
+            && environment("GITHUB_REPOSITORY_ID") == "1261244608"
             && environment("GITHUB_REF") == "refs/heads/main"
             && sha is { Length: 40 }
             && sha.All(character => character is >= '0' and <= '9' or >= 'a' and <= 'f')

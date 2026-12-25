@@ -13,5 +13,5 @@ concurrency:
   cancel-in-progress: false
 jobs:
   full-qodana:
-    if: github.repository == 'NYGsatoshi/Coglatas'
+    if: github.repository_id == '1261244608'
     uses: ./.github/workflows/qodana_trusted_gate.yml

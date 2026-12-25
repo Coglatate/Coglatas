@@ -53,20 +53,23 @@ def validate_logs(logs: str, table: str, forbidden: tuple[str, str]) -> bool:
                for line in logs.splitlines())
 
 
-def verify(container: str) -> None:
+def verify(container: str) -> str:
     if not re.fullmatch(r"[0-9a-f]{12,64}", container):
         raise PrivacyError("An isolated PostgreSQL service container identity is required.")
     psql = ["docker", "exec", "-i", container, "psql", "-X", "-U", "coglatas_ci",
             "-d", "coglatas_ci", "-v", "ON_ERROR_STOP=1", "-A", "-t"]
-    names = ", ".join("'" + key + "'" for key in EXPECTED)
+    names = ", ".join("'" + key + "'" for key in (*EXPECTED, "server_version_num"))
     settings = run(psql, sql="SELECT json_object_agg(name, setting) FROM pg_settings "
                    "WHERE name = ANY (ARRAY[" + names + "]);\n")
     if settings.returncode:
         raise PrivacyError("PostgreSQL diagnostic privacy settings could not be read.")
     try:
-        validate_settings(json.loads(settings.stdout))
+        effective_settings = json.loads(settings.stdout)
+        validate_settings(effective_settings)
     except (ValueError, TypeError):
         raise PrivacyError("PostgreSQL diagnostic privacy settings were not valid JSON.") from None
+    version = effective_settings.get("server_version_num")
+    observed_version = version if isinstance(version, str) and re.fullmatch(r"[0-9]{5,6}", version) else "unavailable"
 
     identifier = uuid.uuid4().hex
     table = "ci_log_privacy_" + identifier
@@ -83,7 +86,7 @@ def verify(container: str) -> None:
         if observed.returncode:
             raise PrivacyError("PostgreSQL privacy probe could not inspect service diagnostics.")
         if validate_logs(observed.stdout + observed.stderr, table, forbidden):
-            return
+            return observed_version
         time.sleep(0.1)
     raise PrivacyError("PostgreSQL privacy probe had no live primary error positive control.")
 
@@ -93,11 +96,12 @@ def main() -> int:
     parser.add_argument("--container", required=True)
     args = parser.parse_args()
     try:
-        verify(args.container)
+        version = verify(args.container)
     except PrivacyError as error:
         print(str(error), file=sys.stderr)
         return 1
     print("PostgreSQL diagnostic privacy settings and live constraint control passed.")
+    print(f"Observed CI PostgreSQL server_version_num: {version}")
     return 0
 
 
