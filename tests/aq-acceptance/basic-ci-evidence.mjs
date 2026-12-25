@@ -98,6 +98,8 @@ const suiteCheckpoints = Object.freeze({
   'workspace-survey': [
     'authenticate', 'create-workspace', 'grant-operator', 'open-forms', 'create-survey',
     'save-metadata', 'workspace-metadata-settings-activate', 'workspace-metadata-settings-route',
+    'workspace-metadata-settings-route-expected-after-failure', 'workspace-metadata-settings-route-editor-default',
+    'workspace-metadata-settings-route-editor-other-view', 'workspace-metadata-settings-route-other-page',
     'workspace-metadata-editor-open', 'workspace-metadata-command', 'workspace-metadata-confirm',
     'author-questions', 'save-appearance', 'distribute', 'submit-public', 'view-results', 'view-date-filtered-results',
     'request-export', 'generate-export', 'issue-export-grant', 'receive-export-content', 'save-export-download', 'close-reception', 'archive-workspace-form', 'restore-workspace-form',
