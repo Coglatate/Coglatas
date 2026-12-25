@@ -31,17 +31,21 @@ QUERY = '''query($number:Int!, $cursor:String) {
 
 class GitHub:
     def request(self, arguments, payload=None, attempts=3):
+        category = 'unknown'
         for attempt in range(attempts):
             try:
                 result = subprocess.run(['gh', 'api', *arguments], input=payload, text=True, encoding='utf-8',
                                         capture_output=True, timeout=60, check=False)
                 if result.returncode == 0:
                     return json.loads(result.stdout)
-            except (OSError, subprocess.TimeoutExpired, json.JSONDecodeError):
+                match = re.search(r'HTTP (4[0-9]{2}|5[0-9]{2})\b', result.stderr)
+                category = ('http-' + match.group(1)) if match else 'process-failure'
+            except (OSError, subprocess.TimeoutExpired, json.JSONDecodeError) as error:
+                category = 'timeout' if isinstance(error, subprocess.TimeoutExpired) else 'transport-or-response'
                 pass
             if attempt + 1 < attempts:
                 time.sleep(2 ** attempt)
-        raise RuntimeError('GitHub API request failed or outcome is uncertain')
+        raise RuntimeError('GitHub API request failed or outcome is uncertain (' + category + ')')
 
     def threads(self, number, cursor):
         args = ['graphql', '-f', f'query={QUERY}', '-F', f'number={number}']
@@ -159,11 +163,13 @@ def run(api, number, registry, apply, emit):
           'unresolvedThreads': unresolved, 'intendedAdditions': [LABEL], 'registrySha256': registry_digest,
           'reason': 'Complete current native review-thread evidence contains unresolved threads.',
           'runId': os.environ.get('GITHUB_RUN_ID')})
+    phase = 'post'
     try:
         api.add(number)
+        phase = 'post-write-read'
         after, after_labels = snapshot(api, number), names(api.labels(number))
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
-        emit({'event': 'write-outcome-uncertain', 'number': number})
+        emit({'event': 'write-outcome-uncertain', 'number': number, 'phase': phase})
         raise
     if (any(after[field] != first[field] for field in ('number', 'id', 'head', 'threads'))
             or set(after_labels) != set(before) | {LABEL}):
@@ -196,3 +202,6 @@ def main():
 
 if __name__ == '__main__':
     sys.exit(main())
+
+
+

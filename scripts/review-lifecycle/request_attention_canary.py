@@ -127,11 +127,13 @@ def run(api, number, registry, apply, emit):
           'beforeLabels': before, 'requests': count, 'intendedAdditions': [LABEL],
           'registrySha256': registry_sha, 'runId': os.environ.get('GITHUB_RUN_ID'),
           'reason': 'Current native review requests remain outstanding.'})
+    phase = 'post'
     try:
         api.add_request_attention(number)
+        phase = 'post-write-read'
         after, after_labels = snapshot(api, number), names(api.labels(number))
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
-        emit({'event': 'write-outcome-uncertain', 'number': number})
+        emit({'event': 'write-outcome-uncertain', 'number': number, 'phase': phase})
         raise
     if (any(after[field] != first[field] for field in ('number', 'id', 'head', 'requests'))
             or set(after_labels) != set(before) | {LABEL}):
@@ -164,3 +166,5 @@ def main():
 
 if __name__ == '__main__':
     sys.exit(main())
+
+
