@@ -169,6 +169,14 @@ def run(api, number, registry, policy, apply, emit, verify_revision, now=None):
           'beforeLabels': before, 'intendedAdditions': [LABEL], 'overdueRequests': overdue,
           'registrySha256': registry_sha, 'policySha256': policy_sha, 'runId': os.environ.get('GITHUB_RUN_ID')})
     try:
+        if observation(api, number) != first or threads.names(api.labels(number)) != before:
+            emit({'event': 'write-aborted-drift', 'number': number})
+            return {'number': number, 'status': 'skipped-drift', 'overdueRequests': overdue}
+        verify_revision()
+    except (OSError, ValueError, RuntimeError, KeyError, TypeError):
+        emit({'event': 'write-aborted-precondition', 'number': number})
+        raise
+    try:
         api.add_overdue(number)
         after, labels = observation(api, number), threads.names(api.labels(number))
     except (OSError, ValueError, RuntimeError, KeyError, TypeError):

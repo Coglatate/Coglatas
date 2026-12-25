@@ -177,6 +177,16 @@ class OverdueRequestTests(unittest.TestCase):
         self.assertFalse(self.events)
         self.assertEqual(self.api.writes, 0)
 
+    def test_change_during_receipt_persistence_stops_before_write(self):
+        self.policy['status'] = 'active'
+        def persist_and_change(entry):
+            self.events.append(entry)
+            if entry['event'] == 'before-write':
+                self.api.current_labels.append({'name': 'new-human-label'})
+        self.assertEqual(self.invoke(apply=True, emit=persist_and_change)['status'], 'skipped-drift')
+        self.assertEqual(self.events[-1]['event'], 'write-aborted-drift')
+        self.assertEqual(self.api.writes, 0)
+
     def test_incomplete_graphql_and_low_rate_budget_fail_closed(self):
         self.api.timeline = lambda number, cursor: {'errors': [{'message': 'partial'}]}
         with self.assertRaises(ValueError):
