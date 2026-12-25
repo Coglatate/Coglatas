@@ -36,7 +36,7 @@
         "namespace": {"type": "string", "pattern": "^[a-z]+(?:-[a-z]+)*$"},
         "description": {"type": "string", "minLength": 1, "maxLength": 100},
         "lifecycle": {"enum": ["proposed", "active", "deprecated"]},
-        "automationOwner": {"enum": ["initial-issue-triage"]},
+        "automationOwner": {"enum": ["initial-issue-triage", "review-request-attention", "review-thread-attention"]},
         "aliases": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1, "maxLength": 50}}
       }
     }

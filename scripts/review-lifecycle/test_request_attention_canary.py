@@ -71,8 +71,12 @@ class RequestCanaryTests(unittest.TestCase):
 
     def test_planning_never_writes_and_unapproved_apply_fails(self):
         self.assertEqual(self.execute(apply=False)['status'], 'planned')
+        unapproved = deepcopy(REGISTRY)
+        entry = next(entry for entry in unapproved['labels'] if entry['name'] == LABEL)
+        entry['lifecycle'] = 'proposed'
+        entry.pop('automationOwner', None)
         with self.assertRaises(ValueError):
-            self.execute(registry=REGISTRY)
+            self.execute(registry=unapproved)
         self.assertEqual(self.api.writes, 0)
 
     def test_protected_namespace_is_never_written(self):
