@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Calculate an offline proposed review deadline from trusted obligation evidence."""
+"""Calculate a review deadline from trusted obligation evidence and policy."""
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -17,8 +17,8 @@ class DeadlineResult:
 
 
 def validate_policy(policy):
-    if not isinstance(policy, dict) or policy.get('schemaVersion') != 1 or policy.get('status') != 'proposed':
-        raise ValueError('invalid proposed policy')
+    if not isinstance(policy, dict) or policy.get('schemaVersion') != 1 or policy.get('status') not in ('proposed', 'active'):
+        raise ValueError('invalid review deadline policy')
     if policy.get('timeBasis') != 'calendar-hours':
         raise ValueError('only elapsed calendar hours are supported')
     try:
