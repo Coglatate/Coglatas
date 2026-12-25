@@ -28,6 +28,15 @@ class ClassificationTests(unittest.TestCase):
         self.assertNotIn('component: realtime', {entry['name'] for entry in
                          classify([paths[2]], True, HUMAN, RULES)['candidates']})
 
+    def test_export_component_requires_tenant_export_directory_evidence(self):
+        export = 'src/Coglatas.Application/TenantExports/TenantExportService.cs'
+        adjacent = 'src/Coglatas.Application/Tenancy/TenantAuthorizationService.cs'
+        result = classify([export, adjacent], True, HUMAN, RULES)
+        labels = {entry['name']: entry['evidencePaths'] for entry in result['candidates']}
+        self.assertEqual(labels['component: export'], [export])
+        self.assertNotIn('component: export', {entry['name'] for entry in
+                         classify([adjacent], True, HUMAN, RULES)['candidates']})
+
     def test_mixed_changes_do_not_get_documentation_only_type(self):
         result = classify(['docs/guide.md', 'frontend/src/app/a.ts'], True, HUMAN, RULES)
         self.assertNotIn('type: documentation', [x['name'] for x in result['candidates']])
