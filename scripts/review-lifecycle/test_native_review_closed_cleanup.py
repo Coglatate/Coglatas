@@ -42,5 +42,48 @@ class ClosedCleanupTests(unittest.TestCase):
         self.assertEqual(api.operations, [])
         self.assertEqual(ledger.records[-1], 'uncertain')
 
+    def test_begin_cannot_mutate_bound_plan(self):
+        api = API(); api.state['state'] = 'CLOSED'
+        class Mutating(Ledger):
+            def begin(self, plan, digest):
+                result = super().begin(plan, digest)
+                plan['snapshot']['state'] = 'OPEN'
+                return result
+        ledger = Mutating()
+        with self.assertRaises(RuntimeError): run(api, ledger)
+        self.assertEqual(api.operations, [])
+        self.assertEqual(ledger.records[-1], 'uncertain')
+
+    def test_begin_failure_may_have_persisted_fence(self):
+        api = API(); api.state['state'] = 'CLOSED'
+        class Interrupted(Ledger):
+            def begin(self, plan, digest):
+                super().begin(plan, digest)
+                raise RuntimeError('interrupted')
+        ledger = Interrupted()
+        with self.assertRaises(RuntimeError): run(api, ledger)
+        self.assertEqual(api.operations, [])
+        self.assertEqual(ledger.records, ['begin', 'uncertain'])
+
+    def test_shared_snapshot_and_definition_drift_are_rejected(self):
+        for field in ('snapshot', 'definition'):
+            class Shared(API):
+                def __init__(self):
+                    super().__init__(); self.state['state'] = 'CLOSED'
+                    self.metadata = super().definition(SOURCE)
+                def snapshot(self, number): return self.state
+                def definition(self, label): return self.metadata
+            api = Shared()
+            class Drifting(Ledger):
+                def begin(self, plan, digest):
+                    result = super().begin(plan, digest)
+                    if field == 'snapshot': api.state['headRefOid'] = 'f' * 40
+                    else: api.metadata['color'] = 'FFFFFF'
+                    return result
+            ledger = Drifting()
+            with self.subTest(field=field), self.assertRaises(ValueError): run(api, ledger)
+            self.assertEqual(api.operations, [])
+            self.assertEqual(ledger.records[-1], 'uncertain')
+
 
 if __name__ == '__main__': unittest.main()
