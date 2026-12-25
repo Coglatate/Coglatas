@@ -616,16 +616,50 @@ def handler_for(ledger, secret, installation_id, capture_pr=False):
     return Handler
 
 
-def external_writer_gate(api=None):
+def initial_pr_workflow_present(api):
+    """Inventory Actions workflows before extending the writer gate."""
+    paths, ids, total = set(), set(), None
+    for page in range(1, 21):
+        result = api.request([f'repos/{REPO}/actions/workflows?per_page=100&page={page}'])
+        if not isinstance(result, dict) or not isinstance(result.get('workflows'), list):
+            raise ValueError('workflow inventory is incomplete')
+        rows, count = result['workflows'], result.get('total_count')
+        if type(count) is not int or count < 0 or (total is not None and count != total):
+            raise ValueError('workflow count changed')
+        total = count
+        for item in rows:
+            if (not isinstance(item, dict) or type(item.get('id')) is not int or item['id'] in ids
+                    or not isinstance(item.get('path'), str) or item['path'] in paths):
+                raise ValueError('invalid or duplicate workflow identity')
+            ids.add(item['id'])
+            paths.add(item['path'])
+        if len(rows) < 100:
+            break
+    else:
+        raise ValueError('workflow page budget exhausted')
+    if len(ids) != total:
+        raise ValueError('workflow pagination incomplete')
+    path = '.github/workflows/initial-pr-triage-canary.yml'
+    if path not in paths:
+        if (ROOT / path).exists():
+            raise ValueError('PR Actions canary missing from workflow inventory')
+        return False
+    return True
+
+
+def external_writer_gate(api=None, *, include_initial_pr=False):
     """Fail closed if known Actions writers are enabled or have active runs.
 
     This is not an atomic distributed lock; independent operators and unknown
     integrations must also be disabled by deployment policy.
     """
     api = api or select_review_batch.GitHub()
+    if type(include_initial_pr) is not bool:
+        raise ValueError('invalid writer scope')
     if os.environ.get('REVIEW_EXTERNAL_WRITERS_DISABLED') != 'true':
         raise ValueError('external-writer acknowledgement missing')
     select_review_batch.count(api)  # Immutable repository identity and API budget.
+    has_pr_canary = initial_pr_workflow_present(api) if include_initial_pr else False
     found, total = {}, None
     for page in range(1, 11):
         result = api.request([f'repos/{REPO}/actions/variables?per_page=100&page={page}'])
@@ -645,11 +679,17 @@ def external_writer_gate(api=None):
         raise ValueError('variable page budget exhausted')
     if len(found) != total:
         raise ValueError('variable pagination incomplete')
-    for name in ('REVIEW_RECONCILIATION_ENABLED', 'REVIEW_THREAD_CANARY_ENABLED'):
+    names = ['REVIEW_RECONCILIATION_ENABLED', 'REVIEW_THREAD_CANARY_ENABLED']
+    if has_pr_canary:
+        names.append('INITIAL_PR_CANARY_APPLY_ENABLED')
+    for name in names:
         # Explicit repository values override any organization-level variable.
         if found.get(name) != 'false':
             raise ValueError('known Actions writer is not explicitly disabled')
-    for workflow in ('review-attention-reconciliation.yml', 'review-thread-canary.yml'):
+    workflows = ['review-attention-reconciliation.yml', 'review-thread-canary.yml']
+    if has_pr_canary:
+        workflows.append('initial-pr-triage-canary.yml')
+    for workflow in workflows:
         for status in ('queued', 'in_progress', 'waiting', 'requested', 'pending'):
             result = api.request([f'repos/{REPO}/actions/workflows/{workflow}/runs?status={status}&per_page=1'])
             if not isinstance(result, dict) or type(result.get('total_count')) is not int or result['total_count'] != 0:
@@ -764,7 +804,12 @@ def main():
                                      observation_only=native_observe and not (apply or schedule or pr_apply),
                                      scheduled_read_only=schedule and not (apply or pr_apply))
         provider.ensure()  # Mint and verify before serving; never fall back to gh's ambient auth.
-    gate = external_writer_gate if apply or schedule or pr_apply else None
+    def worker_gate():
+        if pr_apply:
+            external_writer_gate(include_initial_pr=True)
+        else:
+            external_writer_gate()
+    gate = worker_gate if apply or schedule or pr_apply else None
     if gate:
         if os.environ.get('REVIEW_EXTERNAL_WRITERS_DISABLED') != 'true':
             raise ValueError('explicit external-writer disable acknowledgement required')

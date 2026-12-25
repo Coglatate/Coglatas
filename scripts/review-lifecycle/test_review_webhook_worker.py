@@ -256,7 +256,10 @@ class LedgerTests(unittest.TestCase):
                                               observation_only=observe_only,
                                               scheduled_read_only=scheduled_read_only)
                 self.assertEqual([call[0] for call in calls.mock_calls],
-                                 ['ensure', 'serve'] if observe_only else ['ensure', 'gate', 'serve'])
+                                 ['ensure', 'serve'] if observe_only else
+                                 ['ensure', 'gate', 'serve'])
+                if pr_apply in modes:
+                    gate.assert_called_once_with(include_initial_pr=True)
 
     def test_scheduler_mint_failure_stops_before_startup_gate(self):
         args = ['worker', '--ledger', str(self.path), '--pause-file', str(self.pause)]

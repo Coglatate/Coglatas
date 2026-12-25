@@ -135,6 +135,14 @@ the check. Deployment still requires single-writer operational control, monitori
 and a reviewed recovery procedure. No Actions workflow or production setting is
 changed by this code.
 
+For initial PR writes, the worker additionally inventories Actions workflows.
+When `initial-pr-triage-canary.yml` is present, the repository variable
+`INITIAL_PR_CANARY_APPLY_ENABLED` must be explicitly `false` and no active or
+queued runs of that workflow may exist. Incomplete inventories fail closed.
+This check is specific to the external worker and does not make the Actions
+canary check its own running job. A setting or writer can change after the
+check, so it is not an atomic cross-system lock.
+
 The keyset algorithm and transactional window selection have local regression
 tests, not a production coverage guarantee. The non-atomic API traversal,
 delivery expiry, outages and recurring failures still require monitoring and
