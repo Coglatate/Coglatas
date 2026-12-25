@@ -95,6 +95,15 @@ class HistoricalMigrationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             build_plan(proposal(self.registry, self.items), self.choices, self.registry, DISPOSITIONS, 'issue')
 
+    def test_reopened_during_intent_prevents_historical_write(self):
+        def emit(entry):
+            self.events.append(entry)
+            if entry['event'] == 'write-started':
+                self.api.items[1]['state'] = 'open'
+        self.assertEqual(self.run_batch(emitter=emit)['status'], 'interrupted')
+        self.assertEqual(self.api.writes, [])
+        self.assertEqual(self.events[-1]['event'], 'write-not-attempted')
+
     def test_existing_manual_type_or_conflict_blocks_selection(self):
         self.items[0]['labels'].append({'name': 'type: bug'})
         with self.assertRaises(ValueError):

@@ -84,6 +84,18 @@ class PullMigrationTests(unittest.TestCase):
         self.assertEqual(result['skipped'], 2)
         self.assertEqual(self.api.writes, [])
 
+    def test_new_head_during_intent_prevents_write(self):
+        def emit(entry):
+            self.events.append(entry)
+            if entry['event'] == 'write-started':
+                self.api.items[1]['_pr_migration_evidence']['head']['sha'] = 'b' * 40
+        result = execute(self.plan, self.registry, DISPOSITIONS, self.api, self.plan['planSha256'], 0, 10,
+                         emit, verifier=verify_plan, allowed_labels=ALLOWED, kind='pull-request',
+                         item_matches=matches, post_matches=pr_evidence)
+        self.assertEqual(result['status'], 'interrupted')
+        self.assertEqual(self.api.writes, [])
+        self.assertEqual(self.events[-1]['event'], 'write-not-attempted')
+
     def test_conflicting_review_state_and_wrong_approval_fail(self):
         self.items[0]['labels'].append({'name': 'review: approved'})
         report = source(self.registry, self.items)

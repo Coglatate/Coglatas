@@ -51,9 +51,13 @@ class FakeGitHub:
         self.issue_reads = {}
         self.drift_on_third_read = False
         self.remaining = 500
+        self.main_revision = 'a' * 40
 
     def repository(self):
         return None
+
+    def revision(self):
+        return self.main_revision
 
     def rate_remaining(self):
         return self.remaining
@@ -286,12 +290,50 @@ class IssueMigrationTests(unittest.TestCase):
         self.assertEqual(self.api.writes, [1, 2])
 
     def test_operator_stop_after_one_write_keeps_completed_cursor(self):
-        stops = iter([False, False, True])
+        stops = iter([False, False, False, True])
         result = execute(self.plan, REGISTRY, DISPOSITIONS, self.api, self.plan['planSha256'],
                          0, 2, self.events.append, lambda: next(stops))
         self.assertEqual(result['stopReason'], 'operator-stop')
         self.assertEqual(self.api.writes, [1])
         self.assertEqual(resume_cursor(receipt(self.events), self.plan, self.plan['planSha256']), 1)
+
+    def test_intent_callback_drift_stops_before_write(self):
+        for drift in ('issue', 'metadata', 'revision', 'repository', 'stop'):
+            with self.subTest(drift=drift):
+                self.api, self.events = FakeGitHub(self.items), []
+                stop = {'requested': False}
+                def emit(entry):
+                    self.events.append(deepcopy(entry))
+                    if entry['event'] == 'write-started':
+                        if drift == 'issue':
+                            self.api.items[1]['labels'].append({'name': 'status: in-progress'})
+                        elif drift == 'metadata':
+                            self.api.metadata_drift = True
+                        elif drift == 'revision':
+                            self.api.main_revision = 'b' * 40
+                        elif drift == 'repository':
+                            def changed_repository():
+                                raise ValueError('repository identity changed')
+                            self.api.repository = changed_repository
+                        else:
+                            stop['requested'] = True
+                result = execute(self.plan, REGISTRY, DISPOSITIONS, self.api, self.plan['planSha256'],
+                                 0, 2, emit, lambda: stop['requested'])
+                self.assertEqual(result['status'], 'interrupted')
+                self.assertEqual(self.api.writes, [])
+                self.assertEqual(self.events[-1]['event'], 'write-not-attempted')
+
+    def test_intent_callback_cannot_change_approved_plan(self):
+        def emit(entry):
+            self.events.append(deepcopy(entry))
+            if entry['event'] == 'write-started':
+                entry['intendedAdditions'].append('unapproved')
+                entry['beforeLabels'].append('unapproved')
+                self.plan['items'][0]['add'].append('unapproved')
+        result = execute(self.plan, REGISTRY, DISPOSITIONS, self.api, self.plan['planSha256'], 0, 1, emit)
+        self.assertEqual(result['status'], 'partial')
+        self.assertNotIn('unapproved', [x['name'] for x in self.api.items[1]['labels']])
+        self.assertEqual(self.api.writes, [1])
 
     def test_stop_switch_read_error_interrupts_without_write(self):
         def fail():

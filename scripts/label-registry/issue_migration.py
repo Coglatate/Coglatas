@@ -7,6 +7,7 @@ import re
 import subprocess
 import sys
 import uuid
+from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -153,6 +154,13 @@ class GitHub:
     def repository(self):
         verify_repository(gh)
 
+    def revision(self):
+        response = self.read([f'repos/{REPOSITORY}/commits/main'])
+        value = response.get('sha') if isinstance(response, dict) else None
+        if not isinstance(value, str) or not re.fullmatch(r'[0-9a-f]{40}', value):
+            raise ValueError('trusted main revision unavailable')
+        return value
+
     def labels(self):
         def bounded(args):
             match = re.search(r'[?&]page=([0-9]+)(?:&|$)', args[-1])
@@ -190,6 +198,7 @@ class GitHub:
 
 def execute(plan, registry, dispositions, api, approved_hash, after, max_items, emit, stop_requested=lambda: False,
             *, verifier=verify_plan, allowed_labels=MINIMUM, kind='issue', state='open', item_matches=None, post_matches=None):
+    plan, registry, dispositions = deepcopy(plan), deepcopy(registry), deepcopy(dispositions)
     verifier(plan, registry, dispositions, approved_hash)
     if kind not in ('issue', 'pull-request') or state not in ('open', 'closed'):
         raise ValueError('invalid expected item kind or state')
@@ -203,6 +212,9 @@ def execute(plan, registry, dispositions, api, approved_hash, after, max_items, 
     if api.rate_remaining() < MIN_CORE_REMAINING:
         raise ValueError('core API rate budget is too low')
     api.repository()
+    initial_revision = api.revision()
+    if not isinstance(initial_revision, str) or not re.fullmatch(r'[0-9a-f]{40}', initial_revision):
+        raise ValueError('trusted main revision unavailable')
     selected_registry = {**registry, 'labels': [entry for entry in registry['labels'] if entry['name'] in allowed_labels]}
     label_plan = plan_sync(selected_registry, dispositions, api.labels())
     if label_plan['create'] or label_plan['update'] or label_plan['conflicts']:
@@ -257,9 +269,20 @@ def execute(plan, registry, dispositions, api, approved_hash, after, max_items, 
             emit({'event': 'read-failed', 'number': number})
             return {'status': 'interrupted', 'resumeAfter': completed}
         emit({'event': 'write-started', 'number': number, 'nodeId': item['preState']['nodeId'],
-              'beforeLabels': item['preState']['labels'], 'intendedAdditions': item['add']})
+              'beforeLabels': list(item['preState']['labels']), 'intendedAdditions': list(item['add'])})
         try:
-            api.add(number, item['add'])
+            api.repository()
+            current_labels = plan_sync(selected_registry, dispositions, api.labels())
+            if (current_labels['create'] or current_labels['update'] or current_labels['conflicts']
+                    or not item_matches(item, api.issue(number)) or stop_requested()
+                    or api.revision() != initial_revision):
+                emit({'event': 'write-not-attempted', 'number': number})
+                return {'status': 'interrupted', 'resumeAfter': completed}
+        except (OSError, ValueError, RuntimeError, KeyError, TypeError, subprocess.SubprocessError):
+            emit({'event': 'write-not-attempted', 'number': number})
+            return {'status': 'interrupted', 'resumeAfter': completed}
+        try:
+            api.add(number, list(item['add']))
             current = api.issue(number)
             observed = prestate(current)
         except (OSError, ValueError, RuntimeError, KeyError, TypeError, subprocess.SubprocessError):
