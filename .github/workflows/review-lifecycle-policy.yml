@@ -8,6 +8,7 @@ on:
       - '.github/workflows/review-attention-reconciliation.yml'
       - '.github/workflows/review-thread-canary.yml'
       - '.github/workflows/initial-issue-triage.yml'
+      - '.github/workflows/prepare-issue-canary-fixtures.yml'
   push:
     branches: [main]
     paths:
@@ -16,6 +17,7 @@ on:
       - '.github/workflows/review-attention-reconciliation.yml'
       - '.github/workflows/review-thread-canary.yml'
       - '.github/workflows/initial-issue-triage.yml'
+      - '.github/workflows/prepare-issue-canary-fixtures.yml'
   merge_group:
     types: [checks_requested]
   workflow_dispatch:
