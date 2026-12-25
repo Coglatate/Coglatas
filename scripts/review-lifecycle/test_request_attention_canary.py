@@ -53,6 +53,12 @@ class FakeGitHub:
             raise RuntimeError('uncertain')
         self.current.append({'name': LABEL})
 
+    def remove_label(self, number, label):
+        self.writes += 1
+        if self.fail:
+            raise RuntimeError('uncertain')
+        self.current = [item for item in self.current if item['name'] != label]
+
 
 class RequestCanaryTests(unittest.TestCase):
     def setUp(self):
@@ -90,6 +96,32 @@ class RequestCanaryTests(unittest.TestCase):
         self.api.nodes = []
         self.api.current.append({'name': LABEL})
         self.assertEqual(self.execute()['status'], 'manual-removal-review')
+        self.assertEqual(self.api.writes, 0)
+
+    def test_exclusive_removal_only_after_fresh_empty_request_evidence(self):
+        self.api.nodes = []
+        self.api.current.append({'name': LABEL})
+        registry = approved_registry()
+        next(e for e in registry['labels'] if e['name'] == LABEL)['removalPolicy'] = 'exclusive-automation'
+        result = self.execute(registry=registry)
+        self.assertEqual(result['status'], 'removal-accepted-and-observed')
+        self.assertEqual(set(result['afterLabels']), {'manual'})
+        self.assertEqual(self.receipts[0]['intendedRemovals'], [LABEL])
+        self.assertEqual(self.api.writes, 1)
+
+    def test_new_request_during_removal_revalidation_stops_before_delete(self):
+        self.api.nodes = []
+        self.api.current.append({'name': LABEL})
+        registry = approved_registry()
+        next(e for e in registry['labels'] if e['name'] == LABEL)['removalPolicy'] = 'exclusive-automation'
+        original = self.api.requests
+        def new_request(number, cursor):
+            if self.api.calls:
+                self.api.nodes.append({'id': 'new', 'requestedReviewer': {'__typename': 'Team', 'id': 'team'}})
+            return original(number, cursor)
+        self.api.requests = new_request
+        with self.assertRaises(ValueError):
+            self.execute(registry=registry)
         self.assertEqual(self.api.writes, 0)
 
     def test_request_drift_and_unknown_reviewer_fail_closed(self):

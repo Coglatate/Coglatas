@@ -28,9 +28,18 @@ are uploaded after execution; abrupt runner loss or cancellation can prevent
 upload, so they are not a durable write-ahead journal. Inspect GitHub state and
 run logs before recovering an uncertain item.
 
-Only approved additions are attempted. Resolved labels are reported for manual
-review and are not automatically removed because ownership of later manual
-changes cannot yet be established. GitHub provides no atomic compare-and-swap;
+Resolved labels are reported for manual review under the current registry.
+The adapters also support a targeted removal operation when a future reviewed
+registry and schema explicitly designate that specific label's removal policy
+as `exclusive-automation`, with active matching automation ownership and a
+derived namespace that does not permit manual assignment. The current schema
+does not permit this field and the current policy does not authorize removal;
+this code alone does not enable deletion. Policy adoption must expressly decide
+how existing manually applied labels are handled before that gate is activated.
+Removal requires a complete empty current observation, repeated fresh PR and
+label evidence, matching live metadata, a before-write receipt and a verified
+after-state. An uncertain outcome stops further writes for that PR. No unrelated
+labels are deliberately removed. GitHub provides no atomic compare-and-swap;
 the executor reports observed races and uncertain writes without retrying a
 write. This does not establish reviewer eligibility, approval, merge policy,
 request age, complete lifecycle reconciliation, automatic cleanup, or rollback.
