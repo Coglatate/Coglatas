@@ -27,6 +27,13 @@
   },
   "write_permissions": [
     {
+      "workflow": ".github/workflows/review-attention-event.yml",
+      "jobs": ["reconcile"],
+      "events": ["workflow_run"],
+      "permissions": ["issues:write"],
+      "reason": "Permit gated default-branch review attention reconciliation from an independently validated signal run and fresh native PR evidence."
+    },
+    {
       "workflow": ".github/workflows/review-attention-reconciliation.yml",
       "jobs": ["apply"],
       "events": ["schedule", "workflow_dispatch"],

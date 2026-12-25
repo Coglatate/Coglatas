@@ -1,0 +1,48 @@
+name: Review Attention Event Reconciliation
+
+on:
+  workflow_run:
+    workflows: [Review Attention Signal]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  reconcile:
+    if: github.repository == 'Coglatate/Coglatas' && vars.REVIEW_RECONCILIATION_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+      pull-requests: read
+    concurrency:
+      group: review-thread-canary-${{ github.event.workflow_run.pull_requests[0].number || github.run_id }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Validate signal and reconcile fresh PR evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNAL_RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          set -euo pipefail
+          main_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')"
+          test "$main_sha" = "$GITHUB_SHA"
+          number="$(python3 -B scripts/review-lifecycle/resolve_review_event.py --run-id "$SIGNAL_RUN_ID")"
+          # Re-resolve the PR head independently; never execute its code.
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$number" --jq '.head.sha' > /dev/null
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')" = "$GITHUB_SHA"
+          python3 -B scripts/review-lifecycle/review_batch_item.py --number "$number" --apply | tee "$RUNNER_TEMP/review-event-receipt.jsonl"
+      - name: Retain item receipt
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: review-event-receipt
+          path: ${{ runner.temp }}/review-event-receipt.jsonl
+          if-no-files-found: warn
+          retention-days: 7

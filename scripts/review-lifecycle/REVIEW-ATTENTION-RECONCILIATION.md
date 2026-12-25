@@ -37,3 +37,23 @@ request age, complete lifecycle reconciliation, automatic cleanup, or rollback.
 If a write has begun and its outcome or postcondition is uncertain, processing
 stops for that PR before attempting another attention label. Other PR jobs may
 continue independently and need their own receipt review.
+
+## Event-driven reconciliation
+
+The read-only Review Attention Signal workflow runs for PR lifecycle, review,
+and review-comment events. Its completion can trigger the separate default-
+branch Review Attention Event Reconciliation workflow. The latter resolves the
+run through the GitHub API, requires the expected workflow identity, a recent
+successful supported event, the immutable repository identity and exactly one
+associated PR, then independently re-fetches the open PR. It checks current main
+and reuses the existing registry-owned, disabled-by-default apply gates. No PR
+code or triggering workflow artifact is executed by the privileged job.
+
+Signals with no unique associated PR, stale runs, failed jobs, closed PRs, and
+API failures stop without writing. GitHub may omit PR associations, particularly
+for forks; such events must be recovered by scheduled reconciliation. Review
+thread resolution has no event trigger in this bridge, so the schedule remains
+necessary. The existing limitations on non-atomic writes, artifact retention,
+manual removal and incomplete lifecycle coverage still apply. This workflow is
+not activated by merging it: attention labels must also be approved, active and
+provisioned, and the existing `REVIEW_RECONCILIATION_ENABLED` switch must be set.
