@@ -350,15 +350,64 @@ test('authors and publishes a generic survey and Event common survey through the
   await expect(createEventForm).toBeFocused();
   // Keep the observed node so a subsequent render cannot redirect the diagnostic read.
   const observedCreateButton = await createEventForm.elementHandle({ timeout: 1_000 }).catch(() => null);
-  await observedCreateButton?.evaluate(button => {
-    button.setAttribute('data-aq-observer-installed', 'true');
-    button.setAttribute('data-aq-observed-keydown', 'false');
-    button.setAttribute('data-aq-observed-click', 'false');
-    button.addEventListener('keydown', event => {
-      if ((event as KeyboardEvent).key === 'Enter') button.setAttribute('data-aq-observed-keydown', 'true');
-    });
-    button.addEventListener('click', () => button.setAttribute('data-aq-observed-click', 'true'));
-  }).catch(() => {}); // Diagnostic setup must not change qualification.
+  const createActivation = await observedCreateButton?.evaluateHandle(button => {
+    const originalButton = button as HTMLButtonElement;
+    const originalForm = originalButton.form;
+    if (!originalForm) return null;
+    const document = originalButton.ownerDocument;
+    const formSelector = 'section[aria-labelledby="aq-management-questions"] > form';
+    const matchesForm = (form: HTMLFormElement | null): form is HTMLFormElement =>
+      Boolean(form && (form === originalForm || form.matches(formSelector)));
+    let keydown = false, click = false, submit = false, invalid = false;
+    let commandObserved = false, commandButtonReplaced = false, commandFormReplaced = false;
+    const validity = (form: HTMLFormElement) => {
+      const title = form.querySelector<HTMLInputElement>('input[type="text"][required]');
+      const description = form.querySelector('textarea');
+      return { titlePresent: Boolean(title?.value.trim()), titleValid: title?.validity.valid === true,
+        descriptionValid: description?.validity.valid === true };
+    };
+    let fields = validity(originalForm);
+    const activation = (event: Event) => {
+      if (!event.isTrusted || !(event.target instanceof Element) ||
+          (event.type === 'keydown' && (event as KeyboardEvent).key !== 'Enter')) return;
+      const control = event.target.closest<HTMLButtonElement>('button[type="submit"]');
+      if (!control || !matchesForm(control.form)) return;
+      if (!commandObserved) {
+        commandObserved = true;
+        commandButtonReplaced = control !== originalButton;
+        commandFormReplaced = control.form !== originalForm;
+        fields = validity(control.form);
+      }
+      if (control === originalButton && event.type === 'keydown') keydown = true;
+      if (control === originalButton && event.type === 'click') click = true;
+    };
+    const onSubmit = (event: Event) => {
+      if (event.isTrusted && event.target instanceof HTMLFormElement && matchesForm(event.target)) submit = true;
+    };
+    const onInvalid = (event: Event) => {
+      const control = event.target;
+      if (event.isTrusted &&
+          (control instanceof HTMLInputElement || control instanceof HTMLTextAreaElement || control instanceof HTMLSelectElement) &&
+          matchesForm(control.form)) invalid = true;
+    };
+    document.addEventListener('keydown', activation, true);
+    document.addEventListener('click', activation, true);
+    document.addEventListener('submit', onSubmit, true);
+    document.addEventListener('invalid', onInvalid, true);
+    return {
+      read: () => ({
+        keydown, click, connected: originalButton.isConnected,
+        focused: document.activeElement === originalButton, disabled: originalButton.matches(':disabled'),
+        commandObserved, commandButtonReplaced, commandFormReplaced, submit, invalid, ...fields,
+      }),
+      stop() {
+        document.removeEventListener('keydown', activation, true);
+        document.removeEventListener('click', activation, true);
+        document.removeEventListener('submit', onSubmit, true);
+        document.removeEventListener('invalid', onInvalid, true);
+      },
+    };
+  }).catch(() => null); // Diagnostic setup must not change qualification.
   checkpoint('event-draft-create-command');
   const eventCreate = observe(page, 'POST', formPath);
   let requestObserved = false;
@@ -377,14 +426,7 @@ test('authors and publishes a generic survey and Event common survey through the
         ? 'event-draft-create-request-without-response'
         : 'event-draft-create-request-not-observed');
       try {
-        const observation = await observedCreateButton?.evaluate(button =>
-          button.getAttribute('data-aq-observer-installed') !== 'true' ? null : ({
-            keydown: button.getAttribute('data-aq-observed-keydown') === 'true',
-            click: button.getAttribute('data-aq-observed-click') === 'true',
-            connected: button.isConnected,
-            focused: button.ownerDocument.activeElement === button,
-            disabled: button.matches(':disabled'),
-          }));
+        const observation = await createActivation?.evaluate(observer => observer?.read());
         if (observation) testInfo.annotations.push({ type: 'aq-event-create-observation',
           description: JSON.stringify({ ...observation, request: requestObserved }) });
       } catch { /* A destroyed document supplies no diagnostic evidence. */ }
@@ -392,6 +434,8 @@ test('authors and publishes a generic survey and Event common survey through the
     });
   } finally {
     page.off('request', markDraftRequest);
+    await createActivation?.evaluate(observer => observer?.stop()).catch(() => {});
+    await createActivation?.dispose().catch(() => {});
     await observedCreateButton?.dispose().catch(() => {});
   }
   checkpoint('event-draft-create-receipt');
@@ -1064,8 +1108,9 @@ test('publishes reviewed Event branching and submits both pinned respondent path
   await loginViaApi(page.request, credentials('SYNTHETIC'));
   await openEventReception(page, eventId);
 
-  async function write<T>(method: string, path: string, data: unknown, expected: number): Promise<T> {
+  async function write<T>(method: string, path: string, data: unknown, expected: number, onResponse?: () => void): Promise<T> {
     const response = await csrfAwareRequest(page.request, method, path, { data });
+    onResponse?.();
     expect(response.status(), method + ' ' + path).toBe(expected);
     return (await response.json() as { data: T }).data;
   }
@@ -1121,10 +1166,13 @@ test('publishes reviewed Event branching and submits both pinned respondent path
       fieldKey: 'follow-up', label: followUp, type: 'text', required: true,
       constraints: { section: { sectionKey: 'branch-follow-up', label: 'Follow-up' } },
     }],
-  }, 201);
+  }, 201, () => checkpoint('event-branch-seed-follow-up-response'));
+  checkpoint('event-branch-seed-campaign-publish');
   await write('PATCH', campaignPath, { expectedVersionNo: campaign.versionNo, enabled: true, published: true }, 200);
 
+  checkpoint('event-branch-seed-editor-reload');
   await page.reload();
+  checkpoint('event-branch-seed-editor-setup');
   await page.getByTestId('aq-campaign').selectOption(campaign.id);
   await page.getByTestId('aq-target').selectOption(target.id);
   await page.getByTestId('aq-edit-target-questions').click();

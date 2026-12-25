@@ -298,6 +298,18 @@ test('retains only bounded Event activation observations at the matching failure
   detached.failures[0].activation.connected = 'PRIVATE_NODE';
   assert.equal(validatedBrowserFailureSummary(detached, 'cross-tenant'), null);
 
+  const command = { commandObserved: true, commandButtonReplaced: true, commandFormReplaced: false,
+    submit: false, invalid: true, titlePresent: true, titleValid: true, descriptionValid: false };
+  const withCommand = { ...activation, connected: false, ...command };
+  observation.description = JSON.stringify(withCommand);
+  const commandSummary = browserFailureSummary('cross-tenant', r);
+  assert.deepEqual(commandSummary.failures[0].activation, withCommand);
+  assert.deepEqual(validatedBrowserFailureSummary(commandSummary, 'cross-tenant'), commandSummary);
+  observation.description = JSON.stringify({ ...activation, submit: true });
+  assert.equal(browserFailureSummary('cross-tenant', r).failures[0].activation, undefined);
+  observation.description = JSON.stringify({ ...withCommand, titlePresent: 'PRIVATE_FIELD' });
+  assert.equal(browserFailureSummary('cross-tenant', r).failures[0].activation, undefined);
+
   observation.description = JSON.stringify({ ...activation, private: 'secret' });
   assert.equal(browserFailureSummary('cross-tenant', r).failures[0].activation, undefined);
   summary.failures[0].activation.private = 'secret';
@@ -353,7 +365,8 @@ test('retains bounded Event branch setup and preview phases on authoring failure
   for (const checkpoint of [
     'event-branch-seed-common-version', 'event-branch-seed-draft', 'event-branch-seed-review-snapshot',
     'event-branch-seed-graph', 'event-branch-seed-presentation', 'event-branch-seed-campaign',
-    'event-branch-seed-target', 'event-branch-seed-follow-up',
+    'event-branch-seed-target', 'event-branch-seed-follow-up', 'event-branch-seed-follow-up-response',
+    'event-branch-seed-campaign-publish', 'event-branch-seed-editor-reload', 'event-branch-seed-editor-setup',
     'event-branch-preview-command', 'event-branch-preview-dispatched', 'event-branch-preview-response',
   ]) {
     const r = report('authoring');

@@ -157,7 +157,8 @@ const eventBranchCheckpoints = Object.freeze([
   'event-branch-authenticate', 'event-branch-seed', 'event-branch-seed-common-version',
   'event-branch-seed-draft', 'event-branch-seed-review-snapshot', 'event-branch-seed-graph',
   'event-branch-seed-presentation', 'event-branch-seed-campaign', 'event-branch-seed-target',
-  'event-branch-seed-follow-up', 'event-branch-preview-command',
+  'event-branch-seed-follow-up', 'event-branch-seed-follow-up-response', 'event-branch-seed-campaign-publish',
+  'event-branch-seed-editor-reload', 'event-branch-seed-editor-setup', 'event-branch-preview-command',
   'event-branch-preview-dispatched', 'event-branch-preview-response', 'event-branch-publication', 'event-branch-header-draft',
   'event-branch-header-publication', 'event-branch-short-response', 'event-branch-long-response',
   'event-branch-prepare-replacement', 'event-branch-repin', 'event-branch-replacement-response',
@@ -286,8 +287,11 @@ export function browserFailureSummary(suite, report) {
 function validActivation(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const keys = ['click', 'disabled', 'focused', 'keydown', 'request'];
-  if (Object.hasOwn(value, 'connected')) keys.splice(1, 0, 'connected');
-  return JSON.stringify(Object.keys(value).sort()) === JSON.stringify(keys) &&
+  const commandKeys = ['commandObserved', 'commandButtonReplaced', 'commandFormReplaced',
+    'submit', 'invalid', 'titlePresent', 'titleValid', 'descriptionValid'];
+  if (Object.hasOwn(value, 'connected')) keys.push('connected');
+  if (commandKeys.some(key => Object.hasOwn(value, key))) keys.push(...commandKeys);
+  return JSON.stringify(Object.keys(value).sort()) === JSON.stringify(keys.sort()) &&
     keys.every(key => typeof value[key] === 'boolean');
 }
 
