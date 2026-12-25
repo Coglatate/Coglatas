@@ -53,7 +53,7 @@ class FakeApi:
 
 class InitialIssueTests(unittest.TestCase):
     def execute(self, api, event=EVENT, registry=REGISTRY, apply=True):
-        return run(api, registry, event, apply, now=NOW)
+        return run(api, registry, event, apply, now=NOW, audit=lambda entry: None)
 
     def test_additive_apply_and_repeat_preserves_selector(self):
         api = FakeApi()
@@ -100,6 +100,13 @@ class InitialIssueTests(unittest.TestCase):
             raise OSError('audit output unavailable')
         with self.assertRaises(OSError):
             run(api, REGISTRY, EVENT, True, now=NOW, audit=fail)
+        self.assertEqual(api.writes, 0)
+
+    def test_missing_audit_prevents_write_but_allows_planning(self):
+        api = FakeApi()
+        self.assertEqual(run(api, REGISTRY, EVENT, False, now=NOW)['status'], 'planned')
+        with self.assertRaisesRegex(ValueError, 'write-ahead audit is required'):
+            run(api, REGISTRY, EVENT, True, now=NOW)
         self.assertEqual(api.writes, 0)
 
     def test_api_timeout_is_reported_without_retry(self):
