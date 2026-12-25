@@ -86,17 +86,17 @@ def evaluate(evidence: Evidence) -> Result:
         return Result('review: not-required', (), 'An authorized exemption was supplied by the trusted adapter.')
     if evidence.is_draft:
         return Result('review: deferred', (), 'Draft review is deferred under this policy.')
-    if not evidence.reviews_complete or not evidence.requests_complete:
-        return Result(None, ('review-attention: reconciliation-required',), 'Review or request evidence is incomplete.')
-
     attention = set()
     if not evidence.threads_complete:
         attention.add('review-attention: reconciliation-required')
     elif evidence.unresolved_threads:
         attention.add('review-attention: unresolved-conversations')
     requested = bool(evidence.requested_reviewers or evidence.requested_teams)
-    if requested:
+    if requested and evidence.requests_complete:
         attention.add('review-attention: outstanding-request')
+    if not evidence.reviews_complete or not evidence.requests_complete:
+        attention.add('review-attention: reconciliation-required')
+        return Result(None, tuple(sorted(attention)), 'Review or request evidence is incomplete.')
     # COMMENTED does not supersede a substantive decision. A dismissed decision
     # supersedes that reviewer's prior decision, but is not an approval.
     latest = {}
