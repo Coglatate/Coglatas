@@ -27,6 +27,16 @@ export function transportFailureKind(request) {
 export function validTransportFailure(phase, kind) {
   return failurePhases.has(phase) && (kind === 'other' || Object.values(transportKinds).includes(kind));
 }
+
+export function validIssueAbortEvidence(phase, kind, value) {
+  if (phase !== 'manager-issue-transport-failed' || kind !== 'aborted' || !value || typeof value !== 'object')
+    return false;
+  const keys = Object.keys(value);
+  return keys.every(key => ['responseObserved', 'mainFrameNavigated', 'panel'].includes(key)) &&
+    keys.includes('responseObserved') && typeof value.responseObserved === 'boolean' &&
+    keys.includes('mainFrameNavigated') && typeof value.mainFrameNavigated === 'boolean' &&
+    (!keys.includes('panel') || ['absent', 'manage-opener', 'other'].includes(value.panel));
+}
 export const phases = Object.freeze(['manager', 'manager-open', 'manager-configure', 'manager-issue',
   'manager-issue-actionability', 'manager-issue-command', 'manager-issue-dispatched',
   'manager-issue-dispatched-response', 'manager-issue-dispatched-click',
@@ -57,33 +67,71 @@ const exactKeys = (value, keys) => {
 export function observeManagerIssue(page, path) {
   let phase;
   let failureKind;
+  let abortEvidence;
+  let mainFrameEpoch = 0;
+  const dispatchEpochs = new WeakMap();
+  const observedResponses = new WeakSet();
   const matches = request => request.method() === 'POST' && new URL(request.url()).pathname === path;
   const onRequest = request => {
-    if (matches(request)) phase ??= 'manager-issue-dispatched';
+    if (matches(request)) {
+      dispatchEpochs.set(request, mainFrameEpoch);
+      phase ??= 'manager-issue-dispatched';
+    }
   };
   const onResponse = response => {
-    if (matches(response.request()) && phase !== 'manager-issue-transport-failed') {
-      phase = 'manager-issue-response-observed';
+    const request = response.request();
+    if (matches(request)) {
+      observedResponses.add(request);
+      if (phase !== 'manager-issue-transport-failed') phase = 'manager-issue-response-observed';
     }
+  };
+  const onNavigation = frame => {
+    if (frame === page.mainFrame()) mainFrameEpoch++;
   };
   const onFailure = request => {
     if (matches(request)) {
       phase = 'manager-issue-transport-failed';
       failureKind = transportFailureKind(request);
+      abortEvidence = undefined;
+      if (failureKind === 'aborted' && dispatchEpochs.has(request)) {
+        const evidence = {
+          responseObserved: observedResponses.has(request),
+          mainFrameNavigated: dispatchEpochs.get(request) !== mainFrameEpoch,
+        };
+        abortEvidence = evidence;
+        // Sample opportunistically while the existing action settles. Never wait for this
+        // diagnostic on the failure path or publish data from the document.
+        void sampleIssuePanel(page, evidence);
+      }
     }
   };
   page.on('request', onRequest);
   page.on('response', onResponse);
   page.on('requestfailed', onFailure);
+  page.on('framenavigated', onNavigation);
   return {
     failurePhase: () => phase,
     failureKind: () => failureKind,
+    abortEvidence: () => abortEvidence && { ...abortEvidence },
     stop: () => {
       page.off('request', onRequest);
       page.off('response', onResponse);
       page.off('requestfailed', onFailure);
+      page.off('framenavigated', onNavigation);
     },
   };
+}
+
+async function sampleIssuePanel(page, evidence) {
+  try {
+    evidence.panel = await page.evaluate(() => {
+      const panel = document.querySelector('[data-testid="shared-registration-links"]');
+      if (!panel) return 'absent';
+      return panel.querySelector('[data-testid="shared-registration-open"]') ? 'manage-opener' : 'other';
+    });
+  } catch {
+    // The failure can destroy the browser document before the sample is available.
+  }
 }
 
 export async function dismissButtonFailurePhase(locator) {

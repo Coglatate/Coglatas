@@ -248,7 +248,8 @@ async function issueFromMembers(page, open, panel, path, checkpoint) {
     } catch (error) {
       // The manager panel can close during session reauthorization. Never repeat an issued POST.
       const failurePhase = observation.failurePhase();
-      if (failurePhase === 'manager-issue-transport-failed') checkpoint(failurePhase, observation.failureKind());
+      if (failurePhase === 'manager-issue-transport-failed')
+        checkpoint(failurePhase, observation.failureKind(), { issueAbortEvidence: observation.abortEvidence() });
       else if (failurePhase && failedOperation === 'click') checkpoint('manager-issue-dispatched-click');
       else if (failurePhase === 'manager-issue-dispatched' && failedOperation === 'response') {
         checkpoint('manager-issue-dispatched-response');
@@ -274,9 +275,9 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
     const browser = await profile.engine.launch();
     let phase = 'manager';
     onPhase(profile.name, phase);
-    const checkpoint = (next, transportFailure, dismissEvidence) => {
+    const checkpoint = (next, transportFailure, diagnostics) => {
       phase = next;
-      onPhase(profile.name, phase, transportFailure, dismissEvidence);
+      onPhase(profile.name, phase, transportFailure, diagnostics);
     };
     try {
       const options = { baseURL, viewport: profile.viewport, extraHTTPHeaders: { 'X-Tenant-Slug': 'default' } };
@@ -330,7 +331,7 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
       } catch (error) {
         const failurePhase = await dismissButtonFailurePhase(dismiss);
         const evidence = await dismissObserver?.evaluate(observer => observer.read()).catch(() => undefined);
-        checkpoint(failurePhase, undefined, evidence);
+        checkpoint(failurePhase, undefined, { dismissEvidence: evidence });
         throw error;
       } finally {
         await dismissObserver?.evaluate(observer => observer.stop()).catch(() => {});
