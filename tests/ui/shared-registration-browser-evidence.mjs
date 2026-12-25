@@ -35,10 +35,19 @@ export function validIssueAbortEvidence(phase, kind, value) {
 function validAbortEvidence(value, allowPanel) {
   if (!value || typeof value !== 'object') return false;
   const keys = Object.keys(value);
-  return keys.every(key => ['responseObserved', 'mainFrameNavigated', 'panel'].includes(key)) &&
+  return keys.every(key => ['responseObserved', 'mainFrameNavigated', 'panel',
+    'componentPresentAfterAbort', 'accessReadDispatchedBeforeAbort',
+    'hostDetachReportedBeforeAbort', 'inFlightAccessReadAtDispatch'].includes(key)) &&
     keys.includes('responseObserved') && typeof value.responseObserved === 'boolean' &&
     keys.includes('mainFrameNavigated') && typeof value.mainFrameNavigated === 'boolean' &&
-    (!keys.includes('panel') || (allowPanel && ['absent', 'manage-opener', 'other'].includes(value.panel)));
+    (!keys.includes('panel') || (allowPanel && ['absent', 'manage-opener', 'other'].includes(value.panel))) &&
+    (!keys.includes('componentPresentAfterAbort') || (allowPanel && keys.includes('panel') &&
+      typeof value.componentPresentAfterAbort === 'boolean' &&
+      (value.componentPresentAfterAbort || value.panel === 'absent'))) &&
+    (!keys.includes('accessReadDispatchedBeforeAbort') || typeof value.accessReadDispatchedBeforeAbort === 'boolean') &&
+    (!keys.includes('hostDetachReportedBeforeAbort') || typeof value.hostDetachReportedBeforeAbort === 'boolean') &&
+    (!keys.includes('inFlightAccessReadAtDispatch') ||
+      ['none', 'pending', 'settled', 'mixed', 'overflow'].includes(value.inFlightAccessReadAtDispatch));
 }
 
 export function validTemplateSaveAbortEvidence(phase, kind, value) {
@@ -72,21 +81,42 @@ const exactKeys = (value, keys) => {
   assert.deepEqual(Object.keys(value).sort(), [...keys].sort());
 };
 
-export function observeManagerIssue(page, path) {
-  return observeMutation(page, { method: 'POST', path, samplePanel: true });
+export function observeManagerIssue(page, path, hostDetachReported) {
+  const accessPath = path.replace(/\/registration-links$/u, '/members/management/options');
+  return observeMutation(page, { method: 'POST', path, samplePanel: true,
+    matchesAccessRead: url => url.pathname === accessPath, hostDetachReported });
 }
 
-export function observeMutation(page, { method, path, samplePanel = false, onDispatch, onTransportFailure }) {
+export function observeTemplateSave(page, { path, workspaceId, hostDetachReported, onDispatch, onTransportFailure }) {
+  const matchesAccessRead = url => url.pathname === '/api/v1/core/forms/workspace-access' &&
+    url.searchParams.getAll('workspaceId').length === 1 && url.searchParams.get('workspaceId') === workspaceId &&
+    url.searchParams.getAll('templateManagement').length === 1 && url.searchParams.get('templateManagement') === 'true';
+  return observeMutation(page, { method: 'PUT', path, matchesAccessRead, hostDetachReported, onDispatch, onTransportFailure });
+}
+
+function observeMutation(page, { method, path, samplePanel = false, matchesAccessRead, hostDetachReported, onDispatch, onTransportFailure }) {
   let phase;
   let failureKind;
   let abortEvidence;
   let mainFrameEpoch = 0;
+  let accessReadEpoch = 0;
+  const accessReads = new Set();
+  const overflowReads = new WeakSet();
+  let overflowCount = 0;
   const dispatchEpochs = new WeakMap();
   const observedResponses = new WeakSet();
   const matches = request => request.method() === method && new URL(request.url()).pathname === path;
   const onRequest = request => {
+    if (matchesAccessRead && request.method() === 'GET' && matchesAccessRead(new URL(request.url()))) {
+      accessReadEpoch++;
+      if (accessReads.size < 8) accessReads.add(request);
+      else {
+        overflowReads.add(request);
+        overflowCount++;
+      }
+    }
     if (matches(request)) {
-      dispatchEpochs.set(request, mainFrameEpoch);
+      dispatchEpochs.set(request, { mainFrameEpoch, accessReadEpoch, reads: [...accessReads], overflow: overflowCount > 0 });
       phase ??= 'manager-issue-dispatched';
       onDispatch?.();
     }
@@ -101,16 +131,32 @@ export function observeMutation(page, { method, path, samplePanel = false, onDis
   const onNavigation = frame => {
     if (frame === page.mainFrame()) mainFrameEpoch++;
   };
+  const onAccessSettlement = request => {
+    accessReads.delete(request);
+    if (overflowReads.delete(request)) overflowCount--;
+  };
   const onFailure = request => {
+    onAccessSettlement(request);
     if (matches(request)) {
       phase = 'manager-issue-transport-failed';
       failureKind = transportFailureKind(request);
       abortEvidence = undefined;
       if (failureKind === 'aborted' && dispatchEpochs.has(request)) {
+        const dispatch = dispatchEpochs.get(request);
         const evidence = {
           responseObserved: observedResponses.has(request),
-          mainFrameNavigated: dispatchEpochs.get(request) !== mainFrameEpoch,
+          mainFrameNavigated: dispatch.mainFrameEpoch !== mainFrameEpoch,
         };
+        // Browser event order can bracket a recheck, but cannot establish why it ran or what it returned.
+        if (matchesAccessRead) {
+          evidence.accessReadDispatchedBeforeAbort = dispatch.accessReadEpoch !== accessReadEpoch;
+          const pending = dispatch.reads.filter(read => accessReads.has(read)).length;
+          evidence.inFlightAccessReadAtDispatch = dispatch.overflow ? 'overflow' :
+            dispatch.reads.length === 0 ? 'none' : pending === 0 ? 'settled' :
+              pending === dispatch.reads.length ? 'pending' : 'mixed';
+        }
+        const detached = hostDetachReported?.();
+        if (typeof detached === 'boolean') evidence.hostDetachReportedBeforeAbort = detached;
         abortEvidence = evidence;
         // Sample opportunistically while the existing action settles. Never wait for this
         // diagnostic on the failure path or publish data from the document.
@@ -122,6 +168,7 @@ export function observeMutation(page, { method, path, samplePanel = false, onDis
   page.on('request', onRequest);
   page.on('response', onResponse);
   page.on('requestfailed', onFailure);
+  if (matchesAccessRead) page.on('requestfinished', onAccessSettlement);
   page.on('framenavigated', onNavigation);
   return {
     failurePhase: () => phase,
@@ -131,18 +178,71 @@ export function observeMutation(page, { method, path, samplePanel = false, onDis
       page.off('request', onRequest);
       page.off('response', onResponse);
       page.off('requestfailed', onFailure);
+      if (matchesAccessRead) page.off('requestfinished', onAccessSettlement);
       page.off('framenavigated', onNavigation);
     },
   };
 }
 
+export async function observeHostDetach(page, target) {
+  const binding = '__sharedRegistrationHostDetached_' + target.replaceAll('-', '_');
+  let generation = 0;
+  let detached;
+  let handle;
+  try {
+    await page.exposeBinding(binding, ({ frame }, reportedGeneration) => {
+      // This compares delivery order of Playwright signals.
+      if (frame === page.mainFrame() && reportedGeneration === generation) detached = true;
+    });
+  } catch {
+    return undefined;
+  }
+  const stop = () => {
+    const prior = handle;
+    handle = undefined;
+    if (prior) void prior.evaluate(observer => observer?.disconnect()).catch(() => {}).finally(() =>
+      prior.dispose().catch(() => {}));
+  };
+  return {
+    reported: () => detached,
+    async arm() {
+      stop();
+      detached = undefined;
+      generation++;
+      try {
+        handle = await page.evaluateHandle(({ binding, generation, target }) => {
+          const host = document.querySelector(target);
+          if (!host) return null;
+          const observer = new MutationObserver(() => {
+            if (host.isConnected) return;
+            observer.disconnect();
+            void window[binding](generation).catch(() => {});
+          });
+          observer.observe(document, { childList: true, subtree: true });
+          return observer;
+        }, { binding, generation, target });
+        const isArmed = await handle.evaluate(observer => observer !== null);
+        if (isArmed) detached ??= false;
+      } catch {
+        stop();
+      }
+    },
+    stop,
+  };
+}
+
 async function sampleIssuePanel(page, evidence) {
   try {
-    evidence.panel = await page.evaluate(() => {
+    // This describes the DOM when evaluation ran, which may be after another render.
+    const sample = await page.evaluate(() => {
       const panel = document.querySelector('[data-testid="shared-registration-links"]');
-      if (!panel) return 'absent';
-      return panel.querySelector('[data-testid="shared-registration-open"]') ? 'manage-opener' : 'other';
+      return {
+        componentPresentAfterAbort: document.querySelector('app-shared-registration-links') !== null,
+        panel: !panel ? 'absent' : panel.querySelector('[data-testid="shared-registration-open"]') ? 'manage-opener' : 'other',
+      };
     });
+    evidence.panel = sample.panel;
+    evidence.componentPresentAfterAbort = sample.componentPresentAfterAbort;
   } catch {
     // The failure can destroy the browser document before the sample is available.
   }
