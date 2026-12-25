@@ -1064,8 +1064,9 @@ test('publishes reviewed Event branching and submits both pinned respondent path
   await loginViaApi(page.request, credentials('SYNTHETIC'));
   await openEventReception(page, eventId);
 
-  async function write<T>(method: string, path: string, data: unknown, expected: number): Promise<T> {
+  async function write<T>(method: string, path: string, data: unknown, expected: number, onResponse?: () => void): Promise<T> {
     const response = await csrfAwareRequest(page.request, method, path, { data });
+    onResponse?.();
     expect(response.status(), method + ' ' + path).toBe(expected);
     return (await response.json() as { data: T }).data;
   }
@@ -1121,10 +1122,13 @@ test('publishes reviewed Event branching and submits both pinned respondent path
       fieldKey: 'follow-up', label: followUp, type: 'text', required: true,
       constraints: { section: { sectionKey: 'branch-follow-up', label: 'Follow-up' } },
     }],
-  }, 201);
+  }, 201, () => checkpoint('event-branch-seed-follow-up-response'));
+  checkpoint('event-branch-seed-campaign-publish');
   await write('PATCH', campaignPath, { expectedVersionNo: campaign.versionNo, enabled: true, published: true }, 200);
 
+  checkpoint('event-branch-seed-editor-reload');
   await page.reload();
+  checkpoint('event-branch-seed-editor-setup');
   await page.getByTestId('aq-campaign').selectOption(campaign.id);
   await page.getByTestId('aq-target').selectOption(target.id);
   await page.getByTestId('aq-edit-target-questions').click();

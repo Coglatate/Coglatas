@@ -353,7 +353,8 @@ test('retains bounded Event branch setup and preview phases on authoring failure
   for (const checkpoint of [
     'event-branch-seed-common-version', 'event-branch-seed-draft', 'event-branch-seed-review-snapshot',
     'event-branch-seed-graph', 'event-branch-seed-presentation', 'event-branch-seed-campaign',
-    'event-branch-seed-target', 'event-branch-seed-follow-up',
+    'event-branch-seed-target', 'event-branch-seed-follow-up', 'event-branch-seed-follow-up-response',
+    'event-branch-seed-campaign-publish', 'event-branch-seed-editor-reload', 'event-branch-seed-editor-setup',
     'event-branch-preview-command', 'event-branch-preview-dispatched', 'event-branch-preview-response',
   ]) {
     const r = report('authoring');
