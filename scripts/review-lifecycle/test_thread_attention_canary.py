@@ -60,6 +60,9 @@ class FakeGitHub:
             raise RuntimeError('unknown outcome')
         self.current = [item for item in self.current if item['name'] != label]
 
+    def assert_current_revision(self):
+        pass
+
 
 class ThreadCanaryTests(unittest.TestCase):
     def setUp(self):
@@ -152,6 +155,30 @@ class ThreadCanaryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.execute(registry=registry)
         self.assertEqual(self.api.writes, 0)
+
+    def test_revision_change_stops_removal_before_write(self):
+        self.api.nodes = []
+        self.api.current.append({'name': LABEL})
+        registry = approved_registry()
+        next(e for e in registry['labels'] if e['name'] == LABEL)['removalPolicy'] = 'exclusive-automation'
+        def revision_changed():
+            raise ValueError('main moved')
+        self.api.assert_current_revision = revision_changed
+        with self.assertRaises(ValueError):
+            self.execute(registry=registry)
+        self.assertEqual(self.api.writes, 0)
+
+    def test_revision_check_requires_matching_local_and_current_main(self):
+        api = GitHub()
+        expected = 'a' * 40
+        with patch.dict('os.environ', {'GITHUB_SHA': expected}), \
+             patch('thread_attention_canary.subprocess.run') as local, \
+             patch.object(api, 'request', return_value={'sha': expected}) as remote:
+            local.return_value.stdout = expected + '\n'
+            api.assert_current_revision()
+            remote.return_value = {'sha': 'b' * 40}
+            with self.assertRaises(ValueError):
+                api.assert_current_revision()
 
     def test_remove_endpoint_accepts_empty_success_without_retry(self):
         with patch('thread_attention_canary.subprocess.run') as call:

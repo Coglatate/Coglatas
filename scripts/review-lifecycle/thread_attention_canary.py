@@ -72,6 +72,19 @@ class GitHub:
         self.request(['--method', 'DELETE', f'repos/{REPO}/issues/{number}/labels/{quote(label, safe="")}'],
                      attempts=1, allow_empty=True)
 
+    def assert_current_revision(self):
+        expected = os.environ.get('GITHUB_SHA', '')
+        if not re.fullmatch(r'[0-9a-f]{40}', expected):
+            raise ValueError('trusted workflow revision is unavailable')
+        try:
+            local = subprocess.run(['git', '-C', str(ROOT), 'rev-parse', 'HEAD'], capture_output=True,
+                                   text=True, check=True, timeout=30).stdout.strip()
+        except (OSError, subprocess.SubprocessError) as error:
+            raise ValueError('checked-out revision is unavailable') from error
+        remote = self.request([f'repos/{REPO}/commits/main'])
+        if local != expected or not isinstance(remote, dict) or remote.get('sha') != expected:
+            raise ValueError('policy revision is not the current trusted main')
+
 
 def snapshot(api, number, max_pages=20):
     if type(number) is not int or number < 1 or type(max_pages) is not int or max_pages < 1:
@@ -162,6 +175,7 @@ def remove_obsolete(api, number, registry, label, owner, first, before, evidence
         raise ValueError('live label metadata differs from approved registry')
     if observe(api, number) != first or names(api.labels(number)) != before:
         raise ValueError('PR or labels changed before removal')
+    api.assert_current_revision()
     registry_sha = hashlib.sha256(json.dumps(registry, sort_keys=True, separators=(',', ':'),
                                              ensure_ascii=False).encode('utf-8')).hexdigest()
     emit({'event': 'before-write', 'number': number, 'nodeId': first['id'], 'head': first['head'],

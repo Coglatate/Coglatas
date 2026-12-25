@@ -37,7 +37,8 @@ does not permit this field and the current policy does not authorize removal;
 this code alone does not enable deletion. Policy adoption must expressly decide
 how existing manually applied labels are handled before that gate is activated.
 Removal requires a complete empty current observation, repeated fresh PR and
-label evidence, matching live metadata, a before-write receipt and a verified
+label evidence, matching live metadata, a current main/checkout revision check,
+a before-write receipt and a verified
 after-state. An uncertain outcome stops further writes for that PR. No unrelated
 labels are deliberately removed. GitHub provides no atomic compare-and-swap;
 the executor reports observed races and uncertain writes without retrying a

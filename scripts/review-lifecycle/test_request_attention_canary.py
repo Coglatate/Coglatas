@@ -59,6 +59,9 @@ class FakeGitHub:
             raise RuntimeError('uncertain')
         self.current = [item for item in self.current if item['name'] != label]
 
+    def assert_current_revision(self):
+        pass
+
 
 class RequestCanaryTests(unittest.TestCase):
     def setUp(self):
