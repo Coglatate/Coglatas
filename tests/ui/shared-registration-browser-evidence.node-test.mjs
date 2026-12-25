@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { dismissButtonFailurePhase, observeManagerIssue, phases, profiles, verifySharedRegistrationReceipt } from './shared-registration-browser-evidence.mjs';
+import { dismissButtonFailurePhase, observeManagerIssue, phases, profiles, transportFailureKind,
+  validTransportFailure, verifySharedRegistrationReceipt } from './shared-registration-browser-evidence.mjs';
 
 const sha = 'a'.repeat(40);
 function fixture() {
@@ -61,7 +62,8 @@ test('reports only fixed dismiss-button observations after a failed click', asyn
 test('separates dispatched, response-observed and failed manager issue requests', () => {
   const page = new EventEmitter();
   const path = '/api/workspaces/synthetic/registration-links';
-  const request = { method: () => 'POST', url: () => 'http://localhost' + path };
+  const request = { method: () => 'POST', url: () => 'http://localhost' + path,
+    failure: () => ({ errorText: 'net::ERR_CONNECTION_RESET' }) };
   const unrelated = { method: () => 'GET', url: request.url };
   const observer = observeManagerIssue(page, path);
 
@@ -73,8 +75,28 @@ test('separates dispatched, response-observed and failed manager issue requests'
   assert.equal(observer.failurePhase(), 'manager-issue-response-observed');
   page.emit('requestfailed', request);
   assert.equal(observer.failurePhase(), 'manager-issue-transport-failed');
+  assert.equal(observer.failureKind(), 'connection-reset');
   observer.stop();
   for (const event of ['request', 'response', 'requestfailed']) {
     assert.equal(page.listenerCount(event), 0);
   }
+});
+
+test('retains only an allowlisted transport category for the matching failure phase', () => {
+  for (const [errorText, expected] of [
+    ['net::ERR_ABORTED', 'aborted'], ['net::ERR_CONNECTION_CLOSED', 'connection-closed'],
+    ['net::ERR_CONNECTION_REFUSED', 'connection-refused'], ['net::ERR_CONNECTION_RESET', 'connection-reset'],
+    ['net::ERR_CONNECTION_TIMED_OUT', 'connection-timeout'], ['net::ERR_EMPTY_RESPONSE', 'empty-response'],
+    ['net::ERR_NETWORK_CHANGED', 'network-changed'], ['net::ERR_TIMED_OUT', 'timeout'],
+    ['PRIVATE_URL?token=secret', 'other'], ['net::ERR_ABORTED PRIVATE', 'other'], [null, 'other'],
+  ]) {
+    const kind = transportFailureKind({ failure: () => ({ errorText }) });
+    assert.equal(kind, expected);
+    assert.equal(validTransportFailure('manager-issue-transport-failed', kind), true);
+    assert.equal(validTransportFailure('workspace-default-template-save-request-failed', kind), true);
+    assert.equal(validTransportFailure('manager-share', kind), false);
+  }
+  assert.equal(transportFailureKind({ failure: () => { throw new Error('PRIVATE'); } }), 'other');
+  assert.equal(transportFailureKind({ failure: () => null }), 'other');
+  assert.equal(validTransportFailure('manager-issue-transport-failed', 'PRIVATE'), false);
 });

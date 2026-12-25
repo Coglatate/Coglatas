@@ -1,6 +1,32 @@
 import assert from 'node:assert/strict';
 
 export const profiles = Object.freeze(['chromium-desktop', 'webkit-narrow']);
+const transportKinds = Object.freeze({
+  'net::ERR_ABORTED': 'aborted',
+  'net::ERR_CONNECTION_CLOSED': 'connection-closed',
+  'net::ERR_CONNECTION_REFUSED': 'connection-refused',
+  'net::ERR_CONNECTION_RESET': 'connection-reset',
+  'net::ERR_CONNECTION_TIMED_OUT': 'connection-timeout',
+  'net::ERR_EMPTY_RESPONSE': 'empty-response',
+  'net::ERR_NETWORK_CHANGED': 'network-changed',
+  'net::ERR_TIMED_OUT': 'timeout',
+});
+const failurePhases = new Set(['manager-issue-transport-failed', 'workspace-default-template-save-request-failed']);
+
+// Never persist a browser error message: only exact known Chromium codes are
+// translated to fixed categories, and all other browser output is discarded.
+export function transportFailureKind(request) {
+  try {
+    const error = request.failure()?.errorText;
+    return Object.hasOwn(transportKinds, error) ? transportKinds[error] : 'other';
+  } catch {
+    return 'other';
+  }
+}
+
+export function validTransportFailure(phase, kind) {
+  return failurePhases.has(phase) && (kind === 'other' || Object.values(transportKinds).includes(kind));
+}
 export const phases = Object.freeze(['manager', 'manager-open', 'manager-configure', 'manager-issue',
   'manager-issue-actionability', 'manager-issue-command', 'manager-issue-dispatched',
   'manager-issue-dispatched-response', 'manager-issue-dispatched-click',
@@ -30,6 +56,7 @@ const exactKeys = (value, keys) => {
 
 export function observeManagerIssue(page, path) {
   let phase;
+  let failureKind;
   const matches = request => request.method() === 'POST' && new URL(request.url()).pathname === path;
   const onRequest = request => {
     if (matches(request)) phase ??= 'manager-issue-dispatched';
@@ -40,13 +67,17 @@ export function observeManagerIssue(page, path) {
     }
   };
   const onFailure = request => {
-    if (matches(request)) phase = 'manager-issue-transport-failed';
+    if (matches(request)) {
+      phase = 'manager-issue-transport-failed';
+      failureKind = transportFailureKind(request);
+    }
   };
   page.on('request', onRequest);
   page.on('response', onResponse);
   page.on('requestfailed', onFailure);
   return {
     failurePhase: () => phase,
+    failureKind: () => failureKind,
     stop: () => {
       page.off('request', onRequest);
       page.off('response', onResponse);
