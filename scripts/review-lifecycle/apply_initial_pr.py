@@ -106,7 +106,7 @@ def run(api, registry, event, *, trusted_event=False, apply=False, now=None, aud
     result = {'number': source['number'], 'node_id': source['node_id'], 'before': before['labels'], 'add': []}
     if source['draft']:
         return {**result, 'status': 'skipped-draft'}
-    if any(name.casefold().startswith('review:') for name in before['labels']):
+    if any(re.match(r'^review\s*:', name.strip(), re.IGNORECASE) for name in before['labels']):
         return {**result, 'status': 'skipped-existing-review'}
     result['add'] = [LABEL]
     if not apply:

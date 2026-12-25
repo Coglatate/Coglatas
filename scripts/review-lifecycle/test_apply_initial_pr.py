@@ -86,6 +86,15 @@ class InitialPRTests(unittest.TestCase):
         self.event['pull_request']['draft'] = self.api.pr['draft'] = True
         self.assertEqual(self.invoke(apply=True, audit=self.receipts.append)['status'], 'skipped-draft')
         self.assertEqual(self.api.writes, 0)
+
+    def test_whitespace_and_case_variants_of_manual_review_are_preserved(self):
+        for label in (' review: approved', '  ReViEw: pending  ', '\treview: changes-requested',
+                      'Review : approved', 'review\t: pending'):
+            with self.subTest(label=label):
+                self.api = FakeAPI()
+                self.api.labels.append(label)
+                self.assertEqual(self.invoke(apply=True, audit=self.receipts.append)['status'], 'skipped-existing-review')
+                self.assertEqual(self.api.writes, 0)
     def test_policy_and_untrusted_source_reject_before_write(self):
         with self.assertRaises(ValueError):
             run(self.api, self.registry, self.event, now=NOW, apply=True, audit=self.receipts.append)
