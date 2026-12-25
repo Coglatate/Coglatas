@@ -1,39 +1,65 @@
 import unittest
-from unittest.mock import patch
-from provision_minimum import fingerprint, REPOSITORY, REPOSITORY_ID
+
+from issue_migration import MAX_ITEMS, build_plan
+from provision_minimum import fingerprint
 from select_issue_migration import select
+from test_issue_migration import DISPOSITIONS, REGISTRY, item, source
 
-REGISTRY = {'status': 'active'}
-DISPOSITIONS = {'entries': [{'name': 'legacy', 'suggestedTargets': ['review: required'], 'condition': 'manual-investigation-required', 'disposition': 'investigate'}]}
 
-def proposal():
-    row = {'number': 1, 'kind': 'issue', 'state': 'open', 'preState': {'labels': ['legacy']}, 'investigationReasons': [], 'cardinalityConflicts': [], 'addCandidates': [{'name': 'review: required', 'evidenceLegacyLabels': ['legacy']}]}
-    p = {'inputDigests': {'dispositionsSha256': fingerprint(DISPOSITIONS), 'registrySha256': fingerprint(REGISTRY)}, 'capture': {'repository': REPOSITORY, 'repositoryId': REPOSITORY_ID, 'issuesAndPullRequests': 1}, 'mode': 'proposal-only', 'executable': False, 'itemProposal': {'items': [row], 'itemsProcessed': 1}}
-    return resign(p)
+FLAGS = ['no-existing-labels', 'work-type-not-established']
 
-def resign(p):
-    p['proposalSha256'] = fingerprint({k:v for k,v in p.items() if k != 'proposalSha256'})
-    return p
 
-@patch('select_issue_migration.policy')
+def resign(report):
+    report['proposalSha256'] = fingerprint({key: value for key, value in report.items() if key != 'proposalSha256'})
+    return report
+
+
+def proposal(*numbers):
+    report = source([{**item(number), 'labels': []} for number in numbers])
+    for row in report['itemProposal']['items']:
+        row['investigationReasons'] = FLAGS.copy()
+    return resign(report)
+
+
 class SelectionTests(unittest.TestCase):
-    def test_investigation_cannot_be_cleared_by_forged_proposal(self, _):
-        p = proposal()
-        self.assertEqual(select(p, DISPOSITIONS, REGISTRY), [])
-        p['itemProposal']['items'][0]['addCandidates'][0]['evidenceLegacyLabels'].append('legacy')
-        self.assertEqual(select(resign(p), DISPOSITIONS, REGISTRY), [])
+    def test_unlabeled_candidates_are_bounded_sorted_and_preserve_source_flags(self):
+        report = proposal(3, 1, 2)
+        choices = select(report, DISPOSITIONS, REGISTRY, limit=2)
+        self.assertEqual(choices, [{'number': n, 'add': ['status: needs-triage']} for n in (1, 2)])
+        plan = build_plan(report, choices, REGISTRY, DISPOSITIONS)
+        self.assertEqual([row['investigationReasons'] for row in plan['items']], [FLAGS, FLAGS])
+        self.assertEqual(len(select(proposal(*range(1, MAX_ITEMS + 3)), DISPOSITIONS, REGISTRY)), MAX_ITEMS)
 
-    def test_empty_selection_still_checks_capture_and_registry(self, _):
+    def test_excludes_other_item_kinds_states_labels_flags_conflicts_and_incomplete_evidence(self):
+        for change in (
+            lambda row: row.update(kind='pull-request'),
+            lambda row: row.update(state='closed'),
+            lambda row: row['preState'].update(labels=['existing']),
+            lambda row: row['preState'].update(evidenceComplete=False),
+            lambda row: row['preState'].update(number=2),
+            lambda row: row['preState'].update(updatedAt='not a timestamp'),
+            lambda row: row['investigationReasons'].append('manual-investigation-required'),
+            lambda row: row.pop('investigationReasons'),
+            lambda row: row.update(cardinalityConflicts=[{'namespace': 'status'}]),
+            lambda row: row.pop('cardinalityConflicts'),
+        ):
+            with self.subTest(change=change):
+                report = proposal(1)
+                change(report['itemProposal']['items'][0])
+                self.assertEqual(select(resign(report), DISPOSITIONS, REGISTRY), [])
+
+    def test_invalid_provenance_is_rejected_even_for_empty_selection(self):
         for field, value in [('repositoryId', 0), ('issuesAndPullRequests', 2)]:
-            p = proposal()
-            p['capture'][field] = value
-            with self.assertRaises(ValueError): select(resign(p), DISPOSITIONS, REGISTRY)
-        p = proposal()
-        p['inputDigests']['registrySha256'] = '0' * 64
-        with self.assertRaises(ValueError): select(resign(p), DISPOSITIONS, REGISTRY)
-
-    def test_duplicate_item_ids_rejected(self, _):
-        p = proposal()
-        p['itemProposal']['items'] *= 2
-        p['itemProposal']['itemsProcessed'] = p['capture']['issuesAndPullRequests'] = 2
-        with self.assertRaises(ValueError): select(resign(p), DISPOSITIONS, REGISTRY)
+            report = proposal(1)
+            report['capture'][field] = value
+            with self.assertRaises(ValueError):
+                select(resign(report), DISPOSITIONS, REGISTRY)
+        report = proposal(1)
+        report['itemProposal']['items'][0]['investigationReasons'] = []
+        with self.assertRaises(ValueError):
+            select(report, DISPOSITIONS, REGISTRY)
+        self.assertEqual(select(resign(report), DISPOSITIONS, REGISTRY), [{'number': 1, 'add': ['status: needs-triage']}])
+        with self.assertRaises(ValueError):
+            select(proposal(1, 1), DISPOSITIONS, REGISTRY)
+        with self.assertRaises(ValueError):
+            select(proposal(1), DISPOSITIONS, REGISTRY, limit=MAX_ITEMS + 1)

@@ -4,63 +4,49 @@ import json
 import sys
 from pathlib import Path
 
-from issue_migration import build_plan, policy
-from provision_minimum import MINIMUM, REPOSITORY, REPOSITORY_ID, fingerprint
+from issue_migration import MAX_ITEMS, build_plan, proposal_items, validate_selection
 from validate import LABEL_DIR, read_json
 
 
-def select(proposal, dispositions, registry):
-    policy(registry)
-    if not isinstance(proposal, dict) or proposal.get('mode') != 'proposal-only' or proposal.get('executable') is not False:
-        raise ValueError('invalid source proposal')
-    if fingerprint({k: v for k, v in proposal.items() if k != 'proposalSha256'}) != proposal.get('proposalSha256'):
-        raise ValueError('source proposal fingerprint mismatch')
-    if proposal['inputDigests']['dispositionsSha256'] != fingerprint(dispositions):
-        raise ValueError('source dispositions fingerprint mismatch')
-    if (proposal['inputDigests']['registrySha256'] != fingerprint(registry)
-            or proposal['capture']['repository'] != REPOSITORY
-            or proposal['capture']['repositoryId'] != REPOSITORY_ID):
-        raise ValueError('source repository or registry mismatch')
-    entries = {entry['name'].casefold(): entry for entry in dispositions['entries']}
-    if len(entries) != len(dispositions['entries']):
-        raise ValueError('ambiguous legacy dispositions')
-    rows = proposal['itemProposal']['items']
-    if (not isinstance(rows, list) or len(rows) != proposal['itemProposal']['itemsProcessed']
-            or len(rows) != proposal['capture']['issuesAndPullRequests']
-            or any(not isinstance(row, dict) or type(row.get('number')) is not int for row in rows)
-            or len({row['number'] for row in rows}) != len(rows)):
-        raise ValueError('invalid source item coverage')
+TRIAGE_STATUS = 'status: needs-triage'
+EXPECTED_FLAGS = {'no-existing-labels', 'work-type-not-established'}
+
+
+def select(proposal, dispositions, registry, limit=MAX_ITEMS):
+    if type(limit) is not int or not 1 <= limit <= MAX_ITEMS:
+        raise ValueError(f'limit must be between 1 and {MAX_ITEMS}')
+    indexed = proposal_items(proposal, registry, dispositions)
     selections = []
-    for row in rows:
-        if row.get('kind') != 'issue' or row.get('state') != 'open' or row.get('investigationReasons') or row.get('cardinalityConflicts'):
+    for number, row in sorted(indexed.items()):
+        pre = row.get('preState')
+        flags = row.get('investigationReasons')
+        if (number <= 0 or row.get('kind') != 'issue' or row.get('state') != 'open'
+                or not isinstance(pre, dict) or pre.get('number') != number or pre.get('labels') != []
+                or not isinstance(flags, list)
+                or any(not isinstance(flag, str) or flag not in EXPECTED_FLAGS for flag in flags)
+                or row.get('cardinalityConflicts') != []):
             continue
-        candidates = row.get('addCandidates')
-        if not isinstance(candidates, list):
+        additions = [TRIAGE_STATUS]
+        try:
+            validate_selection(pre, additions)
+        except ValueError:
             continue
-        # Current dispositions all require investigation or a dependency audit.
-        # A proposal cannot certify that either review was completed.
-        additions = sorted({c['name'] for c in candidates if isinstance(c, dict) and c.get('name') in MINIMUM
-                            and isinstance(c.get('evidenceLegacyLabels'), list) and c['evidenceLegacyLabels']
-                            and len(set(c['evidenceLegacyLabels'])) == len(c['evidenceLegacyLabels'])
-                            and all(isinstance(x, str) and x in row['preState']['labels']
-                                    and x.casefold() in entries
-                                    and c['name'] in entries[x.casefold()]['suggestedTargets']
-                                    and False  # No reviewed disposition currently authorizes automatic selection.
-                                    for x in c['evidenceLegacyLabels'])})
-        if additions:
-            selections.append({'number': row['number'], 'add': additions})
+        selections.append({'number': number, 'add': additions})
+        if len(selections) == limit:
+            break
     return selections
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('proposal', type=Path)
+    parser.add_argument('--limit', type=int, default=MAX_ITEMS, help='maximum candidates to review')
     args = parser.parse_args()
     try:
         proposal = read_json(args.proposal)
         dispositions = read_json(LABEL_DIR / 'legacy-dispositions.json')
         registry = read_json(LABEL_DIR / 'registry.json')
-        choices = select(proposal, dispositions, registry)
+        choices = select(proposal, dispositions, registry, args.limit)
         if choices:
             build_plan(proposal, choices, registry, dispositions)
         print(json.dumps(choices, indent=2, sort_keys=True))
