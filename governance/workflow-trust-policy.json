@@ -27,6 +27,13 @@
   },
   "write_permissions": [
     {
+      "workflow": ".github/workflows/prepare-issue-canary-fixtures.yml",
+      "jobs": ["prepare"],
+      "events": ["workflow_dispatch"],
+      "permissions": ["issues:write"],
+      "reason": "Permit the reviewed main-only fixture preparation workflow to create two fixed synthetic issues without changing existing issues or labels."
+    },
+    {
       "workflow": ".github/workflows/issue-type-event.yml",
       "jobs": ["apply"],
       "events": ["issues"],

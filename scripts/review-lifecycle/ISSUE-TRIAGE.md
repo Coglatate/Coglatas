@@ -29,6 +29,17 @@ Run `python3 -B -m unittest discover -s scripts/review-lifecycle -p 'test_*.py' 
 
 ## Issue event adapter
 
+After separate owner approval, dispatch **Prepare Issue Canary Fixtures** once
+from reviewed `main` with `prepare-reopened-and-edited-fixtures`. It requires
+initial triage enabled, both canary switches false and both selectors empty.
+The workflow uses the repository Actions token so fixture creation does not
+trigger the issue-open workflow. It checks for an existing fixture before
+creating the fixed pair and logs each returned and verified issue number.
+Confirm both fixtures are open and unlabeled before using the canary controls.
+If preparation is partial or uncertain, inspect the run and repository before
+any further action. Do not rerun the workflow. Preparation does not edit or
+close issues, change labels, or change repository settings.
+
 `apply_initial_issue.py` and `initial-issue-triage.yml` provide an additive
 opened-issue path behind the repository variable `INITIAL_ISSUE_TRIAGE_ENABLED`.
 An independently gated reopened-issue path also requires
