@@ -159,6 +159,16 @@ class WorkflowTrustValidator
     jobs = doc['jobs']
     return unless jobs&.map?
 
+    if path == '.github/workflows/issue-type-event.yml'
+      trigger = doc['on']
+      issue = trigger&.map? ? trigger['issues'] : nil
+      types = issue&.map? ? issue['types'] : nil
+      values = types&.seq? ? types.value.filter_map { |node| node.scalar if node.scalar? } : []
+      unless event_names(trigger) == Set['issues'] && values.length == 2 && Set.new(values) == Set['typed', 'untyped']
+        add(CONTROL_TRUST, path, trigger&.line || 1, 'native Issue Type writer must use only typed and untyped issue events')
+      end
+    end
+
     jobs.value.each do |job_id, job|
       next unless job.map?
 
