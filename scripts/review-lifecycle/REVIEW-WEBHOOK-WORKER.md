@@ -102,3 +102,27 @@ against humans or other workflows. Avoid concurrent writer deployments; the
 existing adapter's preconditions and postconditions only detect observable
 races, and GitHub has no label compare-and-swap. Scheduled repair remains
 necessary for missed events, stale signals, failures, and state drift.
+
+## Optional in-process scheduled repair
+
+`REVIEW_WEBHOOK_SCHEDULE_ENABLED=true` enables a six-hour producer that collects
+fresh open-PR identities, compares before/after counts, and queues at most five
+items from a rotating shard into the same durable ledger and uncertainty fence
+as authenticated webhooks. It is disabled by default. Stable inventories rotate
+through all pages; equal counts do not prove an atomic snapshot, churn can delay
+coverage, and an item delayed over ten minutes expires and requires later repair.
+Repeating a window or restarting deduplicates scheduled entries. The producer
+stops while the operator pause file exists; partial batches can be retried.
+
+Before scheduled selection or any worker write, this branch requires
+`REVIEW_EXTERNAL_WRITERS_DISABLED=true`, explicit repository values `false` for
+both `REVIEW_RECONCILIATION_ENABLED` and `REVIEW_THREAD_CANARY_ENABLED`, and no
+queued, pending, waiting, requested or running executions of either known Actions
+writer. The App token requests Actions read and Variables read in addition to its
+existing permissions; live token and endpoint behavior must be verified before
+deployment. The acknowledgement represents the operator's responsibility to
+disable independent services, which this code cannot discover. These checks are
+not an atomic cross-system lock: an external writer or setting can change after
+the check. Deployment still requires single-writer operational control, monitoring,
+and a reviewed recovery procedure. No Actions workflow or production setting is
+changed by this code.

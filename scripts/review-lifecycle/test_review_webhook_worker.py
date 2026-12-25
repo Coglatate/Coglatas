@@ -224,7 +224,7 @@ class LedgerTests(unittest.TestCase):
                             revisions[0] = 'b' * 40
                 with patch.object(worker, 'REGISTRY', self.registry), patch.object(self.ledger, 'record', side_effect=record):
                     worker.process_one(self.ledger, self.pause, True, lambda: revisions[0], now=NOW,
-                                       token_provider=FakeToken(), thread_api=api, request_api=requests_api)
+                                       token_provider=FakeToken(), thread_api=api, request_api=requests_api, writer_gate=lambda: None)
                 self.assertEqual(api.writes, 0)
                 with self.ledger.connect() as db:
                     rows = [json.loads(row[0]) for row in db.execute('SELECT entry FROM journal WHERE digest=?', (digest,))]
@@ -244,7 +244,7 @@ class LedgerTests(unittest.TestCase):
         requests_api.nodes = []
         with patch.object(worker, 'REGISTRY', self.registry):
             worker.process_one(self.ledger, self.pause, True, lambda: 'a' * 40, now=NOW,
-                               token_provider=FakeToken(), thread_api=api, request_api=requests_api)
+                               token_provider=FakeToken(), thread_api=api, request_api=requests_api, writer_gate=lambda: None)
         self.assertEqual(api.writes, 1)
         self.assertEqual(self.status(), 'done')
         with self.ledger.connect() as db:
@@ -271,7 +271,7 @@ class LedgerTests(unittest.TestCase):
             emit({'event': 'after-write', 'number': number})
             return 0
         with patch.object(worker, 'REGISTRY', self.registry), patch.object(worker.GuardedAPI, 'prepare_intent', return_value='a' * 64):
-            self.assertTrue(worker.process_one(self.ledger, self.pause, True, lambda: 'a' * 40, process, NOW, FakeToken()))
+            self.assertTrue(worker.process_one(self.ledger, self.pause, True, lambda: 'a' * 40, process, NOW, FakeToken(), writer_gate=lambda: None))
         self.assertEqual(self.status(), 'done')
 
     def test_sink_failure_prevents_write_and_uncertain_outcomes_block_followups(self):
@@ -284,13 +284,13 @@ class LedgerTests(unittest.TestCase):
         with patch.object(worker, 'REGISTRY', self.registry), patch.object(self.ledger, 'record', side_effect=sqlite3.OperationalError), \
              patch.object(worker.GuardedAPI, 'prepare_intent', return_value='a' * 64):
             with self.assertRaises(sqlite3.OperationalError):
-                worker.process_one(self.ledger, self.pause, True, lambda: 'a' * 40, process, NOW, FakeToken())
+                worker.process_one(self.ledger, self.pause, True, lambda: 'a' * 40, process, NOW, FakeToken(), writer_gate=lambda: None)
         self.assertEqual(writes, [])
         self.assertEqual(self.status(), 'running')  # A failed journal cannot safely finalize the claim.
         self.ledger.interrupt_running()
         self.enqueue('b' * 64, 12, 'delivery-2')
         with patch.object(worker, 'REGISTRY', self.registry), patch.object(worker.GuardedAPI, 'prepare_intent', return_value='a' * 64):
-            worker.process_one(self.ledger, self.pause, True, lambda: 'a' * 40, process, NOW, FakeToken())
+            worker.process_one(self.ledger, self.pause, True, lambda: 'a' * 40, process, NOW, FakeToken(), writer_gate=lambda: None)
         self.assertEqual(self.status('b' * 64), 'uncertain')
         self.enqueue('c' * 64, 12, 'delivery-3')
         self.assertIsNone(self.ledger.claim(NOW))
@@ -300,7 +300,7 @@ class LedgerTests(unittest.TestCase):
         self.pause.touch()
         with patch.object(worker, 'REGISTRY', self.registry):
             self.assertFalse(worker.process_one(self.ledger, self.pause, True, lambda: 'a' * 40,
-                                                lambda *args, **kwargs: self.fail('called'), NOW, FakeToken()))
+                                                lambda *args, **kwargs: self.fail('called'), NOW, FakeToken(), writer_gate=lambda: None))
         self.assertEqual(self.status(), 'pending')
         self.pause.unlink()
         with patch.object(worker, 'REGISTRY', self.registry):
@@ -312,7 +312,7 @@ class LedgerTests(unittest.TestCase):
             emit({'event': 'before-write', 'kind': 'threads', 'number': number})
             self.fail('write must not be reached')
         with patch.object(worker, 'REGISTRY', self.registry):
-            worker.process_one(self.ledger, self.pause, True, lambda: next(revisions), process, NOW, FakeToken())
+            worker.process_one(self.ledger, self.pause, True, lambda: next(revisions), process, NOW, FakeToken(), writer_gate=lambda: None)
         self.assertEqual(self.status('b' * 64), 'failed')
 
     def test_concurrent_consumers_cannot_claim_same_pr(self):
