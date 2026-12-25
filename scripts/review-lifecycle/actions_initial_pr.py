@@ -28,6 +28,25 @@ def candidates(api, limit=10):
     return selected
 
 
+def observe_candidates(api, registry, main_sha, read_native=native.read_snapshot):
+    numbers = candidates(api)
+    quota = api(['rate_limit'])
+    resources = quota.get('resources', {}) if isinstance(quota, dict) else {}
+    for name, minimum in (('core', 150), ('graphql', 30)):
+        resource = resources.get(name) if isinstance(resources, dict) else None
+        remaining = resource.get('remaining') if isinstance(resource, dict) else None
+        if type(remaining) is not int or remaining < minimum:
+            return {'status': 'deferred-api-budget', 'numbers': numbers}
+    observations = []
+    for number in numbers[:3]:
+        try:
+            result = plan(api, registry, number, main_sha, read_native)
+        except (ValueError, RuntimeError, KeyError, OSError):
+            result = {'status': 'eligibility-unverified'}
+        observations.append({'number': number, 'result': result})
+    return {'status': 'observed', 'numbers': numbers, 'observations': observations}
+
+
 def plan(api, registry, number, main_sha, read_native=native.read_snapshot):
     if type(number) is not int or number <= 0 or not re.fullmatch('[0-9a-f]{40}', main_sha):
         raise ValueError('invalid PR number or trusted main SHA')
@@ -101,7 +120,7 @@ def main():
         parser.error('trusted main does not match the workflow revision')
     registry = json.loads(REGISTRY.read_text(encoding='utf-8'))
     if args.number is None:
-        result = {'status': 'candidate-list', 'numbers': candidates(gh)}
+        result = observe_candidates(gh, registry, args.expected_main)
     else:
         result = plan(gh, registry, args.number, args.expected_main)
     if args.expected_main != verify_revision():

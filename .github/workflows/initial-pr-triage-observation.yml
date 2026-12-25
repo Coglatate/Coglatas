@@ -2,7 +2,7 @@ name: Initial PR Triage Observation
 
 on:
   schedule:
-    - cron: '19 */6 * * *'
+    - cron: '7,22,37,52 * * * *'
   workflow_dispatch:
     inputs:
       pull_request:

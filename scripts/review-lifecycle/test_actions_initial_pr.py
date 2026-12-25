@@ -1,5 +1,6 @@
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import actions_initial_pr as actions
 from test_apply_initial_pr import FakeAPI, REPOSITORY, active_policy
@@ -53,3 +54,22 @@ class ActionsInitialTests(unittest.TestCase):
         self.assertIn('--expected-main "$GITHUB_SHA"', workflow)
         self.assertNotIn(': write', workflow)
         self.assertNotIn('--apply', workflow)
+
+    def test_observation_defers_low_quota_and_checks_only_three_prs(self):
+        budget = {'resources': {'core': {'remaining': 149}, 'graphql': {'remaining': 30}}}
+
+        def quota(args):
+            self.assertEqual(args, ['rate_limit'])
+            return budget
+
+        with patch.object(actions, 'candidates', return_value=[5, 4, 3, 2, 1]), \
+             patch.object(actions, 'plan', side_effect=[{'status': 'planned'}, ValueError('unavailable'),
+                                                        {'status': 'skipped-existing-review'}]) as planner:
+            self.assertEqual(actions.observe_candidates(quota, self.registry, self.sha)['status'],
+                             'deferred-api-budget')
+            planner.assert_not_called()
+            budget['resources']['core']['remaining'] = 150
+            observed = actions.observe_candidates(quota, self.registry, self.sha)
+            self.assertEqual([item['number'] for item in observed['observations']], [5, 4, 3])
+            self.assertEqual([item['result']['status'] for item in observed['observations']],
+                             ['planned', 'eligibility-unverified', 'skipped-existing-review'])
