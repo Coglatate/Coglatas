@@ -1,5 +1,6 @@
 """Inactive closed-PR lifecycle cleanup; requires a trusted attributed fence."""
 import re
+from copy import deepcopy
 import native_review_lifecycle_executor as additive
 import native_review_transition as transitions
 from thread_attention_canary import names
@@ -8,7 +9,7 @@ from thread_attention_canary import names
 def cleanup(number, registry, api, ledger, enabled=False, expected_main=None, revision_guard=additive.trusted_revision):
     if type(number) is not int or number <= 0 or type(enabled) is not bool:
         raise ValueError('invalid number or gate')
-    first = api.snapshot(number)
+    first = deepcopy(api.snapshot(number))
     if first != api.snapshot(number):
         raise ValueError('lifecycle evidence changed')
     if first['state'] not in ('CLOSED', 'MERGED'):
@@ -33,15 +34,25 @@ def cleanup(number, registry, api, ledger, enabled=False, expected_main=None, re
             or 'pull-request' not in policy.get('appliesTo', [])):
         raise ValueError('exclusive ownership not activated')
     entry = transitions.label_policy(registry, label)
-    definition = api.definition(label)
+    definition = deepcopy(api.definition(label))
     if (definition.get('name') != label or definition.get('description') != entry.get('description')
             or str(definition.get('color', '')).upper() != policy['color'].upper()):
         raise ValueError('label metadata changed')
     plan = {'number': number, 'mainSha': expected_main, 'registrySha256': digest,
-            'snapshot': first, 'beforeLabels': before, 'remove': label}
+            'snapshot': deepcopy(first), 'beforeLabels': list(before), 'remove': label}
     plan_hash = additive.registry_digest(plan)
-    if not transitions.receipt(ledger.begin(plan, plan_hash), 'durable-fenced-and-attributed', plan_hash, number, 'begin'):
-        raise RuntimeError('ownership and durable fence not established')
+    submitted_plan = deepcopy(plan)
+    try:
+        acknowledgement = ledger.begin(submitted_plan, plan_hash)
+        if (additive.registry_digest(submitted_plan) != plan_hash
+                or not transitions.receipt(acknowledgement, 'durable-fenced-and-attributed', plan_hash, number, 'begin')):
+            raise RuntimeError('ownership and durable fence not established')
+    except Exception:
+        # The ledger may have persisted a fence before failing or returning an
+        # invalid acknowledgement. The host must inspect it before retrying.
+        try: ledger.uncertain(plan_hash, number)
+        except Exception: pass
+        raise
     try:
         revision_guard(expected_main, digest)
         if (additive.registry_digest(registry) != digest or api.definition(label) != definition
@@ -54,7 +65,7 @@ def cleanup(number, registry, api, ledger, enabled=False, expected_main=None, re
                 or api.snapshot(number) != first or set(names(api.labels(number))) != set(before)):
             raise ValueError('evidence changed after intent')
         api.remove(number, label)
-        after = api.snapshot(number)
+        after = deepcopy(api.snapshot(number))
         if (any(after[key] != first[key] for key in ('number', 'state', 'isDraft', 'headRefOid', 'reviewDecision'))
                 or set(names(api.labels(number))) != set(before) - {label}):
             raise RuntimeError('postcondition drift')
