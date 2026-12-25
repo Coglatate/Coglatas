@@ -8,6 +8,7 @@ from overdue_request_canary import LABEL, OWNER, observation, run
 from thread_attention_canary import REPO, REPO_ID
 
 NOW = datetime(2026, 12, 25, 12, tzinfo=timezone.utc)
+HEAD = 'a' * 40
 POLICY = json.loads(Path(__file__).with_name('deadline-policy.json').read_text())
 REGISTRY = {'status': 'active', 'namespacePolicies': {'review-attention': {
     'color': 'D93F0B', 'protected': False, 'appliesTo': ['pull-request']}}, 'labels': [
@@ -23,13 +24,14 @@ class FakeGitHub:
         self.current_requests = [{'id': 'r1', 'requestedReviewer': {'__typename': 'User', 'id': 'user-1'}}]
         self.current_labels = [{'name': 'manual'}]
         self.is_draft = False
+        self.head = HEAD
         self.updated = '2026-12-25T10:00:00Z'
         self.writes = 0
         self.fail = False
 
     def pr(self):
         return {'id': 'PR_node', 'number': 5, 'state': 'OPEN', 'isDraft': self.is_draft,
-                'headRefOid': 'head', 'updatedAt': self.updated}
+                'headRefOid': self.head, 'updatedAt': self.updated}
 
     def response(self, pr):
         return {'data': {'rateLimit': {'remaining': 100}, 'repository': {
@@ -65,14 +67,22 @@ class OverdueRequestTests(unittest.TestCase):
         self.api, self.events = FakeGitHub(), []
         self.policy = copy.deepcopy(POLICY)
 
-    def invoke(self, apply=False, registry=REGISTRY, emit=None, revision=None):
+    def invoke(self, apply=False, registry=REGISTRY, emit=None, revision=None, expected_head=HEAD):
         return run(self.api, 5, registry, self.policy, apply, emit or self.events.append,
-                   revision or (lambda: None), now=NOW)
+                   revision or (lambda: None), now=NOW, expected_head=expected_head)
 
     def test_proposed_policy_can_plan_but_never_write(self):
-        self.assertEqual(self.invoke()['status'], 'planned')
+        self.assertEqual(self.invoke(expected_head=None)['status'], 'planned')
         with self.assertRaises(ValueError):
             self.invoke(apply=True)
+        self.assertEqual(self.api.writes, 0)
+
+    def test_apply_requires_an_exact_matching_approved_head(self):
+        self.policy['status'] = 'active'
+        for head in (None, 'a' * 39, 'b' * 40):
+            with self.subTest(head=head), self.assertRaisesRegex(ValueError, 'approved.*head'):
+                self.invoke(apply=True, expected_head=head)
+        self.assertFalse(self.events)
         self.assertEqual(self.api.writes, 0)
 
     def test_approved_policy_adds_only_after_receipt_and_is_idempotent(self):
@@ -186,6 +196,19 @@ class OverdueRequestTests(unittest.TestCase):
             if entry['event'] == 'before-write':
                 self.api.current_labels.append({'name': 'new-human-label'})
         self.assertEqual(self.invoke(apply=True, emit=persist_and_change)['status'], 'skipped-drift')
+        self.assertEqual(self.events[-1]['event'], 'write-aborted-drift')
+        self.assertEqual(self.api.writes, 0)
+
+    def test_new_head_after_receipt_stops_before_write(self):
+        self.policy['status'] = 'active'
+
+        def persist_and_push(entry):
+            self.events.append(entry)
+            if entry['event'] == 'before-write':
+                self.api.head = 'b' * 40
+
+        self.assertEqual(self.invoke(apply=True, emit=persist_and_push)['status'], 'skipped-drift')
+        self.assertEqual(self.events[0]['head'], HEAD)
         self.assertEqual(self.events[-1]['event'], 'write-aborted-drift')
         self.assertEqual(self.api.writes, 0)
 

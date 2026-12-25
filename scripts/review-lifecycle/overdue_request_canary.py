@@ -3,12 +3,14 @@
 
 This operation is not connected to a workflow. Apply remains disabled until the
 deadline policy and exact label ownership are separately activated and a trusted
-caller supplies a durable pre-write audit callback and revision verification.
+caller supplies the approved PR head, a durable pre-write audit callback and
+revision verification.
 """
 import copy
 import hashlib
 import json
 import os
+import re
 from datetime import datetime, timezone
 from urllib.parse import quote
 
@@ -123,14 +125,18 @@ def observation(api, number, max_pages=20):
     raise ValueError('request timeline page budget exhausted')
 
 
-def run(api, number, registry, policy, apply, emit, verify_revision, now=None):
+def run(api, number, registry, policy, apply, emit, verify_revision, now=None, *, expected_head=None):
     if type(apply) is not bool or not callable(emit) or not callable(verify_revision):
         raise ValueError('trusted audit and revision checks are required')
+    if apply and (not isinstance(expected_head, str) or not re.fullmatch(r'[0-9a-f]{40}', expected_head)):
+        raise ValueError('overdue apply requires the exact approved PR head')
     # Callbacks are supplied by the trusted host but must not be able to rewrite
     # the policy or the pre-write baseline through aliases.
     registry, policy = copy.deepcopy(registry), copy.deepcopy(policy)
     validate_policy(policy)
     first = observation(api, number)
+    if apply and first['head'] != expected_head:
+        raise ValueError('observed PR head differs from the approved head')
     before = threads.names(api.labels(number))
     when = now or datetime.now(timezone.utc)
     results = [calculate(policy, kind='review-request', start=datetime.fromisoformat(stamp), now=when,
