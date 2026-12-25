@@ -94,7 +94,13 @@ def execute(number, registry, api, ledger, enabled=False, expected_main=None, re
         if (any(after_snapshot[key] != first[key] for key in ('number', 'state', 'isDraft', 'headRefOid', 'reviewDecision'))
                 or set(after) != set(before) | {label}):
             raise RuntimeError('postcondition drift')
-        ledger.complete(intent, after)
+        # The host must durably retain the postcondition and ownership evidence
+        # before reporting success. A missing or mismatched acknowledgment is
+        # uncertain even when the label was observed in the preceding read.
+        completion = ledger.complete(intent, after)
+        if completion != {'status': 'durable-complete', 'intentSha256': registry_digest(intent),
+                          'afterSha256': registry_digest(after), 'number': number}:
+            raise RuntimeError('durable completion was not acknowledged')
     except Exception:
         # The fence remains active even if writing the uncertainty record fails.
         try:

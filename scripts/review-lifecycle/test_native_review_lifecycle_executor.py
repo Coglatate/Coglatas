@@ -33,7 +33,10 @@ class Ledger:
     def prepare(self, intent):
         self.events.append('prepared')
         return {'status': 'durable-fenced', 'intentSha256': executor.registry_digest(intent), 'number': intent['number']}
-    def complete(self, intent, after): self.events.append('complete')
+    def complete(self, intent, after):
+        self.events.append('complete')
+        return {'status': 'durable-complete', 'intentSha256': executor.registry_digest(intent),
+                'afterSha256': executor.registry_digest(after), 'number': intent['number']}
     def uncertain(self, intent): self.events.append('uncertain')
 
 
@@ -65,6 +68,22 @@ class ExecutorTests(unittest.TestCase):
         with self.assertRaises(RuntimeError): executor.execute(42, registry(), api, log, True, 'a' * 40, lambda *args: None)
         self.assertEqual(log.events, ['prepared', 'uncertain'])
         self.assertEqual(api.writes, 1)
+    def test_missing_or_mismatched_completion_stays_uncertain(self):
+        for change in ('missing', 'intent', 'after', 'number', 'exception'):
+            class BadCompletion(Ledger):
+                def complete(self, intent, after):
+                    receipt = super().complete(intent, after)
+                    if change == 'exception': raise OSError('storage failed')
+                    if change == 'missing': return None
+                    if change == 'intent': receipt['intentSha256'] = '0' * 64
+                    if change == 'after': receipt['afterSha256'] = '0' * 64
+                    if change == 'number': receipt['number'] += 1
+                    return receipt
+            api, log = API(), BadCompletion()
+            with self.subTest(change=change), self.assertRaises((RuntimeError, OSError)):
+                executor.execute(42, registry(), api, log, True, 'a' * 40, lambda *args: None)
+            self.assertEqual(api.writes, 1)
+            self.assertEqual(log.events, ['prepared', 'complete', 'uncertain'])
     def test_missing_or_changed_revision_denies_write(self):
         api, log = API(), Ledger()
         with self.assertRaises(ValueError): executor.execute(42, registry(), api, log, True)
