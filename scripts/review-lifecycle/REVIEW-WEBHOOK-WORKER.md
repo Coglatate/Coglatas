@@ -102,3 +102,37 @@ against humans or other workflows. Avoid concurrent writer deployments; the
 existing adapter's preconditions and postconditions only detect observable
 races, and GitHub has no label compare-and-swap. Scheduled repair remains
 necessary for missed events, stale signals, failures, and state drift.
+
+## Optional in-process scheduled repair
+
+`REVIEW_WEBHOOK_SCHEDULE_ENABLED=true` enables a six-hour producer that collects
+fresh open-PR identities, compares before/after counts, and atomically persists
+at most five selected identities and a keyset cursor in the same durable ledger
+and uncertainty fence as authenticated webhooks. It is disabled by default. A
+round's fixed high-water PR number prevents newer higher-numbered arrivals from
+indefinitely delaying older items. Equal counts do not prove an atomic snapshot,
+churn can delay coverage, and an item delayed over ten minutes expires and
+requires later repair. Repeating a window or restarting preserves its original
+selection and cannot exceed its budget. The producer stops while the operator
+pause file exists; the atomic queue transaction may finish if pause arrives after
+its final check, but the consumer rechecks pause before any write. Scheduled
+window records share a 50,000-row hard limit and are not automatically pruned.
+
+Before scheduled selection or any worker write, this branch requires
+`REVIEW_EXTERNAL_WRITERS_DISABLED=true`, explicit repository values `false` for
+both `REVIEW_RECONCILIATION_ENABLED` and `REVIEW_THREAD_CANARY_ENABLED`, and no
+queued, pending, waiting, requested or running executions of either known Actions
+writer. The App token requests Actions read and Variables read in addition to its
+existing permissions; live token and endpoint behavior must be verified before
+deployment. The acknowledgement represents the operator's responsibility to
+disable independent services, which this code cannot discover. These checks are
+not an atomic cross-system lock: an external writer or setting can change after
+the check. Deployment still requires single-writer operational control, monitoring,
+and a reviewed recovery procedure. No Actions workflow or production setting is
+changed by this code.
+
+The keyset algorithm and transactional window selection have local regression
+tests, not a production coverage guarantee. The non-atomic API traversal,
+delivery expiry, outages and recurring failures still require monitoring and
+repair. Do not activate without independent sustained-churn qualification and a
+reviewed policy for recovery and replay retention.

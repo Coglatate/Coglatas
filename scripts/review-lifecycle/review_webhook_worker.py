@@ -23,6 +23,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 import review_batch_item
+import select_review_batch
 from thread_attention_canary import REPO, REPO_ID
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -162,8 +163,83 @@ class Ledger:
                 raise RuntimeError('insufficient reserved journal capacity')
             if not 0 <= now - signed_at <= MAX_AGE_SECONDS:
                 raise ValueError('stale signed event')
-            db.execute('INSERT INTO deliveries VALUES (?,?,?,?,?,?)', (digest, delivery_id, number, now, signed_at, 'pending'))
+            db.execute('INSERT INTO deliveries(digest,delivery_id,number,received,signed_at,status) VALUES (?,?,?,?,?,?)',
+                       (digest, delivery_id, number, now, signed_at, 'pending'))
             return True
+
+    def schedule_window(self, window, numbers, now, limit):
+        """Atomically persist the window selection, cursor and queue entries."""
+        if (type(window) is not int or window < 0 or type(limit) is not int or not 1 <= limit <= 5
+                or not isinstance(numbers, list) or any(type(n) is not int or n <= 0 for n in numbers)
+                or numbers != sorted(set(numbers))):
+            raise ValueError('invalid scheduled inventory or budget')
+        if shutil.disk_usage(self.path.parent).free < MIN_FREE_BYTES:
+            raise RuntimeError('ledger disk space below safety threshold')
+        with self.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            db.execute('CREATE TABLE IF NOT EXISTS schedule_cursor (id INTEGER PRIMARY KEY CHECK(id=1), cursor INTEGER NOT NULL, high_water INTEGER NOT NULL)')
+            db.execute('CREATE TABLE IF NOT EXISTS schedule_windows (window INTEGER PRIMARY KEY, selected TEXT NOT NULL, cursor INTEGER NOT NULL, high_water INTEGER NOT NULL)')
+            existing = db.execute('SELECT selected,cursor,high_water FROM schedule_windows WHERE window=?', (window,)).fetchone()
+            if existing:
+                selected = json.loads(existing[0])
+                if (not isinstance(selected, list) or len(selected) > 5 or any(type(n) is not int or n <= 0 for n in selected)
+                        or len(set(selected)) != len(selected)):
+                    raise ValueError('persisted schedule window is invalid')
+                for number in selected:
+                    digest = hashlib.sha256(f'scheduled-review-v1:{window}:{number}'.encode('ascii')).hexdigest()
+                    if db.execute('SELECT number FROM deliveries WHERE digest=?', (digest,)).fetchone() != (number,):
+                        raise ValueError('persisted scheduled delivery is missing')
+                return {'numbers': selected, 'inserted': 0, 'cursor': existing[1], 'highWater': existing[2]}
+            last_window = db.execute('SELECT max(window) FROM schedule_windows').fetchone()[0]
+            if last_window is not None and window <= last_window:
+                raise ValueError('scheduled window moved backwards')
+            if db.execute('SELECT count(*) FROM schedule_windows').fetchone()[0] >= MAX_DELIVERIES:
+                raise RuntimeError('scheduled window storage budget exhausted')
+            state = db.execute('SELECT cursor,high_water FROM schedule_cursor WHERE id=1').fetchone()
+            cursor, high = state if state else (0, max(numbers, default=0))
+            if type(cursor) is not int or type(high) is not int or not 0 <= cursor <= high:
+                raise ValueError('invalid durable schedule cursor')
+            eligible = [n for n in numbers if cursor < n <= high]
+            if not eligible:
+                cursor, high = 0, max(numbers, default=0)
+                eligible = [n for n in numbers if n <= high]
+            selected = eligible[:limit]
+            if selected:
+                cursor = selected[-1]
+            count = len(selected)
+            pending = db.execute("SELECT count(*) FROM deliveries WHERE status='pending'").fetchone()[0]
+            total = db.execute('SELECT count(*) FROM deliveries').fetchone()[0]
+            active = db.execute("SELECT count(*) FROM deliveries WHERE status IN ('pending','running')").fetchone()[0]
+            entries = db.execute('SELECT count(*) FROM journal').fetchone()[0]
+            if (pending + count > MAX_PENDING or total + count > MAX_DELIVERIES
+                    or entries + (active + count) * JOURNAL_RESERVE_PER_DELIVERY > MAX_JOURNAL):
+                raise RuntimeError('scheduled batch exceeds ledger capacity')
+            for number in selected:
+                digest = hashlib.sha256(f'scheduled-review-v1:{window}:{number}'.encode('ascii')).hexdigest()
+                db.execute('INSERT INTO deliveries(digest,delivery_id,number,received,signed_at,status) VALUES (?,?,?,?,?,?)',
+                           (digest, f'schedule-{window}-{number}', number, now, now, 'pending'))
+            db.execute('INSERT INTO schedule_windows VALUES (?,?,?,?)',
+                       (window, json.dumps(selected), cursor, high))
+            db.execute('INSERT INTO schedule_cursor VALUES (1,?,?) ON CONFLICT(id) DO UPDATE SET cursor=excluded.cursor,high_water=excluded.high_water',
+                       (cursor, high))
+            return {'numbers': selected, 'inserted': count, 'cursor': cursor, 'highWater': high}
+
+    def scheduled_window(self, window):
+        with self.connect() as db:
+            if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='schedule_windows'").fetchone():
+                return None
+            row = db.execute('SELECT selected,cursor,high_water FROM schedule_windows WHERE window=?', (window,)).fetchone()
+            if row is None:
+                return None
+            selected = json.loads(row[0])
+            if (not isinstance(selected, list) or len(selected) > 5 or any(type(n) is not int or n <= 0 for n in selected)
+                    or len(set(selected)) != len(selected)):
+                raise ValueError('persisted schedule window is invalid')
+            for number in selected:
+                digest = hashlib.sha256(f'scheduled-review-v1:{window}:{number}'.encode('ascii')).hexdigest()
+                if db.execute('SELECT number FROM deliveries WHERE digest=?', (digest,)).fetchone() != (number,):
+                    raise ValueError('persisted scheduled delivery is missing')
+            return {'numbers': selected, 'inserted': 0, 'cursor': row[1], 'highWater': row[2]}
 
     def claim(self, now):
         with self.connect() as db:
@@ -219,6 +295,10 @@ def verify_revision():
     return local
 
 
+class PauseActive(ValueError):
+    pass
+
+
 def check_pause(path):
     if not path.is_absolute() or not path.parent.is_dir():
         raise ValueError('pause path must have an existing absolute parent')
@@ -226,12 +306,13 @@ def check_pause(path):
         path.stat()
     except FileNotFoundError:
         return
-    raise ValueError('operator pause is active')
+    raise PauseActive('operator pause is active')
 
 
 class InstallationToken:
     """Mint narrowly scoped installation credentials without ambient gh auth."""
-    PERMISSIONS = {'contents': 'read', 'issues': 'write', 'pull_requests': 'read'}
+    PERMISSIONS = {'contents': 'read', 'issues': 'write', 'pull_requests': 'read',
+                   'actions': 'read', 'variables': 'read'}
 
     def __init__(self, jwt_file, installation_id, run=subprocess.run):
         self.jwt_file = Path(jwt_file)
@@ -352,13 +433,13 @@ class GuardedAPI:
 
 
 def process_one(ledger, pause, apply, revision=verify_revision, process=review_batch_item.process, now=None,
-                token_provider=None, thread_api=None, request_api=None):
+                token_provider=None, thread_api=None, request_api=None, writer_gate=None):
     """Run one claimed delivery; interrupted or uncertain writes block its PR."""
-    if apply and token_provider is None:
-        raise ValueError('explicit restricted installation-token provider required')
+    if apply and (token_provider is None or writer_gate is None):
+        raise ValueError('restricted installation token and external-writer gate required')
     try:
         check_pause(pause)
-    except ValueError:
+    except PauseActive:
         return False  # Leave the delivery pending until the operator resumes.
     item = ledger.claim(time.time() if now is None else now)
     if not item:
@@ -369,6 +450,7 @@ def process_one(ledger, pause, apply, revision=verify_revision, process=review_b
         check_pause(pause)
         if apply:
             token_provider.ensure()
+            writer_gate()
         commit = revision()
         raw_registry = REGISTRY.read_bytes()
         registry = json.loads(raw_registry)
@@ -380,6 +462,7 @@ def process_one(ledger, pause, apply, revision=verify_revision, process=review_b
             check_pause(pause)
             if apply:
                 token_provider.ensure()
+                writer_gate()
             if revision() != commit or hashlib.sha256(REGISTRY.read_bytes()).hexdigest() != registry_hash:
                 raise ValueError('trusted policy revision changed after intent')
             check_pause(pause)
@@ -430,7 +513,10 @@ def handler_for(ledger, secret, installation_id):
                     raise ValueError('incomplete body')
                 number, digest, signed_at = validate_delivery(body, self.headers.get('X-Hub-Signature-256'),
                                                               self.headers.get('X-GitHub-Event'), installation_id, secret)
-                ledger.enqueue(digest, self.headers.get('X-GitHub-Delivery', ''), number, time.time(), signed_at)
+                delivery = self.headers.get('X-GitHub-Delivery', '')
+                if delivery.startswith('schedule-'):
+                    raise ValueError('reserved delivery identifier')
+                ledger.enqueue(digest, delivery, number, time.time(), signed_at)
                 self.send_response(202)
             except ValueError:
                 self.send_response(400)
@@ -442,7 +528,69 @@ def handler_for(ledger, secret, installation_id):
     return Handler
 
 
-def serve(ledger, secret, installation_id, pause, apply, port, token_provider=None):
+def external_writer_gate(api=None):
+    """Fail closed if known Actions writers are enabled or have active runs.
+
+    This is not an atomic distributed lock; independent operators and unknown
+    integrations must also be disabled by deployment policy.
+    """
+    api = api or select_review_batch.GitHub()
+    if os.environ.get('REVIEW_EXTERNAL_WRITERS_DISABLED') != 'true':
+        raise ValueError('external-writer acknowledgement missing')
+    select_review_batch.count(api)  # Immutable repository identity and API budget.
+    found, total = {}, None
+    for page in range(1, 11):
+        result = api.request([f'repos/{REPO}/actions/variables?per_page=100&page={page}'])
+        if not isinstance(result, dict) or not isinstance(result.get('variables'), list):
+            raise ValueError('variable inventory is incomplete')
+        rows, page_total = result['variables'], result.get('total_count')
+        if type(page_total) is not int or page_total < 0 or (total is not None and page_total != total):
+            raise ValueError('variable count changed')
+        total = page_total
+        for item in rows:
+            if not isinstance(item, dict) or not isinstance(item.get('name'), str) or item['name'] in found:
+                raise ValueError('invalid or duplicate variable')
+            found[item['name']] = item.get('value')
+        if len(rows) < 100:
+            break
+    else:
+        raise ValueError('variable page budget exhausted')
+    if len(found) != total:
+        raise ValueError('variable pagination incomplete')
+    for name in ('REVIEW_RECONCILIATION_ENABLED', 'REVIEW_THREAD_CANARY_ENABLED'):
+        # Explicit repository values override any organization-level variable.
+        if found.get(name) != 'false':
+            raise ValueError('known Actions writer is not explicitly disabled')
+    for workflow in ('review-attention-reconciliation.yml', 'review-thread-canary.yml'):
+        for status in ('queued', 'in_progress', 'waiting', 'requested', 'pending'):
+            result = api.request([f'repos/{REPO}/actions/workflows/{workflow}/runs?status={status}&per_page=1'])
+            if not isinstance(result, dict) or type(result.get('total_count')) is not int or result['total_count'] != 0:
+                raise ValueError('known Actions writer has active or unknown runs')
+
+
+def schedule_once(ledger, api, pause, gate, now, revision=verify_revision, limit=5):
+    """Atomically add one durable keyset window to the fenced queue."""
+    if gate is None:
+        raise ValueError('external-writer gate required')
+    check_pause(pause)
+    gate()
+    commit = revision()
+    window = int(now) // 21600
+    previous = ledger.scheduled_window(window)
+    if previous is not None:
+        return {**previous, 'window': window, 'observed': None}
+    numbers = select_review_batch.collect(api)
+    check_pause(pause)
+    gate()
+    if revision() != commit:
+        raise ValueError('trusted main changed during selection')
+    check_pause(pause)
+    selected = ledger.schedule_window(window, numbers, now, limit)
+    return {**selected, 'window': window, 'observed': len(numbers)}
+
+
+def serve(ledger, secret, installation_id, pause, apply, port, token_provider=None,
+          schedule=False, writer_gate=None, scheduler_api=None):
     if not 1 <= port <= 65535:
         raise ValueError('invalid localhost port')
     # A crash leaves the lock in place. An operator must verify no worker is
@@ -455,9 +603,27 @@ def serve(ledger, secret, installation_id, pause, apply, port, token_provider=No
     try:
         ledger.interrupt_running()
         def worker():
+            completed_window = None
             while not stop.is_set():
                 try:
-                    processed = process_one(ledger, pause, apply, token_provider=token_provider)
+                    window = int(time.time()) // 21600
+                    if schedule and window != completed_window:
+                        try:
+                            check_pause(pause)
+                        except PauseActive:
+                            stop.wait(1)
+                            continue
+                        if token_provider:
+                            token_provider.ensure()
+                        try:
+                            schedule_once(ledger, scheduler_api or select_review_batch.GitHub(), pause,
+                                          writer_gate, time.time())
+                        except PauseActive:
+                            stop.wait(1)
+                            continue
+                        completed_window = window
+                    processed = process_one(ledger, pause, apply, token_provider=token_provider,
+                                            writer_gate=writer_gate)
                 except Exception as error:
                     worker_error.append(type(error).__name__)
                     stop.set()
@@ -493,6 +659,7 @@ def main():
     secret = os.environ.get('REVIEW_WEBHOOK_SECRET', '').encode('utf-8')
     installation = os.environ.get('REVIEW_WEBHOOK_INSTALLATION_ID', '')
     apply = os.environ.get('REVIEW_WEBHOOK_APPLY') == 'true'
+    schedule = os.environ.get('REVIEW_WEBHOOK_SCHEDULE_ENABLED') == 'true'
     if len(secret) < 32 or not re.fullmatch(r'[1-9][0-9]{0,18}', installation) or args.pause_file is None:
         raise ValueError('webhook secret, installation ID and pause file are required')
     check_pause(args.pause_file)
@@ -503,7 +670,13 @@ def main():
             raise ValueError('explicit App JWT file required for write mode')
         provider = InstallationToken(jwt_path, int(installation))
         provider.ensure()  # Mint and verify before serving; never fall back to gh's ambient auth.
-    serve(Ledger(args.ledger), secret, int(installation), args.pause_file, apply, args.port, provider)
+    gate = external_writer_gate if apply or schedule else None
+    if gate:
+        if os.environ.get('REVIEW_EXTERNAL_WRITERS_DISABLED') != 'true':
+            raise ValueError('explicit external-writer disable acknowledgement required')
+        gate()
+    serve(Ledger(args.ledger), secret, int(installation), args.pause_file, apply, args.port, provider,
+          schedule=schedule, writer_gate=gate)
 
 
 if __name__ == '__main__':
