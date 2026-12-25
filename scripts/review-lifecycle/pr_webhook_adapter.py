@@ -14,7 +14,14 @@ from preflight_item import prestate
 from provision_minimum import fingerprint
 
 
-def project_pr_event(payload, *, now=None):
+CLASSIFICATION_ACTIONS = ('opened', 'ready_for_review', 'reopened', 'synchronize')
+
+
+def classification_event_evidence(event, now):
+    return event_evidence(event, now, allowed_actions=CLASSIFICATION_ACTIONS)
+
+
+def project_pr_event(payload, *, now=None, classification=False):
     """Discard all unneeded webhook data before a trusted worker persists it.
 
     This projection does not verify a signature or prove event provenance.
@@ -36,7 +43,8 @@ def project_pr_event(payload, *, now=None):
         }
     except (KeyError, TypeError) as error:
         raise ValueError('incomplete PR event projection') from error
-    event_evidence(result, now or datetime.now(timezone.utc))
+    validator = classification_event_evidence if classification else event_evidence
+    validator(result, now or datetime.now(timezone.utc))
     return result
 
 

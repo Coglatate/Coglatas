@@ -517,7 +517,7 @@ def process_one(ledger, pause, apply, revision=verify_revision, process=review_b
                                    'registryFileSha256': registry_hash})
         if pr_apply:
             projection = ledger.projection(digest)
-            if projection is not None:
+            if projection is not None and projection.get('action') in ('opened', 'ready_for_review'):
                 if projection.get('number') != number:
                     raise ValueError('delivery projection identity mismatch')
                 def guard_revision(expected):
@@ -571,7 +571,7 @@ def process_one(ledger, pause, apply, revision=verify_revision, process=review_b
                     write_started = True
                 result = pr_classification_event.reconcile_projection(
                     classifier_api or apply_pr_classification.GitHub(), registry, rules, projection,
-                    event_evidence=pr_webhook_adapter.event_evidence, expected_main=commit,
+                    event_evidence=pr_webhook_adapter.classification_event_evidence, expected_main=commit,
                     revision_is_current=classification_revision, paused=classification_paused,
                     record_intent=record_classification, apply=True,
                     now=None if now is None else datetime.fromtimestamp(now, timezone.utc))
@@ -617,7 +617,7 @@ def process_one(ledger, pause, apply, revision=verify_revision, process=review_b
     return True
 
 
-def handler_for(ledger, secret, installation_id, capture_pr=False):
+def handler_for(ledger, secret, installation_id, capture_pr=False, capture_classification=False):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
             pass  # Do not persist payloads or untrusted request text.
@@ -641,10 +641,14 @@ def handler_for(ledger, secret, installation_id, capture_pr=False):
                 if delivery.startswith('schedule-'):
                     raise ValueError('reserved delivery identifier')
                 projection = None
-                if capture_pr and self.headers.get('X-GitHub-Event') == 'pull_request':
+                if (capture_pr or capture_classification) and self.headers.get('X-GitHub-Event') == 'pull_request':
                     payload = json.loads(body, object_pairs_hook=_no_duplicates)
-                    if payload.get('action') in ('opened', 'ready_for_review'):
-                        projection = pr_webhook_adapter.project_pr_event(payload)
+                    initial = payload.get('action') in ('opened', 'ready_for_review')
+                    classification = (capture_classification and
+                                      payload.get('action') in pr_webhook_adapter.CLASSIFICATION_ACTIONS)
+                    if (capture_pr and initial) or classification:
+                        projection = pr_webhook_adapter.project_pr_event(
+                            payload, classification=classification)
                 ledger.enqueue(digest, delivery, number, time.time(), signed_at, projection)
                 self.send_response(202)
             except ValueError:
@@ -805,7 +809,7 @@ def serve(ledger, secret, installation_id, pause, apply, port, token_provider=No
                     stop.wait(1)
         thread = threading.Thread(target=worker, daemon=True)
         server = HTTPServer(('127.0.0.1', port), handler_for(ledger, secret, installation_id,
-                            capture_pr=pr_apply or classify_apply))
+                            capture_pr=pr_apply, capture_classification=classify_apply))
         thread.start()
         try:
             server.serve_forever()
