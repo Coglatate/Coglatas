@@ -30,9 +30,9 @@ class EventOperationTests(unittest.TestCase):
     def test_workflow_requires_bounded_typed_fixture_selectors(self):
         workflow = (Path(__file__).resolve().parents[2] / '.github/workflows/issue-type-event.yml').read_text(encoding='utf-8')
         apply_job = workflow.split('\n  apply:\n', 1)[1]
-        self.assertIn("github.event.action == 'typed'", apply_job)
         self.assertIn("github.run_attempt == 1", apply_job)
-        self.assertIn("format('{0}', github.event.issue.number) == vars.ISSUE_TYPE_CANARY_TARGET_NUMBER", apply_job)
+        self.assertNotIn('github.event.', apply_job.split('\n    runs-on:', 1)[0])
+        self.assertIn("vars.ISSUE_TYPE_CANARY_TARGET_NUMBER != ''", apply_job)
         self.assertIn('ISSUE_TYPE_CANARY_EXPECTED_NATIVE_TYPE: ${{ vars.ISSUE_TYPE_CANARY_EXPECTED_NATIVE_TYPE }}', apply_job)
         self.assertNotIn('ISSUE_TYPE_CANARY_TARGET_NUMBER', workflow.split('\n  apply:\n', 1)[0])
 
