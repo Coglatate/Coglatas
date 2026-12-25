@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { execFileSync, spawn } from 'node:child_process';
 import { closeSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { phases, profiles, validDismissEvidence, validIssueAbortEvidence, validTransportFailure,
+import { phases, profiles, validDismissEvidence, validIssueAbortEvidence, validTemplateSaveAbortEvidence, validTransportFailure,
   verifySharedRegistrationReceipt } from './shared-registration-browser-evidence.mjs';
 
 const sha = /^[0-9a-f]{40}$/;
@@ -94,6 +94,8 @@ try {
     if (validDismissEvidence(browser.phase, browser.dismissEvidence)) receipt.dismissEvidence = browser.dismissEvidence;
     if (validIssueAbortEvidence(browser.phase, browser.transportFailure, browser.issueAbortEvidence))
       receipt.issueAbortEvidence = browser.issueAbortEvidence;
+    if (validTemplateSaveAbortEvidence(browser.phase, browser.transportFailure, browser.templateSaveAbortEvidence))
+      receipt.templateSaveAbortEvidence = browser.templateSaveAbortEvidence;
   } catch { browser = undefined; } // Invalid or missing private results cannot supply evidence.
   phase = 'RECEIPT';
   assert.equal(outcome.signal, null);

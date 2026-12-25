@@ -29,13 +29,21 @@ export function validTransportFailure(phase, kind) {
 }
 
 export function validIssueAbortEvidence(phase, kind, value) {
-  if (phase !== 'manager-issue-transport-failed' || kind !== 'aborted' || !value || typeof value !== 'object')
-    return false;
+  return phase === 'manager-issue-transport-failed' && kind === 'aborted' && validAbortEvidence(value, true);
+}
+
+function validAbortEvidence(value, allowPanel) {
+  if (!value || typeof value !== 'object') return false;
   const keys = Object.keys(value);
   return keys.every(key => ['responseObserved', 'mainFrameNavigated', 'panel'].includes(key)) &&
     keys.includes('responseObserved') && typeof value.responseObserved === 'boolean' &&
     keys.includes('mainFrameNavigated') && typeof value.mainFrameNavigated === 'boolean' &&
-    (!keys.includes('panel') || ['absent', 'manage-opener', 'other'].includes(value.panel));
+    (!keys.includes('panel') || (allowPanel && ['absent', 'manage-opener', 'other'].includes(value.panel)));
+}
+
+export function validTemplateSaveAbortEvidence(phase, kind, value) {
+  return phase === 'workspace-default-template-save-request-failed' && kind === 'aborted' &&
+    validAbortEvidence(value, false);
 }
 export const phases = Object.freeze(['manager', 'manager-open', 'manager-configure', 'manager-issue',
   'manager-issue-actionability', 'manager-issue-command', 'manager-issue-dispatched',
@@ -65,17 +73,22 @@ const exactKeys = (value, keys) => {
 };
 
 export function observeManagerIssue(page, path) {
+  return observeMutation(page, { method: 'POST', path, samplePanel: true });
+}
+
+export function observeMutation(page, { method, path, samplePanel = false, onDispatch, onTransportFailure }) {
   let phase;
   let failureKind;
   let abortEvidence;
   let mainFrameEpoch = 0;
   const dispatchEpochs = new WeakMap();
   const observedResponses = new WeakSet();
-  const matches = request => request.method() === 'POST' && new URL(request.url()).pathname === path;
+  const matches = request => request.method() === method && new URL(request.url()).pathname === path;
   const onRequest = request => {
     if (matches(request)) {
       dispatchEpochs.set(request, mainFrameEpoch);
       phase ??= 'manager-issue-dispatched';
+      onDispatch?.();
     }
   };
   const onResponse = response => {
@@ -101,8 +114,9 @@ export function observeManagerIssue(page, path) {
         abortEvidence = evidence;
         // Sample opportunistically while the existing action settles. Never wait for this
         // diagnostic on the failure path or publish data from the document.
-        void sampleIssuePanel(page, evidence);
+        if (samplePanel) void sampleIssuePanel(page, evidence);
       }
+      onTransportFailure?.(failureKind, abortEvidence);
     }
   };
   page.on('request', onRequest);
