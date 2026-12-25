@@ -348,6 +348,15 @@ test('authors and publishes a generic survey and Event common survey through the
   checkpoint('event-draft-create-focus');
   await createEventForm.focus();
   await expect(createEventForm).toBeFocused();
+  await createEventForm.evaluate(button => {
+    button.setAttribute('data-aq-observer-installed', 'true');
+    button.setAttribute('data-aq-observed-keydown', 'false');
+    button.setAttribute('data-aq-observed-click', 'false');
+    button.addEventListener('keydown', event => {
+      if ((event as KeyboardEvent).key === 'Enter') button.setAttribute('data-aq-observed-keydown', 'true');
+    });
+    button.addEventListener('click', () => button.setAttribute('data-aq-observed-click', 'true'));
+  }).catch(() => {}); // Diagnostic setup must not change qualification.
   checkpoint('event-draft-create-command');
   const eventCreate = observe(page, 'POST', formPath);
   let requestObserved = false;
@@ -361,10 +370,21 @@ test('authors and publishes a generic survey and Event common survey through the
   try {
     await createEventForm.press('Enter');
     checkpoint('event-draft-create-await-response');
-    eventCreated = await eventCreate.catch((error: unknown) => {
+    eventCreated = await eventCreate.catch(async (error: unknown) => {
       checkpoint(requestObserved
         ? 'event-draft-create-request-without-response'
         : 'event-draft-create-request-not-observed');
+      try {
+        const observation = await createEventForm.evaluate(button =>
+          button.getAttribute('data-aq-observer-installed') !== 'true' ? null : ({
+            keydown: button.getAttribute('data-aq-observed-keydown') === 'true',
+            click: button.getAttribute('data-aq-observed-click') === 'true',
+            focused: button.ownerDocument.activeElement === button,
+            disabled: button.matches(':disabled'),
+          }));
+        if (observation) testInfo.annotations.push({ type: 'aq-event-create-observation',
+          description: JSON.stringify({ ...observation, request: requestObserved }) });
+      } catch { /* Missing or replaced button supplies no diagnostic evidence. */ }
       throw error;
     });
   } finally {
