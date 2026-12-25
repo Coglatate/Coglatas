@@ -1,4 +1,5 @@
 import unittest
+from pathlib import Path
 
 import actions_initial_pr as actions
 from test_apply_initial_pr import FakeAPI, REPOSITORY, active_policy
@@ -44,3 +45,11 @@ class ActionsInitialTests(unittest.TestCase):
         self.decision = 'APPROVED'
         self.assertEqual(self.execute(intent)['status'], 'skipped-drift')
         self.assertEqual(self.api.writes, 0)
+
+    def test_workflow_is_read_only_and_bound_to_main(self):
+        root = Path(__file__).resolve().parents[2]
+        workflow = (root / '.github/workflows/initial-pr-triage-observation.yml').read_text(encoding='utf-8')
+        self.assertIn("github.ref == 'refs/heads/main'", workflow)
+        self.assertIn('--expected-main "$GITHUB_SHA"', workflow)
+        self.assertNotIn(': write', workflow)
+        self.assertNotIn('--apply', workflow)
