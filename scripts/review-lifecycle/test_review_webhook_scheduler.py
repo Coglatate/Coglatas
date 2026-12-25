@@ -107,6 +107,14 @@ class SchedulerTests(unittest.TestCase):
         self.assertEqual(second['highWater'], 10)
         self.assertEqual(self.schedule(API(range(1, 101)), 2)['numbers'], [1, 2, 3, 4, 5])
 
+    def test_same_count_page_boundary_churn_does_not_starve_pr_24(self):
+        first = self.schedule(API([4, 8, 12, 16, 20, 24]), 0)
+        self.assertEqual(first['numbers'], [4, 8, 12, 16, 20])
+        # A page-index selector would now select page 1 and skip #24, which
+        # moved to index 4 when #20 left and #28 entered.
+        second = self.schedule(API([4, 8, 12, 16, 24, 28]), 1)
+        self.assertEqual(second['numbers'], [24])
+
     def test_atomic_rollback_preserves_cursor_and_window_budget(self):
         with self.ledger.connect() as db:
             db.execute("CREATE TRIGGER fail_nine BEFORE INSERT ON deliveries WHEN NEW.number=9 BEGIN SELECT RAISE(ABORT, 'injected'); END")
