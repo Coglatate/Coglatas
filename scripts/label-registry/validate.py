@@ -47,7 +47,9 @@ def validate(registry, dispositions, registry_schema, dispositions_schema, obser
                        'review-attention: outstanding-request': 'review-request-attention',
                        'review-attention: unresolved-conversations': 'review-thread-attention',
                        'type: bug': 'issue-type-classifier',
-                       'type: feature': 'issue-type-classifier'}
+                       'type: feature': 'issue-type-classifier',
+                       'component: export': 'pr-path-classifier',
+                       'component: realtime': 'pr-path-classifier'}
             if (allowed.get(label['name']) != label['automationOwner']
                     or label['lifecycle'] != 'active' or registry['status'] != 'active'
                     or namespaces.get(namespace, {}).get('protected') is not False
