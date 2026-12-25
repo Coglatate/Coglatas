@@ -19,5 +19,23 @@ untrusted PR code, and must pass the repository's existing security gates.
 The existing operator executor's separately approved exact plan cannot be
 self-approved by an event workflow. Activation, provisioning, event execution,
 label removal and the repository switch each require their applicable review and
-authorization. This contract neither changes registry ownership nor installs a
-workflow or switches on production writes.
+authorization. This contract does not change registry ownership or switch on
+production writes.
+
+## Draft event implementation
+
+The separately gated `issue-type-event.yml` proposal supplies a trusted
+`issues.typed`/`issues.untyped` event to the event executor. The checked-in
+policy remains disabled, and `ISSUE_TYPE_EVENTS_ENABLED` must also be enabled
+before either job can run. The current registry does not grant the required
+`issue-type-classifier` ownership or make the type namespace auto-assignable.
+The workflow uploads a run-specific intent artifact before the write job can
+download and verify its digest, then rechecks native issue evidence and current
+main before a targeted additive POST. The artifact records intent; an
+interrupted write still requires live-state inspection. No removal is included.
+
+The existing workflow trust policy does not allow `issues:write` for this new
+workflow's `apply` job. Its policy check is expected to report an unallowlisted
+write permission until the owner reviews a scoped trust-policy change. Do not
+bypass that check or activate this draft. A future policy must explicitly
+approve the automatic scope; operator per-item approval is not self-generated.

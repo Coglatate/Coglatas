@@ -1,7 +1,7 @@
 import copy
 import unittest
 
-from issue_type_event_policy import EXPECTED, load, validate
+from issue_type_event_policy import EXPECTED, authorizes, load, validate
 
 
 class IssueTypeEventPolicyTests(unittest.TestCase):
@@ -28,3 +28,11 @@ class IssueTypeEventPolicyTests(unittest.TestCase):
         del policy['requirements']
         with self.assertRaises(ValueError):
             validate(policy)
+
+    def test_only_the_exact_active_policy_form_can_authorize_a_future_executor(self):
+        self.assertFalse(authorizes(load()))
+        active = dict(EXPECTED, status='active', enabled=True)
+        self.assertTrue(authorizes(active))
+        active['actions'] = ['typed', 'untyped', 'edited']
+        with self.assertRaises(ValueError):
+            authorizes(active)

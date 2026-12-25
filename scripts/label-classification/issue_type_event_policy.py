@@ -26,6 +26,19 @@ def validate(policy):
     return False  # Proposed policy never grants production write authority.
 
 
+def authorizes(policy):
+    """Accept only the exact approved active form; the checked-in form denies."""
+    active = dict(EXPECTED, status='active', enabled=True)
+    canonical = lambda value: json.dumps(value, sort_keys=True, separators=(',', ':'))
+    if not isinstance(policy, dict):
+        raise ValueError('invalid event policy')
+    if canonical(policy) == canonical(EXPECTED):
+        return False
+    if canonical(policy) != canonical(active):
+        raise ValueError('unreviewed or malformed active event policy')
+    return True
+
+
 def load():
     policy = json.loads(PATH.read_text(encoding='utf-8'))
     validate(policy)
