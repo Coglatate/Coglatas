@@ -202,7 +202,7 @@ def update_errors(config)
   errors << 'Only proven broken Angular tooling patches may be excluded; future fixes remain eligible' unless
     angular_build.is_a?(Hash) && angular_build['matchManagers'] == ['npm'] &&
     angular_build['matchPackageNames'] == ['@angular/build', '@angular-devkit/build-angular', '@angular/cli'] &&
-    angular_build['allowedVersions'] == '!/^22\\.2\\.[5-7]$/' &&
+    angular_build['allowedVersions'] == '!/^22\\.(2\\.[5-7]|3\\.1)$/' &&
     !angular_build.key?('enabled') && !angular_build.key?('matchUpdateTypes')
 
   stylelint = find_rule.call('Hold Stylelint 18 and SCSS preset 18 until coordinated migration')
@@ -216,6 +216,88 @@ def update_errors(config)
     gantt.is_a?(Hash) && gantt['matchManagers'] == ['npm'] &&
     gantt['matchPackageNames'] == ['@syncfusion/ej2-angular-gantt'] &&
     gantt['allowedVersions'] == '/^34\./'
+
+  postgres = find_rule.call('Keep PostgreSQL images on the qualified 18.x major')
+  errors << 'PostgreSQL 19 requires a coordinated database migration, not a CI-only image change' unless
+    postgres.is_a?(Hash) && postgres['matchDatasources'] == ['docker'] &&
+    postgres['matchPackageNames'] == ['postgres', 'library/postgres', 'docker.io/library/postgres'] &&
+    postgres['allowedVersions'] == '/^18([.-]|$)/' && !postgres.key?('matchUpdateTypes') &&
+    !postgres.key?('enabled')
+
+  toolchain = find_rule.call('Coordinate SDK, runtime and Renovate tool constraints behind owner approval')
+  errors << 'SDK, runtime and artifact tool constraints must share a reviewed update group' unless
+    toolchain.is_a?(Hash) && toolchain['matchPackageNames'] ==
+      ['dotnet', 'dotnet-sdk', 'mcr.microsoft.com/dotnet/sdk', 'mcr.microsoft.com/dotnet/aspnet'] &&
+    toolchain['matchUpdateTypes'] == ['minor', 'patch'] && !toolchain.key?('matchManagers') &&
+    toolchain['dependencyDashboardApproval'] == true &&
+    toolchain['groupName'] == 'Coordinated .NET toolchain candidates' &&
+    toolchain['groupSlug'] == 'dotnet-toolchain-coordinated' &&
+    !toolchain.key?('enabled') && rules.index(toolchain) > rules.index(action_dotnet)
+
+  pinned_third_party = find_rule.call('Separate exact-pinned Angular third-party dependencies from routine npm updates')
+  errors << 'Exact-pinned Angular third-party dependencies need separate owner review' unless
+    pinned_third_party.is_a?(Hash) && pinned_third_party['matchManagers'] == ['npm'] &&
+    pinned_third_party['matchPackageNames'] == %w[
+      @microsoft/signalr @syncfusion/ej2-angular-gantt @syncfusion/ej2-angular-grids
+      @syncfusion/ej2-angular-inputs @syncfusion/ej2-angular-popups ag-grid-angular
+      ag-grid-community rxjs tslib zone.js jsdom fork-ts-checker-webpack-plugin
+    ] && pinned_third_party['matchUpdateTypes'] == ['minor', 'patch'] &&
+    pinned_third_party['dependencyDashboardApproval'] == true &&
+    pinned_third_party['groupName'] == 'ANG22 third-party reviewed candidates' &&
+    pinned_third_party['groupSlug'] == 'ang22-third-party-reviewed' &&
+    !pinned_third_party.key?('enabled') && rules.index(pinned_third_party) > rules.index(npm_updates)
+
+  candidate = find_rule.call('Exclude Angular 22.3.1 tooling with invalid native dependency trees')
+  errors << 'Exclude Angular 22.3.1 tooling with invalid native dependency trees must remain narrowly scoped to the observed failing version' unless
+    candidate.is_a?(Hash) && candidate['matchManagers'] == ['npm'] &&
+    candidate['matchPackageNames'] == ['@angular-devkit/core'] &&
+    candidate['allowedVersions'] == '!/^22\\.3\\.1$/' &&
+    !candidate.key?('matchFileNames') &&
+    !candidate.key?('enabled') && !candidate.key?('matchUpdateTypes')
+
+  candidate = find_rule.call('Exclude Angular architect 0.2203.1 pending coordinated tooling repair')
+  errors << 'Exclude Angular architect 0.2203.1 pending coordinated tooling repair must remain narrowly scoped to the observed failing version' unless
+    candidate.is_a?(Hash) && candidate['matchManagers'] == ['npm'] &&
+    candidate['matchPackageNames'] == ['@angular-devkit/architect'] &&
+    candidate['allowedVersions'] == '!/^0\\.2203\\.1$/' &&
+    !candidate.key?('matchFileNames') &&
+    !candidate.key?('enabled') && !candidate.key?('matchUpdateTypes')
+
+  candidate = find_rule.call('Exclude jsdom 31.3.0 pending Blob compatibility repair')
+  errors << 'Exclude jsdom 31.3.0 pending Blob compatibility repair must remain narrowly scoped to the observed failing version' unless
+    candidate.is_a?(Hash) && candidate['matchManagers'] == ['npm'] &&
+    candidate['matchPackageNames'] == ['jsdom'] &&
+    candidate['allowedVersions'] == '!/^31\\.3\\.0$/' &&
+    candidate['matchFileNames'] == ['frontend/package.json', 'coglatas-frontend/package.json'] &&
+    !candidate.key?('enabled') && !candidate.key?('matchUpdateTypes')
+
+  candidate = find_rule.call('Exclude Storybook checker 9.2.4 pending secure minimatch graph')
+  errors << 'Exclude Storybook checker 9.2.4 pending secure minimatch graph must remain narrowly scoped to the observed failing version' unless
+    candidate.is_a?(Hash) && candidate['matchManagers'] == ['npm'] &&
+    candidate['matchPackageNames'] == ['fork-ts-checker-webpack-plugin'] &&
+    candidate['allowedVersions'] == '!/^9\\.2\\.4$/' &&
+    candidate['matchFileNames'] == ['frontend/package.json', 'coglatas-frontend/package.json'] &&
+    !candidate.key?('enabled') && !candidate.key?('matchUpdateTypes')
+
+  # Apply a seven-day cooldown to the four Semgrep findings. MCR does not
+  # expose Renovate-supported Docker release timestamps; keep that narrow
+  # exception owner-approved rather than permanently blocking SDK/image parity.
+  [playwright, postgres, toolchain, pinned_third_party].each do |rule|
+    errors << 'Reviewed dependency rules must enforce a seven-day release age' unless
+      rule.is_a?(Hash) && rule['minimumReleaseAge'] == '7 days' &&
+      rule['minimumReleaseAgeBehaviour'] == 'timestamp-required'
+  end
+
+  mcr_age = find_rule.call('Keep timestamp-less Microsoft .NET container updates owner-reviewed')
+  errors << 'Only owner-reviewed Microsoft .NET Docker updates may lack a release timestamp' unless
+    mcr_age.is_a?(Hash) && mcr_age['matchDatasources'] == ['docker'] &&
+    mcr_age['matchPackageNames'] == ['mcr.microsoft.com/dotnet/sdk', 'mcr.microsoft.com/dotnet/aspnet'] &&
+    mcr_age['matchUpdateTypes'] == ['minor', 'patch'] &&
+    mcr_age['dependencyDashboardApproval'] == true &&
+    mcr_age['minimumReleaseAge'] == '7 days' &&
+    mcr_age['minimumReleaseAgeBehaviour'] == 'timestamp-optional' &&
+    !mcr_age.key?('enabled') && !mcr_age.key?('matchManagers') &&
+    toolchain.is_a?(Hash) && rules.index(mcr_age) > rules.index(toolchain)
 
   alerts = config.fetch('vulnerabilityAlerts', {})
   errors << 'Renovate vulnerability alert remediation must remain enabled' unless
@@ -375,6 +457,29 @@ errors = update_errors(config) + storybook_alignment_errors + image_errors({}, s
 abort(errors.join("\n")) unless errors.empty?
 
 mutations = {
+  'reallow observed failing candidate 1' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Exclude Angular 22.3.1 tooling with invalid native dependency trees' }.delete('allowedVersions') },
+  'broaden failed candidate exclusion 1' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Exclude Angular 22.3.1 tooling with invalid native dependency trees' }['allowedVersions'] = '<1' },
+  'reallow observed failing candidate 2' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Exclude Angular architect 0.2203.1 pending coordinated tooling repair' }.delete('allowedVersions') },
+  'broaden failed candidate exclusion 2' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Exclude Angular architect 0.2203.1 pending coordinated tooling repair' }['allowedVersions'] = '<1' },
+  'reallow observed failing candidate 3' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Exclude jsdom 31.3.0 pending Blob compatibility repair' }.delete('allowedVersions') },
+  'broaden failed candidate exclusion 3' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Exclude jsdom 31.3.0 pending Blob compatibility repair' }['allowedVersions'] = '<1' },
+  'reallow observed failing candidate 4' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Exclude Storybook checker 9.2.4 pending secure minimatch graph' }.delete('allowedVersions') },
+  'broaden failed candidate exclusion 4' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Exclude Storybook checker 9.2.4 pending secure minimatch graph' }['allowedVersions'] = '<1' },
+  'remove Playwright release age' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Playwright Docker image must match the root Playwright lockfile' }.delete('minimumReleaseAge') },
+  'remove PostgreSQL release age' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Keep PostgreSQL images on the qualified 18.x major' }.delete('minimumReleaseAge') },
+  'remove coordinated toolchain release age' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Coordinate SDK, runtime and Renovate tool constraints behind owner approval' }.delete('minimumReleaseAge') },
+  'remove Angular third-party release age' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Separate exact-pinned Angular third-party dependencies from routine npm updates' }.delete('minimumReleaseAge') },
+  'shorten PostgreSQL release age' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Keep PostgreSQL images on the qualified 18.x major' }['minimumReleaseAge'] = '1 day' },
+  'allow timestamp-less Angular releases' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Separate exact-pinned Angular third-party dependencies from routine npm updates' }['minimumReleaseAgeBehaviour'] = 'timestamp-optional' },
+  'broaden timestamp-less MCR exception' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Keep timestamp-less Microsoft .NET container updates owner-reviewed' }['matchPackageNames'] << 'postgres' },
+  'bypass MCR owner approval' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Keep timestamp-less Microsoft .NET container updates owner-reviewed' }['dependencyDashboardApproval'] = false },
+  'remove MCR release age' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Keep timestamp-less Microsoft .NET container updates owner-reviewed' }.delete('minimumReleaseAge') },
+  'block timestamp-less MCR candidates' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Keep timestamp-less Microsoft .NET container updates owner-reviewed' }['minimumReleaseAgeBehaviour'] = 'timestamp-required' },
+  'allow PostgreSQL 19 in routine CI' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Keep PostgreSQL images on the qualified 18.x major' }['allowedVersions'] = '/^19/' },
+  'split the coordinated SDK group' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Coordinate SDK, runtime and Renovate tool constraints behind owner approval' }['matchPackageNames'].delete('dotnet-sdk') },
+  'bypass toolchain owner approval' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Coordinate SDK, runtime and Renovate tool constraints behind owner approval' }['dependencyDashboardApproval'] = false },
+  'put exact-pinned jsdom back in routine npm updates' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Separate exact-pinned Angular third-party dependencies from routine npm updates' }['matchPackageNames'].delete('jsdom') },
+  'bypass Angular third-party owner review' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Separate exact-pinned Angular third-party dependencies from routine npm updates' }['dependencyDashboardApproval'] = false },
   'drop reviewed managers' => ->(x) { x['extends'] = [] },
   'disable dashboard' => ->(x) { x['dependencyDashboard'] = false },
   'enable automerge' => ->(x) { x['automerge'] = true },
