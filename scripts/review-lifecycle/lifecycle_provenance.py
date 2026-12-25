@@ -19,6 +19,14 @@ class ProvenanceStore:
                     PRIMARY KEY(number, label));
                 CREATE TABLE IF NOT EXISTS fences (
                     number INTEGER PRIMARY KEY, plan_hash TEXT NOT NULL, state TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS steps (
+                    number INTEGER NOT NULL, plan_hash TEXT NOT NULL, sequence INTEGER NOT NULL,
+                    phase TEXT NOT NULL, details TEXT NOT NULL,
+                    PRIMARY KEY(number, plan_hash, sequence));
+                CREATE TRIGGER IF NOT EXISTS steps_no_update BEFORE UPDATE ON steps
+                    BEGIN SELECT RAISE(ABORT, 'immutable step'); END;
+                CREATE TRIGGER IF NOT EXISTS steps_no_delete BEFORE DELETE ON steps
+                    BEGIN SELECT RAISE(ABORT, 'immutable step'); END;
                 CREATE TRIGGER IF NOT EXISTS adoption_no_update BEFORE UPDATE ON adoption
                     BEGIN SELECT RAISE(ABORT, 'immutable adoption'); END;
                 CREATE TRIGGER IF NOT EXISTS adoption_no_delete BEFORE DELETE ON adoption
@@ -67,4 +75,35 @@ class ProvenanceStore:
         with closing(self.connect()) as db:
             if db.execute("UPDATE fences SET state='uncertain' WHERE number=? AND plan_hash=? AND state='held'", (number, plan_hash)).rowcount != 1:
                 raise ValueError('matching held fence required')
+
+    def record_step(self, number, plan_hash, phase, details):
+        phases = ('add:before', 'add:after', 'remove:before', 'remove:after')
+        if phase not in phases or not isinstance(details, dict) or not details:
+            raise ValueError('invalid step')
+        encoded = json.dumps(details, sort_keys=True, separators=(',', ':'), allow_nan=False)
+        with closing(self.connect()) as db:
+            db.execute('BEGIN IMMEDIATE')
+            try:
+                fence = db.execute('SELECT plan_hash,state FROM fences WHERE number=?', (number,)).fetchone()
+                if fence != (plan_hash, 'held'):
+                    raise ValueError('matching held fence required')
+                count = db.execute('SELECT COUNT(*) FROM steps WHERE number=? AND plan_hash=?', (number, plan_hash)).fetchone()[0]
+                if count >= len(phases) or phases[count] != phase:
+                    raise ValueError('unexpected step order')
+                db.execute('INSERT INTO steps VALUES (?,?,?,?,?)', (number, plan_hash, count, phase, encoded))
+                db.execute('COMMIT')
+            except Exception:
+                db.execute('ROLLBACK')
+                raise
+
+    def inspect(self, number):
+        """Return retained state for independent operator recovery; never release a fence."""
+        with closing(self.connect()) as db:
+            fence = db.execute('SELECT plan_hash,state FROM fences WHERE number=?', (number,)).fetchone()
+            if fence is None:
+                return None
+            rows = db.execute('SELECT phase,details FROM steps WHERE number=? AND plan_hash=? ORDER BY sequence',
+                              (number, fence[0])).fetchall()
+            return {'planSha256': fence[0], 'state': fence[1],
+                    'steps': [(phase, json.loads(details)) for phase, details in rows]}
 
