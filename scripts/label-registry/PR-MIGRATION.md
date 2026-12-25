@@ -38,3 +38,10 @@ GitHub mutation are not atomic, and an uncertain outcome requires manual
 reconciliation and a new reviewed plan. The capture is non-atomic; concurrent
 changes can occur after the last read. This is not a complete active backlog
 migration, ownership-aware rollback, or evidence of live production operation.
+
+For future event integration, `PullRequestGitHub.issue(number)` obtains the
+issue representation, paginated labels and native pull-request evidence;
+`pr_evidence(item, current)` checks the selected identity, head and draft state.
+These helpers do not authenticate an event, validate event freshness, or
+authorize automatic writes. An event executor must establish those boundaries
+and use an independently approved automation ownership policy.

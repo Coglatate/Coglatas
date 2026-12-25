@@ -1,7 +1,7 @@
 import unittest
 from copy import deepcopy
 
-from issue_migration import execute
+from issue_migration import execute, resume_cursor
 from preflight_item import prestate
 from pr_migration import ALLOWED, build_plan, matches, policy, pr_evidence, verify_plan
 from provision_minimum import fingerprint
@@ -53,6 +53,24 @@ class PullMigrationTests(unittest.TestCase):
     def test_current_policy_rejects_pr_migration(self):
         with self.assertRaises(ValueError):
             policy(REGISTRY)
+        with self.assertRaises(ValueError):
+            execute(self.plan, REGISTRY, DISPOSITIONS, self.api, self.plan['planSha256'], 0, 1,
+                    self.events.append, verifier=verify_plan, allowed_labels=ALLOWED, kind='pull-request',
+                    item_matches=matches, post_matches=pr_evidence)
+        self.assertEqual(self.api.writes, [])
+
+    def test_completed_partial_receipt_can_resume(self):
+        result = execute(self.plan, self.registry, DISPOSITIONS, self.api, self.plan['planSha256'], 0, 1,
+                         self.events.append, verifier=verify_plan, allowed_labels=ALLOWED, kind='pull-request',
+                         item_matches=matches, post_matches=pr_evidence)
+        self.assertEqual(result['status'], 'partial')
+        records = [{'executionId': '00000000-0000-4000-8000-000000000001', **event} for event in self.events]
+        cursor = resume_cursor(records, self.plan, self.plan['planSha256'])
+        result = execute(self.plan, self.registry, DISPOSITIONS, self.api, self.plan['planSha256'], cursor, 1,
+                         self.events.append, verifier=verify_plan, allowed_labels=ALLOWED, kind='pull-request',
+                         item_matches=matches, post_matches=pr_evidence)
+        self.assertEqual(result['status'], 'complete')
+        self.assertEqual(self.api.writes, [1, 2])
 
     def test_bounded_addition_preserves_existing_labels(self):
         self.assertEqual(self.run_batch()['status'], 'complete')
