@@ -48,9 +48,10 @@ pages per issue. A stale item is skipped and
 reported. A new, exclusive receipt file is flushed before each targeted
 additive write. After recording intent, the executor rechecks repository,
 label metadata, issue state, the stop switch, and that main has not changed
-since the batch began. Drift or a stop after intent interrupts the batch without
-an automatic resume receipt. The main check does not attest the local code
-revision; run the tool from an independently reviewed trusted revision.
+since the batch began. Apply requires a clean checkout of current remote main
+at batch start and again immediately before each write. Keep generated plans,
+receipts, and stop files outside that checkout. Drift or a stop after intent
+interrupts the batch without an automatic resume receipt.
 Partial batches return a nonzero status. Continue only from a
 fully completed partial-batch receipt, using the same plan and approval. A
 rate-budget pause or operator stop before a write produces such a receipt.

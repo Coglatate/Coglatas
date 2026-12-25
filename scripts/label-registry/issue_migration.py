@@ -163,11 +163,9 @@ class GitHub:
         verify_repository(gh)
 
     def revision(self):
-        response = self.read([f'repos/{REPOSITORY}/commits/main'])
-        value = response.get('sha') if isinstance(response, dict) else None
-        if not isinstance(value, str) or not re.fullmatch(r'[0-9a-f]{40}', value):
-            raise ValueError('trusted main revision unavailable')
-        return value
+        from review_webhook_worker import verify_revision
+
+        return verify_revision()
 
     def labels(self):
         def bounded(args):

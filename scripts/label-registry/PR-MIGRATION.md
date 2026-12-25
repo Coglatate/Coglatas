@@ -24,7 +24,9 @@ Apply an approved plan with `--apply --plan-file plan.json --approve-plan
 APPROVED_SHA256 --receipt-file /private/path/batch.jsonl --max-items 1`.
 The maximum batch is ten. The shared executor checks repository identity,
 canonical label metadata, rate budget, item identity, state and labels before
-writing. It additionally checks the native pull-request identity, open state,
+writing. It verifies a clean checkout of remote main before the batch and
+again before each write, so keep plans, receipts, and stop files outside the
+checkout. It additionally checks the native pull-request identity, open state,
 non-draft state and approved head SHA repeatedly and after each write. Existing
 review states block selection. Each write has a flushed, exclusive receipt;
 uncertain writes and postcondition drift interrupt the batch. No review approval
