@@ -3,6 +3,7 @@
 This is not called by a workflow. A qualified ledger must enforce per-PR fencing,
 provide independent attribution, and retain every intent and result durably.
 """
+from copy import deepcopy
 import re
 from urllib.parse import quote
 
@@ -68,12 +69,24 @@ def transition(number, registry, api, ledger, enabled=False, expected_main=None,
                 or str(definition.get('color', '')).upper() != policy['color'].upper()):
             raise ValueError('live lifecycle metadata differs from registry')
     plan = {'number': number, 'mainSha': expected_main, 'registrySha256': digest,
-            'snapshot': first, 'beforeLabels': before, 'source': source, 'target': target}
+            'snapshot': deepcopy(first), 'beforeLabels': list(before), 'source': source, 'target': target}
     plan_hash = additive.registry_digest(plan)
     # The trusted ledger must atomically validate an immutable adoption receipt,
     # acquire an exclusive PR fence, and persist the plan before acknowledging it.
-    if not receipt(ledger.begin(plan, plan_hash), 'durable-fenced-and-attributed', plan_hash, number, 'begin'):
-        raise RuntimeError('durable ownership and fence not established')
+    submitted_plan = deepcopy(plan)
+    try:
+        acknowledgement = ledger.begin(submitted_plan, plan_hash)
+        if (additive.registry_digest(submitted_plan) != plan_hash
+                or not receipt(acknowledgement, 'durable-fenced-and-attributed', plan_hash, number, 'begin')):
+            raise RuntimeError('durable ownership and fence not established')
+    except Exception:
+        # begin may have persisted a fence before raising or returning an invalid
+        # acknowledgement; leave it for the host to inspect, never write.
+        try:
+            ledger.uncertain(plan_hash, number)
+        except Exception:
+            pass
+        raise
     expected_labels = set(before)
     try:
         for action, label in (('add', target), ('remove', source)):

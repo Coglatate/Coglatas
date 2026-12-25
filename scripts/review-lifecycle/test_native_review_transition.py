@@ -77,6 +77,33 @@ class TransitionTests(unittest.TestCase):
         api, ledger = API(), Ledger(); ledger.attributed = False
         with self.assertRaises(RuntimeError): run(api, ledger)
         self.assertEqual(api.operations, [])
+    def test_ledger_plan_mutation_cannot_hide_head_drift(self):
+        api = API()
+        class MutatingLedger(Ledger):
+            def begin(self, plan, digest):
+                plan['snapshot']['headRefOid'] = 'b' * 40
+                api.state['headRefOid'] = 'b' * 40
+                return super().begin(plan, digest)
+        ledger = MutatingLedger()
+        with self.assertRaises(RuntimeError): run(api, ledger)
+        self.assertEqual(api.operations, [])
+        self.assertEqual(ledger.records, ['begin', 'uncertain'])
+    def test_mutated_plan_or_begin_exception_keeps_uncertainty(self):
+        for raises in (False, True):
+            api = API()
+            class BrokenLedger(Ledger):
+                def begin(self, plan, digest):
+                    self.records.append('begin')
+                    if raises:
+                        raise OSError('storage result unknown')
+                    plan['beforeLabels'].append('forged')
+                    return {'status': 'durable-fenced-and-attributed', 'planSha256': digest,
+                            'number': plan['number'], 'step': 'begin'}
+            ledger = BrokenLedger()
+            with self.subTest(raises=raises), self.assertRaises((OSError, RuntimeError)):
+                run(api, ledger)
+            self.assertEqual(api.operations, [])
+            self.assertEqual(ledger.records, ['begin', 'uncertain'])
     def test_interrupted_add_stops_before_removal(self):
         api, ledger = API(), Ledger(); api.fail_action = 'add'
         with self.assertRaises(RuntimeError): run(api, ledger)
