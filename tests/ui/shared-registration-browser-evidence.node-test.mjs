@@ -3,7 +3,8 @@ import { EventEmitter } from 'node:events';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { dismissButtonFailurePhase, observeDismissClick, observeManagerIssue, phases, profiles, transportFailureKind,
-  validDismissEvidence, validTransportFailure, verifySharedRegistrationReceipt } from './shared-registration-browser-evidence.mjs';
+  validDismissEvidence, validIssueAbortEvidence, validTransportFailure,
+  verifySharedRegistrationReceipt } from './shared-registration-browser-evidence.mjs';
 import { runInNewContext } from 'node:vm';
 
 const sha = 'a'.repeat(40);
@@ -122,9 +123,62 @@ test('separates dispatched, response-observed and failed manager issue requests'
   page.emit('requestfailed', request);
   assert.equal(observer.failurePhase(), 'manager-issue-transport-failed');
   assert.equal(observer.failureKind(), 'connection-reset');
+  assert.equal(observer.abortEvidence(), undefined);
   observer.stop();
-  for (const event of ['request', 'response', 'requestfailed']) {
+  for (const event of ['request', 'response', 'requestfailed', 'framenavigated']) {
     assert.equal(page.listenerCount(event), 0);
+  }
+});
+
+test('records headers and main-frame navigation for the aborted request without waiting on the panel', async () => {
+  const page = new EventEmitter();
+  const mainFrame = {};
+  page.mainFrame = () => mainFrame;
+  const opener = {};
+  const panel = { querySelector: selector => selector === '[data-testid="shared-registration-open"]' ? opener : null };
+  const document = {
+    querySelector: selector => selector === '[data-testid="shared-registration-links"]' ? panel : null,
+  };
+  let completePanelSample;
+  page.evaluate = callback => new Promise(resolve => {
+    completePanelSample = () => resolve(runInNewContext('(' + callback.toString() + ')()', { document }));
+  });
+  const path = '/api/workspaces/synthetic/registration-links';
+  const request = { method: () => 'POST', url: () => 'http://localhost' + path,
+    failure: () => ({ errorText: 'net::ERR_ABORTED' }) };
+  const observer = observeManagerIssue(page, path);
+
+  page.emit('framenavigated', mainFrame);
+  page.emit('request', request);
+  page.emit('response', { request: () => ({ ...request }) });
+  page.emit('framenavigated', {});
+  page.emit('requestfailed', request);
+  assert.deepEqual(observer.abortEvidence(), { responseObserved: false, mainFrameNavigated: false });
+
+  const other = { ...request };
+  page.emit('request', other);
+  page.emit('response', { request: () => other });
+  page.emit('framenavigated', mainFrame);
+  page.emit('requestfailed', other);
+  const snapshot = observer.abortEvidence();
+  assert.deepEqual(snapshot, { responseObserved: true, mainFrameNavigated: true });
+  completePanelSample();
+  await Promise.resolve();
+  assert.deepEqual(snapshot, { responseObserved: true, mainFrameNavigated: true });
+  assert.deepEqual(observer.abortEvidence(), { ...snapshot, panel: 'manage-opener' });
+  observer.stop();
+});
+
+test('admits abort evidence only for exact flags and a bounded optional panel state', () => {
+  const phase = 'manager-issue-transport-failed';
+  const flags = { responseObserved: false, mainFrameNavigated: true };
+  assert.ok(validIssueAbortEvidence(phase, 'aborted', flags));
+  assert.ok(validIssueAbortEvidence(phase, 'aborted', { ...flags, panel: 'absent' }));
+  assert.ok(!validIssueAbortEvidence(phase, 'connection-reset', flags));
+  assert.ok(!validIssueAbortEvidence('workspace-default-template-save-request-failed', 'aborted', flags));
+  for (const invalid of [{ ...flags, responseObserved: 'false' }, { ...flags, panel: 'private' },
+    { ...flags, url: 'private' }, { responseObserved: false }, undefined]) {
+    assert.ok(!validIssueAbortEvidence(phase, 'aborted', invalid));
   }
 });
 

@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { request } from '@playwright/test';
 import { verifySharedRegistrationBrowser } from './shared-registration-journey.mjs';
-import { validDismissEvidence, validTransportFailure, verifySharedRegistrationReceipt } from './shared-registration-browser-evidence.mjs';
+import { validDismissEvidence, validIssueAbortEvidence, validTransportFailure,
+  verifySharedRegistrationReceipt } from './shared-registration-browser-evidence.mjs';
 
 const source = process.env.TARGET_SHA;
 const baseURL = 'http://127.0.0.1:8080';
@@ -10,7 +11,7 @@ const output = '/control/result.json';
 let phase = 'ADMISSION';
 let profile = null;
 let transportFailure;
-let dismissEvidence;
+let diagnostics = {};
 let admin;
 let receipt = { schemaVersion: 1, qualification: 'INCOMPLETE', release: 'RELEASE_NO_GO' };
 try {
@@ -41,11 +42,11 @@ try {
   assert.equal(tenant.isAvailable, true);
   assert.equal(tenant.isPlatformScope, false);
   const cases = await verifySharedRegistrationBrowser({ api: admin, workspaceId, baseURL, inviteePassword,
-    onPhase: (engine, next, failure, dismiss) => {
+    onPhase: (engine, next, failure, evidence = {}) => {
       profile = engine;
       phase = next;
       transportFailure = failure;
-      dismissEvidence = dismiss;
+      diagnostics = evidence;
     } });
   phase = 'RECEIPT';
   receipt = { schemaVersion: 1, sourceSha: source, scope: 'ISOLATED_SHARED_REGISTRATION_REAL_BROWSER',
@@ -53,8 +54,10 @@ try {
   verifySharedRegistrationReceipt(receipt, source);
 } catch {
   receipt = { schemaVersion: 1, qualification: 'INCOMPLETE', release: 'RELEASE_NO_GO', phase, profile };
+  const { dismissEvidence, issueAbortEvidence } = diagnostics;
   if (validTransportFailure(phase, transportFailure)) receipt.transportFailure = transportFailure;
   if (validDismissEvidence(phase, dismissEvidence)) receipt.dismissEvidence = dismissEvidence;
+  if (validIssueAbortEvidence(phase, transportFailure, issueAbortEvidence)) receipt.issueAbortEvidence = issueAbortEvidence;
   process.exitCode = 1;
 } finally {
   try { await admin?.dispose(); }
