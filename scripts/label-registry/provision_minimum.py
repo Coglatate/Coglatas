@@ -22,10 +22,11 @@ REPOSITORY_ID = 1261244608
 MINIMUM = frozenset({'review: required', 'review-type: triage', 'status: needs-triage'})
 REVIEW_ATTENTION = frozenset({'review-attention: outstanding-request',
                               'review-attention: unresolved-conversations'})
+WORK_TYPES = frozenset({'type: enhancement', 'type: dependency'})
 
 
 def select(registry, names=MINIMUM):
-    if names not in (MINIMUM, REVIEW_ATTENTION):
+    if names not in (MINIMUM, REVIEW_ATTENTION, WORK_TYPES):
         raise ValueError('unknown provisioning group')
     labels = [item for item in registry['labels'] if item['name'] in names]
     if {item['name'] for item in labels} != names or len(labels) != len(names):
@@ -149,9 +150,9 @@ def main():
     parser.add_argument('--approve-plan')
     parser.add_argument('--max-create', type=int, default=1)
     parser.add_argument('--receipt-file', type=Path)
-    parser.add_argument('--group', choices=['minimum', 'review-attention'], default='minimum')
+    parser.add_argument('--group', choices=['minimum', 'review-attention', 'work-types'], default='minimum')
     args = parser.parse_args()
-    names = MINIMUM if args.group == 'minimum' else REVIEW_ATTENTION
+    names = {'minimum': MINIMUM, 'review-attention': REVIEW_ATTENTION, 'work-types': WORK_TYPES}[args.group]
     try:
         registry = read_json(LABEL_DIR / 'registry.json')
         dispositions = read_json(LABEL_DIR / 'legacy-dispositions.json')
