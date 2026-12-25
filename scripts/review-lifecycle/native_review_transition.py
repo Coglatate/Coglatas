@@ -3,6 +3,7 @@
 This is not called by a workflow. A qualified ledger must enforce per-PR fencing,
 provide independent attribution, and retain every intent and result durably.
 """
+from copy import deepcopy
 import re
 from urllib.parse import quote
 
@@ -34,7 +35,9 @@ def receipt(value, status, plan_hash, number, step):
 def transition(number, registry, api, ledger, enabled=False, expected_main=None, revision_guard=additive.trusted_revision):
     if type(number) is not int or number < 1 or type(enabled) is not bool:
         raise ValueError('invalid number or gate')
-    first = api.snapshot(number)
+    # Never retain references owned by an API adapter: later callbacks or reads
+    # may mutate its internal cache in place and otherwise rewrite our baseline.
+    first = deepcopy(api.snapshot(number))
     projection = native.project(first, api.snapshot(number))
     target = projection['proposedLabel']
     if target is None:
@@ -61,19 +64,31 @@ def transition(number, registry, api, ledger, enabled=False, expected_main=None,
             or 'pull-request' not in policy.get('appliesTo', [])):
         raise ValueError('exclusive lifecycle ownership is not activated')
     entries = {label: label_policy(registry, label) for label in (source, target)}
-    definitions = {label: api.definition(label) for label in (source, target)}
+    definitions = {label: deepcopy(api.definition(label)) for label in (source, target)}
     for label in (source, target):
         definition = definitions[label]
         if (definition.get('name') != label or definition.get('description') != entries[label].get('description')
                 or str(definition.get('color', '')).upper() != policy['color'].upper()):
             raise ValueError('live lifecycle metadata differs from registry')
     plan = {'number': number, 'mainSha': expected_main, 'registrySha256': digest,
-            'snapshot': first, 'beforeLabels': before, 'source': source, 'target': target}
+            'snapshot': deepcopy(first), 'beforeLabels': list(before), 'source': source, 'target': target}
     plan_hash = additive.registry_digest(plan)
     # The trusted ledger must atomically validate an immutable adoption receipt,
     # acquire an exclusive PR fence, and persist the plan before acknowledging it.
-    if not receipt(ledger.begin(plan, plan_hash), 'durable-fenced-and-attributed', plan_hash, number, 'begin'):
-        raise RuntimeError('durable ownership and fence not established')
+    submitted_plan = deepcopy(plan)
+    try:
+        acknowledgement = ledger.begin(submitted_plan, plan_hash)
+        if (additive.registry_digest(submitted_plan) != plan_hash
+                or not receipt(acknowledgement, 'durable-fenced-and-attributed', plan_hash, number, 'begin')):
+            raise RuntimeError('durable ownership and fence not established')
+    except Exception:
+        # begin may have persisted a fence before raising or returning an invalid
+        # acknowledgement; leave it for the host to inspect, never write.
+        try:
+            ledger.uncertain(plan_hash, number)
+        except Exception:
+            pass
+        raise
     expected_labels = set(before)
     try:
         for action, label in (('add', target), ('remove', source)):
@@ -82,7 +97,7 @@ def transition(number, registry, api, ledger, enabled=False, expected_main=None,
                 raise ValueError('registry changed')
             if any(api.definition(key) != definitions[key] for key in (source, target)):
                 raise ValueError('label definition changed')
-            current = api.snapshot(number)
+            current = deepcopy(api.snapshot(number))
             if (any(current[key] != first[key] for key in ('number', 'state', 'isDraft', 'headRefOid', 'reviewDecision'))
                     or current != api.snapshot(number) or set(names(api.labels(number))) != expected_labels):
                 raise ValueError('lifecycle evidence or labels changed')
@@ -99,7 +114,7 @@ def transition(number, registry, api, ledger, enabled=False, expected_main=None,
                 expected_labels.add(label)
             else:
                 expected_labels.remove(label)
-            after = api.snapshot(number)
+            after = deepcopy(api.snapshot(number))
             if (any(after[key] != first[key] for key in ('number', 'state', 'isDraft', 'headRefOid', 'reviewDecision'))
                     or set(names(api.labels(number))) != expected_labels):
                 raise RuntimeError('postcondition drift')
