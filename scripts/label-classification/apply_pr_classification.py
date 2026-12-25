@@ -180,8 +180,12 @@ def reconcile(api, registry, rules, subject, label, *, expected_main, expected_r
                         and current['authorLogin'] == 'dependabot[bot]')
         author = {'metadata_verified': bot_verified, 'type': current['authorType'], 'login': current['authorLogin']}
         proposal = classify(current['paths'], True, author, rules)
-        candidates = {item['name'] for item in proposal['candidates']} | set(proposal['provenanceCandidates'])
-        if label not in candidates:
+        path_candidates = {item['name'] for item in proposal['candidates']}
+        provenance_candidates = set(proposal['provenanceCandidates'])
+        # An edited path rule must never impersonate verified bot provenance.
+        supported = (label in provenance_candidates and bot_verified if label == 'automation: dependabot'
+                     else label in path_candidates and not label.startswith('automation:'))
+        if not supported:
             raise ValueError('classification is not supported by complete current evidence')
         namespace = definition_allowed(api, registry, label)
         if any(name.casefold().startswith(namespace.casefold() + ':') and name.casefold() != label.casefold()
@@ -194,6 +198,8 @@ def reconcile(api, registry, rules, subject, label, *, expected_main, expected_r
     before, proposal, status = verify()
     result = {'number': subject['number'], 'nodeId': before['id'], 'head': before['head'], 'label': label,
               'beforeLabels': before['labels'], 'evidenceSha256': digest(before),
+              'reason': ('verified-native-dependabot-author' if label == 'automation: dependabot'
+                         else 'complete-native-changed-paths-match-reviewed-rule'),
               'needsInvestigation': proposal['needsInvestigation'], 'status': status}
     if not apply or status != 'planned':
         return result

@@ -163,6 +163,16 @@ class PRClassificationTests(unittest.TestCase):
             self.run_operation('automation: dependabot', apply=True)
         self.assertFalse(self.api.writes)
 
+    def test_path_rule_cannot_impersonate_verified_bot_provenance(self):
+        rules = deepcopy(RULES)
+        rules['rules'].append({'prefix': 'frontend/', 'labels': ['automation: dependabot']})
+        with self.assertRaises(ValueError):
+            reconcile(self.api, self.registry, rules, SUBJECT, 'automation: dependabot',
+                      expected_main=MAIN, expected_registry=digest(self.registry), expected_rules=digest(rules),
+                      revision_is_current=lambda value: value == MAIN, paused=lambda: False,
+                      record_intent=self.intents.append, apply=True)
+        self.assertFalse(self.api.writes)
+
     def test_changed_evidence_or_pause_after_receipt_stops_before_write(self):
         def change(entry):
             self.intents.append(entry)
