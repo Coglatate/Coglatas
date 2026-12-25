@@ -1,0 +1,51 @@
+# Closed-item additive migration
+
+`historical_migration.py` applies human-selected, evidence-backed type labels
+to closed issues or closed/merged pull requests. A batch contains only one kind
+and supports `type: enhancement` and `type: dependency`. It preserves every
+existing label, does not assign active review states, and never reconstructs a
+past review outcome. Existing `type:` classifications and unresolved
+cardinality conflicts stop selection. A legacy source for every addition must
+still appear on the item and map to that target in the bound dispositions.
+Investigation flags are retained for individual human review, not ignored.
+
+Each selected canonical definition must already be active, manually
+assignable, provisioned with matching metadata and explicitly approved for the
+affected item plan. The current registry does not activate those definitions;
+this change does not grant that approval or create labels. No history is
+migrated merely by merging this implementation.
+
+From a reviewed trusted revision, prepare a selection from a fresh verified
+`label-migration-proposal` capture. For example, the following is a shape only,
+not a recommendation to label issue 123:
+
+```json
+[{"number": 123, "add": ["type: enhancement"]}]
+```
+
+```sh
+python3 -B scripts/label-registry/historical_migration.py --build-plan \
+  --kind issue --proposal-file proposal.json --selection-file selection.json > plan.json
+```
+
+Review every item, its legacy evidence and investigation reasons, then obtain
+approval for the exact `planSha256`. Apply from a clean checkout matching
+remote main. Keep plans, receipts, and stop files outside the checkout:
+
+```sh
+python3 -B scripts/label-registry/historical_migration.py --apply \
+  --plan-file plan.json --approve-plan APPROVED_SHA256 --max-items 1 \
+  --receipt-file /private/path/historical-batch-1.jsonl
+```
+
+The shared executor bounds batches to ten, checks rate budget and live
+metadata, rechecks each item immediately before writing, uses targeted
+additions, persists the write-ahead receipt and verifies the observed result.
+It supports `--stop-file` and continuation from a completed partial receipt
+via `--resume-from`; see `ISSUE-MIGRATION.md` for details. A reopened item or
+other changed pre-state is skipped. An interrupted or uncertain write cannot be
+automatically resumed: inspect the item and receipt, then prepare a new plan.
+GitHub does not offer atomic label compare-and-swap, so a race can still occur.
+No automatic removal or rollback is implemented, and the existence of a receipt
+does not prove which actor added a label. Store plans and receipts in approved
+private storage and never delete a label solely from this receipt.

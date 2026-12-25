@@ -154,11 +154,12 @@ if [[ "$1" == inspect ]]; then
 fi
 [[ "$1" == compose ]] || exit 1
 while (( $# )); do
-  case "$1" in config|build|up|ps|run|down|logs) command="$1"; shift; break;; esac
+  case "$1" in config|build|up|ps|run|down|logs|pull) command="$1"; shift; break;; esac
   shift
 done
 case "$command" in
   config) if [[ " $* " == *' --format json '* ]]; then printf '{"services":{"app":{"image":"%s"}}}\n' "$TEST_COMPOSE_IMAGE"; fi;;
+  pull) [[ "$*" == '--policy missing --quiet migrate' ]];;
   build) [[ "${COGLATAS_REUSE_PREBUILT_APP_IMAGE:-}" != 1 ]];;
   up)
     if [[ "${@: -1}" == app ]]; then
@@ -184,9 +185,41 @@ esac
 '''
 
 
+class MainDotnetArtifactTests(unittest.TestCase):
+    def test_revision_stamp_must_come_from_the_archive(self):
+        for archive_stamp in (SHA, None, "c" * 40):
+            with self.subTest(archive_stamp=archive_stamp), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                artifact = root / "artifact"
+                artifact.mkdir()
+                (artifact / "source-sha").write_text(SHA + "\n")
+                with tarfile.open(artifact / "dotnet-release-build.tar", "w") as archive:
+                    if archive_stamp is not None:
+                        content = (archive_stamp + "\n").encode()
+                        entry = tarfile.TarInfo("artifacts/ci/dotnet-build-sha")
+                        entry.size = len(content)
+                        archive.addfile(entry, io.BytesIO(content))
+                workspace = root / "workspace"
+                stamp = workspace / "artifacts/ci/dotnet-build-sha"
+                stamp.parent.mkdir(parents=True)
+                stamp.write_text(SHA + "\n")
+                exported = root / "exported-env"
+                result = subprocess.run(
+                    ["bash", (ROOT / "scripts/ci/restore-main-dotnet-build.sh").as_posix(),
+                     "artifact", SHA, "workspace"],
+                    cwd=root, env=os.environ | {"GITHUB_ENV": "exported-env"}, capture_output=True, text=True,
+                )
+                if archive_stamp == SHA:
+                    self.assertEqual(0, result.returncode, result.stderr)
+                    self.assertIn("COGLATAS_REUSE_PREBUILT_DOTNET_BUILD=true", exported.read_text())
+                else:
+                    self.assertNotEqual(0, result.returncode)
+                    self.assertFalse(exported.exists())
+
+
 class RuntimeArtifactTests(unittest.TestCase):
     def restore(self, *, source=SHA, dotnet=SHA, image=None, identity=IMAGE_ID,
-                actual=IMAGE_ID, event="push", missing=None):
+                actual=IMAGE_ID, event="push", missing=None, image_only=False, ref="refs/heads/main"):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             artifact, workspace, commands = (root / name for name in ("artifact", "workspace", "bin"))
@@ -196,11 +229,14 @@ class RuntimeArtifactTests(unittest.TestCase):
             family = "coglatas-pr-functional" if event in ("pull_request", "merge_group") else "coglatas-main-runtime"
             (artifact / "runtime-image-name").write_text((image or family + ":" + SHA) + "\n")
             (artifact / "runtime-image-id").write_text(identity + "\n")
-            with tarfile.open(artifact / "dotnet-release-build.tar", "w") as archive:
-                content = (dotnet + "\n").encode()
-                entry = tarfile.TarInfo("artifacts/ci/dotnet-build-sha")
-                entry.size = len(content)
-                archive.addfile(entry, io.BytesIO(content))
+            if image_only:
+                (artifact / "dotnet-build-sha").write_text(dotnet + "\n")
+            else:
+                with tarfile.open(artifact / "dotnet-release-build.tar", "w") as archive:
+                    content = (dotnet + "\n").encode()
+                    entry = tarfile.TarInfo("artifacts/ci/dotnet-build-sha")
+                    entry.size = len(content)
+                    archive.addfile(entry, io.BytesIO(content))
             with gzip.open(artifact / "runtime-image.tar.gz", "wb") as archive:
                 archive.write(b"unit fixture for docker load")
             docker = commands / "docker"
@@ -212,9 +248,9 @@ class RuntimeArtifactTests(unittest.TestCase):
                 (artifact / missing).unlink()
             exported = root / "exported-env"
             result = subprocess.run(["bash", (ROOT / "scripts/ci/restore-main-build-artifacts.sh").as_posix(),
-                                     "artifact", SHA, "workspace"], cwd=root,
+                                     "artifact", SHA, "workspace"] + (["--image-only"] if image_only else []), cwd=root,
                                     env=os.environ | {"PATH": str(commands) + os.pathsep + os.environ["PATH"],
-                                                      "GITHUB_EVENT_NAME": event,
+                                                      "GITHUB_EVENT_NAME": event, "GITHUB_REF": ref,
                                                       "GITHUB_ENV": str(exported), "TEST_IMAGE_ID": actual},
                                     capture_output=True, text=True)
             return result, exported.read_text() if exported.exists() else ""
@@ -251,6 +287,22 @@ class RuntimeArtifactTests(unittest.TestCase):
                 self.assertNotEqual(0, result.returncode)
                 self.assertEqual("", exported)
 
+    def test_image_only_restores_runtime_without_claiming_dotnet_build(self):
+        result, exported = self.restore(image_only=True)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn("COGLATAS_REUSE_PREBUILT_APP_IMAGE=1", exported)
+        self.assertNotIn("COGLATAS_REUSE_PREBUILT_DOTNET_", exported)
+
+    def test_image_only_rejects_invalid_provenance_and_non_main_events(self):
+        for change in ({"source": "c" * 40}, {"dotnet": "c" * 40},
+                       {"missing": "dotnet-build-sha"}, {"missing": "runtime-image.tar.gz"},
+                       {"actual": "sha256:" + "c" * 64}, {"event": "pull_request"},
+                       {"event": "merge_group"}, {"ref": "refs/heads/feature"}):
+            with self.subTest(change=change):
+                result, exported = self.restore(image_only=True, **change)
+                self.assertNotEqual(0, result.returncode)
+                self.assertEqual("", exported)
+
     def test_main_calls_exact_same_run_structural_collector_and_aggregates_its_result(self):
         workflow = (ROOT / ".github/workflows/main-build-artifacts.yml").read_text()
         call = workflow.split("  performance-db:\n", 1)[1].split("\n  licensed-real-backend:", 1)[0]
@@ -261,7 +313,7 @@ class RuntimeArtifactTests(unittest.TestCase):
                          "producer_result: ${{ needs.main-build-artifacts.result }}"):
             self.assertIn(required, call)
         build = workflow.split("  build-test:\n", 1)[1].split("\n  frontend-test:", 1)[0]
-        self.assertIn("needs: [main-dotnet-build, main-build-artifacts, main-validation, performance-db]", build)
+        self.assertIn("needs: [main-dotnet-build, main-backend-validation, performance-db, queue-qualification]", build)
         self.assertIn("if: always()", build)
         self.assertNotIn("--duration", call)
         for producer in (workflow, (ROOT / "scripts/ci/package-pr-functional-runtime.sh").read_text()):
@@ -278,7 +330,7 @@ class AcceptanceImageReuseTests(unittest.TestCase):
 
     def prepare_mbj02_evidence_fixture(self, root):
         """Run the actual receipt protocol against explicitly synthetic inputs."""
-        for name in ("mbj02-trx-receipt.py", "mbj02-issue527-required-tests.txt", "verify-trx-results.sh"):
+        for name in ("ci_safe_xml.py", "mbj02-trx-receipt.py", "mbj02-issue527-required-tests.txt", "verify-trx-results.sh"):
             target = root / "scripts/ci" / name
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / "scripts/ci" / name, target)
@@ -313,7 +365,7 @@ class AcceptanceImageReuseTests(unittest.TestCase):
         summary = child(document, "ResultSummary", outcome="Completed")
         counters = ("total executed passed failed error timeout aborted inconclusive passedButRunAborted "
                     "notRunnable notExecuted disconnected warning completed inProgress pending").split()
-        child(summary, "Counters", **{key: "8" if key in ("total", "executed", "passed") else "0" for key in counters})
+        child(summary, "Counters", **{key: str(len(names)) if key in ("total", "executed", "passed") else "0" for key in counters})
         ET.indent(document)
         trx = root / "mbj02-explicitly-synthetic.trx"
         trx.write_bytes(ET.tostring(document, encoding="utf-8", xml_declaration=True))
@@ -1277,6 +1329,23 @@ exit 1
         self.assertTrue(Path(exported["COGLATAS_REUSE_PREBUILT_APP_IMAGE_BINDING"]).is_file())
         self.assertEqual(self.producer, (self.artifact / "runtime-image-id").read_text().strip())
 
+    def test_image_only_preserves_canonical_oci_identity_translation(self):
+        self.image = "coglatas-main-runtime:" + SHA
+        self.build_archive()
+        for name, content in {"source-sha": SHA, "runtime-image-name": self.image,
+                              "runtime-image-id": self.producer, "dotnet-build-sha": SHA}.items():
+            (self.artifact / name).write_text(content + "\n")
+        exported = self.root / "image-only-env"
+        result = subprocess.run(["bash", str(ROOT / "scripts/ci/restore-main-build-artifacts.sh"),
+                                 str(self.artifact), SHA, str(self.workspace), "--image-only"],
+                                capture_output=True, text=True, env=self.environment() | {
+                                    "GITHUB_EVENT_NAME": "push", "GITHUB_REF": "refs/heads/main",
+                                    "GITHUB_ENV": str(exported)})
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertTrue(self.proof.is_file())
+        self.assertIn("COGLATAS_REUSE_PREBUILT_APP_ENGINE_ID=" + self.engine, exported.read_text())
+        self.assertNotIn("COGLATAS_REUSE_PREBUILT_DOTNET_", exported.read_text())
+
     def test_canonical_restore_rejects_wrong_stamps_before_export(self):
         for change in ({"source-sha": "c" * 40}, {"dotnet-sha": "c" * 40}, {"runtime-image-name": "coglatas-main-runtime:" + SHA}):
             with self.subTest(change=change):
@@ -1333,6 +1402,46 @@ exit 1
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual((self.producer, self.engine), (records[0]["expectedProducerImageId"], records[0]["engineImageId"]))
         self.assertEqual(hashlib.sha256(self.proof.read_bytes()).hexdigest(), records[0]["bindingSha256"])
+
+
+class MainFrontendArtifactTests(unittest.TestCase):
+    def test_restore_requires_stamp_and_outputs_in_the_archive(self):
+        stamp = "artifacts/ci/frontend-build-sha"
+        outputs = (
+            "frontend/dist/coglatas-web/index.html",
+            "frontend/dist/coglatas-web/angular-app.marker",
+            "frontend/storybook-static/index.html",
+        )
+        for missing, archive_sha in [(None, SHA), (None, "c" * 40),
+                                     *((member, SHA) for member in (stamp, *outputs))]:
+            with self.subTest(missing=missing, archive_sha=archive_sha), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                artifact = root / "artifact"
+                artifact.mkdir()
+                (artifact / "source-sha").write_text(SHA + "\n")
+                workspace = root / "workspace"
+                for member in (stamp, *outputs):
+                    destination = workspace / member
+                    destination.parent.mkdir(parents=True, exist_ok=True)
+                    destination.write_text(SHA + "\n" if member == stamp else "existing output")
+                with tarfile.open(artifact / "frontend-build-artifacts.tar", "w") as archive:
+                    for member in (stamp, *outputs):
+                        if member == missing:
+                            continue
+                        content = (archive_sha + "\n" if member == stamp else "archive output").encode()
+                        entry = tarfile.TarInfo(member)
+                        entry.size = len(content)
+                        archive.addfile(entry, io.BytesIO(content))
+                result = subprocess.run(
+                    ["bash", (ROOT / "scripts/ci/restore-main-frontend-build.sh").as_posix(),
+                     "artifact", SHA, "workspace"], cwd=root, capture_output=True, text=True,
+                )
+                if missing is None and archive_sha == SHA:
+                    self.assertEqual(0, result.returncode, result.stderr)
+                    self.assertEqual("archive output", (workspace / outputs[0]).read_text())
+                else:
+                    self.assertNotEqual(0, result.returncode)
+                    self.assertEqual("existing output", (workspace / outputs[0]).read_text())
 
 
 if __name__ == "__main__":

@@ -20,7 +20,7 @@ internal sealed class ProjectServicePersistenceContext : IAsyncDisposable
     private readonly DbContextOptions<AppDbContext> _options;
     private readonly CancellationTokenSource _cancellation = new();
     public AppDbContext Db { get; }
-    public CurrentTenantService Tenant { get; }
+    private CurrentTenantService Tenant { get; }
     public Guid TenantId { get; }
     public Guid ActorId { get; }
     public Guid TargetId { get; }
@@ -151,10 +151,10 @@ internal sealed class ProjectServicePersistenceContext : IAsyncDisposable
 
     internal sealed class RecordingProjectInvalidations : IBusinessInvalidationPublisher
     {
-        public List<ProjectChange> Calls { get; } = [];
+        public int CallCount { get; private set; }
         public Task ProjectChangedAsync(Project project, Guid actorUserId, string change, CancellationToken cancellationToken = default)
         {
-            Calls.Add(new ProjectChange(project.Id, project.TenantId, actorUserId, change, cancellationToken));
+            CallCount++;
             return Task.CompletedTask;
         }
         public Task TaskChangedAsync(TaskItem task, Guid actorUserId, string change, IEnumerable<string>? changedFields = null,
@@ -165,18 +165,14 @@ internal sealed class ProjectServicePersistenceContext : IAsyncDisposable
             CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 
-    internal sealed record ProjectChange(Guid ProjectId, Guid TenantId, Guid ActorId, string Change, CancellationToken Token);
-
     internal sealed class RecordingAuthorizationChanges : IAuthorizationStateChangePublisher
     {
-        public List<AuthorizationChange> Calls { get; } = [];
+        public int CallCount { get; private set; }
         public Task PublishAsync(Guid tenantId, Guid affectedUserId, string scopeType, Guid? scopeId, string change,
             CancellationToken cancellationToken = default)
         {
-            Calls.Add(new AuthorizationChange(tenantId, affectedUserId, scopeType, scopeId, change, cancellationToken));
+            CallCount++;
             return Task.CompletedTask;
         }
     }
-
-    internal sealed record AuthorizationChange(Guid TenantId, Guid UserId, string ScopeType, Guid? ScopeId, string Change, CancellationToken Token);
 }

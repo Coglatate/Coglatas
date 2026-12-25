@@ -1,0 +1,14 @@
+name: Invalid issue triage
+on: [issues]
+permissions: {}
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: other-branch
+      - run: echo "UNTRUSTED_EVENT_EXPRESSION"

@@ -74,6 +74,7 @@
         "actions/setup-python",
         "actions/upload-artifact",
         "aquasecurity/trivy-action",
+        "azure/login",
         "github/codeql-action",
         "google/osv-scanner-action"
       ],
@@ -110,7 +111,7 @@
       "matchPackageNames": [
         "dotnet-sdk"
       ],
-      "allowedVersions": "11.0.100"
+      "allowedVersions": "11.0.101"
     },
     {
       "description": "Regenerate npm lockfiles with full installation on every update",
@@ -145,6 +146,20 @@
       "postUpdateOptions": [
         "npmInstallTwice"
       ]
+    },
+    {
+      "description": "Hold Storybook checker override pending minimatch remediation",
+      "matchManagers": [
+        "npm"
+      ],
+      "matchPackageNames": [
+        "fork-ts-checker-webpack-plugin"
+      ],
+      "matchFileNames": [
+        "frontend/package.json",
+        "coglatas-frontend/package.json"
+      ],
+      "allowedVersions": "9.1.0"
     },
     {
       "description": "Keep Playwright npm updates tied to the reviewed browser image",
@@ -316,9 +331,13 @@
   },
   "constraints": {
     "npm": "11.17.0",
-    "dotnet": "11.0.100"
+    "dotnet": "11.0.101"
   },
   "statusCheckWhen": {
     "artifactError": "always"
+  },
+  "lockFileMaintenance": {
+    "enabled": true,
+    "automerge": false
   }
 }

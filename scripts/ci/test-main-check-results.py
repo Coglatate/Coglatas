@@ -69,16 +69,26 @@ class MainCheckResultTests(unittest.TestCase):
                     with self.subTest(context=context, job=job, item=item), self.assertRaises(ValueError):
                         guard.validate_main_results(context, candidate, execution())
 
-    def test_successful_producer_without_real_validation_cannot_pass(self):
-        for context in ("build-test", "frontend-test", "security-scan"):
+    def test_source_test_reuse_requires_same_run_queue_qualification(self):
+        for context in ("build-test", "frontend-test"):
             candidate = needs(context)
-            del candidate["main-validation"]
+            self.assertIn("queue-qualification", candidate)
+            for result in ("failure", "skipped", "cancelled"):
+                candidate["queue-qualification"]["result"] = result
+                with self.subTest(context=context, result=result), self.assertRaises(ValueError):
+                    guard.validate_main_results(context, candidate, execution())
+            del candidate["queue-qualification"]
+            with self.assertRaises(ValueError):
+                guard.validate_main_results(context, candidate, execution())
+
+    def test_successful_producer_without_real_validation_cannot_pass(self):
+        for context, lane in (("build-test", "main-backend-validation"), ("frontend-test", "main-frontend-validation"), ("security-scan", "main-validation")):
+            candidate = needs(context)
+            del candidate[lane]
             with self.subTest(context=context), self.assertRaises(ValueError):
                 guard.validate_main_results(context, candidate, execution())
-        candidate = needs("functional-fast")
-        del candidate["functional-fast-domains"]
         with self.assertRaises(ValueError):
-            guard.validate_main_results("functional-fast", candidate, execution())
+            guard.validate_main_results("functional-fast", {}, execution())
 
     def test_dependency_substitution_extra_jobs_and_non_object_inputs_reject(self):
         for context in guard.PREREQUISITES:
@@ -117,7 +127,7 @@ class MainCheckResultTests(unittest.TestCase):
             guard.validate_main_results("build-test", needs("build-test"), missing)
 
     def test_cli_returns_nonzero_for_missing_malformed_and_failed_evidence_without_echoing_outputs(self):
-        for raw in ("not JSON", "null", json.dumps(needs("build-test") | {"main-validation": {"result": "failure"}})):
+        for raw in ("not JSON", "null", json.dumps(needs("build-test") | {"main-backend-validation": {"result": "failure"}})):
             result = subprocess.run([sys.executable, str(MODULE)],
                                     env=execution() | {"CHECK_CONTEXT": "build-test", "NEEDS_JSON": raw},
                                     capture_output=True, text=True, check=False)

@@ -1,0 +1,1618 @@
+{
+  "schemaVersion": 1,
+  "status": "active",
+  "organizationInheritance": "not-configured",
+  "namespacePolicies": {
+    "type": {
+      "color": "1D76DB",
+      "appliesTo": [
+        "issue",
+        "pull-request"
+      ],
+      "cardinality": "multiple",
+      "derived": false,
+      "autoAssignable": false,
+      "manualAssignable": true,
+      "protected": false,
+      "owner": "repository-maintainers",
+      "evidence": "documented classification evidence"
+    },
+    "area": {
+      "color": "0E8A16",
+      "appliesTo": [
+        "issue",
+        "pull-request"
+      ],
+      "cardinality": "multiple",
+      "derived": false,
+      "autoAssignable": false,
+      "manualAssignable": true,
+      "protected": false,
+      "owner": "repository-maintainers",
+      "evidence": "documented classification evidence"
+    },
+    "layer": {
+      "color": "006B75",
+      "appliesTo": [
+        "issue",
+        "pull-request"
+      ],
+      "cardinality": "multiple",
+      "derived": false,
+      "autoAssignable": false,
+      "manualAssignable": true,
+      "protected": false,
+      "owner": "repository-maintainers",
+      "evidence": "documented classification evidence"
+    },
+    "component": {
+      "color": "5319E7",
+      "appliesTo": [
+        "issue",
+        "pull-request"
+      ],
+      "cardinality": "multiple",
+      "derived": false,
+      "autoAssignable": false,
+      "manualAssignable": true,
+      "protected": false,
+      "owner": "repository-maintainers",
+      "evidence": "documented classification evidence"
+    },
+    "priority": {
+      "color": "B60205",
+      "appliesTo": [
+        "issue",
+        "pull-request"
+      ],
+      "cardinality": "at-most-one",
+      "derived": false,
+      "autoAssignable": false,
+      "manualAssignable": true,
+      "protected": false,
+      "owner": "repository-maintainers",
+      "evidence": "documented classification evidence"
+    },
+    "severity": {
+      "color": "D93F0B",
+      "appliesTo": [
+        "issue",
+        "pull-request"
+      ],
+      "cardinality": "at-most-one",
+      "derived": false,
+      "autoAssignable": false,
+      "manualAssignable": true,
+      "protected": false,
+      "owner": "repository-maintainers",
+      "evidence": "documented classification evidence"
+    },
+    "quality": {
+      "color": "D4C5F9",
+      "appliesTo": [
+        "issue",
+        "pull-request"
+      ],
+      "cardinality": "multiple",
+      "derived": false,
+      "autoAssignable": false,
+      "manualAssignable": true,
+      "protected": false,
+      "owner": "repository-maintainers",
+      "evidence": "documented classification evidence"
+    },
+    "test": {
+      "color": "C2E0C6",
+      "appliesTo": [
+        "issue",
+        "pull-request"
+      ],
+      "cardinality": "multiple",
+      "derived": false,
+      "autoAssignable": false,
+      "manualAssignable": true,
+      "protected": false,
+      "owner": "repository-maintainers",
+      "evidence": "documented classification evidence"
+    },
+    "ci": {
+      "color": "BFDADC",
+      "appliesTo": [
+        "issue",
+        "pull-request"
+      ],
+      "cardinality": "multiple",
+      "derived": false,
+      "autoAssignable": false,
+      "manualAssignable": true,
+      "protected": false,
+      "owner": "repository-maintainers",
+      "evidence": "documented classification evidence"
+    },
+    "tech": {
+      "color": "C5DEF5",
+      "appliesTo": [
+        "issue",
+        "pull-request"
+      ],
+      "cardinality": "multiple",
+      "derived": false,
+      "autoAssignable": false,
+      "manualAssignable": true,
+      "protected": false,
+      "owner": "repository-maintainers",
+      "evidence": "documented classification evidence"
+    },
+    "architecture": {
+      "color": "BFD4F2",
+      "appliesTo": [
+        "issue",
+        "pull-request"
+      ],
+      "cardinality": "multiple",
+      "derived": false,
+      "autoAssignable": false,
+      "manualAssignable": true,
+      "protected": false,
+      "owner": "repository-maintainers",
+      "evidence": "documented classification evidence"
+    },
+    "status": {
+      "color": "FBCA04",
+      "appliesTo": [
+        "issue",
+        "pull-request"
+      ],
+      "cardinality": "multiple",
+      "derived": false,
+      "autoAssignable": false,
+      "manualAssignable": true,
+      "protected": false,
+      "owner": "repository-maintainers",
+      "evidence": "documented classification evidence"
+    },
+    "release": {
+      "color": "F9D0C4",
+      "appliesTo": [
+        "issue",
+        "pull-request"
+      ],
+      "cardinality": "multiple",
+      "derived": false,
+      "autoAssignable": false,
+      "manualAssignable": true,
+      "protected": false,
+      "owner": "repository-maintainers",
+      "evidence": "documented classification evidence"
+    },
+    "risk": {
+      "color": "E99695",
+      "appliesTo": [
+        "issue",
+        "pull-request"
+      ],
+      "cardinality": "at-most-one",
+      "derived": false,
+      "autoAssignable": false,
+      "manualAssignable": true,
+      "protected": false,
+      "owner": "repository-maintainers",
+      "evidence": "documented classification evidence"
+    },
+    "control": {
+      "color": "B60205",
+      "appliesTo": [
+        "issue",
+        "pull-request"
+      ],
+      "cardinality": "multiple",
+      "derived": false,
+      "autoAssignable": false,
+      "manualAssignable": true,
+      "protected": true,
+      "owner": "repository-maintainers",
+      "evidence": "authorized policy and native GitHub evidence"
+    },
+    "automation": {
+      "color": "C2E0C6",
+      "appliesTo": [
+        "issue",
+        "pull-request"
+      ],
+      "cardinality": "multiple",
+      "derived": false,
+      "autoAssignable": false,
+      "manualAssignable": true,
+      "protected": false,
+      "owner": "repository-maintainers",
+      "evidence": "trusted actor metadata"
+    },
+    "resolution": {
+      "color": "EDEDED",
+      "appliesTo": [
+        "issue",
+        "pull-request"
+      ],
+      "cardinality": "at-most-one",
+      "derived": false,
+      "autoAssignable": false,
+      "manualAssignable": true,
+      "protected": false,
+      "owner": "repository-maintainers",
+      "evidence": "documented classification evidence"
+    },
+    "compat": {
+      "color": "D4C5F9",
+      "appliesTo": [
+        "issue",
+        "pull-request"
+      ],
+      "cardinality": "multiple",
+      "derived": false,
+      "autoAssignable": false,
+      "manualAssignable": true,
+      "protected": false,
+      "owner": "repository-maintainers",
+      "evidence": "documented classification evidence"
+    },
+    "review": {
+      "color": "FBCA04",
+      "appliesTo": [
+        "issue",
+        "pull-request"
+      ],
+      "cardinality": "exactly-one-open",
+      "derived": true,
+      "autoAssignable": false,
+      "manualAssignable": false,
+      "protected": false,
+      "owner": "repository-maintainers",
+      "evidence": "authorized policy and native GitHub evidence"
+    },
+    "review-attention": {
+      "color": "D93F0B",
+      "appliesTo": [
+        "issue",
+        "pull-request"
+      ],
+      "cardinality": "multiple",
+      "derived": true,
+      "autoAssignable": false,
+      "manualAssignable": false,
+      "protected": false,
+      "owner": "repository-maintainers",
+      "evidence": "authorized policy and native GitHub evidence"
+    },
+    "review-type": {
+      "color": "BFDADC",
+      "appliesTo": [
+        "issue",
+        "pull-request"
+      ],
+      "cardinality": "multiple",
+      "derived": false,
+      "autoAssignable": false,
+      "manualAssignable": true,
+      "protected": false,
+      "owner": "repository-maintainers",
+      "evidence": "documented classification evidence"
+    }
+  },
+  "labels": [
+    {
+      "name": "type: feature",
+      "namespace": "type",
+      "description": "Work type: feature",
+      "lifecycle": "active",
+      "aliases": []
+    },
+    {
+      "name": "type: bug",
+      "namespace": "type",
+      "description": "Work type: bug",
+      "lifecycle": "active",
+      "aliases": []
+    },
+    {
+      "name": "type: enhancement",
+      "namespace": "type",
+      "description": "Work type: enhancement",
+      "lifecycle": "active",
+      "aliases": []
+    },
+    {
+      "name": "type: refactor",
+      "namespace": "type",
+      "description": "Work type: refactor",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "type: maintenance",
+      "namespace": "type",
+      "description": "Work type: maintenance",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "type: dependency",
+      "namespace": "type",
+      "description": "Work type: dependency",
+      "lifecycle": "active",
+      "aliases": []
+    },
+    {
+      "name": "type: documentation",
+      "namespace": "type",
+      "description": "Work type: documentation",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "type: research",
+      "namespace": "type",
+      "description": "Work type: research",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "type: design",
+      "namespace": "type",
+      "description": "Work type: design",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "type: test",
+      "namespace": "type",
+      "description": "Work type: test",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "type: security-fix",
+      "namespace": "type",
+      "description": "Work type: security fix",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "type: question",
+      "namespace": "type",
+      "description": "Work type: question",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "type: infrastructure",
+      "namespace": "type",
+      "description": "Work type: infrastructure",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "type: governance",
+      "namespace": "type",
+      "description": "Work type: governance",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "area: core",
+      "namespace": "area",
+      "description": "Product area: core",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "area: tenant",
+      "namespace": "area",
+      "description": "Product area: tenant",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "area: workspace",
+      "namespace": "area",
+      "description": "Product area: workspace",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "area: project",
+      "namespace": "area",
+      "description": "Product area: project",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "area: project-ide",
+      "namespace": "area",
+      "description": "Product area: project ide",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "area: task",
+      "namespace": "area",
+      "description": "Product area: task",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "area: forms",
+      "namespace": "area",
+      "description": "Product area: forms",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "area: iam",
+      "namespace": "area",
+      "description": "Product area: iam",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "area: conversation",
+      "namespace": "area",
+      "description": "Product area: conversation",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "area: files",
+      "namespace": "area",
+      "description": "Product area: files",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "area: notification",
+      "namespace": "area",
+      "description": "Product area: notification",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "area: workflow",
+      "namespace": "area",
+      "description": "Product area: workflow",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "area: search",
+      "namespace": "area",
+      "description": "Product area: search",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "area: reporting",
+      "namespace": "area",
+      "description": "Product area: reporting",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "area: integration",
+      "namespace": "area",
+      "description": "Product area: integration",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "area: administration",
+      "namespace": "area",
+      "description": "Product area: administration",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "area: simulation",
+      "namespace": "area",
+      "description": "Product area: simulation",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "area: billing",
+      "namespace": "area",
+      "description": "Product area: billing",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "area: school-pack",
+      "namespace": "area",
+      "description": "Product area: school pack",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "layer: frontend",
+      "namespace": "layer",
+      "description": "Architecture layer: frontend",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "layer: backend",
+      "namespace": "layer",
+      "description": "Architecture layer: backend",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "layer: database",
+      "namespace": "layer",
+      "description": "Architecture layer: database",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "layer: api",
+      "namespace": "layer",
+      "description": "Architecture layer: api",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "layer: infrastructure",
+      "namespace": "layer",
+      "description": "Architecture layer: infrastructure",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "layer: runtime",
+      "namespace": "layer",
+      "description": "Architecture layer: runtime",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "layer: shared",
+      "namespace": "layer",
+      "description": "Architecture layer: shared",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "component: authentication",
+      "namespace": "component",
+      "description": "Component: authentication",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "component: authorization",
+      "namespace": "component",
+      "description": "Component: authorization",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "component: reauthorization",
+      "namespace": "component",
+      "description": "Component: reauthorization",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "component: field-access-policy",
+      "namespace": "component",
+      "description": "Component: field access policy",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "component: grants",
+      "namespace": "component",
+      "description": "Component: grants",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "component: participants",
+      "namespace": "component",
+      "description": "Component: participants",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "component: read-receipts",
+      "namespace": "component",
+      "description": "Component: read receipts",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "component: data-classification",
+      "namespace": "component",
+      "description": "Component: data classification",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "component: export",
+      "namespace": "component",
+      "description": "Component: export",
+      "lifecycle": "active",
+      "aliases": []
+    },
+    {
+      "name": "component: realtime",
+      "namespace": "component",
+      "description": "Component: realtime",
+      "lifecycle": "active",
+      "aliases": []
+    },
+    {
+      "name": "component: audit-log",
+      "namespace": "component",
+      "description": "Component: audit log",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "component: health-check",
+      "namespace": "component",
+      "description": "Component: health check",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "priority: p0",
+      "namespace": "priority",
+      "description": "Scheduling priority: p0",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "priority: p1",
+      "namespace": "priority",
+      "description": "Scheduling priority: p1",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "priority: p2",
+      "namespace": "priority",
+      "description": "Scheduling priority: p2",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "priority: p3",
+      "namespace": "priority",
+      "description": "Scheduling priority: p3",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "priority: p4",
+      "namespace": "priority",
+      "description": "Scheduling priority: p4",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "severity: critical",
+      "namespace": "severity",
+      "description": "Defect impact severity: critical",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "severity: major",
+      "namespace": "severity",
+      "description": "Defect impact severity: major",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "severity: moderate",
+      "namespace": "severity",
+      "description": "Defect impact severity: moderate",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "severity: minor",
+      "namespace": "severity",
+      "description": "Defect impact severity: minor",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "quality: security",
+      "namespace": "quality",
+      "description": "Quality attribute: security",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "quality: privacy",
+      "namespace": "quality",
+      "description": "Quality attribute: privacy",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "quality: performance",
+      "namespace": "quality",
+      "description": "Quality attribute: performance",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "quality: accessibility",
+      "namespace": "quality",
+      "description": "Quality attribute: accessibility",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "quality: reliability",
+      "namespace": "quality",
+      "description": "Quality attribute: reliability",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "quality: availability",
+      "namespace": "quality",
+      "description": "Quality attribute: availability",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "quality: scalability",
+      "namespace": "quality",
+      "description": "Quality attribute: scalability",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "quality: data-integrity",
+      "namespace": "quality",
+      "description": "Quality attribute: data integrity",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "quality: compatibility",
+      "namespace": "quality",
+      "description": "Quality attribute: compatibility",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "quality: maintainability",
+      "namespace": "quality",
+      "description": "Quality attribute: maintainability",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "quality: observability",
+      "namespace": "quality",
+      "description": "Quality attribute: observability",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "quality: usability",
+      "namespace": "quality",
+      "description": "Quality attribute: usability",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "quality: interoperability",
+      "namespace": "quality",
+      "description": "Quality attribute: interoperability",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "quality: recoverability",
+      "namespace": "quality",
+      "description": "Quality attribute: recoverability",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "quality: testability",
+      "namespace": "quality",
+      "description": "Quality attribute: testability",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "test: unit",
+      "namespace": "test",
+      "description": "Testing category: unit",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "test: integration",
+      "namespace": "test",
+      "description": "Testing category: integration",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "test: e2e",
+      "namespace": "test",
+      "description": "Testing category: e2e",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "test: contract",
+      "namespace": "test",
+      "description": "Testing category: contract",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "test: regression",
+      "namespace": "test",
+      "description": "Testing category: regression",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "test: fuzzing",
+      "namespace": "test",
+      "description": "Testing category: fuzzing",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "test: property-based",
+      "namespace": "test",
+      "description": "Testing category: property based",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "test: mutation",
+      "namespace": "test",
+      "description": "Testing category: mutation",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "test: load",
+      "namespace": "test",
+      "description": "Testing category: load",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "test: stress",
+      "namespace": "test",
+      "description": "Testing category: stress",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "test: recovery",
+      "namespace": "test",
+      "description": "Testing category: recovery",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "test: architecture",
+      "namespace": "test",
+      "description": "Testing category: architecture",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "test: visual",
+      "namespace": "test",
+      "description": "Testing category: visual",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "test: security",
+      "namespace": "test",
+      "description": "Testing category: security",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "test: chaos",
+      "namespace": "test",
+      "description": "Testing category: chaos",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "test: acceptance",
+      "namespace": "test",
+      "description": "Testing category: acceptance",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "test: smoke",
+      "namespace": "test",
+      "description": "Testing category: smoke",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "test: compatibility",
+      "namespace": "test",
+      "description": "Testing category: compatibility",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "test: accessibility",
+      "namespace": "test",
+      "description": "Testing category: accessibility",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "test: performance",
+      "namespace": "test",
+      "description": "Testing category: performance",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "test: qualification",
+      "namespace": "test",
+      "description": "Testing category: qualification",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "ci: optimization",
+      "namespace": "ci",
+      "description": "CI and delivery category: optimization",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "ci: migration",
+      "namespace": "ci",
+      "description": "CI and delivery category: migration",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "ci: runner",
+      "namespace": "ci",
+      "description": "CI and delivery category: runner",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "ci: pipeline",
+      "namespace": "ci",
+      "description": "CI and delivery category: pipeline",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "ci: quality-gate",
+      "namespace": "ci",
+      "description": "CI and delivery category: quality gate",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "ci: merge-queue",
+      "namespace": "ci",
+      "description": "CI and delivery category: merge queue",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "ci: cache",
+      "namespace": "ci",
+      "description": "CI and delivery category: cache",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "ci: artifact",
+      "namespace": "ci",
+      "description": "CI and delivery category: artifact",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "ci: deployment",
+      "namespace": "ci",
+      "description": "CI and delivery category: deployment",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "ci: build",
+      "namespace": "ci",
+      "description": "CI and delivery category: build",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "ci: workflow-maintenance",
+      "namespace": "ci",
+      "description": "CI and delivery category: workflow maintenance",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "ci: observability",
+      "namespace": "ci",
+      "description": "CI and delivery category: observability",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "ci: cost-optimization",
+      "namespace": "ci",
+      "description": "CI and delivery category: cost optimization",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "tech: dotnet",
+      "namespace": "tech",
+      "description": "Technology: dotnet",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "tech: angular",
+      "namespace": "tech",
+      "description": "Technology: angular",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "tech: typescript",
+      "namespace": "tech",
+      "description": "Technology: typescript",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "tech: javascript",
+      "namespace": "tech",
+      "description": "Technology: javascript",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "tech: postgresql",
+      "namespace": "tech",
+      "description": "Technology: postgresql",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "tech: docker",
+      "namespace": "tech",
+      "description": "Technology: docker",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "tech: docker-compose",
+      "namespace": "tech",
+      "description": "Technology: docker compose",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "tech: github-actions",
+      "namespace": "tech",
+      "description": "Technology: github actions",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "architecture: breaking-change",
+      "namespace": "architecture",
+      "description": "Architecture topic: breaking change",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "architecture: technical-debt",
+      "namespace": "architecture",
+      "description": "Architecture topic: technical debt",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "architecture: cross-cutting",
+      "namespace": "architecture",
+      "description": "Architecture topic: cross cutting",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "architecture: dependency-boundary",
+      "namespace": "architecture",
+      "description": "Architecture topic: dependency boundary",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "architecture: data-model",
+      "namespace": "architecture",
+      "description": "Architecture topic: data model",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "architecture: migration",
+      "namespace": "architecture",
+      "description": "Architecture topic: migration",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "architecture: adr",
+      "namespace": "architecture",
+      "description": "Architecture topic: adr",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "architecture: modularization",
+      "namespace": "architecture",
+      "description": "Architecture topic: modularization",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "architecture: integration",
+      "namespace": "architecture",
+      "description": "Architecture topic: integration",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "architecture: extensibility",
+      "namespace": "architecture",
+      "description": "Architecture topic: extensibility",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "status: needs-triage",
+      "namespace": "status",
+      "description": "Work status: needs triage",
+      "lifecycle": "active",
+      "aliases": [],
+      "automationOwner": "initial-issue-triage"
+    },
+    {
+      "name": "status: needs-design",
+      "namespace": "status",
+      "description": "Work status: needs design",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "status: needs-investigation",
+      "namespace": "status",
+      "description": "Work status: needs investigation",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "status: needs-decision",
+      "namespace": "status",
+      "description": "Work status: needs decision",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "status: needs-verification",
+      "namespace": "status",
+      "description": "Work status: needs verification",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "status: blocked",
+      "namespace": "status",
+      "description": "Work status: blocked",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "status: on-hold",
+      "namespace": "status",
+      "description": "Work status: on hold",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "status: needs-information",
+      "namespace": "status",
+      "description": "Work status: needs information",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "release: release-blocker",
+      "namespace": "release",
+      "description": "Release category: release blocker",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "release: hotfix",
+      "namespace": "release",
+      "description": "Release category: hotfix",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "release: backport",
+      "namespace": "release",
+      "description": "Release category: backport",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "release: deployment",
+      "namespace": "release",
+      "description": "Release category: deployment",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "risk: critical",
+      "namespace": "risk",
+      "description": "Proposed change risk: critical",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "risk: high",
+      "namespace": "risk",
+      "description": "Proposed change risk: high",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "risk: medium",
+      "namespace": "risk",
+      "description": "Proposed change risk: medium",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "risk: low",
+      "namespace": "risk",
+      "description": "Proposed change risk: low",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "control: do-not-merge",
+      "namespace": "control",
+      "description": "Marks a merge restriction; enforcement must be independently configured",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "control: manual-review",
+      "namespace": "control",
+      "description": "Protected operational control: manual review",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "control: security-review",
+      "namespace": "control",
+      "description": "Protected operational control: security review",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "automation: codex",
+      "namespace": "automation",
+      "description": "Verified automation provenance: codex",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "automation: dependabot",
+      "namespace": "automation",
+      "description": "Verified automation provenance: dependabot",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "automation: generated",
+      "namespace": "automation",
+      "description": "Verified automation provenance: generated",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "resolution: duplicate",
+      "namespace": "resolution",
+      "description": "Resolution category: duplicate",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "resolution: invalid",
+      "namespace": "resolution",
+      "description": "Resolution category: invalid",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "resolution: wontfix",
+      "namespace": "resolution",
+      "description": "Resolution category: wontfix",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "resolution: superseded",
+      "namespace": "resolution",
+      "description": "Resolution category: superseded",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "compat: legacy",
+      "namespace": "compat",
+      "description": "Temporary migration metadata: legacy",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "compat: needs-migration",
+      "namespace": "compat",
+      "description": "Temporary migration metadata: needs migration",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "compat: needs-classification",
+      "namespace": "compat",
+      "description": "Temporary migration metadata: needs classification",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "review: required",
+      "namespace": "review",
+      "description": "Initial review is required",
+      "lifecycle": "active",
+      "aliases": [],
+      "automationOwner": "initial-issue-triage",
+      "automationOwners": ["initial-issue-triage", "initial-pr-triage"]
+    },
+    {
+      "name": "review: pending",
+      "namespace": "review",
+      "description": "A review request is outstanding",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "review: in-progress",
+      "namespace": "review",
+      "description": "Evidence shows review work is in progress",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "review: changes-requested",
+      "namespace": "review",
+      "description": "An effective review requests changes",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "review: re-review-required",
+      "namespace": "review",
+      "description": "Policy or evidence requires another review",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "review: approved",
+      "namespace": "review",
+      "description": "Applicable review requirements are satisfied by evidence",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "review: completed",
+      "namespace": "review",
+      "description": "The review lifecycle is completed with supporting evidence",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "review: deferred",
+      "namespace": "review",
+      "description": "Review is deferred, for example while a pull request is a draft",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "review: not-required",
+      "namespace": "review",
+      "description": "An authorized policy exemption makes review unnecessary",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "review-attention: unassigned",
+      "namespace": "review-attention",
+      "description": "Evidence-supported review attention: unassigned",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "review-attention: awaiting-reviewer",
+      "namespace": "review-attention",
+      "description": "Evidence-supported review attention: awaiting reviewer",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "review-attention: outstanding-request",
+      "namespace": "review-attention",
+      "description": "Evidence-supported review attention: outstanding request",
+      "lifecycle": "active",
+      "aliases": [],
+      "automationOwner": "review-request-attention"
+    },
+    {
+      "name": "review-attention: awaiting-author",
+      "namespace": "review-attention",
+      "description": "Evidence-supported review attention: awaiting author",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "review-attention: overdue",
+      "namespace": "review-attention",
+      "description": "Evidence-supported review attention: overdue",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "review-attention: stale-approval",
+      "namespace": "review-attention",
+      "description": "Evidence-supported review attention: stale approval",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "review-attention: unresolved-conversations",
+      "namespace": "review-attention",
+      "description": "Evidence-supported review attention: unresolved conversations",
+      "lifecycle": "active",
+      "aliases": [],
+      "automationOwner": "review-thread-attention"
+    },
+    {
+      "name": "review-attention: required-review-missing",
+      "namespace": "review-attention",
+      "description": "Evidence-supported review attention: required review missing",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "review-attention: codeowner-review-missing",
+      "namespace": "review-attention",
+      "description": "Evidence-supported review attention: codeowner review missing",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "review-attention: reviewer-unavailable",
+      "namespace": "review-attention",
+      "description": "Evidence-supported review attention: reviewer unavailable",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "review-attention: decision-required",
+      "namespace": "review-attention",
+      "description": "Evidence-supported review attention: decision required",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "review-attention: reconciliation-required",
+      "namespace": "review-attention",
+      "description": "Evidence-supported review attention: reconciliation required",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "review-type: triage",
+      "namespace": "review-type",
+      "description": "Review category: triage",
+      "lifecycle": "active",
+      "aliases": [],
+      "automationOwner": "initial-issue-triage"
+    },
+    {
+      "name": "review-type: technical",
+      "namespace": "review-type",
+      "description": "Review category: technical",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "review-type: architecture",
+      "namespace": "review-type",
+      "description": "Review category: architecture",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "review-type: security",
+      "namespace": "review-type",
+      "description": "Review category: security",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "review-type: documentation",
+      "namespace": "review-type",
+      "description": "Review category: documentation",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "review-type: maintainer",
+      "namespace": "review-type",
+      "description": "Review category: maintainer",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "review-type: codeowner",
+      "namespace": "review-type",
+      "description": "Review category: codeowner",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "review-type: release",
+      "namespace": "review-type",
+      "description": "Review category: release",
+      "lifecycle": "proposed",
+      "aliases": []
+    },
+    {
+      "name": "review-type: compliance",
+      "namespace": "review-type",
+      "description": "Review category: compliance",
+      "lifecycle": "proposed",
+      "aliases": []
+    }
+  ]
+}

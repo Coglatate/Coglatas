@@ -1,0 +1,33 @@
+.default-settings {
+  display: grid;
+  gap: .75rem;
+  min-inline-size: 0;
+  margin-block: 1rem;
+  padding: 1rem;
+  border: 1px solid var(--coglatas-color-border-strong);
+  border-radius: .6rem;
+  background: var(--coglatas-color-bg-control);
+}
+
+h2, p, dl, dd { margin: 0; overflow-wrap: anywhere; }
+dt { font-weight: 600; }
+
+form, .policy-summary {
+  display: grid;
+  gap: .75rem;
+}
+
+label, select { display: block; }
+select {
+  max-inline-size: 100%;
+  min-block-size: 2.75rem;
+  margin-block-start: .25rem;
+  padding-inline: .6rem;
+  font: inherit;
+  color: inherit;
+  background: var(--coglatas-color-bg-control);
+  border: 1px solid var(--coglatas-color-border-strong);
+  border-radius: .4rem;
+}
+button { justify-self: start; }
+[role='alert'] { border-inline-start: 3px solid var(--coglatas-color-danger); padding-inline-start: .75rem; }

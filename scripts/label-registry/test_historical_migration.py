@@ -1,0 +1,170 @@
+import unittest
+from copy import deepcopy
+
+from historical_migration import ALLOWED, build_plan, policy, verify_plan
+from issue_migration import execute, resume_cursor
+from preflight_item import prestate
+from provision_minimum import REPOSITORY, REPOSITORY_ID, fingerprint
+from test_issue_migration import DISPOSITIONS, REGISTRY, FakeGitHub, receipt
+
+
+def registry():
+    result = deepcopy(REGISTRY)
+    for entry in result['labels']:
+        if entry['name'] in ALLOWED:
+            entry['lifecycle'] = 'active'
+    return result
+
+
+def closed(number, kind='issue'):
+    result = {'number': number, 'node_id': f'I_{number}', 'state': 'closed',
+              'updated_at': '2026-12-24T12:00:00Z', 'labels': [{'name': 'enhancement'}, {'name': 'manual'}]}
+    if kind == 'pull-request':
+        result['pull_request'] = {}
+    return result
+
+
+def proposal(reg, items, kind='issue'):
+    result = {'mode': 'proposal-only', 'executable': False,
+              'capture': {'repository': REPOSITORY, 'repositoryId': REPOSITORY_ID, 'issuesAndPullRequests': len(items)},
+              'inputDigests': {'registrySha256': fingerprint(reg), 'dispositionsSha256': fingerprint(DISPOSITIONS)},
+              'itemProposal': {'itemsProcessed': len(items), 'items': [
+                  {'number': row['number'], 'kind': kind, 'state': row['state'], 'preState': prestate(row),
+                   'addCandidates': [{'name': 'type: enhancement', 'evidenceLegacyLabels': ['enhancement']}],
+                   'investigationReasons': ['manual-review'], 'cardinalityConflicts': []} for row in items]}}
+    result['proposalSha256'] = fingerprint(result)
+    return result
+
+
+class HistoricalAPI(FakeGitHub):
+    def __init__(self, items, reg):
+        super().__init__(items)
+        self.registry = reg
+
+    def labels(self):
+        return [{'name': entry['name'], 'color': self.registry['namespacePolicies']['type']['color'],
+                 'description': entry['description']} for entry in self.registry['labels'] if entry['name'] in ALLOWED]
+
+
+class HistoricalMigrationTests(unittest.TestCase):
+    def setUp(self):
+        self.registry = registry()
+        self.items = [closed(1), closed(2)]
+        self.report = proposal(self.registry, self.items)
+        self.choices = [{'number': n, 'add': ['type: enhancement']} for n in (1, 2)]
+        self.plan = build_plan(self.report, self.choices, self.registry, DISPOSITIONS, 'issue')
+        self.api = HistoricalAPI(self.items, self.registry)
+        self.events = []
+
+    def run_batch(self, after=0, maximum=10, emitter=None):
+        return execute(self.plan, self.registry, DISPOSITIONS, self.api, self.plan['planSha256'], after, maximum,
+                       emitter or self.events.append, verifier=verify_plan, allowed_labels={'type: enhancement'},
+                       kind='issue', state='closed')
+
+    def test_closed_additions_preserve_legacy_and_resume(self):
+        first = self.run_batch(maximum=1)
+        self.assertEqual(first['status'], 'partial')
+        cursor = resume_cursor(receipt(self.events), self.plan, self.plan['planSha256'])
+        self.assertEqual(self.run_batch(after=cursor)['status'], 'complete')
+        self.assertEqual(self.api.writes, [1, 2])
+        self.assertEqual({label['name'] for label in self.api.items[1]['labels']},
+                         {'enhancement', 'manual', 'type: enhancement'})
+
+    def test_proposed_definition_cannot_be_applied(self):
+        proposed = deepcopy(self.registry)
+        for entry in proposed['labels']:
+            if entry['name'] == 'type: enhancement':
+                entry['lifecycle'] = 'proposed'
+        with self.assertRaises(ValueError):
+            policy(proposed, {'type: enhancement'}, 'issue')
+        with self.assertRaises(ValueError):
+            verify_plan(self.plan, proposed, DISPOSITIONS, self.plan['planSha256'])
+        self.assertEqual(self.api.writes, [])
+
+    def test_no_pending_review_status_or_unsupported_evidence(self):
+        bad = [{'number': 1, 'add': ['review: required']}]
+        with self.assertRaises(ValueError):
+            build_plan(self.report, bad, self.registry, DISPOSITIONS, 'issue')
+        bad = deepcopy(self.report)
+        bad['itemProposal']['items'][0]['addCandidates'][0]['evidenceLegacyLabels'] = ['dependencies']
+        bad['proposalSha256'] = fingerprint({k: v for k, v in bad.items() if k != 'proposalSha256'})
+        with self.assertRaises(ValueError):
+            build_plan(bad, self.choices, self.registry, DISPOSITIONS, 'issue')
+
+    def test_open_or_reopened_item_never_gets_historical_write(self):
+        self.api.items[1]['state'] = 'open'
+        self.assertEqual(self.run_batch()['skipped'], 1)
+        self.assertEqual(self.api.writes, [2])
+        self.items[0]['state'] = 'open'
+        with self.assertRaises(ValueError):
+            build_plan(proposal(self.registry, self.items), self.choices, self.registry, DISPOSITIONS, 'issue')
+
+    def test_reopened_during_intent_prevents_historical_write(self):
+        def emit(entry):
+            self.events.append(entry)
+            if entry['event'] == 'write-started':
+                self.api.items[1]['state'] = 'open'
+        self.assertEqual(self.run_batch(emitter=emit)['status'], 'interrupted')
+        self.assertEqual(self.api.writes, [])
+        self.assertEqual(self.events[-1]['event'], 'write-not-attempted')
+
+    def test_existing_manual_type_or_conflict_blocks_selection(self):
+        self.items[0]['labels'].append({'name': 'type: bug'})
+        with self.assertRaises(ValueError):
+            build_plan(proposal(self.registry, self.items), self.choices, self.registry, DISPOSITIONS, 'issue')
+        bad = deepcopy(self.report)
+        bad['itemProposal']['items'][0]['cardinalityConflicts'] = [{'namespace': 'type'}]
+        bad['proposalSha256'] = fingerprint({k: v for k, v in bad.items() if k != 'proposalSha256'})
+        with self.assertRaises(ValueError):
+            build_plan(bad, self.choices, self.registry, DISPOSITIONS, 'issue')
+
+    def test_manual_type_namespace_variants_block_plan_and_execution(self):
+        for label in ('type : bug', ' Type: bug ', 'TYPE\t: bug'):
+            with self.subTest(label=label):
+                candidate = closed(3)
+                candidate['labels'].append({'name': label})
+                report = proposal(self.registry, [candidate])
+                with self.assertRaises(ValueError):
+                    build_plan(report, [{'number': 3, 'add': ['type: enhancement']}],
+                               self.registry, DISPOSITIONS, 'issue')
+                forged = deepcopy(self.plan)
+                forged['items'] = forged['items'][:1]
+                forged['items'][0]['number'] = 3
+                forged['items'][0]['preState'] = prestate(candidate)
+                forged['planSha256'] = fingerprint({k: v for k, v in forged.items() if k != 'planSha256'})
+                api = HistoricalAPI([candidate], self.registry)
+                with self.assertRaises(ValueError):
+                    execute(forged, self.registry, DISPOSITIONS, api, forged['planSha256'], 0, 1,
+                            self.events.append, verifier=verify_plan, allowed_labels={'type: enhancement'},
+                            kind='issue', state='closed')
+                self.assertEqual(api.writes, [])
+
+    def test_wrong_approval_and_write_ahead_failure_prevent_writes(self):
+        with self.assertRaises(ValueError):
+            verify_plan(self.plan, self.registry, DISPOSITIONS, '0' * 64)
+        def fail_on_intent(entry):
+            if entry['event'] == 'write-started':
+                raise OSError('receipt unavailable')
+        with self.assertRaises(OSError):
+            self.run_batch(emitter=fail_on_intent)
+        self.assertEqual(self.api.writes, [])
+
+    def test_closed_pull_requests_have_separate_kind_and_no_review_inference(self):
+        items = [closed(4, 'pull-request')]
+        plan = build_plan(proposal(self.registry, items, 'pull-request'),
+                          [{'number': 4, 'add': ['type: enhancement']}], self.registry, DISPOSITIONS, 'pull-request')
+        api = HistoricalAPI(items, self.registry)
+        result = execute(plan, self.registry, DISPOSITIONS, api, plan['planSha256'], 0, 1, lambda _: None,
+                         verifier=verify_plan, allowed_labels={'type: enhancement'}, kind='pull-request', state='closed')
+        self.assertEqual(result['status'], 'complete')
+        self.assertEqual(api.writes, [4])
+
+    def test_post_write_drift_stops_following_items(self):
+        self.api.fail_write = True
+        self.assertEqual(self.run_batch()['status'], 'interrupted')
+        self.assertEqual(self.api.writes, [1])
+        self.assertEqual(self.events[-1]['event'], 'write-outcome-uncertain')
+
+
+if __name__ == '__main__':
+    unittest.main()

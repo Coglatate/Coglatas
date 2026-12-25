@@ -3,6 +3,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { assertMobileMvp0Profile, mobileMvp0Project } from './mobile-mvp0-profile.mjs';
 import { exerciseGroupDm } from './group-dm-real';
 import { exerciseNamedWorkspaceChannel } from './workspace-channel-directory-real';
+import { createPilotWorkspaceChannelJourney, preparePilotPrivateChannelHistory } from './pilot-workspace-channel-real';
 import { exerciseWorkspaceMemberManagement } from './workspace-member-management-real';
 import { exerciseRealSearchReconnect } from './real-backend-search-reconnect';
 import { captureTaskTitleFocus, type TaskTitleFocusSnapshot } from './real-backend-task-focus.mjs';
@@ -24,6 +25,7 @@ const smokeTaskTitle = 'Browser smoke task';
 const smokeRecipientName = 'Browser Smoke Recipient';
 const smokeTaskLabelName = 'Browser smoke label';
 const smokeTaskFileName = 'browser-smoke-task.txt';
+const redactedTaskFileName = '[redacted:file]';
 const pr05ManagerEmail = 'browser-smoke-pr05-manager@example.test';
 const pr06ViewerEmail = 'browser-smoke-recipient@example.test';
 const groupNewcomerEmail = 'browser-smoke-group-newcomer@example.test';
@@ -349,6 +351,9 @@ test.describe('MVP0 real backend browser smoke', () => {
       await waitForAuthorizationOutbox(page);
       const namedChannel = await exerciseNamedWorkspaceChannel(
         page, createdWorkspaceId!, () => waitForAuthorizationOutbox(page), testInfo);
+      const pilotPrivate = await preparePilotPrivateChannelHistory(page, namedChannel.channelId);
+      const pilotJourney = createPilotWorkspaceChannelJourney(createdWorkspaceId!, pilotPrivate, smokeRecipientName,
+        waitForAuthorizationOutbox);
       evidence.steps.push({
         name: 'workspace-named-channel-real-ui',
         method: 'UI',
@@ -471,9 +476,18 @@ test.describe('MVP0 real backend browser smoke', () => {
       recipientPage.on('response', (response) => recordFailedApiResponse(response, recipientEvidence));
       await loginAndVerifySession(recipientPage, recipientEvidence, { email: pr06ViewerEmail, password: `${smokePassword}:recipient` });
       recipientAuthenticated = true;
-      const result = await exerciseWorkspaceMemberManagement(page, recipientPage, createdWorkspaceId!, conversationId, rootBody, smokeRecipientName);
+      const result = await exerciseWorkspaceMemberManagement(page, recipientPage, createdWorkspaceId!, conversationId, rootBody,
+        smokeRecipientName, pilotJourney.hooks);
       evidence.steps.push({ name: 'workspace-member-management-real-roundtrip', method: 'UI', path: memberApiPath,
         status: 200, body: result, bodyPreview: 'Four real Angular commands, independent reads, reload and current-authority denials verified.' });
+      evidence.steps.push({
+        name: 'pilot-01-private-channel-cross-session-lifecycle',
+        method: 'UI+HTTP',
+        path: '/api/workspaces/{workspaceId}/chat-channels',
+        status: 200,
+        body: pilotJourney.evidence(),
+        bodyPreview: 'Separate sessions: denied discovery before admission, UI member addition, current ReadOnly posting denial, restored write, and revoked Channel/Thread/Files reads.'
+      });
       expect(recipientEvidence.pageErrors, 'recipient browser page errors').toEqual([]);
       expectUnexpectedConsoleErrors(recipientEvidence);
       expectUnexpectedApiFailures(recipientEvidence);
@@ -1493,12 +1507,22 @@ test.describe('MVP0 real backend browser smoke', () => {
       validate: (body) => body && typeof body === 'object' && (body as Record<string, unknown>).isAuthenticated === true
     });
 
-    const myTasksResponse = waitForApiResponse(page, 'GET', '/api/me/tasks');
+    // Fresh login may have no active Workspace. Current-Workspace queries
+    // deliberately do not fire until one is chosen; explicitly select the
+    // authorized all-Workspaces scope to prove HTTP works with the Hub down.
     await page.getByTestId('nav-my-tasks').first().click();
-    await recordOkJson(await myTasksResponse, evidence, 'degraded-my-tasks-http-list', (body) => isPagedResponse(body));
-    const refreshResponse = waitForApiResponse(page, 'GET', '/api/me/tasks');
+    await expect(page.getByTestId('my-tasks-refresh')).toBeVisible();
+    const myTasksResponse = waitForApiResponse(page, 'GET', '/api/me/tasks', { timeout: 15_000 });
+    const allWorkspaces = page.getByRole('button', { name: 'All Workspaces', exact: true });
+    await allWorkspaces.click();
+    await expect(allWorkspaces).toHaveAttribute('aria-pressed', 'true');
+    await recordOkJson(await myTasksResponse, evidence, 'degraded-my-tasks-http-list', (body) =>
+      isPagedResponse(body) && body.scope === 'AllWorkspaces');
+    const refreshResponse = waitForApiResponse(page, 'GET', '/api/me/tasks', { timeout: 15_000 });
     await page.getByTestId('my-tasks-refresh').click();
-    await recordOkJson(await refreshResponse, evidence, 'degraded-my-tasks-manual-refresh', (body) => isPagedResponse(body));
+    await recordOkJson(await refreshResponse, evidence, 'degraded-my-tasks-manual-refresh', (body) =>
+      isPagedResponse(body) && body.scope === 'AllWorkspaces');
+    await expect(page.getByTestId('realtime-connection-state')).toContainText('Realtime updates are delayed');
   });
 
   test('TASK-V1-PR04 exercises canonical My Tasks scopes, relationships, filters, paging, and UI against PostgreSQL', async ({ page }, testInfo) => {
@@ -4099,7 +4123,9 @@ test.describe('MVP0 real backend browser smoke', () => {
       await expect(page.getByRole('heading', { exact: true, level: 2, name: 'Task files' })).toBeVisible();
       await expect(page.getByText(smokeTaskLabelName, { exact: true }).first()).toBeVisible();
       await expect(page.getByText('Not watching', { exact: true })).toBeVisible();
-      await expect(page.getByText(smokeTaskFileName, { exact: true })).toBeVisible();
+      const taskFiles = page.locator('section[aria-labelledby="files-heading"]');
+      await expect(taskFiles.getByText(redactedTaskFileName, { exact: true })).toBeVisible();
+      await expect(taskFiles.getByText(smokeTaskFileName, { exact: true })).toHaveCount(0);
       await expect(page.getByText('Access: Available', { exact: true })).toBeVisible();
 
       const grant = await requestWithCsrf(page, 'POST', `/api/attachments/${attachmentId}/download-grants`, { purpose: 'pr03c-acceptance' });
@@ -4170,6 +4196,7 @@ test.describe('MVP0 real backend browser smoke', () => {
       await expect(page.getByRole('heading', { name: smokeTaskTitle })).toHaveCount(0);
       await expect(page.getByText(smokeTaskLabelName, { exact: true })).toHaveCount(0);
       await expect(page.getByText(smokeTaskFileName, { exact: true })).toHaveCount(0);
+      await expect(taskFiles.getByText(redactedTaskFileName, { exact: true })).toHaveCount(0);
 
       await page.goto(`/app/projects/${projectId}/tasks/${taskId}`);
       await expect(page.getByRole('heading', { name: smokeTaskTitle })).toBeVisible();
@@ -4182,6 +4209,7 @@ test.describe('MVP0 real backend browser smoke', () => {
       await expect(page.getByRole('heading', { name: smokeTaskTitle })).toHaveCount(0);
       await expect(page.getByText(smokeTaskLabelName, { exact: true })).toHaveCount(0);
       await expect(page.getByText(smokeTaskFileName, { exact: true })).toHaveCount(0);
+      await expect(taskFiles.getByText(redactedTaskFileName, { exact: true })).toHaveCount(0);
       await expect(page.locator('#task-comment-body')).toHaveCount(0);
 
       const revokedProjects = await fetchJsonFromPage(page, '/api/projects?page=1&pageSize=100');
@@ -4209,17 +4237,30 @@ test.describe('MVP0 real backend browser smoke', () => {
       expect(deniedTask.status, 'revoked actor must receive the canonical task safe-not-found response').toBe(404);
       expectCanonicalDenial(deniedTask.text, 'TASK_NOT_FOUND');
 
+      // Do not assume the test actor has zero *other* Workspaces: a separate
+      // P0 smoke can create an additional synthetic Workspace. Validate the
+      // revoked scope is absent and the count equals current server authority.
+      const authorizedWorkspaces = await fetchJsonFromPage(page, '/api/workspaces');
+      expect(authorizedWorkspaces.status, 'Workspace directory stays readable after revocation').toBe(200);
+      expect(Array.isArray(authorizedWorkspaces.body), 'Workspace directory uses an authorized array').toBe(true);
+      expect(authorizedWorkspaces.body.some((item: { readonly id: string }) => item.id === workspaceId),
+        'revoked Workspace must be absent from the authoritative directory').toBe(false);
+      const remainingAuthorizedWorkspaceCount = authorizedWorkspaces.body.length;
+
       const revokedMyTasks = await fetchJsonFromPage(page, '/api/me/tasks?view=assigned&scope=allWorkspaces');
       evidence.steps.push({ name: 'pr03c-my-tasks-cleared-after-revocation', method: 'GET', path: '/api/me/tasks', status: revokedMyTasks.status });
       expect(revokedMyTasks.status, 'My Tasks remains safely queryable after membership revocation').toBe(200);
       expect(revokedMyTasks.body?.items, 'revoked Workspace rows must disappear from My Tasks').toEqual([]);
       expect(revokedMyTasks.body?.totalCount, 'revoked Workspace rows must not contribute to My Tasks total').toBe(0);
-      expect(revokedMyTasks.body?.availableWorkspaceCount, 'revoked Workspace must not remain available').toBe(0);
+      expect(revokedMyTasks.body?.availableWorkspaceCount,
+        'My Tasks Workspace count must match the current authorized directory').toBe(remainingAuthorizedWorkspaceCount);
 
       const revokedMyTaskCounts = await fetchJsonFromPage(page, '/api/me/tasks/counts?scope=allWorkspaces');
       evidence.steps.push({ name: 'pr03c-my-task-counts-cleared-after-revocation', method: 'GET', path: '/api/me/tasks/counts', status: revokedMyTaskCounts.status });
       expect(revokedMyTaskCounts.status, 'My Tasks counts remain safely queryable after membership revocation').toBe(200);
-      expect(revokedMyTaskCounts.body?.availableWorkspaceCount, 'revoked Workspace must not remain in count scope').toBe(0);
+      expect(revokedMyTaskCounts.body?.availableWorkspaceCount,
+        'My Tasks counts must exclude the revoked Workspace and preserve other authorized scopes')
+        .toBe(remainingAuthorizedWorkspaceCount);
       expect(
         (revokedMyTaskCounts.body?.views ?? []).every((view: Record<string, unknown>) => view.count === 0),
         'revoked Workspace rows must not contribute to any relationship count'
@@ -5731,7 +5772,8 @@ function isPr03cTaskDetail(body: unknown, taskId: string, projectId: string): bo
     detail.watchState && typeof detail.watchState === 'object' &&
     isPagedResponse(detail.subtasks) && isPagedResponse(detail.comments) && isPagedResponse(detail.files) &&
     detail.files.items.length > 0 &&
-    hasStringValue(detail.files.items[0], 'fileName', smokeTaskFileName) &&
+    hasString(detail.files.items[0], 'fileObjectId') &&
+    hasStringValue(detail.files.items[0], 'fileName', redactedTaskFileName) &&
     typeof detail.files.items[0].scanStatus === 'string' &&
     typeof detail.files.items[0].canOpen === 'boolean' &&
     typeof detail.files.items[0].canRequestDownloadGrant === 'boolean';

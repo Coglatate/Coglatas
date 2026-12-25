@@ -135,6 +135,14 @@ def update_errors(config)
     npm_updates['postUpdateOptions'] == ['npmInstallTwice']
 
 
+  checker = find_rule.call('Hold Storybook checker override pending minimatch remediation')
+  errors << 'Storybook checker overrides must remain pinned until the vulnerable minimatch graph is remediated' unless
+    checker.is_a?(Hash) && checker['matchManagers'] == ['npm'] &&
+    checker['matchPackageNames'] == ['fork-ts-checker-webpack-plugin'] &&
+    checker['matchFileNames'] == ['frontend/package.json', 'coglatas-frontend/package.json'] &&
+    checker['allowedVersions'] == '9.1.0' && checker['enabled'] != false &&
+    !checker.key?('matchUpdateTypes') && !checker.key?('matchDepTypes')
+
   playwright_npm = find_rule.call('Keep Playwright npm updates tied to the reviewed browser image')
   errors << 'Playwright npm updates must remain aligned with the qualified browser image' unless
     playwright_npm.is_a?(Hash) && playwright_npm['matchManagers'] == ['npm'] &&
@@ -209,9 +217,16 @@ def update_errors(config)
     gantt['matchPackageNames'] == ['@syncfusion/ej2-angular-gantt'] &&
     gantt['allowedVersions'] == '/^34\./'
 
+  # Renovate publishes these legacy labels. Any eventual migration needs a
+  # separately reviewed compatibility change.
+  default_labels = config['labels']
+  errors << 'Renovate dependency PRs must preserve the legacy dependencies label' unless
+    default_labels.is_a?(Array) && default_labels.include?('dependencies')
+
   alerts = config.fetch('vulnerabilityAlerts', {})
   errors << 'Renovate vulnerability alert remediation must remain enabled' unless
-    alerts.is_a?(Hash) && alerts.fetch('labels', []).include?('security') &&
+    alerts.is_a?(Hash) && alerts['labels'].is_a?(Array) &&
+    %w[dependencies security].all? { |label| alerts['labels'].include?(label) } &&
     alerts['prConcurrentLimit'].is_a?(Integer) && alerts['prConcurrentLimit'].positive?
 
   errors
@@ -311,8 +326,8 @@ end
 # The production build and development images must stay on an owner-approved
 # Node LTS major. Renovate digest updates within that major remain allowed.
 NODE_LTS_DOCKER_IMAGES = {
-  'Dockerfile' => /\AFROM node:26@sha256:[0-9a-f]{64} AS frontend-deps\z/,
-  'infra/docker/frontend-dev.Dockerfile' => /\AFROM node:26-alpine@sha256:[0-9a-f]{64}\z/
+  'Dockerfile' => /\AFROM node:26(?:\.\d+\.\d+)?@sha256:[0-9a-f]{64} AS frontend-deps\z/,
+  'infra/docker/frontend-dev.Dockerfile' => /\AFROM node:26(?:\.\d+\.\d+)?-alpine(?:\d+\.\d+)?@sha256:[0-9a-f]{64}\z/
 }.freeze
 
 def node_lts_image_errors(sources)
@@ -348,8 +363,8 @@ global_json = JSON.parse((ROOT / 'global.json').read)
 sdk = global_json.fetch('sdk', {})
 sdk_version = sdk['version']
 stable_sdk = sdk_version.is_a?(String) && sdk_version.match?(/\A10\.0\.\d{3}\z/)
-ga11_sdk = sdk_version == '11.0.100'
-abort('SDK must pin stable .NET 10 or exact .NET 11 GA') unless
+ga11_sdk = sdk_version == '11.0.101'
+abort('SDK must pin stable .NET 10 or exact .NET 11 servicing candidate') unless
   (stable_sdk || ga11_sdk) && sdk['rollForward'] == 'disable' && sdk['allowPrerelease'] == false
 
 root_npm = JSON.parse((ROOT / 'package.json').read)
@@ -376,6 +391,9 @@ mutations = {
   'unreviewed Node 28' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Retain approved Node 26 LTS for container images' }['allowedVersions'] = '/^28/' },
   'unreviewed Playwright image' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Playwright Docker image must match the root Playwright lockfile' }['enabled'] = true },
   'disable security alert PRs' => ->(x) { x['vulnerabilityAlerts']['prConcurrentLimit'] = 0 },
+  'drop legacy dependency label from routine updates' => ->(x) { x['labels'].delete('dependencies') },
+  'drop legacy dependency label from security updates' => ->(x) { x['vulnerabilityAlerts']['labels'].delete('dependencies') },
+  'drop legacy security label from security updates' => ->(x) { x['vulnerabilityAlerts']['labels'].delete('security') },
   'bypass reviewed Actions SHA gate' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Update GitHub Actions pins together' }['dependencyDashboardApproval'] = false },
   're-enable reviewed Actions via later group rule' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Update GitHub Actions pins together' }['enabled'] = true },
   'unsanctioned npm CLI proposal' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Keep coordinated npm CLI updates out of routine dependency PRs' }['enabled'] = true },
@@ -394,6 +412,8 @@ mutations = {
   'broaden broken-version exclusion to unrelated packages' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Exclude Angular 22.2.5-22.2.7 tooling with invalid optional peer trees' }['matchPackageNames'] << '@angular/core' },
   'disable all Angular build updates' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Exclude Angular 22.2.5-22.2.7 tooling with invalid optional peer trees' }['enabled'] = false },
   'disable npm double-install workaround' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Group compatible npm updates per review' }.delete('postUpdateOptions') },
+  'vulnerable Storybook checker override' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Hold Storybook checker override pending minimatch remediation' }['allowedVersions'] = '9.2.4' },
+  'remove Storybook checker workspace' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Hold Storybook checker override pending minimatch remediation' }['matchFileNames'] = ['frontend/package.json'] },
   'unreviewed Playwright npm version' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Keep Playwright npm updates tied to the reviewed browser image' }['allowedVersions'] = '1.65.0' },
   'drop Playwright root package scope' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Keep Playwright npm updates tied to the reviewed browser image' }.delete('matchFileNames') },
   'unqualified minimatch override version' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Hold malformed npm minimatch override updates for lockfile repair' }['allowedVersions'] = '11.0.5' },
@@ -558,7 +578,7 @@ abort('Guard missed SDK image/version mismatch') if image_errors(bad_sdk, sdk_ve
 end
 
 bad_node_major = {
-  'Dockerfile' => (ROOT / 'Dockerfile').read.sub(/FROM node:26@sha256:/, 'FROM node:28@sha256:')
+  'Dockerfile' => (ROOT / 'Dockerfile').read.sub(/FROM node:26(?=[.@])/, 'FROM node:28')
 }
 abort('Guard missed unreviewed Node major') if node_lts_image_errors(bad_node_major).empty?
 bad_node_digest = {

@@ -23,12 +23,18 @@ public static class HttpSecurityPolicy
     public const string AqPublicReadRateLimitPolicy = "aq-public-read";
     public const string AqPublicSubmitRateLimitPolicy = "aq-public-submit";
     public const string InviteRateLimitPolicy = "invite";
+    public const string SharedRegistrationRateLimitPolicy = "shared-registration";
+    public const string SharedRegistrationPreviewRateLimitPolicy = "shared-registration-preview";
+    public const int SharedRegistrationRequestsPerMinute = 120;
     public const string FileUploadRateLimitPolicy = "file-upload";
+    public const string FileDownloadGrantRateLimitPolicy = "file-download-grant";
     public const string ApiTokenRateLimitPolicy = "api-token";
     public const string SearchRateLimitPolicy = "search";
     public const string AuthenticationMutationRateLimitPolicy = "auth-mutation";
     public const string TenantExportRateLimitPolicy = "tenant-export";
     public const string AdminRateLimitPolicy = "admin-security";
+    public const string FeedbackReportRateLimitPolicy = "feedback-report";
+    public const string AuditDecisionRateLimitPolicy = "audit-decision";
 
     public static readonly TimeSpan AuthenticationCookieLifetime = TimeSpan.FromHours(8);
     public static readonly TimeSpan HstsMaxAge = TimeSpan.FromDays(180);
@@ -128,12 +134,22 @@ public static class HttpSecurityPolicy
         AddFixedWindowPolicy(options, AqPublicSubmitRateLimitPolicy, aqSubmitPermitLimit, TimeSpan.FromMinutes(1));
         AddFixedWindowPolicy(options, LoginRateLimitPolicy, 10, TimeSpan.FromMinutes(1));
         AddFixedWindowPolicy(options, InviteRateLimitPolicy, 10, TimeSpan.FromMinutes(1));
+        // Shared enrollment serves a class behind one school NAT. Keep this
+        // bounded source partition independent of login and recipient-bound invites.
+        AddFixedWindowPolicy(options, SharedRegistrationRateLimitPolicy,
+            SharedRegistrationRequestsPerMinute, TimeSpan.FromMinutes(1));
+        AddFixedWindowPolicy(options, SharedRegistrationPreviewRateLimitPolicy,
+            SharedRegistrationRequestsPerMinute, TimeSpan.FromMinutes(1));
         AddFixedWindowPolicy(options, FileUploadRateLimitPolicy, 20, TimeSpan.FromMinutes(1));
+        AddFixedWindowPolicy(options, FileDownloadGrantRateLimitPolicy, 60, TimeSpan.FromMinutes(1));
         AddFixedWindowPolicy(options, ApiTokenRateLimitPolicy, 30, TimeSpan.FromMinutes(1));
         AddFixedWindowPolicy(options, SearchRateLimitPolicy, 60, TimeSpan.FromMinutes(1));
         AddFixedWindowPolicy(options, AuthenticationMutationRateLimitPolicy, 20, TimeSpan.FromMinutes(1));
         AddFixedWindowPolicy(options, TenantExportRateLimitPolicy, 6, TimeSpan.FromMinutes(10));
         AddFixedWindowPolicy(options, AdminRateLimitPolicy, 120, TimeSpan.FromMinutes(1));
+        AddFixedWindowPolicy(options, FeedbackReportRateLimitPolicy, 20, TimeSpan.FromMinutes(1));
+        // Each accepted audit decision change durably appends a decision row and an audit-log row.
+        AddFixedWindowPolicy(options, AuditDecisionRateLimitPolicy, 20, TimeSpan.FromMinutes(1));
     }
 
     public static string GetRateLimitPartitionKey(HttpContext context)

@@ -295,8 +295,8 @@ public sealed class ProjectCommentCurrentAuthorityTests
         Assert.Equal((before.Body, before.DeletedAt, before.AuthorUserId, before.TargetType, before.TargetId, before.WorkspaceId),
             (after.Body, after.DeletedAt, after.AuthorUserId, after.TargetType, after.TargetId, after.WorkspaceId));
         Assert.Equal(audits, await fixture.Db.AuditLogs.CountAsync(fixture.Token));
-        Assert.Empty(fixture.Invalidations.Calls);
-        Assert.Empty(fixture.AuthorizationChanges.Calls);
+        Assert.Equal(0, fixture.Invalidations.CallCount);
+        Assert.Equal(0, fixture.AuthorizationChanges.CallCount);
     }
 
     [PostgreSqlFact]

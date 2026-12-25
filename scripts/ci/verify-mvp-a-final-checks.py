@@ -21,8 +21,8 @@ GITHUB_ACTIONS_APP_SLUG = "github-actions"
 PAGE_SIZE = 100
 MAX_PAGES = 20
 REQUIRED_CHECKS = (
-    "Main Test / Frontend / Security / Main Test",
-    "Main Test / Frontend / Security / Main Frontend",
+    "Main Backend validation / Main Test",
+    "Main Frontend validation / Main Frontend",
     "Main Test / Frontend / Security / Main Security",
     "publication-readiness",
     "frontend-static-analysis",
@@ -35,7 +35,8 @@ REQUIRED_CHECKS = (
 EVIDENCE_SPEC = importlib.util.spec_from_file_location(
     "functional_evidence", Path(__file__).with_name("functional_evidence.py")
 )
-assert EVIDENCE_SPEC and EVIDENCE_SPEC.loader
+if not (EVIDENCE_SPEC and EVIDENCE_SPEC.loader):
+    raise AssertionError
 functional_evidence = importlib.util.module_from_spec(EVIDENCE_SPEC)
 EVIDENCE_SPEC.loader.exec_module(functional_evidence)
 
