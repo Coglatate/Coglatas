@@ -1,10 +1,12 @@
-"""Gated additive lifecycle executor for a future trusted durable worker.
+"""Gated additive lifecycle executor and read-only qualification.
 
-No CLI or workflow invokes this module. The caller owns the durable uncertainty
-fence and must not release it after any attempted write without recovery.
+Only read-only qualification is available from the CLI. An executor caller
+owns the durable uncertainty fence and must hold it after any attempted write.
 """
+import argparse
 import hashlib
 import json
+import os
 import re
 import subprocess
 from copy import deepcopy
@@ -31,18 +33,30 @@ def trusted_revision(expected_main, expected_registry):
         raise ValueError('trusted main or registry changed')
 
 
-class LiveAPI(GitHub):
+class ReadOnlyAPI(GitHub):
     def snapshot(self, number):
         return native.read_snapshot(number)
 
     def definition(self, label):
         return self.request([f'repos/{REPO}/labels/{quote(label, safe="")}'])
 
+
+class LiveAPI(ReadOnlyAPI):
     def add(self, number, label):
         self.request(['--method', 'POST', f'repos/{REPO}/issues/{number}/labels', '--input', '-'],
                      payload=json.dumps({'labels': [label]}), attempts=1)
 
+
+def qualify(number, registry, api, expected_main, revision_guard=trusted_revision):
+    """Check native evidence and registry eligibility without preparing intent."""
+    return _evaluate(number, registry, api, None, True, expected_main, revision_guard, qualification=True)
+
+
 def execute(number, registry, api, ledger, enabled=False, expected_main=None, revision_guard=trusted_revision):
+    return _evaluate(number, registry, api, ledger, enabled, expected_main, revision_guard)
+
+
+def _evaluate(number, registry, api, ledger, enabled, expected_main, revision_guard, qualification=False):
     if type(number) is not int or number <= 0 or type(enabled) is not bool:
         raise ValueError('invalid number or gate')
     registry = deepcopy(registry)
@@ -78,6 +92,10 @@ def execute(number, registry, api, ledger, enabled=False, expected_main=None, re
         raise ValueError('live label metadata differs from registry')
     if api.snapshot(number) != first or names(api.labels(number)) != before:
         raise ValueError('evidence or labels changed before intent')
+    if qualification:
+        revision_guard(expected_main, digest)
+        return {'status': 'eligible-at-read', 'label': label, 'mainSha': expected_main,
+                'registrySha256': digest}
     intent = {'number': number, 'head': first['headRefOid'], 'decision': first['reviewDecision'],
               'beforeLabels': before, 'add': label, 'registrySha256': digest, 'mainSha': expected_main}
     # This callback must atomically retain the intent and fence the PR before returning.
@@ -113,3 +131,25 @@ def execute(number, registry, api, ledger, enabled=False, expected_main=None, re
             pass
         raise
     return {'status': 'write-observed', 'label': label}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('number', type=int)
+    parser.add_argument('--expected-main', required=True)
+    args = parser.parse_args()
+    if not re.fullmatch(r'[0-9a-f]{40}', args.expected_main):
+        parser.error('--expected-main requires a full commit SHA')
+    if not os.environ.get('GH_TOKEN') or os.environ.get('GH_HOST', 'github.com') != 'github.com':
+        parser.error('an explicit GH_TOKEN for github.com is required')
+    os.environ['GH_HOST'] = 'github.com'
+    os.environ['GH_PROMPT_DISABLED'] = '1'
+    registry = json.loads((ROOT / '.github/labels/registry.json').read_text(encoding='utf-8'))
+    trusted_revision(args.expected_main, registry_digest(registry))
+    result = qualify(args.number, registry, ReadOnlyAPI(), args.expected_main)
+    report = {'repositoryId': native.REPOSITORY_ID, 'pullRequest': args.number, 'result': result}
+    print(json.dumps(report, sort_keys=True))
+
+
+if __name__ == '__main__':
+    main()
