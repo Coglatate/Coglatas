@@ -126,6 +126,25 @@ class InitialIssueTests(unittest.TestCase):
                 expected_plan=plan['plan_sha256'])
         self.assertEqual(api.writes, 0)
 
+    def test_edited_uses_update_time_and_stops_if_it_expires_during_audit(self):
+        event = deepcopy(EVENT)
+        event['action'] = 'edited'
+        event['issue']['created_at'] = '2026-01-01T00:00:00Z'
+        api = FakeApi()
+        api.item['created_at'] = event['issue']['created_at']
+        clock_now = [NOW]
+        clock = lambda: clock_now[0]
+        plan = run(deepcopy(api), REGISTRY, event, False, now=clock)
+        applied = run(deepcopy(api), REGISTRY, event, True, now=clock, audit=lambda _: None,
+                      expected_plan=plan['plan_sha256'])
+        self.assertEqual(applied['status'], 'applied-and-verified')
+        def audit(_):
+            clock_now[0] += timedelta(minutes=11)
+        with self.assertRaisesRegex(ValueError, 'stale'):
+            run(api, REGISTRY, event, True, now=clock, audit=audit,
+                expected_plan=plan['plan_sha256'])
+        self.assertEqual(api.writes, 0)
+
     def test_metadata_changed_during_audit_stops_before_post(self):
         api = FakeApi()
         plan = run(deepcopy(api), REGISTRY, EVENT, False, now=NOW)
