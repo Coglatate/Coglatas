@@ -27,7 +27,7 @@ def classify_issue_type(native_type, *, verified, labels_complete, current_label
         return {'candidate': None, 'attention': True, 'reason': 'legacy type classification requires review'}
     # Noncanonical spacing is still evidence of a human type classification.
     # Preserve it for review instead of silently supplementing it.
-    existing = {x.casefold() for x in current_labels if x.casefold().startswith('type:')}
+    existing = {x.strip().casefold() for x in current_labels if x.strip().casefold().startswith('type:')}
     if existing - {candidate.casefold()}:
         return {'candidate': None, 'attention': True, 'reason': 'existing type classification requires review'}
     if candidate.casefold() in existing:

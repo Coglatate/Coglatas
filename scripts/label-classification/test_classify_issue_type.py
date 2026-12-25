@@ -22,7 +22,7 @@ class IssueTypeClassificationTests(unittest.TestCase):
         self.assertTrue(classify_issue_type('Bug', verified=True, labels_complete=False, current_labels=[])['attention'])
         self.assertIsNone(self.classify('Bug', ['TYPE: BUG'])['candidate'])
         self.assertTrue(self.classify('Bug', ['type: bug', 'type: feature'])['attention'])
-        for label in ('type:feature', 'Type:feature', 'type:bug', 'type:  bug'):
+        for label in ('type:feature', 'Type:feature', 'type:bug', 'type:  bug', ' type:feature '):
             result = self.classify('Bug', [label])
             self.assertTrue(result['attention'])
             self.assertIsNone(result['candidate'])
