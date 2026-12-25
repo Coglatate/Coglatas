@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { chromium, expect, webkit } from '@playwright/test';
-import { dismissButtonFailurePhase, observeDismissClick, observeHostDetach, observeManagerIssue, observeTemplateSave } from './shared-registration-browser-evidence.mjs';
+import { dismissButtonFailurePhase, isSharePanelFailurePhase, observeDismissClick, observeHostDetach, observeManagerIssue, observeTemplateSave } from './shared-registration-browser-evidence.mjs';
 
 function requireStatus(response, expected, label) {
   if (response.status() !== expected) throw new Error(label + ' returned an unexpected HTTP status.');
@@ -268,6 +268,8 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
   ]) {
     const browser = await profile.engine.launch();
     let phase = 'manager';
+    let hostDetach;
+    let dismissEvidence;
     onPhase(profile.name, phase);
     const checkpoint = (next, transportFailure, diagnostics) => {
       phase = next;
@@ -294,7 +296,7 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
       const panel = page.getByTestId('shared-registration-links');
       const save = panel.getByTestId('shared-registration-save');
       const authoring = panel.getByRole('checkbox', { name: 'Allow new members to create and publish their own surveys' });
-      const hostDetach = await observeHostDetach(page, 'app-shared-registration-links');
+      hostDetach = await observeHostDetach(page, 'app-shared-registration-links');
       const observation = observeManagerIssue(page, path, hostDetach?.reported);
       let issued;
       try {
@@ -302,7 +304,6 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
         issued = await issueFromMembers(page, open, panel, path, checkpoint, observation, hostDetach);
       } finally {
         observation.stop();
-        hostDetach?.stop();
       }
       checkpoint('manager-share-response');
       requireStatus(issued, 201, 'shared browser issuance');
@@ -337,8 +338,8 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
         await dismiss.click();
       } catch (error) {
         const failurePhase = await dismissButtonFailurePhase(dismiss);
-        const evidence = await dismissObserver?.evaluate(observer => observer.read()).catch(() => undefined);
-        checkpoint(failurePhase, undefined, { dismissEvidence: evidence });
+        dismissEvidence = await dismissObserver?.evaluate(observer => observer.read()).catch(() => undefined);
+        checkpoint(failurePhase, undefined, { dismissEvidence });
         throw error;
       } finally {
         await dismissObserver?.evaluate(observer => observer.stop()).catch(() => {});
@@ -348,6 +349,7 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
       await expect(urlInput).toHaveCount(0);
       checkpoint('manager-share-dismiss-qr');
       await expect(panel.getByTestId('shared-registration-qr')).toHaveCount(0);
+      hostDetach?.stop();
 
       phase = 'separate-browser-registrations';
       onPhase(profile.name, phase);
@@ -505,8 +507,13 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
         existingAccountReentered: true });
       await manager.close();
     } catch {
+      if (isSharePanelFailurePhase(phase)) {
+        const sharePanelEvidence = await hostDetach?.sampleSharePanel();
+        if (sharePanelEvidence) checkpoint(phase, undefined, { dismissEvidence, sharePanelEvidence });
+      }
       throw new Error('Shared registration browser journey failed in ' + profile.name + ' at ' + phase + '.');
     } finally {
+      hostDetach?.stop();
       await browser.close();
     }
   }
