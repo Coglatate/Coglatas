@@ -34,6 +34,8 @@ def context(env):
     if (env.get('GITHUB_REPOSITORY') != threads.REPO or not re.fullmatch(r'[0-9a-f]{40}', sha)
             or not re.fullmatch(r'[1-9][0-9]*', run_id) or not re.fullmatch(r'[1-9][0-9]*', attempt)):
         raise ValueError('trusted workflow context is incomplete')
+    if attempt != '1':
+        raise ValueError('rerun may follow an uncertain write; inspect retained intent and live state before a new run')
     return {'repository': threads.REPO, 'repositoryId': threads.REPO_ID, 'revision': sha,
             'runId': run_id, 'runAttempt': attempt}
 

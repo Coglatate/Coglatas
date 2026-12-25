@@ -110,6 +110,14 @@ class DurableAttentionIntentTests(unittest.TestCase):
             plan(5, reg, ENV, apis=self.apis, now=NOW)
         self.assertEqual(self.thread_api.writes, 0)
 
+    def test_rerun_cannot_prepare_or_apply_a_new_intent(self):
+        rerun = {**ENV, 'GITHUB_RUN_ATTEMPT': '2'}
+        with self.assertRaises(ValueError):
+            plan(5, self.reg, rerun, apis=self.apis, now=NOW)
+        with self.assertRaises(ValueError):
+            self.execute(env=rerun)
+        self.assertEqual(self.thread_api.writes, 0)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -21,7 +21,11 @@ intent matches the final recheck.
 The artifact records *intent*, not proof that a GitHub write happened. Abrupt
 runner loss can still prevent the outcome receipt from being uploaded. For an
 interrupted job, inspect the retained intent, current item state, and available
-logs and outcome receipts before deciding whether to retry. GitHub does not
+logs and outcome receipts before deciding whether to retry. This workflow does not
+apply on a rerun attempt: after inspection, start a new
+scheduled or manually dispatched run if recovery is appropriate. This avoids
+automatically replaying a write whose previous outcome was uncertain.
+GitHub does not
 provide an atomic compare-and-swap for label writes: a concurrent change can
 still occur between the last read and mutation. Uncertain postconditions stop
 the job and require investigation. The existing registry ownership and
