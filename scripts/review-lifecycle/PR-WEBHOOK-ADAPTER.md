@@ -12,7 +12,10 @@ It must only be called by a trusted worker after raw-body signature and
 installation/repository verification and durable replay protection. The worker
 must bind the projection to its replay record, use restricted credentials,
 serialize item writes, enforce pause and current-main checks, and investigate
-uncertain outcomes. The callbacks in this module are not evidence that any of
+uncertain outcomes. It must fence both `write-or-verification-unknown` and
+`postcondition-drift` durably per PR across restarts. The worker must use its
+live processing clock for freshness, not a saved or untrusted event timestamp.
+The callbacks in this module are not evidence that any of
 those conditions have been satisfied.
 
 The adapter binds a write-ahead intent to the PR head, projected event digest,

@@ -56,6 +56,11 @@ class PRWebhookAdapterTests(unittest.TestCase):
         self.assertEqual(self.records, [])
         self.assertEqual(self.api.writes, 0)
 
+    def test_whitespace_prefixed_manual_review_remains_untouched(self):
+        self.api.labels.append(' review: approved')
+        self.assertEqual(self.invoke()['status'], 'skipped-existing-review')
+        self.assertEqual(self.api.writes, 0)
+
     def test_missing_controls_stale_event_or_bad_revision_fail_closed(self):
         with self.assertRaises(ValueError):
             reconcile_pr_event(self.api, self.registry, self.event, expected_main='bad',
