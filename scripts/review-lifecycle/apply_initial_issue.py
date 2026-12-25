@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 from datetime import datetime, timezone, timedelta
@@ -54,7 +55,13 @@ def verify_repository(api):
         raise ValueError('repository identity does not match the allowlist')
 
 
-def run(api, registry, event, apply=False, now=None, audit=None):
+def plan_digest(receipt, registry):
+    plan = {'receipt': receipt, 'registry': registry}
+    return hashlib.sha256(json.dumps(plan, sort_keys=True, separators=(',', ':'),
+                                     ensure_ascii=False).encode('utf-8')).hexdigest()
+
+
+def run(api, registry, event, apply=False, now=None, audit=None, expected_plan=None, expected_revision=None):
     if event.get('action') != 'opened' or not isinstance(event.get('issue'), dict):
         raise ValueError('only an issue opened event is supported')
     source = event['issue']
@@ -101,13 +108,20 @@ def run(api, registry, event, apply=False, now=None, audit=None):
     existing = set(before['labels'])
     # Existing review or triage decisions could have been made after the event.
     # Never overwrite or supplement them from a stale opened event.
-    if any(name.casefold().startswith(('review:', 'review-type:', 'status:')) and name not in wanted for name in existing):
+    if any(re.match(r'^(review|review-type|status)\s*:', name.strip(), re.IGNORECASE) and name not in wanted for name in existing):
         return {'status': 'skipped-existing-classification', 'before': sorted(existing), 'add': []}
     add = sorted(wanted - existing)
     receipt = {'number': number, 'node_id': node, 'before': sorted(existing), 'add': add,
+               'created_at': before_item['created_at'], 'updated_at': before['updatedAt'],
+               'repository_id': REPO_ID, 'event_revision': expected_revision,
                'reason': projection.reason, 'status': 'planned' if add else 'unchanged'}
+    digest = plan_digest(receipt, registry)
     if not apply or not add:
-        return receipt
+        return {**receipt, 'plan_sha256': digest}
+    if expected_plan != digest:
+        raise ValueError('current write intent does not match the retained plan')
+    if not isinstance(expected_revision, str) or not re.fullmatch(r'[0-9a-f]{40}', expected_revision):
+        raise ValueError('trusted main revision is unavailable')
     fresh = read_item(api, number)
     if not compare(before, fresh)['evidenceMatches']:
         receipt['status'] = 'skipped-drift'
@@ -116,7 +130,10 @@ def run(api, registry, event, apply=False, now=None, audit=None):
     if not callable(audit):
         raise ValueError('write-ahead audit is required before applying labels')
     audit({'event': 'write-started', 'number': number, 'node_id': node,
-           'before': sorted(existing), 'add': add})
+           'before': sorted(existing), 'add': add, 'plan_sha256': digest})
+    revision = api([f'repos/{REPO}/git/ref/heads/main'])
+    if not isinstance(revision, dict) or not isinstance(revision.get('object'), dict) or revision['object'].get('sha') != expected_revision:
+        raise ValueError('trusted main revision changed before write')
     try:
         # POST is additive; no unrelated label is replaced or removed.
         api(['--method', 'POST', f'repos/{REPO}/issues/{number}/labels',
@@ -137,6 +154,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--event', type=Path, required=True)
     parser.add_argument('--apply', action='store_true')
+    parser.add_argument('--expected-plan-sha256', help='fingerprint of the retained write intent')
     args = parser.parse_args()
     try:
         registry = json.loads(REGISTRY.read_text(encoding='utf-8'))
@@ -148,7 +166,11 @@ def main():
                               'run_id': os.environ.get('GITHUB_RUN_ID'),
                               'registry_sha256': registry_sha256, **entry}, sort_keys=True),
                   file=sys.stderr, flush=True)
-        result = run(gh, registry, event, args.apply, audit=audit)
+        revision = os.environ.get('GITHUB_SHA')
+        if not revision or not re.fullmatch(r'[0-9a-f]{40}', revision):
+            raise ValueError('trusted main revision is unavailable')
+        result = run(gh, registry, event, args.apply, audit=audit, expected_plan=args.expected_plan_sha256,
+                     expected_revision=revision)
         result['registry_sha256'] = registry_sha256
         result['mode'] = 'apply' if args.apply else 'dry-run'
         result['run_id'] = os.environ.get('GITHUB_RUN_ID')

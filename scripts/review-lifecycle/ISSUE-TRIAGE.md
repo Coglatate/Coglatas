@@ -1,5 +1,12 @@
 # Offline issue triage projection
 
+The live workflow's retained intent records the planned operation, not the
+outcome of an interrupted POST. Workflow rerun attempts cannot apply; inspect
+the retained intent, logs and current issue before any separate recovery. A
+separate run is not fenced, and a fresh read alone cannot establish whether an
+earlier in-flight request will complete. Main revision revalidation immediately
+before POST cannot make that check atomic with the write.
+
 `issue_triage.py` describes a proposed issue-review projection. For a verified
 new open issue it proposes initial review-required, triage and needs-triage
 metadata. It proposes unassigned only when a trusted adapter has established
@@ -34,10 +41,14 @@ from the write job and re-reads the item immediately before adding labels. It
 checks the event and live immutable repository ID and fails the write job if
 the default branch has advanced since the event. Such an issue needs manual
 inspection because scheduled issue repair is not yet implemented. It
-limits each GitHub API call to 30 seconds without automatically retrying writes,
-and emits a flushed write-start record to the workflow log before a POST. The
-log is not a durable transaction journal: runner or log loss can leave the
-outcome unknown, and a concurrent actor can still add the same label. The adapter
+limits each GitHub API call to 30 seconds without automatically retrying writes.
+Before apply, the plan job uploads a 90-day `initial-issue-intent` artifact;
+failure to upload prevents the dependent write job from running. The apply job
+recomputes the plan and registry fingerprint and refuses a changed intent. A
+flushed write-start record identifies that fingerprint. The retained plan proves
+intent only: runner loss can still leave whether a POST occurred unknown. Inspect
+the live issue and available logs before deciding on recovery. Artifact expiry,
+deletion, service failure, and concurrent actors remain limitations. The adapter
 only handles freshly opened issues, and skips existing competing review, review
 type, or status classifications. It never removes labels. A write failure may
 have had an unknown outcome; a postcondition mismatch also requires manual
