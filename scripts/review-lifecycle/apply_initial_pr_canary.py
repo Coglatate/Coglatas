@@ -54,7 +54,7 @@ class GateAPI:
         if args != ['graphql', '-f', f'query={COUNT_QUERY}'] and (
                 len(args) != 1 or args[0].startswith('-')):
             raise ValueError('writer gate supplies only read endpoints')
-        result = subprocess.run(['gh', 'api', args[0]], env=self.environment,
+        result = subprocess.run(['gh', 'api', *args], env=self.environment,
                                 capture_output=True, text=True, timeout=30, check=False)
         if result.returncode:
             raise ValueError('external-writer gate read failed')
