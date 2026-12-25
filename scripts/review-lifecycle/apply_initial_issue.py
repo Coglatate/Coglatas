@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+from copy import deepcopy
 import os
 import re
 import subprocess
@@ -62,6 +63,9 @@ def plan_digest(receipt, registry):
 
 
 def run(api, registry, event, apply=False, now=None, audit=None, expected_plan=None, expected_revision=None):
+    # A callback must not be able to alter the evidence bound to this run.
+    registry = deepcopy(registry)
+    event = deepcopy(event)
     if event.get('action') != 'opened' or not isinstance(event.get('issue'), dict):
         raise ValueError('only an issue opened event is supported')
     source = event['issue']
@@ -110,8 +114,8 @@ def run(api, registry, event, apply=False, now=None, audit=None, expected_plan=N
     # Never overwrite or supplement them from a stale opened event.
     if any(re.match(r'^(review|review-type|status)\s*:', name.strip(), re.IGNORECASE) and name not in wanted for name in existing):
         return {'status': 'skipped-existing-classification', 'before': sorted(existing), 'add': []}
-    add = sorted(wanted - existing)
-    receipt = {'number': number, 'node_id': node, 'before': sorted(existing), 'add': add,
+    add = tuple(sorted(wanted - existing))
+    receipt = {'number': number, 'node_id': node, 'before': sorted(existing), 'add': list(add),
                'created_at': before_item['created_at'], 'updated_at': before['updatedAt'],
                'repository_id': REPO_ID, 'event_revision': expected_revision,
                'reason': projection.reason, 'status': 'planned' if add else 'unchanged'}
@@ -130,7 +134,7 @@ def run(api, registry, event, apply=False, now=None, audit=None, expected_plan=N
     if not callable(audit):
         raise ValueError('write-ahead audit is required before applying labels')
     audit({'event': 'write-started', 'number': number, 'node_id': node,
-           'before': sorted(existing), 'add': add, 'plan_sha256': digest})
+           'before': sorted(existing), 'add': list(add), 'plan_sha256': digest})
     # The audit sink can block or yield to another writer. Revalidate the item
     # after it returns rather than relying on the pre-intent observation.
     verify_repository(api)

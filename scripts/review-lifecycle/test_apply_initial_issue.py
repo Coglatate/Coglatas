@@ -61,6 +61,23 @@ class FakeApi:
 
 
 class InitialIssueTests(unittest.TestCase):
+    def test_audit_cannot_mutate_bound_additions_or_caller_evidence(self):
+        api = FakeApi()
+        event = deepcopy(EVENT)
+        registry = deepcopy(REGISTRY)
+        plan = run(deepcopy(api), registry, event, False, now=NOW)
+        def audit(entry):
+            entry['add'].append('unapproved')
+            entry['before'].append('invented')
+            event['issue']['number'] = 99
+            registry['labels'][0]['description'] = 'changed'
+        result = run(api, registry, event, True, now=NOW, audit=audit,
+                     expected_plan=plan['plan_sha256'])
+        self.assertEqual(result['status'], 'applied-and-verified')
+        self.assertEqual(result['add'], sorted(NAMES))
+        self.assertNotIn('unapproved', result['after'])
+        self.assertEqual(api.writes, 1)
+
     def test_audit_time_label_or_state_drift_stops_before_post(self):
         for drift in ('manual-label', 'closed', 'timestamp'):
             api = FakeApi()
