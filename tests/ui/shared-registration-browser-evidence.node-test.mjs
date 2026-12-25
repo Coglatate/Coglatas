@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { dismissButtonFailurePhase, observeDismissClick, observeManagerIssue, observeMutation, phases, profiles, transportFailureKind,
+import { dismissButtonFailurePhase, observeDismissClick, observeHostDetach, observeManagerIssue, observeTemplateSave, phases, profiles, transportFailureKind,
   validDismissEvidence, validIssueAbortEvidence, validTemplateSaveAbortEvidence, validTransportFailure,
   verifySharedRegistrationReceipt } from './shared-registration-browser-evidence.mjs';
 import { runInNewContext } from 'node:vm';
@@ -136,8 +136,10 @@ test('records headers and main-frame navigation for the aborted request without 
   page.mainFrame = () => mainFrame;
   const opener = {};
   const panel = { querySelector: selector => selector === '[data-testid="shared-registration-open"]' ? opener : null };
+  let renderedPanel = panel;
   const document = {
-    querySelector: selector => selector === '[data-testid="shared-registration-links"]' ? panel : null,
+    querySelector: selector => selector === 'app-shared-registration-links' ? {} :
+      selector === '[data-testid="shared-registration-links"]' ? renderedPanel : null,
   };
   let completePanelSample;
   page.evaluate = callback => new Promise(resolve => {
@@ -146,27 +148,76 @@ test('records headers and main-frame navigation for the aborted request without 
   const path = '/api/workspaces/synthetic/registration-links';
   const request = { method: () => 'POST', url: () => 'http://localhost' + path,
     failure: () => ({ errorText: 'net::ERR_ABORTED' }) };
-  const observer = observeManagerIssue(page, path);
+  let detached = false;
+  const observer = observeManagerIssue(page, path, () => detached);
+  const accessRead = { method: () => 'GET',
+    url: () => 'http://localhost/api/workspaces/synthetic/members/management/options' };
 
   page.emit('framenavigated', mainFrame);
+  page.emit('request', accessRead);
   page.emit('request', request);
+  page.emit('request', { ...accessRead, url: () => accessRead.url().replace('synthetic', 'other') });
   page.emit('response', { request: () => ({ ...request }) });
   page.emit('framenavigated', {});
   page.emit('requestfailed', request);
-  assert.deepEqual(observer.abortEvidence(), { responseObserved: false, mainFrameNavigated: false });
+  const withoutAccessRead = { responseObserved: false, mainFrameNavigated: false, accessReadDispatchedBeforeAbort: false,
+    inFlightAccessReadAtDispatch: 'pending', hostDetachReportedBeforeAbort: false };
+  assert.deepEqual(observer.abortEvidence(), withoutAccessRead);
+  page.emit('requestfinished', accessRead);
+  detached = true;
+  completePanelSample();
+  await Promise.resolve();
+  assert.deepEqual(observer.abortEvidence(), {
+    ...withoutAccessRead, panel: 'manage-opener', componentPresentAfterAbort: true,
+  });
 
   const other = { ...request };
+  page.emit('request', accessRead);
   page.emit('request', other);
+  page.emit('requestfinished', accessRead);
+  page.emit('request', { ...accessRead });
   page.emit('response', { request: () => other });
   page.emit('framenavigated', mainFrame);
   page.emit('requestfailed', other);
   const snapshot = observer.abortEvidence();
-  assert.deepEqual(snapshot, { responseObserved: true, mainFrameNavigated: true });
+  const withAccessRead = { responseObserved: true, mainFrameNavigated: true, accessReadDispatchedBeforeAbort: true,
+    inFlightAccessReadAtDispatch: 'settled', hostDetachReportedBeforeAbort: true };
+  assert.deepEqual(snapshot, withAccessRead);
+  renderedPanel = null;
   completePanelSample();
   await Promise.resolve();
-  assert.deepEqual(snapshot, { responseObserved: true, mainFrameNavigated: true });
-  assert.deepEqual(observer.abortEvidence(), { ...snapshot, panel: 'manage-opener' });
+  assert.deepEqual(snapshot, withAccessRead);
+  assert.deepEqual(observer.abortEvidence(), { ...snapshot, panel: 'absent', componentPresentAfterAbort: true });
   observer.stop();
+});
+
+test('reports a detach only from the observed generation and main frame', async () => {
+  const mainFrame = {};
+  let report;
+  let generation;
+  let disconnects = 0;
+  const page = {
+    mainFrame: () => mainFrame,
+    async exposeBinding(_name, callback) { report = callback; },
+    async evaluateHandle(_callback, options) {
+      generation = options.generation;
+      const observer = { disconnect: () => disconnects++ };
+      return { evaluate: async callback => callback(observer), dispose: async () => {} };
+    },
+  };
+  const observation = await observeHostDetach(page, 'app-shared-registration-links');
+  assert.equal(observation.reported(), undefined);
+  await observation.arm();
+  const firstGeneration = generation;
+  await observation.arm();
+  assert.equal(disconnects, 1);
+  report({ frame: mainFrame }, firstGeneration);
+  report({ frame: {} }, generation);
+  assert.equal(observation.reported(), false);
+  report({ frame: mainFrame }, generation);
+  assert.equal(observation.reported(), true);
+  observation.stop();
+  assert.equal(disconnects, 2);
 });
 
 test('admits abort evidence only for exact flags and a bounded optional panel state', () => {
@@ -174,23 +225,30 @@ test('admits abort evidence only for exact flags and a bounded optional panel st
   const flags = { responseObserved: false, mainFrameNavigated: true };
   assert.ok(validIssueAbortEvidence(phase, 'aborted', flags));
   assert.ok(validIssueAbortEvidence(phase, 'aborted', { ...flags, panel: 'absent' }));
+  assert.ok(validIssueAbortEvidence(phase, 'aborted', { ...flags, panel: 'absent',
+    componentPresentAfterAbort: false, accessReadDispatchedBeforeAbort: true }));
+  assert.ok(validIssueAbortEvidence(phase, 'aborted', { ...flags,
+    hostDetachReportedBeforeAbort: true, inFlightAccessReadAtDispatch: 'settled' }));
   assert.ok(!validIssueAbortEvidence(phase, 'connection-reset', flags));
   assert.ok(!validIssueAbortEvidence('workspace-default-template-save-request-failed', 'aborted', flags));
   for (const invalid of [{ ...flags, responseObserved: 'false' }, { ...flags, panel: 'private' },
-    { ...flags, url: 'private' }, { responseObserved: false }, undefined]) {
+    { ...flags, url: 'private' }, { ...flags, hostDetachReportedBeforeAbort: 'false' },
+    { ...flags, inFlightAccessReadAtDispatch: 'private' }, { ...flags, accessReadDispatchedBeforeAbort: 'false' },
+    { ...flags, componentPresentAfterAbort: true }, { ...flags, componentPresentAfterAbort: false, panel: 'other' },
+    { responseObserved: false }, undefined]) {
     assert.ok(!validIssueAbortEvidence(phase, 'aborted', invalid));
   }
 });
 
-test('records a template save abort only for its exact PUT and admits the two bounded flags', () => {
+test('records a template save abort and exact management access read', () => {
   const page = new EventEmitter();
   const mainFrame = {};
   page.mainFrame = () => mainFrame;
   const path = '/api/v1/core/forms/survey-template-defaults/workspace/synthetic';
   let dispatchCount = 0;
   const failureRecords = [];
-  const observer = observeMutation(page, {
-    method: 'PUT', path,
+  const observer = observeTemplateSave(page, {
+    path, workspaceId: 'synthetic', hostDetachReported: () => true,
     onDispatch: () => dispatchCount++,
     onTransportFailure: (kind, evidence) => failureRecords.push({ kind, evidence }),
   });
@@ -201,17 +259,26 @@ test('records a template save abort only for its exact PUT and admits the two bo
     page.emit('response', { request: () => other });
     page.emit('requestfailed', other);
   }
+  const access = { method: () => 'GET', url: () =>
+    'http://localhost/api/v1/core/forms/workspace-access?workspaceId=synthetic&templateManagement=true' };
+  page.emit('request', access);
   page.emit('request', put);
+  page.emit('request', { ...access, url: () => access.url().replace('synthetic', 'other') });
+  page.emit('request', { ...access, url: () => access.url().replace('true', 'false') });
+  page.emit('requestfinished', access);
   page.emit('response', { request: () => put });
   page.emit('framenavigated', mainFrame);
   page.emit('requestfailed', put);
   observer.stop();
-  const evidence = { responseObserved: true, mainFrameNavigated: true };
+  const evidence = { responseObserved: true, mainFrameNavigated: true, accessReadDispatchedBeforeAbort: false,
+    hostDetachReportedBeforeAbort: true, inFlightAccessReadAtDispatch: 'settled' };
   const phase = 'workspace-default-template-save-request-failed';
   assert.equal(dispatchCount, 1);
   assert.deepEqual(failureRecords, [{ kind: 'aborted', evidence }]);
   assert.ok(validTemplateSaveAbortEvidence(phase, 'aborted', evidence));
   assert.ok(!validTemplateSaveAbortEvidence(phase, 'aborted', { ...evidence, panel: 'absent' }));
+  assert.ok(validTemplateSaveAbortEvidence(phase, 'aborted', { responseObserved: false, mainFrameNavigated: false }));
+  assert.ok(!validTemplateSaveAbortEvidence(phase, 'aborted', { ...evidence, inFlightAccessReadAtDispatch: 'private' }));
   assert.ok(!validTemplateSaveAbortEvidence(phase, 'other', evidence));
   assert.ok(!validTemplateSaveAbortEvidence('manager-issue-transport-failed', 'aborted', evidence));
 });
