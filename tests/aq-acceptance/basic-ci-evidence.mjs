@@ -287,8 +287,11 @@ export function browserFailureSummary(suite, report) {
 function validActivation(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const keys = ['click', 'disabled', 'focused', 'keydown', 'request'];
-  if (Object.hasOwn(value, 'connected')) keys.splice(1, 0, 'connected');
-  return JSON.stringify(Object.keys(value).sort()) === JSON.stringify(keys) &&
+  const commandKeys = ['commandObserved', 'commandButtonReplaced', 'commandFormReplaced',
+    'submit', 'invalid', 'titlePresent', 'titleValid', 'descriptionValid'];
+  if (Object.hasOwn(value, 'connected')) keys.push('connected');
+  if (commandKeys.some(key => Object.hasOwn(value, key))) keys.push(...commandKeys);
+  return JSON.stringify(Object.keys(value).sort()) === JSON.stringify(keys.sort()) &&
     keys.every(key => typeof value[key] === 'boolean');
 }
 
