@@ -35,7 +35,9 @@ def receipt(value, status, plan_hash, number, step):
 def transition(number, registry, api, ledger, enabled=False, expected_main=None, revision_guard=additive.trusted_revision):
     if type(number) is not int or number < 1 or type(enabled) is not bool:
         raise ValueError('invalid number or gate')
-    first = api.snapshot(number)
+    # Never retain references owned by an API adapter: later callbacks or reads
+    # may mutate its internal cache in place and otherwise rewrite our baseline.
+    first = deepcopy(api.snapshot(number))
     projection = native.project(first, api.snapshot(number))
     target = projection['proposedLabel']
     if target is None:
@@ -62,7 +64,7 @@ def transition(number, registry, api, ledger, enabled=False, expected_main=None,
             or 'pull-request' not in policy.get('appliesTo', [])):
         raise ValueError('exclusive lifecycle ownership is not activated')
     entries = {label: label_policy(registry, label) for label in (source, target)}
-    definitions = {label: api.definition(label) for label in (source, target)}
+    definitions = {label: deepcopy(api.definition(label)) for label in (source, target)}
     for label in (source, target):
         definition = definitions[label]
         if (definition.get('name') != label or definition.get('description') != entries[label].get('description')
@@ -95,7 +97,7 @@ def transition(number, registry, api, ledger, enabled=False, expected_main=None,
                 raise ValueError('registry changed')
             if any(api.definition(key) != definitions[key] for key in (source, target)):
                 raise ValueError('label definition changed')
-            current = api.snapshot(number)
+            current = deepcopy(api.snapshot(number))
             if (any(current[key] != first[key] for key in ('number', 'state', 'isDraft', 'headRefOid', 'reviewDecision'))
                     or current != api.snapshot(number) or set(names(api.labels(number))) != expected_labels):
                 raise ValueError('lifecycle evidence or labels changed')
@@ -112,7 +114,7 @@ def transition(number, registry, api, ledger, enabled=False, expected_main=None,
                 expected_labels.add(label)
             else:
                 expected_labels.remove(label)
-            after = api.snapshot(number)
+            after = deepcopy(api.snapshot(number))
             if (any(after[key] != first[key] for key in ('number', 'state', 'isDraft', 'headRefOid', 'reviewDecision'))
                     or set(names(api.labels(number))) != expected_labels):
                 raise RuntimeError('postcondition drift')
