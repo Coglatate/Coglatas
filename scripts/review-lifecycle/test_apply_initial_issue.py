@@ -6,7 +6,11 @@ from urllib.parse import unquote
 from unittest.mock import patch
 from pathlib import Path
 
-from apply_initial_issue import gh, run
+from apply_initial_issue import gh, run as actual_run
+
+def run(*args, **kwargs):
+    kwargs.setdefault('expected_revision', 'a' * 40)
+    return actual_run(*args, **kwargs)
 
 NOW = datetime(2026, 12, 24, 12, 0, tzinfo=timezone.utc)
 EVENT = {'action': 'opened', 'repository': {'full_name': 'Coglatate/Coglatas', 'id': 1261244608},
@@ -28,8 +32,11 @@ class FakeApi:
         self.fail_write = False
         self.repository_reads = 0
         self.wrong_repository_on_second_read = False
+        self.revision_drift = False
 
     def __call__(self, args):
+        if args[0].endswith('/git/ref/heads/main'):
+            return {'object': {'sha': ('b' if self.revision_drift else 'a') * 40}}
         if '--method' in args:
             self.writes += 1
             if self.fail_write:
@@ -55,15 +62,27 @@ class FakeApi:
 class InitialIssueTests(unittest.TestCase):
     def test_revision_drift_after_intent_stops_write(self):
         api = FakeApi()
-        plan = run(api, REGISTRY, EVENT, False, now=NOW)
+        api.revision_drift = True
+        plan = run(api, REGISTRY, EVENT, False, now=NOW, expected_revision='a' * 40)
+        self.assertEqual(plan['event_revision'], 'a' * 40)
+        self.assertEqual(plan['created_at'], EVENT['issue']['created_at'])
+        self.assertEqual(plan['updated_at'], EVENT['issue']['updated_at'])
+        self.assertEqual(plan['repository_id'], 1261244608)
         with self.assertRaisesRegex(ValueError, 'trusted main revision changed'):
             run(api, REGISTRY, EVENT, True, now=NOW, audit=lambda _: None,
                 expected_plan=plan['plan_sha256'], expected_revision='a' * 40)
         self.assertEqual(api.writes, 0)
 
+    def test_missing_revision_cannot_write(self):
+        api = FakeApi()
+        plan = actual_run(api, REGISTRY, EVENT, False, now=NOW)
+        with self.assertRaisesRegex(ValueError, 'trusted main revision is unavailable'):
+            actual_run(api, REGISTRY, EVENT, True, now=NOW, audit=lambda _: None, expected_plan=plan['plan_sha256'])
+        self.assertEqual(api.writes, 0)
+
     def test_whitespace_prefixed_manual_classification_is_preserved(self):
         api = FakeApi()
-        api.labels.append({'name': '  Review: approved'})
+        api.labels.append({'name': '  Review : approved'})
         self.assertEqual(self.execute(api)['status'], 'skipped-existing-classification')
         self.assertEqual(api.writes, 0)
 
