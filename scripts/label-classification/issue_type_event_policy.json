@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "status": "proposed",
-  "enabled": false,
+  "status": "active",
+  "enabled": true,
   "repository": "Coglatate/Coglatas",
   "repositoryId": 1261244608,
   "event": "issues",

@@ -51,8 +51,7 @@ produces no executable plan and does not change GitHub state.
 `apply_issue_type.py` is an operator-only, single-item additive executor for a
 verified native Bug or Feature type. The `type` namespace remains non-auto-
 assignable; the two exact labels additionally require an active
-`issue-type-classifier` owner, which the current registry does not grant, so it
-cannot presently plan a write. Enabling it requires a separately reviewed
+`issue-type-classifier` owner. Actual execution requires a separately reviewed
 registry policy, provisioned matching label metadata, and explicit approval for
 the exact item plan. It never replaces or removes an existing manual label.
 

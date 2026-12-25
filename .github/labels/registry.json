@@ -304,14 +304,16 @@
       "namespace": "type",
       "description": "Work type: feature",
       "lifecycle": "active",
-      "aliases": []
+      "aliases": [],
+      "automationOwner": "issue-type-classifier"
     },
     {
       "name": "type: bug",
       "namespace": "type",
       "description": "Work type: bug",
       "lifecycle": "active",
-      "aliases": []
+      "aliases": [],
+      "automationOwner": "issue-type-classifier"
     },
     {
       "name": "type: enhancement",

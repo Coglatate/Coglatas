@@ -29,7 +29,7 @@ class RegistryValidationTests(unittest.TestCase):
         owned = {item['name'] for item in self.registry['labels'] if item.get('automationOwner')}
         self.assertEqual(owned, {'review: required', 'review-type: triage', 'status: needs-triage',
                                  'review-attention: outstanding-request', 'review-attention: unresolved-conversations',
-                                 'component: export', 'component: realtime'})
+                                 'component: export', 'component: realtime', 'type: bug', 'type: feature'})
         registry = copy.deepcopy(self.registry)
         for name in ('type: bug', 'type: feature'):
             entry = next(item for item in registry['labels'] if item['name'] == name)
