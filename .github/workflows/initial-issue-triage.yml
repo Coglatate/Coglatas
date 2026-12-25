@@ -23,6 +23,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
       - name: Plan from current issue evidence
         id: plan
@@ -43,8 +44,16 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
       - name: Recheck, apply and verify
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 -B scripts/review-lifecycle/apply_initial_issue.py --event "$GITHUB_EVENT_PATH" --apply
+        run: |
+          set -euo pipefail
+          head_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')"
+          if [[ "$head_sha" != "$GITHUB_SHA" ]]; then
+            echo 'Default branch changed; a new run must re-evaluate policy.' >&2
+            exit 1
+          fi
+          python3 -B scripts/review-lifecycle/apply_initial_issue.py --event "$GITHUB_EVENT_PATH" --apply

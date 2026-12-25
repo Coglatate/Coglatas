@@ -8,7 +8,7 @@ from unittest.mock import patch
 from apply_initial_issue import gh, run
 
 NOW = datetime(2026, 12, 24, 12, 0, tzinfo=timezone.utc)
-EVENT = {'action': 'opened', 'repository': {'full_name': 'Coglatate/Coglatas'},
+EVENT = {'action': 'opened', 'repository': {'full_name': 'Coglatate/Coglatas', 'id': 1261244608},
          'issue': {'number': 42, 'node_id': 'I_42', 'created_at': '2026-12-24T11:59:00Z',
                    'updated_at': '2026-12-24T11:59:00Z'}}
 NAMES = ['review: required', 'review-type: triage', 'status: needs-triage']
@@ -25,6 +25,8 @@ class FakeApi:
         self.drift = False
         self.reads = 0
         self.fail_write = False
+        self.repository_reads = 0
+        self.wrong_repository_on_second_read = False
 
     def __call__(self, args):
         if '--method' in args:
@@ -33,6 +35,10 @@ class FakeApi:
                 raise RuntimeError('failure')
             self.labels.extend({'name': part.split('=', 1)[1]} for part in args if part.startswith('labels[]='))
             return deepcopy(self.labels)
+        if args[0] == 'repos/Coglatate/Coglatas':
+            self.repository_reads += 1
+            identity = 1 if self.wrong_repository_on_second_read and self.repository_reads == 2 else 1261244608
+            return {'id': identity, 'full_name': 'Coglatate/Coglatas'}
         if '/labels/' in args[0]:
             name = unquote(args[0].split('/labels/', 1)[1])
             return {'name': name, 'color': 'abcdef', 'description': name}
@@ -122,6 +128,10 @@ class InitialIssueTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.execute(FakeApi(), event)
         event = deepcopy(EVENT)
+        event['repository']['id'] = 1
+        with self.assertRaises(ValueError):
+            self.execute(FakeApi(), event)
+        event = deepcopy(EVENT)
         event['issue']['created_at'] = '2026-12-24T11:00:00Z'
         with self.assertRaises(ValueError):
             self.execute(FakeApi(), event)
@@ -129,6 +139,14 @@ class InitialIssueTests(unittest.TestCase):
         api.item['pull_request'] = {}
         with self.assertRaises(ValueError):
             self.execute(api)
+
+    def test_repository_identity_drift_before_write_stops_apply(self):
+        api = FakeApi()
+        api.wrong_repository_on_second_read = True
+        with self.assertRaises(ValueError):
+            self.execute(api)
+        self.assertEqual(api.repository_reads, 2)
+        self.assertEqual(api.writes, 0)
 
 
 if __name__ == '__main__':
