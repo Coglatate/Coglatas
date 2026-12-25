@@ -31,6 +31,9 @@ MAX_BODY = 1024 * 1024
 MAX_PENDING = 10000
 MAX_DELIVERIES = 50000
 MAX_JOURNAL = 250000
+# Two attention adapters emit at most a handful of records per delivery; this
+# reserves room for intents, outcomes, cancellation and failure records.
+JOURNAL_RESERVE_PER_DELIVERY = 12
 MIN_FREE_BYTES = 64 * 1024 * 1024
 MAX_AGE_SECONDS = 600
 EVENTS = {
@@ -148,10 +151,15 @@ class Ledger:
                 if all(row[0] == digest for row in existing):
                     return False
                 raise ValueError('delivery identifier collision')
-            if db.execute("SELECT count(*) FROM deliveries WHERE status='pending'").fetchone()[0] >= MAX_PENDING:
+            pending = db.execute("SELECT count(*) FROM deliveries WHERE status='pending'").fetchone()[0]
+            if pending >= MAX_PENDING:
                 raise RuntimeError('queue budget exhausted')
             if db.execute('SELECT count(*) FROM deliveries').fetchone()[0] >= MAX_DELIVERIES:
                 raise RuntimeError('delivery storage budget exhausted')
+            active = db.execute("SELECT count(*) FROM deliveries WHERE status IN ('pending','running')").fetchone()[0]
+            entries = db.execute('SELECT count(*) FROM journal').fetchone()[0]
+            if entries + (active + 1) * JOURNAL_RESERVE_PER_DELIVERY > MAX_JOURNAL:
+                raise RuntimeError('insufficient reserved journal capacity')
             if not 0 <= now - signed_at <= MAX_AGE_SECONDS:
                 raise ValueError('stale signed event')
             db.execute('INSERT INTO deliveries VALUES (?,?,?,?,?,?)', (digest, delivery_id, number, now, signed_at, 'pending'))
@@ -177,6 +185,11 @@ class Ledger:
             db.execute('BEGIN IMMEDIATE')
             if db.execute('SELECT count(*) FROM journal').fetchone()[0] >= MAX_JOURNAL:
                 raise RuntimeError('journal storage budget exhausted')
+            if db.execute("SELECT status FROM deliveries WHERE digest=?", (digest,)).fetchone() != ('running',):
+                raise RuntimeError('journal requires a running delivery')
+            count = db.execute('SELECT count(*) FROM journal WHERE digest=?', (digest,)).fetchone()[0]
+            if count >= JOURNAL_RESERVE_PER_DELIVERY:
+                raise RuntimeError('delivery journal budget exhausted')
             db.execute('INSERT INTO journal(digest,recorded,entry) VALUES (?,?,?)',
                        (digest, time.time(), json.dumps(entry, sort_keys=True)))
 

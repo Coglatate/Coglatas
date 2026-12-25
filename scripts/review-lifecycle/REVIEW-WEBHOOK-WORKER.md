@@ -76,7 +76,10 @@ environment and back up the ledger securely. Monitor `pending`, `failed`,
 `expired`, `running`, and `uncertain` rows and the journal. The queue is bounded;
 failed webhooks require manual redelivery or scheduled repair. Storage is capped
 at 50,000 deliveries and 250,000 journal rows, with a 64 MiB free-space floor;
-the service rejects new deliveries with 503 and blocks writes when full. It does
+each accepted pending or running delivery reserves 12 journal entries, so the
+service returns 503 before acknowledging work it cannot journal. It blocks
+writes if storage subsequently fails. These limits do not reserve physical disk
+space or eliminate filesystem failure. The service does
 not automatically delete receipts or replay digests. A reviewed archival,
 retention, capacity and alerting procedure remains a deployment blocker. GitHub does not
 automatically guarantee redelivery of a failed webhook. Limit ledger growth and

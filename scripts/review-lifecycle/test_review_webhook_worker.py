@@ -132,6 +132,16 @@ class LedgerTests(unittest.TestCase):
             self.assertEqual(db.execute('SELECT count(*) FROM deliveries').fetchone()[0], 1)
             self.assertEqual(db.execute('SELECT count(*) FROM journal').fetchone()[0], 0)
 
+    def test_journal_slots_are_reserved_for_all_accepted_deliveries(self):
+        with patch.object(worker, 'MAX_JOURNAL', worker.JOURNAL_RESERVE_PER_DELIVERY):
+            self.enqueue()
+            with self.assertRaises(RuntimeError):
+                self.enqueue('b' * 64, 12, 'delivery-2')
+            with patch.object(worker, 'REGISTRY', self.registry):
+                self.assertTrue(worker.process_one(self.ledger, self.pause, False, lambda: 'a' * 40,
+                                                    lambda *args, **kwargs: 0, NOW))
+            self.assertEqual(self.status(), 'done')
+
     def test_low_disk_rejects_enqueue_and_intent(self):
         with patch.object(worker.shutil, 'disk_usage', return_value=SimpleNamespace(free=0)):
             with self.assertRaises(RuntimeError):
@@ -354,6 +364,30 @@ class LedgerTests(unittest.TestCase):
             thread.join(timeout=5)
         with self.ledger.connect() as db:
             self.assertEqual(db.execute('SELECT count(*) FROM deliveries').fetchone()[0], 0)
+
+    def test_http_rejects_when_journal_has_no_reservation_then_recovers(self):
+        server = HTTPServer(('127.0.0.1', 0), worker.handler_for(self.ledger, SECRET, INSTALLATION))
+        self.addCleanup(server.server_close)
+        event = payload()
+        event['pull_request']['updated_at'] = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+        body = json.dumps(event).encode()
+        headers = {'X-Hub-Signature-256': sign(body), 'X-GitHub-Event': 'pull_request',
+                   'X-GitHub-Delivery': 'delivery-journal-full'}
+        for limit, expected in ((worker.JOURNAL_RESERVE_PER_DELIVERY - 1, 503),
+                                (worker.JOURNAL_RESERVE_PER_DELIVERY, 202)):
+            with patch.object(worker, 'MAX_JOURNAL', limit):
+                thread = threading.Thread(target=server.handle_request)
+                thread.start()
+                client = http.client.HTTPConnection('127.0.0.1', server.server_port, timeout=5)
+                client.request('POST', '/github', body, headers)
+                self.assertEqual(client.getresponse().status, expected)
+                client.close()
+                thread.join(timeout=5)
+        with patch.object(worker, 'REGISTRY', self.registry):
+            self.assertTrue(worker.process_one(self.ledger, self.pause, False, lambda: 'a' * 40,
+                                                lambda *args, **kwargs: 0))
+        with self.ledger.connect() as db:
+            self.assertEqual(db.execute('SELECT status FROM deliveries').fetchone()[0], 'done')
 
 
 if __name__ == '__main__':
