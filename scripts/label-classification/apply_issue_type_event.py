@@ -74,6 +74,10 @@ def prepare(api, registry, policy, event, env, revision, now):
     before = snapshot(api, identity['number'])
     if before['id'] != identity['id'] or before['updatedAt'] != identity['updatedAt']:
         raise ValueError('event and native issue evidence differ')
+    # An untyped delivery is never evidence to add a type label, even if a
+    # subsequent observation reports a non-null type (for example, on a race).
+    if identity['action'] == 'untyped':
+        return {'status': 'unchanged', 'reason': 'untyped event requires no inferred classification'}
     projection = classify_issue_type(before['nativeType'], verified=before['nativeType'] is not None,
                                      labels_complete=True, current_labels=before['labels'])
     candidate = projection['candidate']

@@ -52,6 +52,8 @@ class EventOperationTests(unittest.TestCase):
         event = dict(EVENT, action='untyped')
         self.assertEqual(self.prepare(event=event)['status'], 'unchanged')
         self.api.native = 'Bug'
+        self.assertEqual(self.prepare(event=event)['status'], 'unchanged')
+        self.assertEqual(self.api.writes, 0)
         self.api.labels.append('type: feature')
         self.assertEqual(self.prepare()['status'], 'unchanged')
         self.assertEqual(self.api.writes, 0)
