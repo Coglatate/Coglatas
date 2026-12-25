@@ -298,7 +298,7 @@ class IssueMigrationTests(unittest.TestCase):
         self.assertEqual(resume_cursor(receipt(self.events), self.plan, self.plan['planSha256']), 1)
 
     def test_intent_callback_drift_stops_before_write(self):
-        for drift in ('issue', 'metadata', 'revision', 'stop'):
+        for drift in ('issue', 'metadata', 'revision', 'repository', 'stop'):
             with self.subTest(drift=drift):
                 self.api, self.events = FakeGitHub(self.items), []
                 stop = {'requested': False}
@@ -311,6 +311,10 @@ class IssueMigrationTests(unittest.TestCase):
                             self.api.metadata_drift = True
                         elif drift == 'revision':
                             self.api.main_revision = 'b' * 40
+                        elif drift == 'repository':
+                            def changed_repository():
+                                raise ValueError('repository identity changed')
+                            self.api.repository = changed_repository
                         else:
                             stop['requested'] = True
                 result = execute(self.plan, REGISTRY, DISPOSITIONS, self.api, self.plan['planSha256'],
