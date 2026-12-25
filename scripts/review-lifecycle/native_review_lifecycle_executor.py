@@ -113,7 +113,3 @@ def execute(number, registry, api, ledger, enabled=False, expected_main=None, re
             pass
         raise
     return {'status': 'write-observed', 'label': label}
-
-
-
-
