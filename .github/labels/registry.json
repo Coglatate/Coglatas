@@ -303,21 +303,21 @@
       "name": "type: feature",
       "namespace": "type",
       "description": "Work type: feature",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "type: bug",
       "namespace": "type",
       "description": "Work type: bug",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "type: enhancement",
       "namespace": "type",
       "description": "Work type: enhancement",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
@@ -338,7 +338,7 @@
       "name": "type: dependency",
       "namespace": "type",
       "description": "Work type: dependency",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
