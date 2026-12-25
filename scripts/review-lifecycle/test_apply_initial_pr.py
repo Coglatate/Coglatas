@@ -1,0 +1,125 @@
+import unittest
+from copy import deepcopy
+from datetime import datetime, timezone
+from pathlib import Path
+import json
+
+from apply_initial_pr import REPOSITORY, REPOSITORY_ID, run
+
+ROOT = Path(__file__).resolve().parents[2]
+REGISTRY = json.loads((ROOT / '.github/labels/registry.json').read_text(encoding='utf-8'))
+NOW = datetime(2026, 12, 25, 12, 0, tzinfo=timezone.utc)
+STAMP = '2026-12-25T12:00:00Z'
+
+
+def active_policy():
+    registry = deepcopy(REGISTRY)
+    entry = next(x for x in registry['labels'] if x['name'] == 'review: required')
+    entry['automationOwner'] = 'initial-pr-triage'
+    registry['namespacePolicies']['review']['appliesTo'] = ['issue', 'pull-request']
+    return registry
+
+
+def fixture():
+    pr = {'number': 1, 'node_id': 'PR_1', 'state': 'open', 'draft': False, 'updated_at': STAMP,
+          'head': {'sha': 'a' * 40}, 'base': {'repo': {'id': REPOSITORY_ID}}}
+    return {'action': 'opened', 'number': 1, 'repository': {'id': REPOSITORY_ID, 'full_name': REPOSITORY},
+            'pull_request': pr}
+
+
+class FakeAPI:
+    def __init__(self):
+        self.pr = deepcopy(fixture()['pull_request'])
+        self.labels = ['manual']
+        self.writes = 0
+        self.pr_reads = 0
+        self.change_head_on_read = 0
+        self.uncertain = False
+        self.repo_id = REPOSITORY_ID
+    def __call__(self, args):
+        if args[0] == '--method':
+            self.writes += 1
+            self.labels.append('review: required')
+            if self.uncertain:
+                raise RuntimeError('uncertain write')
+            return []
+        path = args[0]
+        if path == f'repos/{REPOSITORY}':
+            return {'id': self.repo_id, 'full_name': REPOSITORY}
+        if '/labels/review%3A%20required' in path:
+            entry = next(x for x in REGISTRY['labels'] if x['name'] == 'review: required')
+            return {'name': 'review: required', 'color': REGISTRY['namespacePolicies']['review']['color'], 'description': entry['description']}
+        if '/issues/1/labels?' in path:
+            return [{'name': name} for name in self.labels]
+        if path.endswith('/issues/1'):
+            return {'number': 1, 'node_id': 'PR_1', 'state': 'open', 'updated_at': STAMP,
+                    'labels': [], 'pull_request': {}}
+        if path.endswith('/pulls/1'):
+            self.pr_reads += 1
+            result = deepcopy(self.pr)
+            if self.pr_reads == self.change_head_on_read:
+                result['head']['sha'] = 'b' * 40
+            return result
+        raise AssertionError(args)
+
+
+class InitialPRTests(unittest.TestCase):
+    def setUp(self):
+        self.api = FakeAPI()
+        self.registry = active_policy()
+        self.event = fixture()
+        self.receipts = []
+    def invoke(self, **kwargs):
+        return run(self.api, self.registry, self.event, trusted_event=True, now=NOW, **kwargs)
+    def test_opened_and_ready_events_apply_additively(self):
+        for action in ('opened', 'ready_for_review'):
+            self.api = FakeAPI()
+            self.event['action'] = action
+            result = self.invoke(apply=True, audit=self.receipts.append)
+            self.assertEqual(result['status'], 'applied-and-verified')
+            self.assertEqual(self.api.labels, ['manual', 'review: required'])
+            self.assertEqual(self.receipts[-1]['event'], 'write-started')
+    def test_existing_review_or_draft_are_preserved(self):
+        self.api.labels.append('Review: approved')
+        self.assertEqual(self.invoke(apply=True, audit=self.receipts.append)['status'], 'skipped-existing-review')
+        self.api.labels = ['manual']
+        self.event['pull_request']['draft'] = self.api.pr['draft'] = True
+        self.assertEqual(self.invoke(apply=True, audit=self.receipts.append)['status'], 'skipped-draft')
+        self.assertEqual(self.api.writes, 0)
+    def test_policy_and_untrusted_source_reject_before_write(self):
+        with self.assertRaises(ValueError):
+            run(self.api, self.registry, self.event, now=NOW, apply=True, audit=self.receipts.append)
+        self.registry = REGISTRY
+        with self.assertRaises(ValueError):
+            self.invoke(apply=True, audit=self.receipts.append)
+        self.assertEqual(self.api.writes, 0)
+    def test_event_freshness_and_repository_identity_rejected(self):
+        self.event['pull_request']['updated_at'] = '2026-12-25T11:00:00Z'
+        with self.assertRaises(ValueError):
+            self.invoke(apply=True, audit=self.receipts.append)
+        self.event = fixture()
+        self.api.repo_id += 1
+        with self.assertRaises(ValueError):
+            self.invoke(apply=True, audit=self.receipts.append)
+        self.assertEqual(self.api.writes, 0)
+    def test_new_head_before_write_and_receipt_failure_stop(self):
+        self.api.change_head_on_read = 2
+        with self.assertRaises(ValueError):
+            self.invoke(apply=True, audit=self.receipts.append)
+        self.assertEqual(self.api.writes, 0)
+        self.api = FakeAPI()
+        def no_storage(_):
+            raise OSError('receipt unavailable')
+        with self.assertRaises(OSError):
+            self.invoke(apply=True, audit=no_storage)
+        self.assertEqual(self.api.writes, 0)
+    def test_uncertain_write_and_postcondition_drift_reported(self):
+        self.api.uncertain = True
+        self.assertEqual(self.invoke(apply=True, audit=self.receipts.append)['status'], 'write-or-verification-unknown')
+        self.api = FakeAPI()
+        self.api.change_head_on_read = 4
+        self.assertEqual(self.invoke(apply=True, audit=self.receipts.append)['status'], 'postcondition-drift')
+
+
+if __name__ == '__main__':
+    unittest.main()
