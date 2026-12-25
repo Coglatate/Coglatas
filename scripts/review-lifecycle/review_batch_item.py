@@ -33,18 +33,27 @@ def process(number, registry, apply, emit, thread_api=None, request_api=None):
                ('requests', requests, request_api or requests.RequestAPI())]
     failures = 0
     for kind, module, api in targets:
+        write_started = False
+        def emit_item(entry):
+            nonlocal write_started
+            if entry.get('event') == 'before-write':
+                write_started = True
+            emit({'kind': kind, **entry})
         try:
             allowed = active(registry, module.LABEL)
             if apply and not allowed:
                 emit({'kind': kind, 'number': number, 'status': 'skipped-inactive-registry'})
                 continue
             result = module.run(api, number, registry, apply,
-                                lambda entry: emit({'kind': kind, **entry}))
+                                emit_item)
             emit({'kind': kind, **result})
         except (OSError, ValueError, RuntimeError, KeyError, TypeError, subprocess.SubprocessError) as error:
             failures += 1
             emit({'kind': kind, 'number': number, 'status': 'failed-requires-investigation',
                   'errorClass': type(error).__name__})
+            if write_started:
+                emit({'number': number, 'status': 'stopped-uncertain-write'})
+                break
     return failures
 
 

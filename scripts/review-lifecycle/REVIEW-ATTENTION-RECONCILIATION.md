@@ -34,3 +34,6 @@ changes cannot yet be established. GitHub provides no atomic compare-and-swap;
 the executor reports observed races and uncertain writes without retrying a
 write. This does not establish reviewer eligibility, approval, merge policy,
 request age, complete lifecycle reconciliation, automatic cleanup, or rollback.
+If a write has begun and its outcome or postcondition is uncertain, processing
+stops for that PR before attempting another attention label. Other PR jobs may
+continue independently and need their own receipt review.

@@ -80,6 +80,30 @@ class ReviewBatchTests(unittest.TestCase):
         self.assertEqual(events[0]['status'], 'failed-requires-investigation')
         self.assertEqual(events[1]['status'], 'unchanged')
 
+    def test_uncertain_first_write_stops_before_second_kind(self):
+        events = []
+        def uncertain(_api, _number, _registry, _apply, emit):
+            emit({'event': 'before-write', 'number': 7})
+            emit({'event': 'write-outcome-uncertain', 'number': 7})
+            raise RuntimeError('unknown outcome')
+        with patch.object(threads, 'run', side_effect=uncertain), \
+             patch.object(requests, 'run', return_value={'status': 'unchanged'}) as second:
+            self.assertEqual(process(7, registry(), True, events.append, object(), object()), 1)
+            second.assert_not_called()
+        self.assertEqual(events[-1]['status'], 'stopped-uncertain-write')
+
+    def test_postcondition_drift_stops_before_second_kind(self):
+        events = []
+        def drift(_api, _number, _registry, _apply, emit):
+            emit({'event': 'before-write', 'number': 7})
+            emit({'event': 'postcondition-drift', 'number': 7})
+            raise RuntimeError('drift')
+        with patch.object(threads, 'run', side_effect=drift), \
+             patch.object(requests, 'run') as second:
+            self.assertEqual(process(7, registry(), True, events.append, object(), object()), 1)
+            second.assert_not_called()
+        self.assertEqual(events[-1]['status'], 'stopped-uncertain-write')
+
     def test_protected_namespace_fails_activation(self):
         reg = registry()
         reg['namespacePolicies']['review-attention']['protected'] = True

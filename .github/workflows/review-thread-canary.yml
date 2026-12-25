@@ -41,7 +41,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: main
+          ref: ${{ github.sha }}
           persist-credentials: false
       - name: Observe complete review threads
         id: plan
@@ -71,7 +71,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: main
+          ref: ${{ github.sha }}
           persist-credentials: false
       - name: Recheck, add, and verify attention
         env:
@@ -80,6 +80,11 @@ jobs:
           ATTENTION_KIND: ${{ inputs.attention }}
         run: |
           set -o pipefail
+          head_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')"
+          if [[ "$head_sha" != "$GITHUB_SHA" ]]; then
+            echo 'Default branch changed; a new run must re-evaluate policy.' >&2
+            exit 1
+          fi
           case "$ATTENTION_KIND" in
             threads) script=scripts/review-lifecycle/thread_attention_canary.py ;;
             requests) script=scripts/review-lifecycle/request_attention_canary.py ;;
