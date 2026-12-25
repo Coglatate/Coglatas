@@ -183,6 +183,17 @@ class InitialIssueTests(unittest.TestCase):
             self.assertEqual(self.execute(api)['status'], 'skipped-existing-classification')
             self.assertEqual(api.writes, 0)
 
+    def test_workflow_admits_reopened_canary_by_exact_string_before_planning(self):
+        workflow = (Path(__file__).resolve().parents[2] / '.github/workflows/initial-issue-triage.yml').read_text(encoding='utf-8')
+        plan_job = workflow.split('\n  plan:\n', 1)[1].split('\n    runs-on:', 1)[0]
+        condition = ' '.join(plan_job.split())
+        self.assertIn(
+            "(github.event.action == 'reopened' && vars.REOPENED_ISSUE_TRIAGE_ENABLED == 'true' && "
+            "(vars.REOPENED_ISSUE_TRIAGE_CANARY_NUMBER == '' || "
+            "vars.REOPENED_ISSUE_TRIAGE_CANARY_NUMBER == format('{0}', github.event.issue.number)))",
+            condition,
+        )
+
     def test_workflow_reruns_cannot_apply_and_retained_artifact_is_verified(self):
         workflow = (Path(__file__).resolve().parents[2] / '.github/workflows/initial-issue-triage.yml').read_text(encoding='utf-8')
         apply_job = workflow.split('\n  apply:\n', 1)[1]
