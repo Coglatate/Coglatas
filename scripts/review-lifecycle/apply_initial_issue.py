@@ -113,9 +113,10 @@ def run(api, registry, event, apply=False, now=None, audit=None):
         receipt['status'] = 'skipped-drift'
         return receipt
     verify_repository(api)
-    if audit is not None:
-        audit({'event': 'write-started', 'number': number, 'node_id': node,
-               'before': sorted(existing), 'add': add})
+    if not callable(audit):
+        raise ValueError('write-ahead audit is required before applying labels')
+    audit({'event': 'write-started', 'number': number, 'node_id': node,
+           'before': sorted(existing), 'add': add})
     try:
         # POST is additive; no unrelated label is replaced or removed.
         api(['--method', 'POST', f'repos/{REPO}/issues/{number}/labels',
