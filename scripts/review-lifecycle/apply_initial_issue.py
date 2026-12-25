@@ -60,7 +60,7 @@ def plan_digest(receipt, registry):
                                      ensure_ascii=False).encode('utf-8')).hexdigest()
 
 
-def run(api, registry, event, apply=False, now=None, audit=None, expected_plan=None):
+def run(api, registry, event, apply=False, now=None, audit=None, expected_plan=None, expected_revision=None):
     if event.get('action') != 'opened' or not isinstance(event.get('issue'), dict):
         raise ValueError('only an issue opened event is supported')
     source = event['issue']
@@ -107,7 +107,7 @@ def run(api, registry, event, apply=False, now=None, audit=None, expected_plan=N
     existing = set(before['labels'])
     # Existing review or triage decisions could have been made after the event.
     # Never overwrite or supplement them from a stale opened event.
-    if any(name.casefold().startswith(('review:', 'review-type:', 'status:')) and name not in wanted for name in existing):
+    if any(name.strip().casefold().startswith(('review:', 'review-type:', 'status:')) and name not in wanted for name in existing):
         return {'status': 'skipped-existing-classification', 'before': sorted(existing), 'add': []}
     add = sorted(wanted - existing)
     receipt = {'number': number, 'node_id': node, 'before': sorted(existing), 'add': add,
@@ -126,6 +126,10 @@ def run(api, registry, event, apply=False, now=None, audit=None, expected_plan=N
         raise ValueError('write-ahead audit is required before applying labels')
     audit({'event': 'write-started', 'number': number, 'node_id': node,
            'before': sorted(existing), 'add': add, 'plan_sha256': digest})
+    if expected_revision is not None:
+        revision = api([f'repos/{REPO}/git/ref/heads/main'])
+        if not isinstance(revision, dict) or revision.get('object', {}).get('sha') != expected_revision:
+            raise ValueError('trusted main revision changed before write')
     try:
         # POST is additive; no unrelated label is replaced or removed.
         api(['--method', 'POST', f'repos/{REPO}/issues/{number}/labels',
@@ -158,7 +162,11 @@ def main():
                               'run_id': os.environ.get('GITHUB_RUN_ID'),
                               'registry_sha256': registry_sha256, **entry}, sort_keys=True),
                   file=sys.stderr, flush=True)
-        result = run(gh, registry, event, args.apply, audit=audit, expected_plan=args.expected_plan_sha256)
+        revision = os.environ.get('GITHUB_SHA')
+        if args.apply and (not revision or len(revision) != 40):
+            raise ValueError('trusted main revision is unavailable')
+        result = run(gh, registry, event, args.apply, audit=audit, expected_plan=args.expected_plan_sha256,
+                     expected_revision=revision if args.apply else None)
         result['registry_sha256'] = registry_sha256
         result['mode'] = 'apply' if args.apply else 'dry-run'
         result['run_id'] = os.environ.get('GITHUB_RUN_ID')

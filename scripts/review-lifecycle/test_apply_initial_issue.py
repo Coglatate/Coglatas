@@ -4,6 +4,7 @@ from copy import deepcopy
 from datetime import datetime, timezone
 from urllib.parse import unquote
 from unittest.mock import patch
+from pathlib import Path
 
 from apply_initial_issue import gh, run
 
@@ -52,6 +53,28 @@ class FakeApi:
 
 
 class InitialIssueTests(unittest.TestCase):
+    def test_revision_drift_after_intent_stops_write(self):
+        api = FakeApi()
+        plan = run(api, REGISTRY, EVENT, False, now=NOW)
+        with self.assertRaisesRegex(ValueError, 'trusted main revision changed'):
+            run(api, REGISTRY, EVENT, True, now=NOW, audit=lambda _: None,
+                expected_plan=plan['plan_sha256'], expected_revision='a' * 40)
+        self.assertEqual(api.writes, 0)
+
+    def test_whitespace_prefixed_manual_classification_is_preserved(self):
+        api = FakeApi()
+        api.labels.append({'name': '  Review: approved'})
+        self.assertEqual(self.execute(api)['status'], 'skipped-existing-classification')
+        self.assertEqual(api.writes, 0)
+
+    def test_workflow_reruns_cannot_apply_and_retained_artifact_is_verified(self):
+        workflow = (Path(__file__).resolve().parents[2] / '.github/workflows/initial-issue-triage.yml').read_text(encoding='utf-8')
+        apply_job = workflow.split('\n  apply:\n', 1)[1]
+        self.assertIn("needs.plan.outputs.status == 'planned' && github.run_attempt == 1", apply_job)
+        self.assertIn('actions/download-artifact@', apply_job)
+        self.assertIn('sha256sum "$intent"', apply_job)
+        self.assertIn('"$EXPECTED_ARTIFACT"', apply_job)
+
     def execute(self, api, event=EVENT, registry=REGISTRY, apply=True):
         planned = run(deepcopy(api), registry, event, False, now=NOW)
         return run(api, registry, event, apply, now=NOW, audit=lambda entry: None, expected_plan=planned.get('plan_sha256'))

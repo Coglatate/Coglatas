@@ -1,5 +1,12 @@
 # Offline issue triage projection
 
+The live workflow's retained intent records the planned operation, not the
+outcome of an interrupted POST. Workflow rerun attempts cannot apply; inspect
+the retained intent, logs and current issue before any separate recovery. A
+separate run is not fenced, and a fresh read alone cannot establish whether an
+earlier in-flight request will complete. Main revision revalidation immediately
+before POST cannot make that check atomic with the write.
+
 `issue_triage.py` describes a proposed issue-review projection. For a verified
 new open issue it proposes initial review-required, triage and needs-triage
 metadata. It proposes unassigned only when a trusted adapter has established
