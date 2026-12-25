@@ -13,7 +13,8 @@ the run summary and investigate failed or skipped items. Manual dispatch uses
 an ascending `after` cursor and reports `nextAfter` for a subsequent batch;
 restart from zero periodically to catch reopened or changed items.
 
-The observation job is read-only. The separate apply jobs run only when
+Scheduled runs are read-only, including when the repository switch is enabled.
+Separate apply jobs are limited to an explicitly dispatched apply and run only when
 `REVIEW_RECONCILIATION_ENABLED` is `true`, at least one relevant registry label
 has an active explicitly matching automation owner, and the run's `main` SHA
 still matches the current default branch. Registry activation, label creation,
@@ -22,11 +23,14 @@ re-fetches PR, label, and native review evidence and validates live metadata;
 it never executes PR code. Jobs serialize per PR with the manual review canary,
 use a maximum of two concurrent writers, and retain per-item receipts for seven
 days. A failed item does not cancel other matrix items. GitHub concurrency can
-cancel older pending jobs in the same group; the next rotation or manual batch
-must repair any missed item. Receipts begin in runner temporary storage and
-are uploaded after execution; abrupt runner loss or cancellation can prevent
-upload, so they are not a durable write-ahead journal. Inspect GitHub state and
-run logs before recovering an uncertain item.
+cancel older pending jobs in the same group; an authorized manual batch must
+repair any missed item. Each job retains and verifies an intent artifact before
+attempting at most one mutation. Outcome receipts begin in runner temporary
+storage and are uploaded after execution; abrupt runner loss or cancellation can
+prevent their upload. The intent does not prove whether a POST completed and
+does not fence separate runs. Inspect GitHub state and run logs before recovering
+an uncertain item. Do not enable unattended writes without a verified cross-run
+uncertainty gate.
 
 Only approved additions are attempted. Resolved labels are reported for manual
 review and are not automatically removed because ownership of later manual
