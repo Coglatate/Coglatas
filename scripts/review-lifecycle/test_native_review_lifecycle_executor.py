@@ -30,7 +30,9 @@ class API:
 
 class Ledger:
     def __init__(self): self.events = []
-    def prepare(self, intent): self.events.append('prepared')
+    def prepare(self, intent):
+        self.events.append('prepared')
+        return {'status': 'durable-fenced', 'intentSha256': executor.registry_digest(intent), 'number': intent['number']}
     def complete(self, intent, after): self.events.append('complete')
     def uncertain(self, intent): self.events.append('uncertain')
 
@@ -42,49 +44,73 @@ class ExecutorTests(unittest.TestCase):
         self.assertEqual((api.writes, log.events), (0, []))
     def test_write_is_journaled_and_postchecked(self):
         api, log = API(labels=['type: bug']), Ledger()
-        self.assertEqual(executor.execute(42, registry(), api, log, True)['status'], 'write-observed')
+        self.assertEqual(executor.execute(42, registry(), api, log, True, 'a' * 40, lambda *args: None)['status'], 'write-observed')
         self.assertEqual(log.events, ['prepared', 'complete'])
         self.assertEqual(api.current, ['type: bug', LABEL])
     def test_prior_review_label_blocks_transition(self):
-        for old in ('review: approved', ' Review: required', 'REVIEW: REQUIRED'):
+        for old in ('review: approved', ' Review: required', 'REVIEW: REQUIRED', ' review : required'):
             api, log = API(labels=[old]), Ledger()
-            self.assertEqual(executor.execute(42, registry(), api, log, True)['status'], 'manual-conflict')
+            self.assertEqual(executor.execute(42, registry(), api, log, True, 'a' * 40, lambda *args: None)['status'], 'manual-conflict')
             self.assertEqual(api.writes, 0)
     def test_null_closed_and_existing_label_do_not_write(self):
         for state in (snapshot(reviewDecision=None), snapshot(state='CLOSED')):
             api, log = API(state), Ledger()
-            executor.execute(42, registry(), api, log, True)
+            executor.execute(42, registry(), api, log, True, 'a' * 40, lambda *args: None)
             self.assertEqual(api.writes, 0)
         api, log = API(labels=[LABEL]), Ledger()
-        self.assertEqual(executor.execute(42, registry(), api, log, True)['status'], 'unchanged')
+        self.assertEqual(executor.execute(42, registry(), api, log, True, 'a' * 40, lambda *args: None)['status'], 'unchanged')
     def test_uncertain_write_stays_fenced(self):
         api, log = API(), Ledger()
         api.fail = True
-        with self.assertRaises(RuntimeError): executor.execute(42, registry(), api, log, True)
+        with self.assertRaises(RuntimeError): executor.execute(42, registry(), api, log, True, 'a' * 40, lambda *args: None)
         self.assertEqual(log.events, ['prepared', 'uncertain'])
         self.assertEqual(api.writes, 1)
+    def test_missing_or_changed_revision_denies_write(self):
+        api, log = API(), Ledger()
+        with self.assertRaises(ValueError): executor.execute(42, registry(), api, log, True)
+        def drift(*args): raise ValueError('main changed')
+        with self.assertRaises(ValueError): executor.execute(42, registry(), api, log, True, 'a' * 40, drift)
+        self.assertEqual((api.writes, log.events), (0, []))
+
+    def test_post_intent_revision_drift_keeps_fence(self):
+        api, log = API(), Ledger()
+        calls = []
+        def guard(*args):
+            calls.append(args)
+            if len(calls) == 2: raise ValueError('main changed')
+        with self.assertRaises(ValueError): executor.execute(42, registry(), api, log, True, 'a' * 40, guard)
+        self.assertEqual((api.writes, log.events), (0, ['prepared', 'uncertain']))
+
+    def test_unacknowledged_intent_cannot_write(self):
+        class Unacknowledged(Ledger):
+            def prepare(self, intent): return None
+        api = API()
+        with self.assertRaises(RuntimeError): executor.execute(42, registry(), api, Unacknowledged(), True, 'a' * 40, lambda *args: None)
+        self.assertEqual(api.writes, 0)
     def test_durable_intent_failure_prevents_write(self):
         class BrokenLedger(Ledger):
             def prepare(self, intent): raise OSError('storage failed')
         api = API()
-        with self.assertRaises(OSError): executor.execute(42, registry(), api, BrokenLedger(), True)
+        with self.assertRaises(OSError): executor.execute(42, registry(), api, BrokenLedger(), True, 'a' * 40, lambda *args: None)
         self.assertEqual(api.writes, 0)
 
     def test_changed_evidence_after_intent_retains_fence(self):
         api = API()
         class ChangingLedger(Ledger):
             def prepare(self, intent):
-                super().prepare(intent)
+                receipt = super().prepare(intent)
                 api.state['reviewDecision'] = 'APPROVED'
+                return receipt
         log = ChangingLedger()
-        with self.assertRaises(RuntimeError): executor.execute(42, registry(), api, log, True)
+        with self.assertRaises(RuntimeError): executor.execute(42, registry(), api, log, True, 'a' * 40, lambda *args: None)
         self.assertEqual((api.writes, log.events), (0, ['prepared', 'uncertain']))
     def test_inactive_ownership_denies_write(self):
         api, log, policy = API(), Ledger(), registry()
         policy['labels'][0]['automationOwner'] = 'someone-else'
-        with self.assertRaises(ValueError): executor.execute(42, policy, api, log, True)
+        with self.assertRaises(ValueError): executor.execute(42, policy, api, log, True, 'a' * 40, lambda *args: None)
         self.assertEqual((api.writes, log.events), (0, []))
 
 
 if __name__ == '__main__': unittest.main()
+
 

@@ -5,12 +5,29 @@ fence and must not release it after any attempted write without recovery.
 """
 import hashlib
 import json
+import re
+import subprocess
+from pathlib import Path
 from urllib.parse import quote
 
 import native_review_decision as native
 from thread_attention_canary import GitHub, REPO, names
 
 OWNER = 'native-review-lifecycle'
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def registry_digest(registry):
+    return hashlib.sha256(json.dumps(registry, sort_keys=True, separators=(',', ':'), ensure_ascii=False).encode()).hexdigest()
+
+
+def trusted_revision(expected_main, expected_registry):
+    local = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=ROOT, capture_output=True, text=True, check=True, timeout=30).stdout.strip()
+    dirty = subprocess.run(['git', 'status', '--porcelain=v1', '--untracked-files=all'], cwd=ROOT, capture_output=True, text=True, check=True, timeout=30).stdout
+    remote = subprocess.run(['gh', 'api', f'repos/{REPO}/git/ref/heads/main'], capture_output=True, text=True, check=True, timeout=30)
+    actual = json.loads((ROOT / '.github/labels/registry.json').read_text(encoding='utf-8'))
+    if dirty or local != expected_main or json.loads(remote.stdout)['object']['sha'] != expected_main or registry_digest(actual) != expected_registry:
+        raise ValueError('trusted main or registry changed')
 
 
 class LiveAPI(GitHub):
@@ -24,7 +41,7 @@ class LiveAPI(GitHub):
         self.request(['--method', 'POST', f'repos/{REPO}/issues/{number}/labels', '--input', '-'],
                      payload=json.dumps({'labels': [label]}), attempts=1)
 
-def execute(number, registry, api, ledger, enabled=False):
+def execute(number, registry, api, ledger, enabled=False, expected_main=None, revision_guard=trusted_revision):
     if type(number) is not int or number <= 0 or type(enabled) is not bool:
         raise ValueError('invalid number or gate')
     first = api.snapshot(number)
@@ -33,13 +50,17 @@ def execute(number, registry, api, ledger, enabled=False):
     if label is None:
         return {'status': proposal['status']}
     before = names(api.labels(number))
-    review_labels = [item for item in before if item.strip().casefold().startswith('review:')]
+    review_labels = [item for item in before if re.match(r'^\s*review\s*:', item, re.IGNORECASE)]
     if label in before and len(review_labels) == 1:
         return {'status': 'unchanged', 'label': label}
     if review_labels:
         return {'status': 'manual-conflict', 'label': label}
     if not enabled:
         return {'status': 'disabled', 'label': label}
+    if not isinstance(expected_main, str) or not re.fullmatch(r'[0-9a-f]{40}', expected_main):
+        raise ValueError('a pinned trusted main revision is required')
+    digest = registry_digest(registry)
+    revision_guard(expected_main, digest)
     entries = [entry for entry in registry['labels'] if entry.get('name') == label]
     if registry.get('status') != 'active' or len(entries) != 1:
         raise ValueError('lifecycle registry entry unavailable')
@@ -55,14 +76,17 @@ def execute(number, registry, api, ledger, enabled=False):
         raise ValueError('live label metadata differs from registry')
     if api.snapshot(number) != first or names(api.labels(number)) != before:
         raise ValueError('evidence or labels changed before intent')
-    digest = hashlib.sha256(json.dumps(registry, sort_keys=True, separators=(',', ':'), ensure_ascii=False).encode()).hexdigest()
     intent = {'number': number, 'head': first['headRefOid'], 'decision': first['reviewDecision'],
-              'beforeLabels': before, 'add': label, 'registrySha256': digest}
+              'beforeLabels': before, 'add': label, 'registrySha256': digest, 'mainSha': expected_main}
     # This callback must atomically retain the intent and fence the PR before returning.
     # Failures or interruption after this point require explicit recovery; no retry here.
-    ledger.prepare(intent)
+    receipt = ledger.prepare(intent)
+    if receipt != {'status': 'durable-fenced', 'intentSha256': registry_digest(intent), 'number': number}:
+        raise RuntimeError('durable intent and fence were not acknowledged')
     try:
-        if api.snapshot(number) != first or names(api.labels(number)) != before:
+        revision_guard(expected_main, digest)
+        if (registry_digest(registry) != digest or api.definition(label) != definition
+                or api.snapshot(number) != first or names(api.labels(number)) != before):
             raise RuntimeError('evidence changed after durable intent')
         api.add(number, label)
         after_snapshot = api.snapshot(number)
@@ -79,6 +103,7 @@ def execute(number, registry, api, ledger, enabled=False):
             pass
         raise
     return {'status': 'write-observed', 'label': label}
+
 
 
 
