@@ -189,8 +189,10 @@ class GitHub:
 
 
 def execute(plan, registry, dispositions, api, approved_hash, after, max_items, emit, stop_requested=lambda: False,
-            *, verifier=verify_plan, allowed_labels=MINIMUM, kind='issue', item_matches=None, post_matches=None):
+            *, verifier=verify_plan, allowed_labels=MINIMUM, kind='issue', state='open', item_matches=None, post_matches=None):
     verifier(plan, registry, dispositions, approved_hash)
+    if kind not in ('issue', 'pull-request') or state not in ('open', 'closed'):
+        raise ValueError('invalid expected item kind or state')
     if item_matches is None:
         item_matches = lambda item, current: compare(item['preState'], current)['evidenceMatches']
     if type(after) is not int or after < 0 or type(max_items) is not int or not 1 <= max_items <= MAX_ITEMS:
@@ -265,7 +267,7 @@ def execute(plan, registry, dispositions, api, approved_hash, after, max_items, 
             return {'status': 'interrupted', 'resumeAfter': completed}
         expected = set(item['preState']['labels']) | set(item['add'])
         if (not observed['evidenceComplete'] or observed['nodeId'] != item['preState']['nodeId']
-                or observed['kind'] != kind or observed['state'] != 'open' or set(observed['labels']) != expected
+                or observed['kind'] != kind or observed['state'] != state or set(observed['labels']) != expected
                 or (post_matches is not None and not post_matches(item, current))):
             emit({'event': 'postcondition-drift', 'number': number, 'afterLabels': observed['labels']})
             return {'status': 'interrupted', 'resumeAfter': completed}
