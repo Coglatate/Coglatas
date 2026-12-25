@@ -5,6 +5,7 @@ This operation is not connected to a workflow. Apply remains disabled until the
 deadline policy and exact label ownership are separately activated and a trusted
 caller supplies a durable pre-write audit callback and revision verification.
 """
+import copy
 import hashlib
 import json
 import os
@@ -125,6 +126,9 @@ def observation(api, number, max_pages=20):
 def run(api, number, registry, policy, apply, emit, verify_revision, now=None):
     if type(apply) is not bool or not callable(emit) or not callable(verify_revision):
         raise ValueError('trusted audit and revision checks are required')
+    # Callbacks are supplied by the trusted host but must not be able to rewrite
+    # the policy or the pre-write baseline through aliases.
+    registry, policy = copy.deepcopy(registry), copy.deepcopy(policy)
     validate_policy(policy)
     first = observation(api, number)
     before = threads.names(api.labels(number))
@@ -152,7 +156,7 @@ def run(api, number, registry, policy, apply, emit, verify_revision, now=None):
     namespace = registry['namespacePolicies'][entry['namespace']]
     if namespace.get('protected') is not False or 'pull-request' not in namespace.get('appliesTo', []):
         raise ValueError('overdue namespace is protected or inapplicable')
-    definition = api.overdue_definition()
+    definition = copy.deepcopy(api.overdue_definition())
     if (not isinstance(definition, dict) or definition.get('name') != LABEL
             or not isinstance(definition.get('color'), str)
             or definition['color'].upper() != namespace['color'].upper()
@@ -166,13 +170,14 @@ def run(api, number, registry, policy, apply, emit, verify_revision, now=None):
     policy_sha = hashlib.sha256(json.dumps(policy, sort_keys=True, separators=(',', ':'),
                                            ensure_ascii=False).encode()).hexdigest()
     emit({'event': 'before-write', 'number': number, 'nodeId': first['id'], 'head': first['head'],
-          'beforeLabels': before, 'intendedAdditions': [LABEL], 'overdueRequests': overdue,
+          'beforeLabels': list(before), 'intendedAdditions': [LABEL], 'overdueRequests': overdue,
           'registrySha256': registry_sha, 'policySha256': policy_sha, 'runId': os.environ.get('GITHUB_RUN_ID')})
     try:
-        if observation(api, number) != first or threads.names(api.labels(number)) != before:
+        verify_revision()
+        if (observation(api, number) != first or threads.names(api.labels(number)) != before
+                or api.overdue_definition() != definition):
             emit({'event': 'write-aborted-drift', 'number': number})
             return {'number': number, 'status': 'skipped-drift', 'overdueRequests': overdue}
-        verify_revision()
     except (OSError, ValueError, RuntimeError, KeyError, TypeError):
         emit({'event': 'write-aborted-precondition', 'number': number})
         raise

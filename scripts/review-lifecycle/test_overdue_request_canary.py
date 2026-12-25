@@ -189,6 +189,31 @@ class OverdueRequestTests(unittest.TestCase):
         self.assertEqual(self.events[-1]['event'], 'write-aborted-drift')
         self.assertEqual(self.api.writes, 0)
 
+    def test_label_metadata_change_during_receipt_stops_before_write(self):
+        self.policy['status'] = 'active'
+        definition = {'name': LABEL, 'color': 'D93F0B', 'description': 'deadline'}
+        self.api.overdue_definition = lambda: definition
+        def persist_and_change(entry):
+            self.events.append(entry)
+            if entry['event'] == 'before-write':
+                definition['description'] = 'changed'
+        self.assertEqual(self.invoke(apply=True, emit=persist_and_change)['status'], 'skipped-drift')
+        self.assertEqual(self.api.writes, 0)
+
+    def test_receipt_cannot_mutate_caller_policy_or_label_baseline(self):
+        self.policy['status'] = 'active'
+        registry = copy.deepcopy(REGISTRY)
+        def mutating_receipt(entry):
+            self.events.append(entry)
+            if entry['event'] == 'before-write':
+                entry['beforeLabels'].append('forged')
+                registry['labels'][0]['automationOwner'] = 'other'
+                self.policy['status'] = 'proposed'
+        result = self.invoke(apply=True, registry=registry, emit=mutating_receipt)
+        self.assertEqual(result['status'], 'write-accepted-and-observed')
+        self.assertEqual(result['beforeLabels'], ['manual'])
+        self.assertEqual(self.api.writes, 1)
+
     def test_incomplete_graphql_and_low_rate_budget_fail_closed(self):
         self.api.timeline = lambda number, cursor: {'errors': [{'message': 'partial'}]}
         with self.assertRaises(ValueError):
