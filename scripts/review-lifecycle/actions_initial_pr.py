@@ -16,6 +16,7 @@ WINDOW_SECONDS = 900
 ROTATION_BANDS = 256
 BAND_WIDTH = 32
 OBSERVATION_LIMIT = 3
+HISTORICAL_LIMIT = OBSERVATION_LIMIT - 1
 
 def candidates(api, limit=10):
     if type(limit) is not int or not 1 <= limit <= 10:
@@ -75,13 +76,21 @@ def observe_window(api, registry, main_sha, window, read_native=native.read_snap
     if not sufficient_budget(api, 200, 120):
         return {'status': 'deferred-api-budget', **evidence}
     inventory = select_review_batch.collect(SimpleNamespace(request=api))
+    known = set(inventory)
+    recent = next((number for number in candidates(api) if number in known), None)
     in_band = [number for number in inventory if lower < number <= upper]
-    selected = in_band[:OBSERVATION_LIMIT]
-    return {**evidence, 'status': 'observed', 'numbers': selected,
+    # Step through the immutable number space, even when neighboring PRs close.
+    cycle = window // ROTATION_BANDS
+    after = lower + cycle * HISTORICAL_LIMIT % BAND_WIDTH
+    ordered = [number for number in in_band if number > after]
+    ordered.extend(number for number in in_band if number <= after)
+    historical = [number for number in ordered if number != recent][:HISTORICAL_LIMIT]
+    selected = ([recent] if recent is not None else []) + historical
+    return {**evidence, 'status': 'observed', 'numbers': selected, 'recentNumber': recent,
+            'historicalNumbers': historical, 'historicalAfterExclusive': after,
             'inventorySha256': digest(inventory), 'openPRsObserved': len(inventory),
             'aboveRotationLimit': sum(number > ROTATION_BANDS * BAND_WIDTH for number in inventory),
-            'remainingInBand': len(in_band) - len(selected),
-            'nextAfter': selected[-1] if len(in_band) > len(selected) else None,
+            'remainingInBand': len(set(in_band) - set(selected)),
             'observations': observe(api, registry, main_sha, selected, read_native)}
 
 

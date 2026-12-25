@@ -79,16 +79,32 @@ class ActionsInitialTests(unittest.TestCase):
         second = [3, 4, 32, 33, 40, 47, 64, 65, 9000]
         with patch.object(actions, 'sufficient_budget', return_value=True), \
              patch.object(actions.select_review_batch, 'collect', side_effect=[first, second]), \
+             patch.object(actions, 'candidates', return_value=[9000]), \
              patch.object(actions, 'plan', return_value={'status': 'planned'}):
             before = actions.observe_window(self.api, self.registry, self.sha, 1)
             after = actions.observe_window(self.api, self.registry, self.sha, 257)
         for result in (before, after):
             self.assertEqual((result['afterExclusive'], result['throughInclusive']), (32, 64))
-            self.assertEqual(result['numbers'], [33, 40, 47])
-            self.assertEqual(result['nextAfter'], 47)
-            self.assertEqual(result['remainingInBand'], 1)
+            self.assertEqual(result['recentNumber'], 9000)
+            self.assertEqual(result['remainingInBand'], 2)
             self.assertEqual(result['aboveRotationLimit'], 1)
+        self.assertEqual(before['numbers'], [9000, 33, 40])
+        self.assertEqual(after['numbers'], [9000, 40, 47])
         self.assertNotEqual(before['inventorySha256'], after['inventorySha256'])
+
+    def test_full_band_rotates_all_historical_keys_under_stable_inventory(self):
+        inventory = list(range(33, 65)) + [9000]
+        covered = set()
+        with patch.object(actions, 'sufficient_budget', return_value=True), \
+             patch.object(actions.select_review_batch, 'collect', return_value=inventory), \
+             patch.object(actions, 'candidates', return_value=[9000]), \
+             patch.object(actions, 'plan', return_value={'status': 'planned'}):
+            for cycle in range(16):
+                result = actions.observe_window(self.api, self.registry, self.sha, 1 + cycle * 256)
+                self.assertEqual(len(result['numbers']), 3)
+                self.assertEqual(result['recentNumber'], 9000)
+                covered.update(result['historicalNumbers'])
+        self.assertEqual(covered, set(range(33, 65)))
 
     def test_scheduled_quota_defers_before_listing_and_reports_exact_window(self):
         with patch.object(actions, 'sufficient_budget', return_value=False), \

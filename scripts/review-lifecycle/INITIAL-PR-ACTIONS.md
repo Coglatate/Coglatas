@@ -9,17 +9,20 @@ A dispatch scan lists one page of at most ten newest open PRs, filters drafts,
 and checks eligibility for at most three. A scheduled run instead divides the
 issue-number range 1–8192 into fixed bands of 32. It selects the band for the
 wall-clock 15-minute window at execution. It checks remaining API quota before
-collecting bounded open-PR inventory with before/after counts, then evaluates
-up to three open PRs in ascending issue-number order within that band. Arrival
-or departure of PRs in earlier bands does not move the current band's bounds.
+collecting bounded open-PR inventory with before/after counts. It observes one
+newest nondraft PR also present in that inventory and up to two historical
+PRs from the band. The historical start key moves by two issue numbers each
+full rotation, wrapping at the band's end. This reaches every key in a stable
+full band over 16 complete rotations. Arrival or departure of PRs in earlier
+bands does not move the current band's bounds.
 
 The artifact records the window, exclusive lower and inclusive upper bounds,
-inventory digest and observed count, still-unchecked in-band count and last
-processed key if more items remain, and the observed count beyond the rotation
-limit. Empty bands are valid. A delayed or skipped execution does not confirm
-observation for the missed window. A band with more than three open PRs can
-defer the remaining PRs indefinitely, and PR numbers above the limit are outside
-this rotation. Each item uses bounded label and review pagination. Equal
+inventory digest and observed count, recent selection, historical starting key
+and selection, still-unchecked in-band count, and the observed count beyond the
+rotation limit. Empty bands are valid. A delayed or skipped execution does not
+confirm observation for the missed window. Membership churn can change which PRs
+are observed, and PR numbers above the limit are outside historical rotation.
+Each item uses bounded label and review pagination. Equal
 inventory counts cannot prove a snapshot was atomic. Scheduled writes still need
 durable cursor/checkpoint handling, measured coverage under arrival churn, and
 rate-budget qualification at the intended 10–15 minute cadence.
