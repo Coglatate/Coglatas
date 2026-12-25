@@ -98,6 +98,47 @@ class DeliveryTests(unittest.TestCase):
 
 
 class LedgerTests(unittest.TestCase):
+    def test_native_observation_uses_fresh_state_without_writes(self):
+        for number, state, draft, decision, expected, proposed in (
+            (11, 'OPEN', False, None, 'unknown', None),
+            (12, 'OPEN', True, 'APPROVED', 'draft', 'review: deferred'),
+            (13, 'OPEN', False, 'CHANGES_REQUESTED', 'observed', 'review: changes-requested'),
+            (14, 'CLOSED', False, 'APPROVED', 'inactive', None),
+        ):
+            with self.subTest(number=number):
+                digest = str(number) * 32
+                self.enqueue(digest, number, 'native-' + str(number))
+                snapshot = {'number': number, 'state': state, 'isDraft': draft,
+                            'headRefOid': 'a' * 40, 'updatedAt': '2026-12-25T00:00:00Z',
+                            'reviewDecision': decision}
+                with patch.object(worker, 'REGISTRY', self.registry):
+                    worker.process_one(self.ledger, self.pause, False, lambda: 'b' * 40,
+                                       lambda *args, **kwargs: 0, NOW, FakeToken(),
+                                       native_observe=True, native_reader=lambda n: dict(snapshot))
+                self.assertEqual(self.status(digest), 'done')
+                with self.ledger.connect() as db:
+                    entries = [json.loads(row[0]) for row in db.execute(
+                        'SELECT entry FROM journal WHERE digest=?', (digest,))]
+                result = next(e for e in entries if e.get('event') == 'native-review-observation')
+                self.assertEqual((result['status'], result['proposedLabel']), (expected, proposed))
+                self.assertFalse(any(e.get('event') == 'before-write' for e in entries))
+
+    def test_native_observation_rejects_changed_read_and_ambient_token(self):
+        self.enqueue()
+        snapshot = {'number': 11, 'state': 'OPEN', 'isDraft': False, 'headRefOid': 'a' * 40,
+                    'updatedAt': '2026-12-25T00:00:00Z', 'reviewDecision': 'APPROVED'}
+        changed = {**snapshot, 'headRefOid': 'b' * 40, 'reviewDecision': 'REVIEW_REQUIRED'}
+        snapshots = iter([snapshot, changed])
+        with self.assertRaises(ValueError):
+            worker.process_one(self.ledger, self.pause, False, native_observe=True)
+        with patch.object(worker, 'REGISTRY', self.registry):
+            worker.process_one(self.ledger, self.pause, False, lambda: 'c' * 40,
+                               lambda *args, **kwargs: 0, NOW, FakeToken(),
+                               native_observe=True, native_reader=lambda n: next(snapshots))
+        with self.ledger.connect() as db:
+            entry = json.loads(db.execute('SELECT entry FROM journal').fetchone()[0])
+        self.assertEqual((entry['status'], entry['proposedLabel']), ('unknown', None))
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
