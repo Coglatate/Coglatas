@@ -101,8 +101,7 @@ jobs:
           PR_CANARY_APPLY_ENABLED: ${{ vars.INITIAL_PR_CANARY_APPLY_ENABLED }}
           PR_CANARY_REGISTER_SHA: ${{ secrets.PR_CANARY_REGISTER_SHA }}
           PR_CANARY_ENVIRONMENT_ID: ${{ secrets.PR_CANARY_ENVIRONMENT_ID }}
-          PR_CANARY_REVIEWER_ID: ${{ secrets.PR_CANARY_REVIEWER_ID }}
-          PR_CANARY_GATE_TOKEN: ${{ secrets.PR_CANARY_GATE_TOKEN }}
+          PR_CANARY_OWNER_ID: ${{ secrets.PR_CANARY_OWNER_ID }}
           REVIEW_EXTERNAL_WRITERS_DISABLED: ${{ secrets.PR_CANARY_EXTERNAL_WRITERS_DISABLED }}
         run: |
           set -euo pipefail

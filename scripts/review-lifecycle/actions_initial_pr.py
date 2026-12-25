@@ -1,6 +1,7 @@
 """Bounded initial PR triage from current GitHub evidence."""
 import re
 import argparse
+import subprocess
 import json
 import time
 from datetime import datetime, timezone
@@ -12,6 +13,7 @@ import select_review_batch
 from apply_initial_issue import REGISTRY, gh
 from lifecycle_additive_ledger import digest
 from preflight_item import prestate
+from thread_attention_canary import LabelPostFailure
 
 WINDOW_SECONDS = 900
 ROTATION_BANDS = 256
@@ -187,7 +189,8 @@ def plan(api, registry, number, main_sha, read_native=native.read_snapshot):
     return {**intent, 'planSha256': digest(intent)}
 
 
-def apply_one(api, registry, retained, main_sha, *, revision_guard, read_native=native.read_snapshot):
+def apply_one(api, registry, retained, main_sha, *, revision_guard, read_native=native.read_snapshot,
+              post_label=None):
     """Apply once against an already retained, caller-verified write intent."""
     revision_guard()
     if retained.get('status') != 'planned':
@@ -196,14 +199,22 @@ def apply_one(api, registry, retained, main_sha, *, revision_guard, read_native=
     if plan(api, registry, number, main_sha, read_native) != retained:
         return {'status': 'skipped-drift', 'number': number}
     revision_guard()
+    phase = 'post'
     try:
-        api(['--method', 'POST', f'repos/{initial.REPOSITORY}/issues/{number}/labels',
-             '-f', f'labels[]={initial.LABEL}'])
+        if post_label is None:
+            api(['--method', 'POST', f'repos/{initial.REPOSITORY}/issues/{number}/labels',
+                 '-f', f'labels[]={initial.LABEL}'])
+        else:
+            post_label(number, initial.LABEL)
+        phase = 'post-write-read'
         after = prestate(initial.read_labels_bounded(api, number))
         decision = read_native(number)
         history = initial.comment_only_review_history(api, number)
-    except (ValueError, OSError, RuntimeError, KeyError):
-        return {'status': 'write-or-verification-unknown', 'number': number}
+    except (ValueError, OSError, RuntimeError, KeyError, subprocess.SubprocessError) as error:
+        result = {'status': 'write-or-verification-unknown', 'number': number, 'phase': phase}
+        if phase == 'post' and isinstance(error, LabelPostFailure):
+            result['postDiagnostics'] = error.diagnostics
+        return result
     if (not after['evidenceComplete'] or after['nodeId'] != retained['nodeId']
             or after['state'] != 'open' or after['kind'] != 'pull-request'
             or set(after['labels']) != set(retained['before']) | {initial.LABEL}

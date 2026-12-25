@@ -45,9 +45,9 @@ class AdmissionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'invalid canary runtime'):
             self.verify(attempt=2)
 
-    def test_rejects_duplicate_target_even_under_a_new_run(self):
-        self.entries.append({**self.reservation, 'runId': 124})
-        with self.assertRaisesRegex(ValueError, 'reused authorization reservation'):
+    def test_rejects_second_reservation_even_for_another_target(self):
+        self.entries.append({**self.reservation, 'runId': 124, 'number': 43})
+        with self.assertRaisesRegex(ValueError, 'invalid authorization register schema'):
             self.verify()
 
     def test_rejects_changed_head_and_mutated_plan(self):
