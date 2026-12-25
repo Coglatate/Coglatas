@@ -1,6 +1,7 @@
 import unittest
 from copy import deepcopy
 from datetime import timedelta
+from pathlib import Path
 
 from apply_issue_type import REPO, REPO_ID
 from apply_issue_type_event import WORKFLOW, apply, prepare
@@ -10,7 +11,8 @@ from test_apply_issue_type import FakeGitHub, NOW, REGISTRY, SHA
 ACTIVE = dict(EXPECTED, enabled=True, status='active')
 ENV = {'GITHUB_ACTIONS': 'true', 'GITHUB_EVENT_NAME': 'issues', 'GITHUB_REPOSITORY': REPO,
        'GITHUB_REF': 'refs/heads/main', 'GITHUB_SHA': SHA, 'GITHUB_WORKFLOW_REF': f'{REPO}/{WORKFLOW}@refs/heads/main',
-       'GITHUB_RUN_ID': '1234', 'GITHUB_RUN_ATTEMPT': '1'}
+       'GITHUB_RUN_ID': '1234', 'GITHUB_RUN_ATTEMPT': '1',
+       'ISSUE_TYPE_CANARY_TARGET_NUMBER': '123', 'ISSUE_TYPE_CANARY_EXPECTED_NATIVE_TYPE': 'Bug'}
 EVENT = {'action': 'typed', 'repository': {'id': REPO_ID, 'full_name': REPO},
          'issue': {'number': 123, 'node_id': 'node-123', 'state': 'open', 'updated_at': '2026-12-25T00:00:00Z'}}
 
@@ -25,6 +27,15 @@ class EventAPI(FakeGitHub):
 
 
 class EventOperationTests(unittest.TestCase):
+    def test_workflow_requires_bounded_typed_fixture_selectors(self):
+        workflow = (Path(__file__).resolve().parents[2] / '.github/workflows/issue-type-event.yml').read_text(encoding='utf-8')
+        apply_job = workflow.split('\n  apply:\n', 1)[1]
+        self.assertIn("github.run_attempt == 1", apply_job)
+        self.assertNotIn('github.event.', apply_job.split('\n    runs-on:', 1)[0])
+        self.assertIn("vars.ISSUE_TYPE_CANARY_TARGET_NUMBER != ''", apply_job)
+        self.assertIn('ISSUE_TYPE_CANARY_EXPECTED_NATIVE_TYPE: ${{ vars.ISSUE_TYPE_CANARY_EXPECTED_NATIVE_TYPE }}', apply_job)
+        self.assertNotIn('ISSUE_TYPE_CANARY_TARGET_NUMBER', workflow.split('\n  apply:\n', 1)[0])
+
     def setUp(self):
         self.api, self.events = EventAPI(), []
 
@@ -47,6 +58,16 @@ class EventOperationTests(unittest.TestCase):
         self.assertEqual(self.apply(intent)['status'], 'applied-and-verified')
         self.assertEqual(set(self.api.labels), {'manual', 'type: bug'})
         self.assertEqual(self.api.writes, 1)
+
+    def test_apply_requires_exact_issue_and_native_type_selector(self):
+        intent = self.prepare()
+        for changed in ({'ISSUE_TYPE_CANARY_TARGET_NUMBER': '124'},
+                        {'ISSUE_TYPE_CANARY_TARGET_NUMBER': ''},
+                        {'ISSUE_TYPE_CANARY_EXPECTED_NATIVE_TYPE': 'Feature'},
+                        {'ISSUE_TYPE_CANARY_EXPECTED_NATIVE_TYPE': 'bug'}):
+            with self.subTest(changed=changed), self.assertRaises(ValueError):
+                self.apply(intent, env={**ENV, **changed})
+        self.assertEqual(self.api.writes, 0)
 
     def test_untyped_or_conflicting_manual_classification_never_guessed(self):
         self.api.native = None

@@ -49,7 +49,7 @@ jobs:
 
   apply:
     needs: intent
-    if: ${{ needs.intent.outputs.status == 'planned' && vars.ISSUE_TYPE_EVENTS_ENABLED == 'true' }}
+    if: ${{ needs.intent.outputs.status == 'planned' && vars.ISSUE_TYPE_EVENTS_ENABLED == 'true' && github.run_attempt == 1 && vars.ISSUE_TYPE_CANARY_TARGET_NUMBER != '' && vars.ISSUE_TYPE_CANARY_EXPECTED_NATIVE_TYPE != '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -69,6 +69,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           INTENT_SHA: ${{ needs.intent.outputs.digest }}
+          ISSUE_TYPE_CANARY_TARGET_NUMBER: ${{ vars.ISSUE_TYPE_CANARY_TARGET_NUMBER }}
+          ISSUE_TYPE_CANARY_EXPECTED_NATIVE_TYPE: ${{ vars.ISSUE_TYPE_CANARY_EXPECTED_NATIVE_TYPE }}
         run: |
           set -o pipefail
           python3 -B scripts/label-classification/apply_issue_type_event.py --event "$GITHUB_EVENT_PATH" --intent "$RUNNER_TEMP/issue-type-intent/intent.json" --intent-sha256 "$INTENT_SHA" --apply | tee "$RUNNER_TEMP/issue-type-result.jsonl"

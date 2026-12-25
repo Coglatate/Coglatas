@@ -97,6 +97,16 @@ def prepare(api, registry, policy, event, env, revision, now):
             'candidate': candidate, 'registrySha256': digest(registry), 'policySha256': digest(policy)}
 
 
+def validate_canary_scope(intent, env):
+    number = env.get('ISSUE_TYPE_CANARY_TARGET_NUMBER', '')
+    expected = env.get('ISSUE_TYPE_CANARY_EXPECTED_NATIVE_TYPE', '')
+    if (not isinstance(number, str) or not re.fullmatch(r'[1-9][0-9]*', number) or expected not in ('Bug', 'Feature')
+            or intent['event']['action'] != 'typed' or str(intent['event']['number']) != number
+            or intent['before']['nativeType'] != expected
+            or intent['candidate'] != {'Bug': 'type: bug', 'Feature': 'type: feature'}[expected]):
+        raise ValueError('intent does not match the approved issue and native type')
+
+
 def apply(api, registry, policy, event, env, revision, intent, now, emit, *, clock=None):
     if not callable(emit):
         raise ValueError('result receipt sink required')
@@ -105,6 +115,7 @@ def apply(api, registry, policy, event, env, revision, intent, now, emit, *, clo
     current = prepare(api, registry, policy, event, env, revision, now)
     if current.get('status') != 'planned' or current != intent:
         raise ValueError('durable intent no longer matches current evidence')
+    validate_canary_scope(intent, env)
     entry, namespace = definition_allowed(registry, intent['candidate'])
     label = deepcopy(api.definition(intent['candidate']))
     if (not isinstance(label, dict) or label.get('name') != intent['candidate']
@@ -118,6 +129,7 @@ def apply(api, registry, policy, event, env, revision, intent, now, emit, *, clo
     # The sink can block, and evidence may change while retaining the intent.
     # Revalidate before POST; GitHub does not provide an atomic compare-and-add.
     context(api, event, env, revision, clock())
+    validate_canary_scope(intent, env)
     if (snapshot(api, intent['event']['number']) != intent['before'] or api.main_revision() != revision
             or api.definition(intent['candidate']) != label):
         raise ValueError('issue, revision, or label changed after write intent')

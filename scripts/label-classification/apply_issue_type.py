@@ -101,9 +101,10 @@ def definition_allowed(registry, candidate):
         raise ValueError('missing or duplicate canonical definition')
     entry = entries[0]
     policy = registry['namespacePolicies'][entry['namespace']]
-    if (registry.get('status') != 'active' or entry.get('lifecycle') != 'active'
+    if (candidate not in ('type: bug', 'type: feature')
+            or registry.get('status') != 'active' or entry.get('lifecycle') != 'active'
             or entry.get('automationOwner') != 'issue-type-classifier' or entry['namespace'] != 'type'
-            or policy.get('protected') is not False or policy.get('autoAssignable') is not True
+            or policy.get('protected') is not False or policy.get('autoAssignable') is not False
             or 'issue' not in policy.get('appliesTo', [])):
         raise ValueError('native issue type ownership is not approved')
     return entry, policy
