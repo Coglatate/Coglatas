@@ -135,6 +135,7 @@ class RequestCanaryTests(unittest.TestCase):
             self.execute()
         self.assertEqual(self.api.writes, 1)
         self.assertEqual(self.receipts[-1]['event'], 'write-outcome-uncertain')
+        self.assertEqual(self.receipts[-1]['phase'], 'post')
 
     def test_post_write_concurrent_manual_label_is_preserved_and_reported(self):
         def race(number):
@@ -178,3 +179,4 @@ class RequestCanaryTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+

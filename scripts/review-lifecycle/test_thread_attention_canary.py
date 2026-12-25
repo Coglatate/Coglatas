@@ -122,6 +122,7 @@ class ThreadCanaryTests(unittest.TestCase):
             self.execute()
         self.assertEqual(self.api.writes, 1)
         self.assertEqual(self.receipts[-1]['event'], 'write-outcome-uncertain')
+        self.assertEqual(self.receipts[-1]['phase'], 'post')
 
     def test_post_write_race_is_reported_without_removal(self):
         def add_with_race(number):
@@ -183,3 +184,4 @@ class ThreadCanaryTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
