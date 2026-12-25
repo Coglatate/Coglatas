@@ -1,0 +1,200 @@
+#!/usr/bin/env python3
+"""Bounded, explicitly approved additive classification for closed items."""
+import argparse
+import json
+import os
+import re
+import sys
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+
+from issue_migration import GitHub, execute, resume_cursor
+from preflight_item import prestate
+from provision_minimum import REPOSITORY, REPOSITORY_ID, fingerprint
+from validate import LABEL_DIR, read_json, validate
+
+ALLOWED = frozenset({'type: enhancement', 'type: dependency'})
+
+
+def policy(registry, labels, kind):
+    if registry.get('status') != 'active' or kind not in ('issue', 'pull-request'):
+        raise ValueError('historical migration policy is unavailable')
+    if not labels or not labels <= ALLOWED:
+        raise ValueError('historical label selection is outside the fixed allowlist')
+    entries = [entry for entry in registry['labels'] if entry['name'] in labels]
+    if len(entries) != len(labels) or {entry['name'] for entry in entries} != labels:
+        raise ValueError('missing or duplicate historical definitions')
+    for entry in entries:
+        namespace = registry['namespacePolicies'][entry['namespace']]
+        if (entry['namespace'] != 'type' or entry.get('lifecycle') != 'active'
+                or namespace.get('protected') is not False or namespace.get('manualAssignable') is not True
+                or kind not in namespace.get('appliesTo', [])):
+            raise ValueError('historical definition is not active and manually assignable')
+
+
+def validate_item(item, kind, dispositions):
+    keys = {'number', 'preState', 'add', 'evidence', 'investigationReasons', 'cardinalityConflicts'}
+    if not isinstance(item, dict) or set(item) != keys:
+        raise ValueError('invalid historical item')
+    try:
+        before = item['preState']
+        source = {'number': before['number'], 'node_id': before['nodeId'], 'updated_at': before['updatedAt'],
+                  'state': before['state'], 'labels': [{'name': label} for label in before['labels']]}
+        if kind == 'pull-request':
+            source['pull_request'] = {}
+        if (prestate(source) != before or not before['evidenceComplete'] or before['kind'] != kind
+                or before['state'] != 'closed' or before['number'] != item['number']):
+            raise ValueError('closed historical pre-state is incomplete')
+    except (KeyError, TypeError) as error:
+        raise ValueError('invalid historical pre-state') from error
+    additions = item['add']
+    if (type(item['number']) is not int or not isinstance(additions, list) or not additions
+            or additions != sorted(set(additions)) or not set(additions) <= ALLOWED
+            or any(label.casefold().startswith('type:') for label in before['labels'])
+            or not isinstance(item['evidence'], dict) or set(item['evidence']) != set(additions)
+            or not isinstance(item['investigationReasons'], list)
+            or any(not isinstance(flag, str) or not flag for flag in item['investigationReasons'])
+            or not isinstance(item['cardinalityConflicts'], list) or item['cardinalityConflicts']):
+        raise ValueError('invalid or conflicting historical selection')
+    entries = {entry['name'].casefold(): entry for entry in dispositions['entries']}
+    existing = {label.casefold() for label in before['labels']}
+    for target, evidence in item['evidence'].items():
+        if (not isinstance(evidence, list) or not evidence or any(not isinstance(x, str) or not x for x in evidence)
+                or evidence != sorted(set(evidence))):
+            raise ValueError('missing historical legacy evidence')
+        for legacy in evidence:
+            disposition = entries.get(legacy.casefold())
+            if legacy.casefold() not in existing or not disposition or target not in disposition['suggestedTargets']:
+                raise ValueError('historical evidence does not support selected label')
+
+
+def build_plan(proposal, selections, registry, dispositions, kind):
+    if not isinstance(proposal, dict) or not isinstance(selections, list) or not selections:
+        raise ValueError('invalid historical proposal or selection')
+    digest = proposal.get('proposalSha256')
+    if (proposal.get('mode') != 'proposal-only' or proposal.get('executable') is not False
+            or not isinstance(digest, str) or fingerprint({k: v for k, v in proposal.items() if k != 'proposalSha256'}) != digest
+            or proposal['capture']['repository'] != REPOSITORY or proposal['capture']['repositoryId'] != REPOSITORY_ID
+            or proposal['inputDigests']['registrySha256'] != fingerprint(registry)
+            or proposal['inputDigests']['dispositionsSha256'] != fingerprint(dispositions)):
+        raise ValueError('proposal does not match historical repository or policy')
+    rows = proposal['itemProposal']['items']
+    if (not isinstance(rows, list) or len(rows) != proposal['itemProposal']['itemsProcessed']
+            or len(rows) != proposal['capture']['issuesAndPullRequests']):
+        raise ValueError('invalid proposal coverage')
+    index = {}
+    for row in rows:
+        if not isinstance(row, dict) or type(row.get('number')) is not int or row['number'] in index:
+            raise ValueError('invalid or duplicate proposal item')
+        index[row['number']] = row
+    items = []
+    for choice in selections:
+        if (not isinstance(choice, dict) or set(choice) != {'number', 'add'} or type(choice['number']) is not int
+                or choice['number'] not in index or not isinstance(choice['add'], list) or not choice['add']
+                or any(not isinstance(x, str) for x in choice['add']) or len(set(choice['add'])) != len(choice['add'])):
+            raise ValueError('invalid historical selection')
+        row = index[choice['number']]
+        if row.get('kind') != kind or row.get('state') != 'closed':
+            raise ValueError('selection is not a closed item of the selected kind')
+        candidates = row['addCandidates']
+        if not isinstance(candidates, list) or any(not isinstance(c, dict) or set(c) != {'name', 'evidenceLegacyLabels'} for c in candidates):
+            raise ValueError('invalid historical candidate evidence')
+        mapped = {candidate['name']: candidate['evidenceLegacyLabels'] for candidate in candidates}
+        if len(mapped) != len(candidates) or any(name not in mapped for name in choice['add']):
+            raise ValueError('selection lacks unique candidate evidence')
+        item = {'number': choice['number'], 'preState': row['preState'], 'add': sorted(choice['add']),
+                'evidence': {name: mapped[name] for name in sorted(choice['add'])},
+                'investigationReasons': row['investigationReasons'], 'cardinalityConflicts': row['cardinalityConflicts']}
+        validate_item(item, kind, dispositions)
+        items.append(item)
+    items.sort(key=lambda item: item['number'])
+    if len({item['number'] for item in items}) != len(items):
+        raise ValueError('duplicate historical selection')
+    labels = {label for item in items for label in item['add']}
+    policy(registry, labels, kind)
+    plan = {'mode': 'human-selected-historical-additions', 'repository': REPOSITORY, 'repositoryId': REPOSITORY_ID,
+            'kind': kind, 'registrySha256': fingerprint(registry), 'dispositionsSha256': fingerprint(dispositions),
+            'sourceProposalSha256': digest, 'items': items,
+            'limitations': ['Each historical mapping requires human review and exact-plan approval.',
+                            'No review outcomes or pending-review states are inferred.',
+                            'Legacy labels are preserved; no rollback or deletion is performed.']}
+    plan['planSha256'] = fingerprint(plan)
+    return plan
+
+
+def verify_plan(plan, registry, dispositions, approved_hash):
+    keys = {'mode', 'repository', 'repositoryId', 'kind', 'registrySha256', 'dispositionsSha256',
+            'sourceProposalSha256', 'items', 'limitations', 'planSha256'}
+    if (not isinstance(plan, dict) or set(plan) != keys or plan['mode'] != 'human-selected-historical-additions'
+            or plan['repository'] != REPOSITORY or plan['repositoryId'] != REPOSITORY_ID
+            or plan['registrySha256'] != fingerprint(registry) or plan['dispositionsSha256'] != fingerprint(dispositions)
+            or not isinstance(plan['sourceProposalSha256'], str) or not re.fullmatch(r'[0-9a-f]{64}', plan['sourceProposalSha256'])
+            or not isinstance(plan['limitations'], list) or any(not isinstance(x, str) or not x for x in plan['limitations'])
+            or not isinstance(plan['items'], list) or not 1 <= len(plan['items']) <= 5000
+            or plan['planSha256'] != approved_hash or fingerprint({k: v for k, v in plan.items() if k != 'planSha256'}) != approved_hash):
+        raise ValueError('historical plan or exact approval is invalid')
+    last, labels = 0, set()
+    for item in plan['items']:
+        validate_item(item, plan['kind'], dispositions)
+        if item['number'] <= last:
+            raise ValueError('duplicate or unordered historical item')
+        last = item['number']
+        labels.update(item['add'])
+    policy(registry, labels, plan['kind'])
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument('--build-plan', action='store_true')
+    mode.add_argument('--apply', action='store_true')
+    for flag in ('proposal-file', 'selection-file', 'plan-file', 'receipt-file', 'resume-from', 'stop-file'):
+        parser.add_argument('--' + flag, type=Path)
+    parser.add_argument('--kind', choices=['issue', 'pull-request'])
+    parser.add_argument('--approve-plan')
+    parser.add_argument('--max-items', type=int, default=1)
+    args = parser.parse_args()
+    try:
+        registry, dispositions = read_json(LABEL_DIR / 'registry.json'), read_json(LABEL_DIR / 'legacy-dispositions.json')
+        if validate(registry, dispositions, read_json(LABEL_DIR / 'registry.schema.json'), read_json(LABEL_DIR / 'legacy-dispositions.schema.json')):
+            raise ValueError('registry validation failed')
+        if args.build_plan and args.kind and args.proposal_file and args.selection_file and not any((args.plan_file, args.receipt_file, args.approve_plan, args.resume_from, args.stop_file)):
+            result = build_plan(read_json(args.proposal_file), read_json(args.selection_file), registry, dispositions, args.kind)
+        elif args.apply and not args.kind and args.plan_file and args.receipt_file and args.approve_plan and not any((args.proposal_file, args.selection_file)):
+            plan = read_json(args.plan_file)
+            verify_plan(plan, registry, dispositions, args.approve_plan)
+            after = resume_cursor([json.loads(line) for line in args.resume_from.read_text(encoding='utf-8').splitlines() if line.strip()], plan, args.approve_plan) if args.resume_from else 0
+            execution_id = str(uuid.uuid4())
+            descriptor = os.open(args.receipt_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(descriptor, 'w', encoding='utf-8') as stream:
+                def emit(entry):
+                    stream.write(json.dumps({'recordedAtUtc': datetime.now(timezone.utc).isoformat(),
+                                             'executionId': execution_id, **entry}, sort_keys=True) + '\n')
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                def stop_requested():
+                    if not args.stop_file:
+                        return False
+                    if not args.stop_file.parent.is_dir():
+                        raise OSError('stop-file directory unavailable')
+                    try:
+                        args.stop_file.lstat()
+                        return True
+                    except FileNotFoundError:
+                        return False
+                labels = {label for item in plan['items'] for label in item['add']}
+                result = execute(plan, registry, dispositions, GitHub(), args.approve_plan, after, args.max_items, emit,
+                                 stop_requested, verifier=verify_plan, allowed_labels=labels, kind=plan['kind'], state='closed')
+        else:
+            raise ValueError('specify build-plan or apply inputs')
+        print(json.dumps(result, indent=2, sort_keys=True))
+        return 1 if args.apply and result['status'] != 'complete' else 0
+    except (OSError, ValueError, RuntimeError, KeyError, TypeError) as error:
+        print(f'historical migration stopped: {error}', file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
