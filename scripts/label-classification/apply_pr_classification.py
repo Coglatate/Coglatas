@@ -108,15 +108,21 @@ def snapshot(api, number):
     if before != after or len(files) != before['fileCount']:
         raise ValueError('PR changed or file pagination is incomplete')
     try:
-        paths = [file['filename'] for file in files]
+        current_paths = [file['filename'] for file in files]
+        paths = list(current_paths)
+        for file in files:
+            if file['status'] not in ('added', 'modified', 'removed', 'renamed'):
+                raise ValueError('unsupported changed-file status')
+            if file['status'] == 'renamed':
+                paths.append(file['previous_filename'])
         names = [label['name'] for label in labels]
     except (KeyError, TypeError) as error:
         raise ValueError('file or label evidence is incomplete') from error
-    if (any(not valid_path(path) for path in paths) or len(set(paths)) != len(paths)
+    if (any(not valid_path(path) for path in paths) or len(set(current_paths)) != len(current_paths)
             or any(not isinstance(name, str) or not name for name in names)
             or len({name.casefold() for name in names}) != len(names)):
         raise ValueError('invalid or duplicate file or label evidence')
-    return {**before, 'paths': sorted(paths), 'labels': sorted(names)}
+    return {**before, 'paths': sorted(set(paths)), 'labels': sorted(names)}
 
 
 def definition_allowed(api, registry, name):

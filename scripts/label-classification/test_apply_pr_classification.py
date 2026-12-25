@@ -28,7 +28,7 @@ class FakeGitHub:
                    'updated_at': '2026-12-25T03:00:00Z', 'head': {'sha': HEAD},
                    'base': {'sha': BASE, 'repo': {'id': REPO_ID}},
                    'user': {'id': 123, 'login': 'human', 'type': 'User'}, 'changed_files': 1}
-        self.files = [{'filename': 'frontend/src/app.ts'}]
+        self.files = [{'filename': 'frontend/src/app.ts', 'status': 'modified'}]
         self.labels = [{'name': 'manual'}]
         self.writes = []
         self.fail_write = False
@@ -122,8 +122,8 @@ class PRClassificationTests(unittest.TestCase):
         def paginated(endpoint):
             if '/pulls/17/files?' in endpoint:
                 if endpoint.endswith('page=1'):
-                    return [{'filename': f'frontend/src/{number}.ts'} for number in range(100)]
-                return [{'filename': 'frontend/src/100.ts'}] if endpoint.endswith('page=2') else []
+                    return [{'filename': f'frontend/src/{number}.ts', 'status': 'modified'} for number in range(100)]
+                return [{'filename': 'frontend/src/100.ts', 'status': 'modified'}] if endpoint.endswith('page=2') else []
             return original(endpoint)
         self.api.read = paginated
         self.assertEqual(len(snapshot(self.api, 17)['paths']), 101)
@@ -138,6 +138,18 @@ class PRClassificationTests(unittest.TestCase):
                 self.api.pr['head']['sha'] = 'd' * 40
             return original(endpoint)
         self.api.read = changing
+        with self.assertRaises(ValueError):
+            self.run_operation(apply=True)
+        self.assertFalse(self.api.writes)
+
+    def test_rename_includes_both_paths_and_requires_previous_path(self):
+        self.api.files = [{'filename': 'src/Coglatas.Application/Forms/New.cs', 'status': 'renamed',
+                           'previous_filename': 'frontend/src/old.ts'}]
+        self.assertEqual(set(snapshot(self.api, 17)['paths']),
+                         {'src/Coglatas.Application/Forms/New.cs', 'frontend/src/old.ts'})
+        self.assertEqual(self.run_operation(apply=True)['status'], 'applied-and-verified')
+        self.api = FakeGitHub()
+        self.api.files[0]['status'] = 'renamed'
         with self.assertRaises(ValueError):
             self.run_operation(apply=True)
         self.assertFalse(self.api.writes)

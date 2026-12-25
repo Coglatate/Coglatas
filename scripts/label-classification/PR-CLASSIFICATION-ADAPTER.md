@@ -29,6 +29,8 @@ The evidence fingerprint is not authorization or proof of exclusive ownership.
 The file endpoint is limited to fewer than 3,000 changed files; oversized PRs,
 event freshness, missed events, actor/installation permissions, durable receipt
 recovery and scheduled repair must be handled by the future trusted worker.
+For a rename, both the previous and current paths are classified. A missing
+previous path or an unsupported file status fails the observation closed.
 
 This operation does not provide PR review defaults, approval or merge
 authorization, ownership-aware removal, historical migration, or event-driven
