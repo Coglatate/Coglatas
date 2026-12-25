@@ -83,6 +83,21 @@ class PRClassificationTests(unittest.TestCase):
         self.assertEqual(self.run_operation(apply=True)['status'], 'skipped-existing-classification')
         self.assertEqual(self.api.writes, [])
 
+    def test_manual_namespace_whitespace_and_case_variants_are_preserved(self):
+        for manual in ('layer : backend', ' LAYER: backend ', 'LaYeR\t: frontend'):
+            with self.subTest(manual=manual):
+                self.api = FakeGitHub()
+                self.api.labels.append({'name': manual})
+                self.assertEqual(self.run_operation(apply=True)['status'], 'skipped-existing-classification')
+                self.assertEqual(self.api.writes, [])
+
+    def test_manual_namespace_added_after_intent_blocks_write(self):
+        def classify_manually(_entry):
+            self.api.labels.append({'name': ' layer : backend'})
+        with self.assertRaises(ValueError):
+            self.run_operation(apply=True, intent=classify_manually)
+        self.assertEqual(self.api.writes, [])
+
     def test_unapproved_or_protected_policy_fails_closed(self):
         for field, value in [('lifecycle', 'proposed'), ('automationOwner', 'other')]:
             with self.subTest(field=field):
