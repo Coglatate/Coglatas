@@ -6,7 +6,7 @@ from copy import deepcopy
 from pathlib import Path
 from unittest.mock import patch
 
-from provision_minimum import MINIMUM, REVIEW_ATTENTION, REPOSITORY, REPOSITORY_ID, execute, gh, main, prepare
+from provision_minimum import MINIMUM, REVIEW_ATTENTION, WORK_TYPES, REPOSITORY, REPOSITORY_ID, execute, gh, main, prepare
 
 
 def registry():
@@ -36,6 +36,24 @@ class FakeGitHub:
 
 
 class ProvisionTests(unittest.TestCase):
+    def test_work_types_require_activation_and_fresh_exact_group_approval(self):
+        reg = registry()
+        reg['labels'] = [{'name': name, 'namespace': 'example', 'description': name,
+                          'lifecycle': 'proposed'} for name in sorted(WORK_TYPES)]
+        api = FakeGitHub()
+        plan = prepare(reg, {'entries': []}, api, WORK_TYPES)
+        self.assertEqual(plan['selected_labels'], sorted(WORK_TYPES))
+        with self.assertRaises(ValueError):
+            execute(reg, {'entries': []}, api, plan, plan['plan_sha256'], 2, lambda _: None, WORK_TYPES)
+        self.assertEqual(api.writes, 0)
+        for label in reg['labels']:
+            label['lifecycle'] = 'active'
+        with self.assertRaises(ValueError):
+            execute(reg, {'entries': []}, api, plan, plan['plan_sha256'], 2, lambda _: None, WORK_TYPES)
+        fresh = prepare(reg, {'entries': []}, api, WORK_TYPES)
+        self.assertTrue(execute(reg, {'entries': []}, api, fresh, fresh['plan_sha256'], 2, lambda _: None, WORK_TYPES)['complete'])
+        self.assertEqual(api.writes, 2)
+
     def test_review_attention_requires_active_registry_and_exact_group_plan(self):
         reg = registry()
         reg['labels'] = [{'name': name, 'namespace': 'example', 'description': name,
