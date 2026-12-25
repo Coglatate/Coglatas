@@ -9,7 +9,6 @@ from lifecycle_additive_ledger import digest
 REGISTER_REF = 'refs/heads/initial-pr-canary-authorization'
 REGISTER_PATH = 'governance/initial-pr-canary-authorizations.json'
 MAX_REGISTER_BYTES = 32_768
-MAX_RESERVATIONS = 100
 RECORD_FIELDS = {'repositoryId', 'runId', 'attempt', 'number', 'headSha',
                  'mainSha', 'planSha256', 'state'}
 
@@ -45,20 +44,16 @@ def parse_register(response):
     value = json.loads(raw.decode('utf-8'), object_pairs_hook=unique_keys)
     if (not isinstance(value, dict) or set(value) != {'schemaVersion', 'reservations'}
             or type(value['schemaVersion']) is not int or value['schemaVersion'] != 1
-            or not isinstance(value['reservations'], list) or len(value['reservations']) > MAX_RESERVATIONS):
+            or not isinstance(value['reservations'], list) or len(value['reservations']) != 1):
         raise ValueError('invalid authorization register schema')
-    numbers, runs = set(), set()
-    for entry in value['reservations']:
-        if (not isinstance(entry, dict) or set(entry) != RECORD_FIELDS
-                or type(entry['repositoryId']) is not int or entry['repositoryId'] != REPOSITORY_ID
-                or type(entry['attempt']) is not int or entry['attempt'] != 1 or entry['state'] != 'consumed'
-                or not positive(entry['number']) or not positive(entry['runId'])
-                or not full_hash(entry['headSha']) or not full_hash(entry['mainSha'])
-                or not full_hash(entry['planSha256'], 64)
-                or entry['number'] in numbers or entry['runId'] in runs):
-            raise ValueError('invalid or reused authorization reservation')
-        numbers.add(entry['number'])
-        runs.add(entry['runId'])
+    entry = value['reservations'][0]
+    if (not isinstance(entry, dict) or set(entry) != RECORD_FIELDS
+            or type(entry['repositoryId']) is not int or entry['repositoryId'] != REPOSITORY_ID
+            or type(entry['attempt']) is not int or entry['attempt'] != 1 or entry['state'] != 'consumed'
+            or not positive(entry['number']) or not positive(entry['runId'])
+            or not full_hash(entry['headSha']) or not full_hash(entry['mainSha'])
+            or not full_hash(entry['planSha256'], 64)):
+        raise ValueError('invalid authorization reservation')
     return value['reservations']
 
 

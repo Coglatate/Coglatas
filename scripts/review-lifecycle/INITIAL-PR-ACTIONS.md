@@ -51,7 +51,7 @@ initial PR adapter, including the approved label metadata and applicability.
 
 A proposed canary must bind the immutable run ID and first attempt, repository,
 exact PR number and head, reviewed main revision, and exact retained plan
-digest. Independent approval must be bound to that tuple. A protected GitHub
+digest. Separate user approval must be bound to that tuple. A protected GitHub
 Environment can require a reviewer, but its approval alone does not carry the
 target or plan binding and does not quarantine another run.
 
@@ -75,14 +75,14 @@ and a narrowly scoped workflow permission exception is reviewed.
 `initial_pr_canary_admission.verify` reads an operator-pinned commit on
 `refs/heads/initial-pr-canary-authorization`. That independently protected
 ref must carry `governance/initial-pr-canary-authorizations.json` with
-`schemaVersion: 1` and a bounded `reservations` list. Each reservation
+`schemaVersion: 1` and exactly one entry in `reservations`. The reservation
 binds `repositoryId`, `runId`, `attempt`, `number`, `headSha`, `mainSha`,
 and `planSha256`, with state `consumed`. An operator records `consumed`
-before releasing approval, even if the workflow never issues a POST. The
-adapter rejects duplicate PRs and runs. Retained entries quarantine those
-targets across runner loss. The register's review policy must forbid
-removing or rewriting them; this adapter cannot prove that property or
-recover an uncertain operation.
+before releasing approval, even if the workflow never issues a POST. The single
+consumed entry quarantines its target across runner loss. Freeze the protected
+ref at the consumed commit and keep its environment pin fixed for this pilot.
+A replacement register entry requires separate reviewed rollout work.
+The adapter cannot prove ref protection or recover an uncertain operation.
 
 The caller must obtain the expected register SHA from independent operator
 authorization and the run ID and attempt from trusted Actions context. It
@@ -90,29 +90,35 @@ must recheck this adapter immediately before the POST alongside the trusted
 revision and external-writer guards. The parser alone does not prove reviewer
 approval, branch protection, or exclusion of another writer.
 
-### Manual canary draft
+### Single-owner manual canary draft
 
-The separate manual-only canary workflow plans one selected PR. Its write
-job is disabled unless the repository opts in and the dispatch explicitly
-requests apply. Before opting in, provision the independently protected
-authorization ref and the `initial-pr-triage-canary` environment with
-main-only branches, required independent reviewer, self-review disabled,
-and administrator bypass disabled. Independently verify the advanced worker
-and other writers are excluded. The read credential for the existing external
-writer gate needs Actions, Pull requests, and Variables read on this repository.
+The manual workflow plans one selected PR. Apply requires an explicit dispatch
+request and opt-in, a first attempt on current main, and one exact approval
+in the initial-pr-triage-canary environment's review history. Before opting in,
+configure that environment for main only with the named owner as its required
+reviewer and administrator bypass disabled. GitHub's Prevent self-review option
+must be off for the owner to approve an owner-initiated run. The owner still
+must obtain separate exact user approval before releasing apply.
 
-Dispatch on current main. While the protected environment job is waiting,
-inspect the read-only plan artifact, record the exact run and first attempt as
-consumed on the separate register ref, and pin that register commit through
-the environment secret `PR_CANARY_REGISTER_SHA`. The environment supplies
-the separately verified environment and reviewer IDs, exclusion acknowledgement
-and external-gate read credential. Confirm these belong to this environment
-and are never supplied as repository-wide secret fallbacks. The job checks
-approval history for the expected independent reviewer and environment, and
-rechecks the reservation, current main, and writer gate before its single
-POST. A main advance during approval invalidates the dispatch. If interrupted,
-leave the PR quarantined even when the runner never uploads an outcome.
+While the apply job is waiting, inspect the retained plan, obtain explicit
+approval of the repository, run, first attempt, PR, head, main revision and
+plan digest, then record the reservation as consumed on the separate protected
+ref. Pin that commit with the environment secret PR_CANARY_REGISTER_SHA,
+freeze the ref, and leave the record in place even if the run never issues a
+POST. The environment supplies PR_CANARY_ENVIRONMENT_ID, PR_CANARY_OWNER_ID
+and the advanced writer exclusion acknowledgement. Keep these settings scoped
+to that environment.
 
-The write-permission exception in this draft still requires review. Do not
-provision, dispatch or enable this canary until the operator prerequisites
-and live API permissions have been verified.
+Before release, verify the advanced worker and any other external writer are
+stopped and drained, with restart fenced until reconciliation. Leave both
+competing Actions workflows explicitly disabled and drained for this window.
+The canary checks live workflow state and active run counts with the built-in
+Actions read permission at the start of guarded apply and again before its
+single POST. It also checks the exact approval, pinned reservation, and current
+main at both guards. A main advance invalidates the dispatch.
+
+If interrupted, leave the PR quarantined even if the runner never uploads an
+outcome. The consumed record remains authoritative across new runs. The write
+permission exception still requires review and the built-in token's read
+endpoints need qualification before enabling apply. Keep apply disabled until
+these prerequisites are verified.
