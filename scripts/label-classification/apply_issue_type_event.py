@@ -37,7 +37,9 @@ def context(api, event, env, revision, now):
             or env.get('GITHUB_WORKFLOW_REF') != f'{REPO}/{WORKFLOW}@refs/heads/main'
             or not re.fullmatch(r'[0-9a-f]{40}', revision)
             or not re.fullmatch(r'[1-9][0-9]*', env.get('GITHUB_RUN_ID', ''))
-            or not re.fullmatch(r'[1-9][0-9]*', env.get('GITHUB_RUN_ATTEMPT', ''))):
+            # An earlier attempt may have posted before interruption. Require
+            # manual reconciliation; a rerun must not issue a second POST.
+            or env.get('GITHUB_RUN_ATTEMPT') != '1'):
         raise ValueError('untrusted workflow context')
     if not isinstance(event, dict) or event.get('action') not in ('typed', 'untyped'):
         raise ValueError('unsupported event')

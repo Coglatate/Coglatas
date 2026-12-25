@@ -93,6 +93,9 @@ class EventOperationTests(unittest.TestCase):
         self.api.fail = True
         self.assertEqual(self.apply(intent)['status'], 'write-outcome-uncertain')
         self.assertEqual(self.api.writes, 1)
+        with self.assertRaises(ValueError):
+            self.prepare(env={**ENV, 'GITHUB_RUN_ATTEMPT': '2'})
+        self.assertEqual(self.api.writes, 1)
 
 
 if __name__ == '__main__':

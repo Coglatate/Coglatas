@@ -33,6 +33,9 @@ The workflow uploads a run-specific intent artifact before the write job can
 download and verify its digest, then rechecks native issue evidence and current
 main before a targeted additive POST. The artifact records intent; an
 interrupted write still requires live-state inspection. No removal is included.
+Rerun attempts fail closed because a previous attempt may have written before
+its outcome was recorded; recovery requires manual investigation and a new,
+independently authorized operation rather than replaying the event.
 
 The existing workflow trust policy does not allow `issues:write` for this new
 workflow's `apply` job. Its policy check is expected to report an unallowlisted
