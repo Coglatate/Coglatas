@@ -283,9 +283,11 @@ export function browserFailureSummary(suite, report) {
 }
 
 function validActivation(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const keys = ['click', 'disabled', 'focused', 'keydown', 'request'];
-  return value && typeof value === 'object' && !Array.isArray(value) &&
-    JSON.stringify(Object.keys(value).sort()) === JSON.stringify(keys) && keys.every(key => typeof value[key] === 'boolean');
+  if (Object.hasOwn(value, 'connected')) keys.splice(1, 0, 'connected');
+  return JSON.stringify(Object.keys(value).sort()) === JSON.stringify(keys) &&
+    keys.every(key => typeof value[key] === 'boolean');
 }
 
 // The host treats private result JSON as untrusted and reconstructs every

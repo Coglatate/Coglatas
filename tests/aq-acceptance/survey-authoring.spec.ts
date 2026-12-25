@@ -348,7 +348,9 @@ test('authors and publishes a generic survey and Event common survey through the
   checkpoint('event-draft-create-focus');
   await createEventForm.focus();
   await expect(createEventForm).toBeFocused();
-  await createEventForm.evaluate(button => {
+  // Keep the observed node so a subsequent render cannot redirect the diagnostic read.
+  const observedCreateButton = await createEventForm.elementHandle({ timeout: 1_000 }).catch(() => null);
+  await observedCreateButton?.evaluate(button => {
     button.setAttribute('data-aq-observer-installed', 'true');
     button.setAttribute('data-aq-observed-keydown', 'false');
     button.setAttribute('data-aq-observed-click', 'false');
@@ -375,20 +377,22 @@ test('authors and publishes a generic survey and Event common survey through the
         ? 'event-draft-create-request-without-response'
         : 'event-draft-create-request-not-observed');
       try {
-        const observation = await createEventForm.evaluate(button =>
+        const observation = await observedCreateButton?.evaluate(button =>
           button.getAttribute('data-aq-observer-installed') !== 'true' ? null : ({
             keydown: button.getAttribute('data-aq-observed-keydown') === 'true',
             click: button.getAttribute('data-aq-observed-click') === 'true',
+            connected: button.isConnected,
             focused: button.ownerDocument.activeElement === button,
             disabled: button.matches(':disabled'),
           }));
         if (observation) testInfo.annotations.push({ type: 'aq-event-create-observation',
           description: JSON.stringify({ ...observation, request: requestObserved }) });
-      } catch { /* Missing or replaced button supplies no diagnostic evidence. */ }
+      } catch { /* A destroyed document supplies no diagnostic evidence. */ }
       throw error;
     });
   } finally {
     page.off('request', markDraftRequest);
+    await observedCreateButton?.dispose().catch(() => {});
   }
   checkpoint('event-draft-create-receipt');
   if (eventCreated.status() !== 201) {
