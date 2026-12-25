@@ -183,7 +183,7 @@ class ClassificationWorkerTests(unittest.TestCase):
                     with patch.object(worker, 'REGISTRY', self.registry), patch.object(worker, 'RULES', self.rules), \
                          patch.object(worker.pr_webhook_adapter, 'reconcile_pr_event', side_effect=AssertionError('initial review path invoked')):
                         self.assertTrue(worker.process_one(ledger, self.pause, False, revision=lambda: 'a' * 40,
-                                        process=lambda *a, **k: [], now=time.time(), token_provider=Token(),
+                                        process=lambda *a, **k: [], now=time.time(), token_provider=Token(), writer_gate=lambda: None,
                                         pr_apply=True, classify_apply=True, classifier_api=api))
                     self.assertEqual(api.writes, [(17, 'layer: frontend')])
                 finally:
@@ -211,6 +211,30 @@ class ClassificationWorkerTests(unittest.TestCase):
                             expected_main='a' * 40, revision_is_current=lambda _: True,
                             paused=lambda: False, record_intent=lambda _: None, apply=True, now=NOW)
                     self.assertEqual(api.writes, [])
+
+    def test_followup_gate_denial_after_intent_fences_without_write(self):
+        for action in ('reopened', 'synchronize'):
+            with self.subTest(action=action):
+                path = self.path.with_name(action + '-gate.sqlite')
+                worker.Ledger.initialize(path)
+                ledger = worker.Ledger(path)
+                payload = event()
+                payload['action'] = action
+                ledger.enqueue('c' * 64, action + '-gate', 17, NOW.timestamp(), NOW.timestamp(), payload)
+                api = FakeGitHub()
+                calls = 0
+                def gate():
+                    nonlocal calls
+                    calls += 1
+                    if calls >= 4:
+                        raise ValueError('external writer enabled')
+                with patch.object(worker, 'REGISTRY', self.registry), patch.object(worker, 'RULES', self.rules):
+                    self.assertTrue(worker.process_one(ledger, self.pause, False, revision=lambda: 'a' * 40,
+                                    process=lambda *a, **k: [], now=NOW.timestamp(), token_provider=Token(),
+                                    writer_gate=gate, classify_apply=True, classifier_api=api))
+                self.assertEqual(api.writes, [])
+                with ledger.connect() as db:
+                    self.assertEqual(db.execute('SELECT status FROM deliveries').fetchone()[0], 'uncertain')
 
     def test_signed_http_delivery_drives_classifier(self):
         path = self.path.with_name('http.sqlite')
