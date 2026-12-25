@@ -18,7 +18,9 @@ def pr(number):
 
 def registry_with_pr_owner():
     result = deepcopy(REGISTRY)
-    next(x for x in result['labels'] if x['name'] == 'review: required')['automationOwner'] = 'initial-pr-triage'
+    entry = next(x for x in result['labels'] if x['name'] == 'review: required')
+    entry['automationOwner'] = 'initial-issue-triage'
+    entry['automationOwners'] = ['initial-issue-triage', 'initial-pr-triage']
     result['namespacePolicies']['review']['appliesTo'] = ['issue', 'pull-request']
     return result
 
@@ -51,13 +53,25 @@ class PullMigrationTests(unittest.TestCase):
                        item_matches=matches, post_matches=pr_evidence)
 
     def test_current_policy_rejects_pr_migration(self):
+        original = deepcopy(REGISTRY)
+        next(x for x in original['labels'] if x['name'] == 'review: required').pop('automationOwners', None)
         with self.assertRaises(ValueError):
-            policy(REGISTRY)
+            policy(original)
         with self.assertRaises(ValueError):
-            execute(self.plan, REGISTRY, DISPOSITIONS, self.api, self.plan['planSha256'], 0, 1,
+            execute(self.plan, original, DISPOSITIONS, self.api, self.plan['planSha256'], 0, 1,
                     self.events.append, verifier=verify_plan, allowed_labels=ALLOWED, kind='pull-request',
                     item_matches=matches, post_matches=pr_evidence)
         self.assertEqual(self.api.writes, [])
+
+    def test_incomplete_or_forged_owner_pair_is_rejected(self):
+        for owners, primary in ((['initial-pr-triage'], 'initial-issue-triage'),
+                                (['initial-pr-triage', 'initial-issue-triage'], 'initial-pr-triage'),
+                                (['initial-pr-triage', 'other'], 'initial-issue-triage')):
+            registry = registry_with_pr_owner()
+            entry = next(x for x in registry['labels'] if x['name'] == 'review: required')
+            entry['automationOwner'], entry['automationOwners'] = primary, owners
+            with self.subTest(owners=owners, primary=primary), self.assertRaises(ValueError):
+                policy(registry)
 
     def test_completed_partial_receipt_can_resume(self):
         result = execute(self.plan, self.registry, DISPOSITIONS, self.api, self.plan['planSha256'], 0, 1,

@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from issue_migration import GitHub, execute, resume_cursor
+from ownership import is_owner
 from preflight_item import compare, prestate
 from provision_minimum import REPOSITORY, REPOSITORY_ID, fingerprint
 from validate import LABEL_DIR, read_json, validate
@@ -23,7 +24,7 @@ def policy(registry):
         raise ValueError('PR migration policy is not active')
     entry = entries[0]
     scope = registry['namespacePolicies'][entry['namespace']]
-    if (entry.get('lifecycle') != 'active' or entry.get('automationOwner') != 'initial-pr-triage'
+    if (entry.get('lifecycle') != 'active' or not is_owner(entry, 'initial-pr-triage')
             or scope.get('protected') is not False or 'pull-request' not in scope.get('appliesTo', [])):
         raise ValueError('PR migration ownership or applicability is not approved')
 

@@ -16,7 +16,8 @@ STAMP = '2026-12-25T12:00:00Z'
 def active_policy():
     registry = deepcopy(REGISTRY)
     entry = next(x for x in registry['labels'] if x['name'] == 'review: required')
-    entry['automationOwner'] = 'initial-pr-triage'
+    entry['automationOwner'] = 'initial-issue-triage'
+    entry['automationOwners'] = ['initial-issue-triage', 'initial-pr-triage']
     registry['namespacePolicies']['review']['appliesTo'] = ['issue', 'pull-request']
     return registry
 
@@ -242,9 +243,21 @@ class InitialPRTests(unittest.TestCase):
     def test_policy_and_untrusted_source_reject_before_write(self):
         with self.assertRaises(ValueError):
             run(self.api, self.registry, self.event, now=NOW, apply=True, audit=self.receipts.append)
-        self.registry = REGISTRY
+        self.registry = deepcopy(REGISTRY)
+        next(x for x in self.registry['labels'] if x['name'] == 'review: required').pop('automationOwners', None)
         with self.assertRaises(ValueError):
             self.invoke(apply=True, audit=self.receipts.append)
+        self.assertEqual(self.api.writes, 0)
+
+    def test_partial_or_forged_pr_ownership_is_rejected(self):
+        for owners, primary in ((['initial-pr-triage'], 'initial-issue-triage'),
+                                (['initial-pr-triage', 'initial-issue-triage'], 'initial-pr-triage'),
+                                (['initial-pr-triage', 'other'], 'initial-issue-triage')):
+            self.registry = active_policy()
+            entry = next(x for x in self.registry['labels'] if x['name'] == 'review: required')
+            entry['automationOwner'], entry['automationOwners'] = primary, owners
+            with self.subTest(owners=owners, primary=primary), self.assertRaises(ValueError):
+                self.invoke(apply=True, audit=self.receipts.append)
         self.assertEqual(self.api.writes, 0)
     def test_event_freshness_and_repository_identity_rejected(self):
         self.event['pull_request']['updated_at'] = '2026-12-25T11:00:00Z'
