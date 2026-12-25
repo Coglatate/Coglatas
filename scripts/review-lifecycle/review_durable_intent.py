@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[2]
 REGISTRY = ROOT / '.github/labels/registry.json'
 MAX_AGE = timedelta(minutes=5)
 MODULES = {'threads': threads, 'requests': requests}
+UNCERTAIN_ATTENTION_PRS = frozenset({1399, 2596})
 
 
 def digest(value):
@@ -112,6 +113,8 @@ def apply(intent, registry, env, emit, *, api=None, revision_check=check_revisio
     candidate = intent.get('candidate')
     if candidate is None:
         return {'status': 'unchanged', 'number': intent['number']}
+    if intent['number'] in UNCERTAIN_ATTENTION_PRS:
+        raise ValueError('attention write quarantined pending reconciliation of a prior uncertain outcome')
     if not isinstance(candidate, dict) or candidate.get('kind') not in MODULES:
         raise ValueError('invalid candidate')
     kind = candidate['kind']

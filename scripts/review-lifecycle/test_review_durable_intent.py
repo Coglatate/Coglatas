@@ -49,6 +49,17 @@ class DurableAttentionIntentTests(unittest.TestCase):
         self.assertEqual(self.request_api.writes, 0)
         self.assertEqual(self.events[0]['event'], 'before-write')
 
+    def test_uncertain_prs_can_be_observed_but_cannot_apply(self):
+        for number, kind in ((1399, 'threads'), (2596, 'requests')):
+            with self.subTest(number=number, kind=kind):
+                intent = plan(number, self.reg, ENV, kinds=(kind,), apis=self.apis, now=NOW)
+                self.assertEqual(intent['candidate']['kind'], kind)
+                with self.assertRaisesRegex(ValueError, 'write quarantined'):
+                    self.execute(intent=intent)
+        self.assertEqual(self.thread_api.writes, 0)
+        self.assertEqual(self.request_api.writes, 0)
+        self.assertEqual(self.events, [])
+
     def test_tampered_intent_stale_run_and_changed_registry_fail_before_write(self):
         tampered = deepcopy(self.intent)
         tampered['candidate']['snapshot']['head'] = 'other'
