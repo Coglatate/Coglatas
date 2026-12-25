@@ -393,6 +393,7 @@ mutations = {
   'disable security alert PRs' => ->(x) { x['vulnerabilityAlerts']['prConcurrentLimit'] = 0 },
   'drop legacy dependency label from routine updates' => ->(x) { x['labels'].delete('dependencies') },
   'drop legacy dependency label from security updates' => ->(x) { x['vulnerabilityAlerts']['labels'].delete('dependencies') },
+  'drop legacy security label from security updates' => ->(x) { x['vulnerabilityAlerts']['labels'].delete('security') },
   'bypass reviewed Actions SHA gate' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Update GitHub Actions pins together' }['dependencyDashboardApproval'] = false },
   're-enable reviewed Actions via later group rule' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Update GitHub Actions pins together' }['enabled'] = true },
   'unsanctioned npm CLI proposal' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Keep coordinated npm CLI updates out of routine dependency PRs' }['enabled'] = true },
