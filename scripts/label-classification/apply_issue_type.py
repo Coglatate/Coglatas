@@ -159,6 +159,10 @@ def execute(api, registry, approved, approved_hash, revision, emit, now):
     if expected['candidate'] != candidate:
         raise ValueError('approved candidate is not supported by current evidence')
     emit({'event': 'write-started', 'planSha256': approved_hash, 'before': before, 'add': [candidate]})
+    # The durable sink may block while the issue or main changes.
+    if snapshot(api, before['number']) != before or api.main_revision() != revision:
+        emit({'event': 'write-aborted-drift', 'planSha256': approved_hash})
+        raise ValueError('main or issue evidence changed after intent')
     try:
         api.add(before['number'], candidate)  # Never retry an uncertain write.
         after = snapshot(api, before['number'])

@@ -118,6 +118,23 @@ class IssueTypeApplyTests(unittest.TestCase):
             self.apply(proposal)
         self.assertEqual(self.api.writes, 0)
 
+    def test_drift_during_durable_emit_stops_before_post(self):
+        for change in ('labels', 'main'):
+            with self.subTest(change=change):
+                self.api, self.events = FakeGitHub(), []
+                proposal = self.planned()
+                def emit(event):
+                    self.events.append(event)
+                    if event['event'] == 'write-started':
+                        if change == 'labels':
+                            self.api.labels.append('human-change')
+                        else:
+                            self.api.revision = 'b' * 40
+                with self.assertRaises(ValueError):
+                    self.apply(proposal, emit=emit)
+                self.assertEqual(self.api.writes, 0)
+                self.assertEqual(self.events[-1]['event'], 'write-aborted-drift')
+
     def test_incomplete_graphql_and_rate_budget_fail_closed(self):
         response = self.api.observe(123)
         for modify in ('errors', 'pagination', 'repository', 'rate'):
