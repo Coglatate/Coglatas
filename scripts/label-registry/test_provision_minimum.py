@@ -1,4 +1,5 @@
 import unittest
+import io
 import subprocess
 import json
 import tempfile
@@ -6,7 +7,8 @@ from copy import deepcopy
 from pathlib import Path
 from unittest.mock import patch
 
-from provision_minimum import MINIMUM, REVIEW_ATTENTION, REPOSITORY, REPOSITORY_ID, execute, gh, main, prepare
+from provision_minimum import (MINIMUM, REVIEW_ATTENTION, WORK_TYPES, REPOSITORY, REPOSITORY_ID,
+                               execute, gh, main, prepare, read_selection, selected_names)
 
 
 def registry():
@@ -36,6 +38,140 @@ class FakeGitHub:
 
 
 class ProvisionTests(unittest.TestCase):
+    def selected_registry(self):
+        return {'status': 'active', 'namespacePolicies': {
+            'type': {'color': 'ABCDEF', 'protected': False},
+            'control': {'color': '000000', 'protected': True}},
+            'labels': [{'name': 'type: bug', 'namespace': 'type', 'description': 'Bug', 'lifecycle': 'active'},
+                       {'name': 'type: feature', 'namespace': 'type', 'description': 'Feature', 'lifecycle': 'active'},
+                       {'name': 'control: stop', 'namespace': 'control', 'description': 'Stop', 'lifecycle': 'active'}]}
+
+    def test_explicit_group_binds_names_registry_and_current_inventory(self):
+        reg, api = self.selected_registry(), FakeGitHub()
+        names = selected_names(['type: bug', 'type: feature'])
+        plan = prepare(reg, {'entries': []}, api, names, explicit=True)
+        self.assertEqual(plan['selected_labels'], ['type: bug', 'type: feature'])
+        self.assertEqual(plan['selection_mode'], 'explicit-canonical-labels')
+        self.assertEqual(plan, prepare(reg, {'entries': []}, api,
+                                       selected_names(['type: feature', 'type: bug']), explicit=True))
+        with self.assertRaises(ValueError):
+            execute(reg, {'entries': []}, api, plan, plan['plan_sha256'], 2, lambda _: None,
+                    selected_names(['type: bug']), explicit=True)
+        changed = deepcopy(reg)
+        changed['labels'][0]['description'] = 'Changed'
+        with self.assertRaises(ValueError):
+            execute(changed, {'entries': []}, api, plan, plan['plan_sha256'], 2, lambda _: None, names, explicit=True)
+        self.assertEqual(api.writes, 0)
+        events = []
+        self.assertTrue(execute(reg, {'entries': []}, api, plan, plan['plan_sha256'], 2,
+                                events.append, names, explicit=True)['complete'])
+        self.assertEqual(api.writes, 2)
+        self.assertEqual([event['event'] for event in events],
+                         ['start', 'write-started', 'label', 'write-started', 'label', 'complete'])
+        fresh = prepare(reg, {'entries': []}, api, names, explicit=True)
+        self.assertTrue(execute(reg, {'entries': []}, api, fresh, fresh['plan_sha256'], 2,
+                                lambda _: None, names, explicit=True)['complete'])
+        self.assertEqual(api.writes, 2)
+
+    def test_explicit_selection_rejects_invalid_unknown_protected_or_noncanonical_names(self):
+        for value in ([], ['type: bug', 'TYPE: BUG'], ['type: bug'] * 2,
+                      [f'type: label-{index}' for index in range(51)], [None], 'type: bug'):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                selected_names(value)
+        reg, api = self.selected_registry(), FakeGitHub()
+        for names in (['type: missing'], ['control: stop'], ['Type: bug']):
+            with self.subTest(names=names), self.assertRaises(ValueError):
+                prepare(reg, {'entries': []}, api, selected_names(names), explicit=True)
+        invalid = deepcopy(reg)
+        invalid['labels'][0]['namespace'] = 'control'
+        with self.assertRaises(ValueError):
+            prepare(invalid, {'entries': []}, api, selected_names(['type: bug']), explicit=True)
+        self.assertEqual(api.writes, 0)
+
+    def test_selection_file_byte_and_encoding_bounds(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'selection.json'
+            path.write_bytes(b' ' * (16 * 1024 + 1))
+            with self.assertRaises(ValueError):
+                read_selection(path)
+            path.write_bytes(b'\xff')
+            with self.assertRaises(ValueError):
+                read_selection(path)
+
+    def test_explicit_apply_requires_active_unprotected_definitions_and_receipt(self):
+        reg, api = self.selected_registry(), FakeGitHub()
+        names = selected_names(['type: bug'])
+        plan = prepare(reg, {'entries': []}, api, names, explicit=True)
+        inactive = deepcopy(reg)
+        inactive['labels'][0]['lifecycle'] = 'proposed'
+        with self.assertRaises(ValueError):
+            execute(inactive, {'entries': []}, api, plan, plan['plan_sha256'], 1, lambda _: None, names, explicit=True)
+        protected = deepcopy(reg)
+        protected['namespacePolicies']['type']['protected'] = True
+        with self.assertRaises(ValueError):
+            execute(protected, {'entries': []}, api, plan, plan['plan_sha256'], 1, lambda _: None, names, explicit=True)
+        with self.assertRaises(ValueError):
+            execute(reg, {'entries': []}, api, plan, plan['plan_sha256'], 1, None, names, explicit=True)
+        def fail_before_write(event):
+            if event['event'] == 'write-started':
+                raise OSError('receipt unavailable')
+        result = execute(reg, {'entries': []}, api, plan, plan['plan_sha256'], 1, fail_before_write, names, explicit=True)
+        self.assertFalse(result['complete'])
+        self.assertEqual(api.writes, 0)
+
+    def test_explicit_group_rejects_live_case_and_metadata_conflicts(self):
+        reg = self.selected_registry()
+        names = selected_names(['type: bug'])
+        for existing in ([{'name': 'Type: bug', 'color': 'ABCDEF', 'description': 'Bug'}],
+                         [{'name': 'type: bug', 'color': '000000', 'description': 'Bug'}]):
+            api = FakeGitHub(existing)
+            with self.assertRaises(ValueError):
+                prepare(reg, {'entries': []}, api, names, explicit=True)
+            self.assertEqual(api.writes, 0)
+
+    def test_selected_cli_requires_same_selection_plan_and_exclusive_receipt(self):
+        api, reg = FakeGitHub(), self.selected_registry()
+        with tempfile.TemporaryDirectory() as tmp:
+            selection_file, plan_file, receipt_file = [Path(tmp) / name for name in ('selection.json', 'plan.json', 'receipt.jsonl')]
+            selection_file.write_text(json.dumps(['type: bug']), encoding='utf-8')
+            def read_fixture(path):
+                return reg if path.name == 'registry.json' else {'entries': []}
+            args = ['provision_minimum.py', '--group', 'selected', '--selection-file', str(selection_file)]
+            with patch('provision_minimum.sys.argv', args), patch('provision_minimum.gh', api), \
+                 patch('provision_minimum.read_json', side_effect=read_fixture), \
+                 patch('provision_minimum.validate', return_value=[]), patch('provision_minimum.sys.stdout', new_callable=io.StringIO) as out:
+                self.assertEqual(main(), 0)
+                plan = json.loads(out.getvalue())
+            plan_file.write_text(json.dumps(plan), encoding='utf-8')
+            args += ['--apply', '--plan-file', str(plan_file), '--approve-plan', plan['plan_sha256'],
+                     '--receipt-file', str(receipt_file)]
+            with patch('provision_minimum.sys.argv', args), patch('provision_minimum.gh', api), \
+                 patch('provision_minimum.read_json', side_effect=read_fixture), \
+                 patch('provision_minimum.validate', return_value=[]), patch('provision_minimum.sys.stdout', new_callable=io.StringIO):
+                self.assertEqual(main(), 0)
+                self.assertEqual(main(), 1)
+            self.assertEqual(api.writes, 1)
+            self.assertEqual([json.loads(line)['event'] for line in receipt_file.read_text(encoding='utf-8').splitlines()],
+                             ['start', 'write-started', 'label', 'complete'])
+
+    def test_work_types_require_activation_and_fresh_exact_group_approval(self):
+        reg = registry()
+        reg['labels'] = [{'name': name, 'namespace': 'example', 'description': name,
+                          'lifecycle': 'proposed'} for name in sorted(WORK_TYPES)]
+        api = FakeGitHub()
+        plan = prepare(reg, {'entries': []}, api, WORK_TYPES)
+        self.assertEqual(plan['selected_labels'], sorted(WORK_TYPES))
+        with self.assertRaises(ValueError):
+            execute(reg, {'entries': []}, api, plan, plan['plan_sha256'], 2, lambda _: None, WORK_TYPES)
+        self.assertEqual(api.writes, 0)
+        for label in reg['labels']:
+            label['lifecycle'] = 'active'
+        with self.assertRaises(ValueError):
+            execute(reg, {'entries': []}, api, plan, plan['plan_sha256'], 2, lambda _: None, WORK_TYPES)
+        fresh = prepare(reg, {'entries': []}, api, WORK_TYPES)
+        self.assertTrue(execute(reg, {'entries': []}, api, fresh, fresh['plan_sha256'], 2, lambda _: None, WORK_TYPES)['complete'])
+        self.assertEqual(api.writes, 2)
+
     def test_review_attention_requires_active_registry_and_exact_group_plan(self):
         reg = registry()
         reg['labels'] = [{'name': name, 'namespace': 'example', 'description': name,

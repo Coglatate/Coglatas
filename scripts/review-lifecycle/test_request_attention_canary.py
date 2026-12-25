@@ -53,6 +53,15 @@ class FakeGitHub:
             raise RuntimeError('uncertain')
         self.current.append({'name': LABEL})
 
+    def remove_label(self, number, label):
+        self.writes += 1
+        if self.fail:
+            raise RuntimeError('uncertain')
+        self.current = [item for item in self.current if item['name'] != label]
+
+    def assert_current_revision(self):
+        pass
+
 
 class RequestCanaryTests(unittest.TestCase):
     def setUp(self):
@@ -71,8 +80,12 @@ class RequestCanaryTests(unittest.TestCase):
 
     def test_planning_never_writes_and_unapproved_apply_fails(self):
         self.assertEqual(self.execute(apply=False)['status'], 'planned')
+        unapproved = deepcopy(REGISTRY)
+        entry = next(entry for entry in unapproved['labels'] if entry['name'] == LABEL)
+        entry['lifecycle'] = 'proposed'
+        entry.pop('automationOwner', None)
         with self.assertRaises(ValueError):
-            self.execute(registry=REGISTRY)
+            self.execute(registry=unapproved)
         self.assertEqual(self.api.writes, 0)
 
     def test_protected_namespace_is_never_written(self):
@@ -86,6 +99,44 @@ class RequestCanaryTests(unittest.TestCase):
         self.api.nodes = []
         self.api.current.append({'name': LABEL})
         self.assertEqual(self.execute()['status'], 'manual-removal-review')
+        self.assertEqual(self.api.writes, 0)
+
+    def test_exclusive_removal_only_after_fresh_empty_request_evidence(self):
+        self.api.nodes = []
+        self.api.current.append({'name': LABEL})
+        registry = approved_registry()
+        next(e for e in registry['labels'] if e['name'] == LABEL)['removalPolicy'] = 'exclusive-automation'
+        result = self.execute(registry=registry)
+        self.assertEqual(result['status'], 'removal-accepted-and-observed')
+        self.assertEqual(set(result['afterLabels']), {'manual'})
+        self.assertEqual(self.receipts[0]['intendedRemovals'], [LABEL])
+        self.assertEqual(self.api.writes, 1)
+
+    def test_new_request_during_removal_revalidation_stops_before_delete(self):
+        self.api.nodes = []
+        self.api.current.append({'name': LABEL})
+        registry = approved_registry()
+        next(e for e in registry['labels'] if e['name'] == LABEL)['removalPolicy'] = 'exclusive-automation'
+        original = self.api.requests
+        def new_request(number, cursor):
+            if self.api.calls:
+                self.api.nodes.append({'id': 'new', 'requestedReviewer': {'__typename': 'Team', 'id': 'team'}})
+            return original(number, cursor)
+        self.api.requests = new_request
+        with self.assertRaises(ValueError):
+            self.execute(registry=registry)
+        self.assertEqual(self.api.writes, 0)
+
+    def test_request_arriving_during_receipt_stops_before_delete(self):
+        self.api.nodes = []
+        self.api.current.append({'name': LABEL})
+        registry = approved_registry()
+        next(e for e in registry['labels'] if e['name'] == LABEL)['removalPolicy'] = 'exclusive-automation'
+        def emit(receipt):
+            if receipt['event'] == 'before-write':
+                self.api.nodes.append({'id': 'new', 'requestedReviewer': {'__typename': 'Team', 'id': 'team'}})
+        with self.assertRaises(ValueError):
+            run(self.api, 5, registry, True, emit)
         self.assertEqual(self.api.writes, 0)
 
     def test_request_drift_and_unknown_reviewer_fail_closed(self):
@@ -131,6 +182,7 @@ class RequestCanaryTests(unittest.TestCase):
             self.execute()
         self.assertEqual(self.api.writes, 1)
         self.assertEqual(self.receipts[-1]['event'], 'write-outcome-uncertain')
+        self.assertEqual(self.receipts[-1]['phase'], 'post')
 
     def test_post_write_concurrent_manual_label_is_preserved_and_reported(self):
         def race(number):
@@ -174,3 +226,4 @@ class RequestCanaryTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+

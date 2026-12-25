@@ -27,11 +27,25 @@
   },
   "write_permissions": [
     {
+      "workflow": ".github/workflows/issue-type-event.yml",
+      "jobs": ["apply"],
+      "events": ["issues"],
+      "permissions": ["issues:write"],
+      "reason": "Permit only the disabled native Issue Type reconciliation apply job to add approved labels after retained-intent and current-evidence checks."
+    },
+    {
       "workflow": ".github/workflows/review-attention-reconciliation.yml",
       "jobs": ["apply"],
       "events": ["schedule", "workflow_dispatch"],
       "permissions": ["issues:write"],
       "reason": "Permit only the disabled-by-default bounded review-attention reconciliation job to add active, explicitly owned labels from freshly revalidated native PR evidence."
+    },
+    {
+      "workflow": ".github/workflows/review-canary-permission-diagnostic.yml",
+      "jobs": ["diagnostic"],
+      "events": ["workflow_dispatch"],
+      "permissions": ["issues:write"],
+      "reason": "Permit only the manually dispatched main-only review token diagnostic to inspect sanitized installation metadata with GET requests."
     },
     {
       "workflow": ".github/workflows/review-thread-canary.yml",

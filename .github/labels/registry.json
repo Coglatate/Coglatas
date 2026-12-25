@@ -1481,8 +1481,9 @@
       "name": "review-attention: outstanding-request",
       "namespace": "review-attention",
       "description": "Evidence-supported review attention: outstanding request",
-      "lifecycle": "proposed",
-      "aliases": []
+      "lifecycle": "active",
+      "aliases": [],
+      "automationOwner": "review-request-attention"
     },
     {
       "name": "review-attention: awaiting-author",
@@ -1509,8 +1510,9 @@
       "name": "review-attention: unresolved-conversations",
       "namespace": "review-attention",
       "description": "Evidence-supported review attention: unresolved conversations",
-      "lifecycle": "proposed",
-      "aliases": []
+      "lifecycle": "active",
+      "aliases": [],
+      "automationOwner": "review-thread-attention"
     },
     {
       "name": "review-attention: required-review-missing",

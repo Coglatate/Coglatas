@@ -20,6 +20,8 @@ jobs:
       issues: read
     outputs:
       status: ${{ steps.plan.outputs.status }}
+      plan_sha256: ${{ steps.plan.outputs.plan_sha256 }}
+      artifact_sha256: ${{ steps.plan.outputs.artifact_sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -30,12 +32,25 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
           python3 -B scripts/review-lifecycle/apply_initial_issue.py --event "$GITHUB_EVENT_PATH" > plan.json
           cat plan.json
-          printf 'status=%s\n' "$(jq -r '.status' plan.json)" >> "$GITHUB_OUTPUT"
+          {
+            printf 'status=%s\n' "$(jq -r '.status' plan.json)"
+            printf 'plan_sha256=%s\n' "$(jq -r '.plan_sha256 // ""' plan.json)"
+            printf 'artifact_sha256=%s\n' "$(sha256sum plan.json | cut -d' ' -f1)"
+          } >> "$GITHUB_OUTPUT"
+      - name: Retain write intent before applying
+        if: ${{ steps.plan.outputs.status == 'planned' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: initial-issue-intent-${{ github.run_id }}-${{ github.run_attempt }}
+          path: plan.json
+          if-no-files-found: error
+          retention-days: 90
   apply:
     needs: plan
-    if: ${{ needs.plan.outputs.status == 'planned' }}
+    if: ${{ needs.plan.outputs.status == 'planned' && github.run_attempt == 1 }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -46,14 +61,24 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      - name: Retrieve retained write intent
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: initial-issue-intent-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/initial-issue-intent
       - name: Recheck, apply and verify
         env:
           GH_TOKEN: ${{ github.token }}
+          EXPECTED_PLAN: ${{ needs.plan.outputs.plan_sha256 }}
+          EXPECTED_ARTIFACT: ${{ needs.plan.outputs.artifact_sha256 }}
         run: |
           set -euo pipefail
+          intent="$RUNNER_TEMP/initial-issue-intent/plan.json"
+          [[ "$(sha256sum "$intent" | cut -d' ' -f1)" == "$EXPECTED_ARTIFACT" ]]
+          [[ "$(jq -r '.plan_sha256 // ""' "$intent")" == "$EXPECTED_PLAN" ]]
           head_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')"
           if [[ "$head_sha" != "$GITHUB_SHA" ]]; then
             echo 'Default branch changed; a new run must re-evaluate policy.' >&2
             exit 1
           fi
-          python3 -B scripts/review-lifecycle/apply_initial_issue.py --event "$GITHUB_EVENT_PATH" --apply
+          python3 -B scripts/review-lifecycle/apply_initial_issue.py --event "$GITHUB_EVENT_PATH" --apply --expected-plan-sha256 "$EXPECTED_PLAN"

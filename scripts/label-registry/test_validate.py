@@ -21,14 +21,18 @@ class RegistryValidationTests(unittest.TestCase):
         self.assertTrue(all(not item['mutationApproved'] for item in self.dispositions['entries']))
         self.assertTrue(all(not value['autoAssignable'] for value in self.registry['namespacePolicies'].values()))
 
-    def test_automation_owner_is_limited_to_active_initial_labels(self):
+    def test_automation_owner_is_limited_to_explicit_active_labels(self):
         owned = {item['name'] for item in self.registry['labels'] if item.get('automationOwner')}
-        self.assertEqual(owned, {'review: required', 'review-type: triage', 'status: needs-triage'})
+        self.assertEqual(owned, {'review: required', 'review-type: triage', 'status: needs-triage',
+                                 'review-attention: outstanding-request', 'review-attention: unresolved-conversations'})
         registry = copy.deepcopy(self.registry)
         next(item for item in registry['labels'] if item['name'] == 'review: required')['lifecycle'] = 'proposed'
         self.assertTrue(any('invalid automated label ownership' in error for error in self.check(registry)))
         registry = copy.deepcopy(self.registry)
         next(item for item in registry['labels'] if item['name'] == 'control: do-not-merge')['automationOwner'] = 'initial-issue-triage'
+        self.assertTrue(any('invalid automated label ownership' in error for error in self.check(registry)))
+        registry = copy.deepcopy(self.registry)
+        next(item for item in registry['labels'] if item['name'] == 'review-attention: outstanding-request')['automationOwner'] = 'review-thread-attention'
         self.assertTrue(any('invalid automated label ownership' in error for error in self.check(registry)))
 
     def test_bad_schema_fields_and_duplicate_names_are_rejected(self):

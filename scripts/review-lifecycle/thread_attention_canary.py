@@ -8,6 +8,7 @@ import re
 import subprocess
 import sys
 import time
+from copy import deepcopy
 from pathlib import Path
 from urllib.parse import quote
 
@@ -30,18 +31,24 @@ QUERY = '''query($number:Int!, $cursor:String) {
 
 
 class GitHub:
-    def request(self, arguments, payload=None, attempts=3):
+    def request(self, arguments, payload=None, attempts=3, allow_empty=False):
+        category = 'unknown'
         for attempt in range(attempts):
             try:
                 result = subprocess.run(['gh', 'api', *arguments], input=payload, text=True, encoding='utf-8',
                                         capture_output=True, timeout=60, check=False)
                 if result.returncode == 0:
+                    if allow_empty and not result.stdout.strip():
+                        return None
                     return json.loads(result.stdout)
-            except (OSError, subprocess.TimeoutExpired, json.JSONDecodeError):
+                match = re.search(r'HTTP (4[0-9]{2}|5[0-9]{2})\b', result.stderr)
+                category = ('http-' + match.group(1)) if match else 'process-failure'
+            except (OSError, subprocess.TimeoutExpired, json.JSONDecodeError) as error:
+                category = 'timeout' if isinstance(error, subprocess.TimeoutExpired) else 'transport-or-response'
                 pass
             if attempt + 1 < attempts:
                 time.sleep(2 ** attempt)
-        raise RuntimeError('GitHub API request failed or outcome is uncertain')
+        raise RuntimeError('GitHub API request failed or outcome is uncertain (' + category + ')')
 
     def threads(self, number, cursor):
         args = ['graphql', '-f', f'query={QUERY}', '-F', f'number={number}']
@@ -61,6 +68,23 @@ class GitHub:
     def add(self, number):
         self.request(['--method', 'POST', f'repos/{REPO}/issues/{number}/labels', '--input', '-'],
                      payload=json.dumps({'labels': [LABEL]}), attempts=1)
+
+    def remove_label(self, number, label):
+        self.request(['--method', 'DELETE', f'repos/{REPO}/issues/{number}/labels/{quote(label, safe="")}'],
+                     attempts=1, allow_empty=True)
+
+    def assert_current_revision(self):
+        expected = os.environ.get('GITHUB_SHA', '')
+        if not re.fullmatch(r'[0-9a-f]{40}', expected):
+            raise ValueError('trusted workflow revision is unavailable')
+        try:
+            local = subprocess.run(['git', '-C', str(ROOT), 'rev-parse', 'HEAD'], capture_output=True,
+                                   text=True, check=True, timeout=30).stdout.strip()
+        except (OSError, subprocess.SubprocessError) as error:
+            raise ValueError('checked-out revision is unavailable') from error
+        remote = self.request([f'repos/{REPO}/commits/main'])
+        if local != expected or not isinstance(remote, dict) or remote.get('sha') != expected:
+            raise ValueError('policy revision is not the current trusted main')
 
 
 def snapshot(api, number, max_pages=20):
@@ -124,13 +148,69 @@ def names(labels):
     return sorted(values)
 
 
+def remove_obsolete(api, number, registry, label, owner, first, before, evidence_key, observe, definition, apply, emit):
+    """Remove one obsolete derived label only under an explicit exclusive-ownership policy."""
+    registry, first, before = deepcopy(registry), deepcopy(first), list(before)
+    evidence = first.get(evidence_key)
+    if (evidence_key == 'threads' and (not isinstance(evidence, list)
+            or any(not isinstance(thread, (list, tuple)) or len(thread) != 2 or thread[1] is not True
+                   for thread in evidence))
+            or evidence_key == 'requests' and evidence != []
+            or evidence_key not in ('threads', 'requests')):
+        raise ValueError('complete evidence does not establish obsolete attention')
+    if label not in before:
+        return {'status': 'unchanged', 'number': number}
+    entries = [entry for entry in registry['labels'] if entry.get('name') == label]
+    if not apply or len(entries) != 1 or entries[0].get('removalPolicy') != 'exclusive-automation':
+        return {'status': 'manual-removal-review', 'number': number}
+    entry = entries[0]
+    policy = registry['namespacePolicies'][entry['namespace']]
+    if (registry.get('status') != 'active' or entry.get('lifecycle') != 'active'
+            or entry.get('automationOwner') != owner or policy.get('protected') is not False
+            or policy.get('derived') is not True or policy.get('manualAssignable') is not False
+            or 'pull-request' not in policy.get('appliesTo', [])):
+        raise ValueError('exclusive automatic removal is not approved')
+    actual = deepcopy(definition())
+    if (not isinstance(actual, dict) or actual.get('name') != label
+            or not isinstance(actual.get('color'), str) or actual['color'].upper() != policy['color'].upper()
+            or actual.get('description') != entry['description']):
+        raise ValueError('live label metadata differs from approved registry')
+    if observe(api, number) != first or names(api.labels(number)) != before:
+        raise ValueError('PR or labels changed before removal')
+    api.assert_current_revision()
+    registry_sha = hashlib.sha256(json.dumps(registry, sort_keys=True, separators=(',', ':'),
+                                             ensure_ascii=False).encode('utf-8')).hexdigest()
+    emit({'event': 'before-write', 'number': number, 'nodeId': first['id'], 'head': first['head'],
+          'beforeLabels': list(before), 'intendedRemovals': [label], 'registrySha256': registry_sha,
+          'runId': os.environ.get('GITHUB_RUN_ID'), 'reason': 'Complete native evidence no longer requires attention.'})
+    if (observe(api, number) != first or names(api.labels(number)) != before
+            or definition() != actual):
+        raise ValueError('PR, labels or label metadata changed after removal intent')
+    api.assert_current_revision()
+    try:
+        api.remove_label(number, label)
+        after, after_labels = observe(api, number), names(api.labels(number))
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+        emit({'event': 'write-outcome-uncertain', 'number': number})
+        raise
+    if (any(after[field] != first[field] for field in ('number', 'id', 'head', evidence_key))
+            or set(after_labels) != set(before) - {label}):
+        emit({'event': 'postcondition-drift', 'number': number, 'afterLabels': after_labels})
+        raise RuntimeError('concurrent change requires manual reconciliation')
+    return {'event': 'after-write', 'status': 'removal-accepted-and-observed', 'number': number,
+            'nodeId': first['id'], 'head': first['head'], 'beforeLabels': before,
+            'afterLabels': after_labels, 'registrySha256': registry_sha, 'runId': os.environ.get('GITHUB_RUN_ID'),
+            'limitations': ['GitHub label writes are not atomic compare-and-swap operations.']}
+
+
 def run(api, number, registry, apply, emit):
     first = snapshot(api, number)
     before = names(api.labels(number))
     unresolved = sum(not resolved for _, resolved in first['threads'])
     if not unresolved:
-        return {'status': 'manual-removal-review' if LABEL in before else 'unchanged',
-                'number': number, 'unresolvedThreads': 0}
+        result = remove_obsolete(api, number, registry, LABEL, 'review-thread-attention', first, before,
+                                 'threads', snapshot, api.definition, apply, emit)
+        return {**result, 'unresolvedThreads': 0}
     if LABEL in before:
         return {'status': 'unchanged', 'number': number, 'unresolvedThreads': unresolved}
     if any(name.casefold() == LABEL.casefold() for name in before):
@@ -159,11 +239,13 @@ def run(api, number, registry, apply, emit):
           'unresolvedThreads': unresolved, 'intendedAdditions': [LABEL], 'registrySha256': registry_digest,
           'reason': 'Complete current native review-thread evidence contains unresolved threads.',
           'runId': os.environ.get('GITHUB_RUN_ID')})
+    phase = 'post'
     try:
         api.add(number)
+        phase = 'post-write-read'
         after, after_labels = snapshot(api, number), names(api.labels(number))
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
-        emit({'event': 'write-outcome-uncertain', 'number': number})
+        emit({'event': 'write-outcome-uncertain', 'number': number, 'phase': phase})
         raise
     if (any(after[field] != first[field] for field in ('number', 'id', 'head', 'threads'))
             or set(after_labels) != set(before) | {LABEL}):
@@ -196,3 +278,6 @@ def main():
 
 if __name__ == '__main__':
     sys.exit(main())
+
+
+
