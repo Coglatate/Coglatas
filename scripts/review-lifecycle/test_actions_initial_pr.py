@@ -1,4 +1,5 @@
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -73,3 +74,63 @@ class ActionsInitialTests(unittest.TestCase):
             self.assertEqual([item['number'] for item in observed['observations']], [5, 4, 3])
             self.assertEqual([item['result']['status'] for item in observed['observations']],
                              ['planned', 'eligibility-unverified', 'skipped-existing-review'])
+
+    def test_scheduled_band_keys_do_not_shift_with_earlier_inventory_churn(self):
+        first = [1, 33, 40, 47, 64, 65, 9000]
+        second = [3, 4, 32, 33, 40, 47, 64, 65, 9000]
+        with patch.object(actions, 'sufficient_budget', return_value=True), \
+             patch.object(actions.select_review_batch, 'collect', side_effect=[first, second]), \
+             patch.object(actions, 'recent_candidates', return_value=([9000], {})), \
+             patch.object(actions, 'plan', return_value={'status': 'planned'}):
+            before = actions.observe_window(self.api, self.registry, self.sha, 1)
+            after = actions.observe_window(self.api, self.registry, self.sha, 257)
+        for result in (before, after):
+            self.assertEqual((result['afterExclusive'], result['throughInclusive']), (32, 64))
+            self.assertEqual(result['recentNumbers'], [9000])
+            self.assertEqual(result['remainingInBand'], 3)
+            self.assertEqual(result['aboveRotationLimit'], 1)
+        self.assertEqual(before['numbers'], [9000, 33])
+        self.assertEqual(after['numbers'], [9000, 40])
+        self.assertNotEqual(before['inventorySha256'], after['inventorySha256'])
+
+    def test_full_band_rotates_all_historical_keys_under_stable_inventory(self):
+        inventory = list(range(33, 65)) + [9000]
+        covered = set()
+        with patch.object(actions, 'sufficient_budget', return_value=True), \
+             patch.object(actions.select_review_batch, 'collect', return_value=inventory), \
+             patch.object(actions, 'recent_candidates', return_value=([9000], {})), \
+             patch.object(actions, 'plan', return_value={'status': 'planned'}):
+            for cycle in range(32):
+                result = actions.observe_window(self.api, self.registry, self.sha, 1 + cycle * 256)
+                self.assertEqual(len(result['numbers']), 2)
+                self.assertEqual(result['recentNumbers'], [9000])
+                covered.update(result['historicalNumbers'])
+        self.assertEqual(covered, set(range(33, 65)))
+
+    def test_scheduled_quota_defers_before_listing_and_reports_exact_window(self):
+        with patch.object(actions, 'sufficient_budget', return_value=False), \
+             patch.object(actions.select_review_batch, 'collect') as collect:
+            self.assertEqual(actions.observe_window(self.api, self.registry, self.sha, 2),
+                             {'window': 2, 'afterExclusive': 64, 'throughInclusive': 96,
+                              'status': 'deferred-api-budget'})
+            collect.assert_not_called()
+
+    def test_recent_window_looks_back_and_reports_burst_overflow(self):
+        window = 20
+        current = window * actions.WINDOW_SECONDS
+        rows = []
+        for number, created in [(10, current + 8), (9, current + 7), (8, current + 6), (7, current + 5),
+                                (6, current + 4), (5, current + 3), (4, current - 1), (3, current - 900),
+                                (2, current - 3601)]:
+            stamp = datetime.fromtimestamp(created, timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+            rows.append({'number': number, 'state': 'open', 'draft': False, 'created_at': stamp})
+        observed, detail = actions.recent_candidates(lambda _: rows, list(range(2, 11)), window)
+        self.assertEqual(observed[:7], [10, 9, 8, 7, 6, 5, 4])
+        self.assertEqual(detail['recentSlotsOverflow'], 1)
+        self.assertEqual(detail['lookbackAfterInclusive'], current - 3600)
+
+    def test_scheduled_runtime_defers_before_any_api_call_at_deadline(self):
+        ticks = iter([0, actions.SCHEDULED_SECONDS])
+        self.assertEqual(actions.observe_window(self.api, self.registry, self.sha, 2,
+                                                clock=lambda: next(ticks))['status'],
+                         'deferred-observation-deadline')
