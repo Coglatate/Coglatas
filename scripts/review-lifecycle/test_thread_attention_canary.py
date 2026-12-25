@@ -72,8 +72,12 @@ class ThreadCanaryTests(unittest.TestCase):
         self.assertEqual(self.api.writes, 1)
 
     def test_unapproved_registry_never_writes(self):
+        unapproved = deepcopy(REGISTRY)
+        entry = next(entry for entry in unapproved['labels'] if entry['name'] == LABEL)
+        entry['lifecycle'] = 'proposed'
+        entry.pop('automationOwner', None)
         with self.assertRaises(ValueError):
-            self.execute(registry=REGISTRY)
+            self.execute(registry=unapproved)
         self.assertEqual(self.api.writes, 0)
 
     def test_protected_namespace_is_never_written(self):
