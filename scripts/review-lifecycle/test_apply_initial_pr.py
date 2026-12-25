@@ -88,7 +88,8 @@ class InitialPRTests(unittest.TestCase):
         self.assertEqual(self.api.writes, 0)
 
     def test_whitespace_and_case_variants_of_manual_review_are_preserved(self):
-        for label in (' review: approved', '  ReViEw: pending  ', '\treview: changes-requested'):
+        for label in (' review: approved', '  ReViEw: pending  ', '\treview: changes-requested',
+                      'Review : approved', 'review\t: pending'):
             with self.subTest(label=label):
                 self.api = FakeAPI()
                 self.api.labels.append(label)
