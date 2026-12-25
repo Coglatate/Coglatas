@@ -74,17 +74,45 @@ def read_labels_bounded(api, number):
     return read_item(bounded, number)
 
 
-def no_existing_reviews(api, number):
-    """Prove the first review page is empty; any review makes initial status unknown.
+def comment_only_review_history(api, number):
+    """Return a stable bounded history, or None if any review is not COMMENTED.
 
-    A one-item page is enough: a nonempty first page proves history exists, while
-    an empty first page proves no entries at that instant. API errors or malformed
-    responses are never interpreted as an empty history.
+    Comment-only reviews do not constitute an approval or changes request. All
+    pages must be available, and two complete reads must match. These reads are
+    not atomic; a review can still change after the last observation.
     """
-    reviews = api([f'repos/{REPOSITORY}/pulls/{number}/reviews?per_page=1&page=1'])
-    if not isinstance(reviews, list) or len(reviews) > 1:
-        raise ValueError('incomplete native review history')
-    return not reviews
+    def scan():
+        seen, result = set(), []
+        for page in range(1, 6):
+            rows = api([f'repos/{REPOSITORY}/pulls/{number}/reviews?per_page=100&page={page}'])
+            if not isinstance(rows, list) or len(rows) > 100:
+                raise ValueError('incomplete native review history')
+            for row in rows:
+                if (not isinstance(row, dict) or type(row.get('id')) is not int
+                        or row['id'] <= 0 or row['id'] in seen
+                        or not isinstance(row.get('state'), str)):
+                    raise ValueError('invalid native review history')
+                seen.add(row['id'])
+                if row['state'] != 'COMMENTED':
+                    return None
+                stamp = row.get('submitted_at')
+                if not isinstance(stamp, str):
+                    raise ValueError('invalid native review time')
+                try:
+                    datetime.strptime(stamp, '%Y-%m-%dT%H:%M:%SZ')
+                except ValueError as error:
+                    raise ValueError('invalid native review time') from error
+                result.append((row['id'], stamp))
+            if len(rows) < 100:
+                return tuple(result)
+        raise ValueError('native review page budget exhausted')
+    first = scan()
+    if first is None:
+        return None
+    second = scan()
+    if first != second:
+        raise ValueError('native review history changed between reads')
+    return first
 
 
 def snapshot(api, source):
@@ -125,7 +153,8 @@ def run(api, registry, event, *, trusted_event=False, apply=False, now=None, aud
         return {**result, 'status': 'skipped-draft'}
     if any(re.match(r'^review\s*:', name.strip(), re.IGNORECASE) for name in before['labels']):
         return {**result, 'status': 'skipped-existing-review'}
-    if not no_existing_reviews(api, source['number']):
+    history = comment_only_review_history(api, source['number'])
+    if history is None:
         return {**result, 'status': 'skipped-existing-native-review'}
     result['add'] = [LABEL]
     if not apply:
@@ -141,8 +170,11 @@ def run(api, registry, event, *, trusted_event=False, apply=False, now=None, aud
     audit({'event': 'write-started', **result})
     # Receipt persistence may take time. A newly submitted review must prevent
     # assigning an initial-review state; GitHub offers no atomic review/label CAS.
-    if not no_existing_reviews(api, source['number']):
+    current_history = comment_only_review_history(api, source['number'])
+    if current_history is None:
         return {**result, 'status': 'skipped-existing-native-review'}
+    if current_history != history:
+        return {**result, 'status': 'skipped-drift'}
     # The review lookup may block while the event expires or the PR changes.
     # Repeat event, policy, identity and label checks after that lookup.
     source = event_evidence(event, current_time())
@@ -160,13 +192,13 @@ def run(api, registry, event, *, trusted_event=False, apply=False, now=None, aud
         after_item = read_labels_bounded(api, source['number'])
         after = prestate(after_item)
         pr = api([f'repos/{REPOSITORY}/pulls/{source["number"]}'])
-        still_unreviewed = no_existing_reviews(api, source['number'])
+        after_history = comment_only_review_history(api, source['number'])
     except (ValueError, KeyError, OSError, RuntimeError):
         return {**result, 'status': 'write-or-verification-unknown'}
     if (not after['evidenceComplete'] or after['nodeId'] != source['node_id'] or after['kind'] != 'pull-request'
             or after['state'] != 'open' or set(after['labels']) != set(before['labels']) | {LABEL}
             or not isinstance(pr, dict) or pr.get('node_id') != source['node_id'] or pr.get('state') != 'open'
             or pr.get('draft') is not False or not isinstance(pr.get('head'), dict)
-            or pr['head'].get('sha') != source['head']['sha'] or not still_unreviewed):
+            or pr['head'].get('sha') != source['head']['sha'] or after_history != history):
         return {**result, 'after': after['labels'], 'status': 'postcondition-drift'}
     return {**result, 'after': after['labels'], 'status': 'applied-and-verified'}

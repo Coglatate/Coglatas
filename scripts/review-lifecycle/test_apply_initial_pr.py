@@ -3,6 +3,7 @@ from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import json
+import re
 
 from apply_initial_pr import REPOSITORY, REPOSITORY_ID, run
 
@@ -48,13 +49,17 @@ class FakeAPI:
                 raise RuntimeError('uncertain write')
             return []
         path = args[0]
-        if path.endswith('/pulls/1/reviews?per_page=1&page=1'):
+        match = re.search(r'/pulls/1/reviews\?per_page=100&page=(\d+)$', path)
+        if match:
             self.review_reads += 1
             if self.review_reads == self.review_after_read:
-                self.reviews = [{'state': 'APPROVED'}]
+                self.reviews = [{'id': 1, 'state': 'APPROVED'}]
             if self.review_hook:
                 self.review_hook(self.review_reads)
-            return deepcopy(self.reviews)
+            if not isinstance(self.reviews, list):
+                return deepcopy(self.reviews)
+            page = int(match.group(1))
+            return deepcopy(self.reviews[(page - 1) * 100:page * 100])
         if path == f'repos/{REPOSITORY}':
             return {'id': self.repo_id, 'full_name': REPOSITORY}
         if '/labels/review%3A%20required' in path:
@@ -100,22 +105,75 @@ class InitialPRTests(unittest.TestCase):
 
     def test_native_review_history_prevents_initial_label_for_each_event(self):
         for action in ('opened', 'ready_for_review'):
-            for state in ('APPROVED', 'CHANGES_REQUESTED', 'DISMISSED', 'COMMENTED'):
+            for state in ('APPROVED', 'CHANGES_REQUESTED', 'DISMISSED', 'PENDING'):
                 with self.subTest(action=action, state=state):
                     self.api = FakeAPI()
-                    self.api.reviews = [{'state': state}]
+                    self.api.reviews = [{'id': 1, 'state': state}]
                     self.event['action'] = action
                     self.assertEqual(self.invoke(apply=True, audit=self.receipts.append)['status'],
                                      'skipped-existing-native-review')
                     self.assertEqual(self.api.writes, 0)
 
+    def test_comment_only_history_allows_initial_review_across_pages(self):
+        for action in ('opened', 'ready_for_review'):
+            with self.subTest(action=action):
+                self.api = FakeAPI()
+                self.event['action'] = action
+                self.api.reviews = [{'id': n, 'state': 'COMMENTED', 'submitted_at': STAMP}
+                                    for n in range(1, 102)]
+                self.assertEqual(self.invoke(apply=True, audit=self.receipts.append)['status'],
+                                 'applied-and-verified')
+                self.assertEqual(self.api.writes, 1)
+
+    def test_later_page_substantive_review_and_exhausted_budget_stop(self):
+        for state in ('APPROVED', 'CHANGES_REQUESTED', 'DISMISSED', 'PENDING'):
+            with self.subTest(state=state):
+                self.api = FakeAPI()
+                self.api.reviews = [{'id': n, 'state': 'COMMENTED', 'submitted_at': STAMP}
+                                    for n in range(1, 102)] + [{'id': 102, 'state': state}]
+                self.assertEqual(self.invoke(apply=True, audit=self.receipts.append)['status'],
+                                 'skipped-existing-native-review')
+                self.assertEqual(self.api.writes, 0)
+        self.api = FakeAPI()
+        self.api.reviews = [{'id': n, 'state': 'COMMENTED', 'submitted_at': STAMP}
+                            for n in range(1, 501)]
+        with self.assertRaises(ValueError):
+            self.invoke(apply=True, audit=self.receipts.append)
+        self.assertEqual(self.api.writes, 0)
+
+    def test_review_page_churn_and_duplicates_cannot_authorize_write(self):
+        self.api.reviews = [{'id': n, 'state': 'COMMENTED', 'submitted_at': STAMP}
+                            for n in range(1, 102)]
+        def churn(read):
+            if read == 3:
+                self.api.reviews.pop(0)
+        self.api.review_hook = churn
+        with self.assertRaises(ValueError):
+            self.invoke(apply=True, audit=self.receipts.append)
+        self.assertEqual(self.api.writes, 0)
+        self.api = FakeAPI()
+        self.api.reviews = [{'id': 1, 'state': 'COMMENTED', 'submitted_at': STAMP}] * 2
+        with self.assertRaises(ValueError):
+            self.invoke(apply=True, audit=self.receipts.append)
+        self.assertEqual(self.api.writes, 0)
+
+    def test_new_comment_during_intent_stops_and_after_write_is_drift(self):
+        new = {'id': 1, 'state': 'COMMENTED', 'submitted_at': STAMP}
+        self.api.review_hook = lambda read: self.api.reviews.append(new) if read == 3 else None
+        self.assertEqual(self.invoke(apply=True, audit=self.receipts.append)['status'], 'skipped-drift')
+        self.assertEqual(self.api.writes, 0)
+        self.api = FakeAPI()
+        self.api.review_hook = lambda read: self.api.reviews.append(new) if read == 5 else None
+        self.assertEqual(self.invoke(apply=True, audit=self.receipts.append)['status'], 'postcondition-drift')
+        self.assertEqual(self.api.writes, 1)
+
     def test_review_arriving_during_intent_stops_write_and_after_write_is_drift(self):
-        self.api.review_after_read = 2
+        self.api.review_after_read = 3
         self.assertEqual(self.invoke(apply=True, audit=self.receipts.append)['status'],
                          'skipped-existing-native-review')
         self.assertEqual(self.api.writes, 0)
         self.api = FakeAPI()
-        self.api.review_after_read = 3
+        self.api.review_after_read = 5
         self.assertEqual(self.invoke(apply=True, audit=self.receipts.append)['status'], 'postcondition-drift')
         self.assertEqual(self.api.writes, 1)
 
@@ -130,7 +188,7 @@ class InitialPRTests(unittest.TestCase):
 
     def test_final_guard_runs_after_review_history_before_post(self):
         def paused():
-            self.assertEqual(self.api.review_reads, 2)
+            self.assertEqual(self.api.review_reads, 4)
             raise ValueError('paused')
         with self.assertRaises(ValueError):
             self.invoke(apply=True, audit=self.receipts.append, before_post=paused)
@@ -138,7 +196,7 @@ class InitialPRTests(unittest.TestCase):
 
     def test_event_expiration_during_second_review_read_prevents_post(self):
         state = {'now': NOW}
-        self.api.review_hook = lambda read: state.update(now=NOW + timedelta(minutes=11)) if read == 2 else None
+        self.api.review_hook = lambda read: state.update(now=NOW + timedelta(minutes=11)) if read == 3 else None
         with self.assertRaises(ValueError):
             self.invoke(apply=True, audit=self.receipts.append, clock=lambda: state['now'])
         self.assertEqual(self.api.writes, 0)
@@ -157,7 +215,7 @@ class InitialPRTests(unittest.TestCase):
             with self.subTest(drift=drift):
                 self.api = FakeAPI()
                 def mutate(read):
-                    if read != 2:
+                    if read != 3:
                         return
                     if drift == 'head':
                         self.api.pr['head']['sha'] = 'b' * 40
