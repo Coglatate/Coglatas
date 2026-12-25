@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { chromium, expect, webkit } from '@playwright/test';
-import { dismissButtonFailurePhase, observeDismissClick, observeManagerIssue, transportFailureKind } from './shared-registration-browser-evidence.mjs';
+import { dismissButtonFailurePhase, observeDismissClick, observeManagerIssue, observeMutation } from './shared-registration-browser-evidence.mjs';
 
 function requireStatus(response, expected, label) {
   if (response.status() !== expected) throw new Error(label + ' returned an unexpected HTTP status.');
@@ -76,20 +76,16 @@ async function configureSharedLearnerDefault(page, workspaceId, mode, template, 
   const policy = '/api/v1/core/forms/survey-template-defaults/workspace/' + workspaceId;
   for (let attempt = 0; attempt < 3; attempt++) {
     let dispatched = false;
-    const matchesSave = request => request.method() === 'PUT' && new URL(request.url()).pathname === policy;
-    const observeMutation = request => {
-      if (matchesSave(request)) {
+    const observation = observeMutation(page, {
+      method: 'PUT', path: policy,
+      onDispatch() {
         dispatched = true;
         checkpoint('workspace-default-template-save-dispatched');
-      }
-    };
-    const observeFailure = request => {
-      if (dispatched && matchesSave(request)) {
-        checkpoint('workspace-default-template-save-request-failed', transportFailureKind(request));
-      }
-    };
-    page.on('request', observeMutation);
-    page.on('requestfailed', observeFailure);
+      },
+      onTransportFailure(kind, templateSaveAbortEvidence) {
+        if (dispatched) checkpoint('workspace-default-template-save-request-failed', kind, { templateSaveAbortEvidence });
+      },
+    });
     try {
       await saveSharedLearnerDefault(page, policy, workspaceId, mode, template, checkpoint);
       return;
@@ -98,8 +94,7 @@ async function configureSharedLearnerDefault(page, workspaceId, mode, template, 
       // Start over with a fresh read only if a save never reached the network.
       if (dispatched || attempt === 2) throw error;
     } finally {
-      page.off('request', observeMutation);
-      page.off('requestfailed', observeFailure);
+      observation.stop();
     }
   }
 }
