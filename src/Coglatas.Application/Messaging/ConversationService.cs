@@ -1,1808 +1,1 @@
-using Coglatas.Application.Common;
-using Coglatas.Application.Common.Interfaces;
-using Coglatas.Application.Files;
-using Coglatas.Application.Projects;
-using Coglatas.Application.Realtime;
-using Coglatas.Domain.Entities;
-using Coglatas.Domain.Enums;
-using System.Text.Json;
-
-namespace Coglatas.Application.Messaging;
-
-public sealed class ConversationService(
-    IMessagingRepository messaging,
-    IUserRepository users,
-    IWorkspaceRepository workspaces,
-    IProjectRepository projects,
-    IProjectAuthorizationService projectAuthorization,
-    IConversationAuthorizationService authorization,
-    IFileRepository files,
-    IFileService fileService,
-    ICurrentUser currentUser,
-    IClock clock,
-    CommunicationSafetyOptions safetyOptions,
-    ICommunicationSafetyGuard safetyGuard,
-    IAuditLogger auditLogger,
-    INotificationService notifications,
-    ITransactionalOutbox outbox,
-    ICurrentTenant currentTenant,
-    ConversationAdmission admission,
-    IMessageIdempotencyCommitCoordinator messageIdempotency,
-    IUnitOfWork unitOfWork,
-    IAuthorizationStateChangePublisher? authorizationChanges = null) : IConversationService
-{
-    private const long MaxAttachmentBytes = 25 * 1024 * 1024;
-    private const int MaximumThreadReplies = 100;
-    private const int MaximumThreadParticipantNames = 3;
-    private static readonly HashSet<string> AllowedExtensions = [".pdf", ".png", ".jpg", ".jpeg", ".gif", ".txt", ".docx", ".xlsx", ".pptx", ".zip"];
-
-    public async Task<Result<ConversationInboxResponse>> ListAsync(ConversationListQuery query, CancellationToken cancellationToken = default)
-    {
-        if (!CurrentUserIdentity.TryGetAuthenticatedUserId(currentUser, out var userId)) return Result<ConversationInboxResponse>.Failure("Authentication is required.");
-        if (!Enum.IsDefined(query.View)) return Result<ConversationInboxResponse>.Failure("Inbox view is invalid.");
-        var inbox = await messaging.ListInboxForUserAsync(
-            userId,
-            query.View,
-            query.SafePage,
-            query.SafePageSize,
-            cancellationToken);
-        var conversations = inbox.Page;
-        var readableIds = await messaging.FilterReadableConversationIdsAsync(
-            userId,
-            conversations.Items.Select(conversation => conversation.Id).ToArray(),
-            cancellationToken);
-        var pageDetails = await messaging.GetInboxPageDetailsAsync(
-            userId, conversations.Items.Where(item => readableIds.Contains(item.Id)).ToArray(), cancellationToken);
-        var mentionConversationIds = pageDetails is null
-            ? await MentionAttentionResolver.ListUnreadMentionConversationIdsAsync(notifications, messaging, userId, readableIds, cancellationToken)
-            : new HashSet<Guid>();
-        var result = new List<ConversationListItemResponse>();
-        foreach (var conversation in conversations.Items)
-        {
-            // Repository filtering recursively scopes paging/counts. This
-            // batched check is the final current-authorization boundary
-            // before any title or last-message content is mapped.
-            if (!readableIds.Contains(conversation.Id))
-            {
-                continue;
-            }
-
-            ConversationInboxPageDetails details;
-            if (pageDetails is not null)
-            {
-                details = pageDetails[conversation.Id];
-            }
-            else
-            {
-                var page = await messaging.ListMessagesAsync(conversation.Id, 1, null, cancellationToken);
-                var read = await messaging.GetReadStateAsync(conversation.Id, userId, cancellationToken);
-                details = new ConversationInboxPageDetails(
-                    page.Items.FirstOrDefault(),
-                    await messaging.CountUnreadMessagesAsync(conversation.Id, userId, read?.LastReadAt, cancellationToken),
-                    mentionConversationIds.Contains(conversation.Id),
-                    await messaging.GetMemberAsync(conversation.Id, userId, cancellationToken),
-                    conversation.Type == ConversationType.DirectMessage ? await messaging.ListMembersAsync(conversation.Id, cancellationToken) : []);
-            }
-            result.Add(new ConversationListItemResponse(
-                conversation.Id,
-                conversation.WorkspaceId,
-                conversation.ProjectId,
-                conversation.Type,
-                ConversationTitleFor(conversation, details.Members, userId),
-                conversation.ParentConversationId,
-                conversation.RootConversationId,
-                details.LastMessage is null ? null : ToMessage(details.LastMessage),
-                details.UnreadCount,
-                details.HasUnreadMention,
-                details.CurrentMember?.IsMuted ?? false,
-                details.CurrentMember?.IsArchived ?? false,
-                details.CurrentMember?.IsLater ?? false,
-                conversation.CreatedAt,
-                conversation.UpdatedAt));
-        }
-        return Result<ConversationInboxResponse>.Success(new ConversationInboxResponse(
-            result,
-            conversations.Page,
-            conversations.PageSize,
-            conversations.TotalCount,
-            query.View,
-            inbox.Counts));
-    }
-
-    public async Task<Result<IReadOnlyList<ConversationRecipientResponse>>> ListRecipientsAsync(string? query, CancellationToken cancellationToken = default)
-    {
-        if (!CurrentUserIdentity.TryGetAuthenticatedUserId(currentUser, out var userId))
-        {
-            return Result<IReadOnlyList<ConversationRecipientResponse>>.Failure("Authentication is required.");
-        }
-
-        var recipients = await messaging.SearchDirectRecipientsAsync(userId, query, 20, cancellationToken);
-        return Result<IReadOnlyList<ConversationRecipientResponse>>.Success(
-            recipients
-                .Select(user => new ConversationRecipientResponse(user.Id, user.DisplayName))
-                .ToList());
-    }
-
-    public async Task<Result<ConversationDetailResponse>> CreateDirectAsync(CreateDirectConversationRequest request, CancellationToken cancellationToken = default)
-    {
-        if (!CurrentUserIdentity.TryGetAuthenticatedUserId(currentUser, out var userId))
-        {
-            return Result<ConversationDetailResponse>.Failure("Authentication is required.");
-        }
-
-        if (request.RecipientUserId == Guid.Empty || request.RecipientUserId == userId)
-        {
-            return Result<ConversationDetailResponse>.Failure("Recipient user is not allowed.");
-        }
-
-        var existing = await messaging.FindDirectForUsersAsync(userId, request.RecipientUserId, cancellationToken);
-        if (existing is not null)
-        {
-            if (!await admission.CanAdmitMemberAsync(userId, existing.WorkspaceId, existing.ProjectId, cancellationToken) ||
-                !await admission.CanAdmitMemberAsync(request.RecipientUserId, existing.WorkspaceId, existing.ProjectId, cancellationToken) ||
-                !await authorization.CanViewConversation(userId, existing.Id, cancellationToken))
-            {
-                return Result<ConversationDetailResponse>.Failure("Conversation not found.");
-            }
-
-            return Result<ConversationDetailResponse>.Success(await ToDetailAsync(existing, cancellationToken, userId));
-        }
-
-        var sharedWorkspace = await messaging.FindSharedActiveWorkspaceAsync(userId, request.RecipientUserId, cancellationToken);
-        var recipient = await users.GetByIdAsync(request.RecipientUserId, cancellationToken);
-        if (recipient is null ||
-            recipient.DeletedAt.HasValue ||
-            recipient.Status != UserStatus.Active ||
-            sharedWorkspace is null)
-        {
-            return Result<ConversationDetailResponse>.Failure("Recipient user not found.");
-        }
-
-        return await CreateAsync(new CreateConversationRequest(
-            ConversationType.DirectMessage,
-            null,
-            [request.RecipientUserId],
-            sharedWorkspace.Id), cancellationToken);
-    }
-
-    public async Task<Result<ConversationDetailResponse>> CreateAsync(CreateConversationRequest request, CancellationToken cancellationToken = default)
-    {
-        if (!CurrentUserIdentity.TryGetAuthenticatedUserId(currentUser, out var userId)) return Result<ConversationDetailResponse>.Failure("Authentication is required.");
-
-        if (!IsSupportedMvpType(request.Type))
-        {
-            return Result<ConversationDetailResponse>.Failure("Conversation type is not supported in MVP.");
-        }
-
-        if (request.Type == ConversationType.Group &&
-            (request.ProjectId.HasValue || request.ParentConversationId.HasValue ||
-             HasInvalidGroupMemberIds(request.MemberUserIds) ||
-             request.Title?.Trim().Length > 200 || request.Title?.Contains('\0') == true))
-        {
-            return Result<ConversationDetailResponse>.Failure("Group conversation request is invalid.");
-        }
-
-        if (request.Type == ConversationType.Thread)
-        {
-            return await CreateThreadAsync(request, userId, cancellationToken);
-        }
-
-        if (!request.WorkspaceId.HasValue || request.WorkspaceId.Value == Guid.Empty)
-        {
-            return Result<ConversationDetailResponse>.Failure("WorkspaceId is required.");
-        }
-
-        var workspace = await workspaces.GetByIdAsync(request.WorkspaceId.Value, cancellationToken);
-        if (workspace is null || workspace.DeletedAt.HasValue || workspace.Status != WorkspaceStatus.Active)
-        {
-            return Result<ConversationDetailResponse>.Failure("Workspace not found.");
-        }
-
-        Project? project = null;
-        if (request.Type == ConversationType.ProjectChannel)
-        {
-            if (!request.ProjectId.HasValue || request.ProjectId.Value == Guid.Empty)
-            {
-                return Result<ConversationDetailResponse>.Failure("ProjectChannel requires ProjectId.");
-            }
-
-            project = await projects.GetProjectAsync(request.ProjectId.Value, cancellationToken);
-            if (project is null || project.DeletedAt.HasValue || project.WorkspaceId != request.WorkspaceId.Value)
-            {
-                return Result<ConversationDetailResponse>.Failure("Project must belong to the selected workspace.");
-            }
-
-            if (!await CanBindConversationToProjectAsync(project, userId, cancellationToken))
-            {
-                return Result<ConversationDetailResponse>.Failure("Project not found.");
-            }
-        }
-        else if (request.ProjectId.HasValue)
-        {
-            project = await projects.GetProjectAsync(request.ProjectId.Value, cancellationToken);
-            if (project is null || project.DeletedAt.HasValue || project.WorkspaceId != request.WorkspaceId.Value)
-            {
-                return Result<ConversationDetailResponse>.Failure("Project must belong to the selected workspace.");
-            }
-
-            if (!await CanBindConversationToProjectAsync(project, userId, cancellationToken))
-            {
-                return Result<ConversationDetailResponse>.Failure("Project not found.");
-            }
-        }
-
-        var memberIds = request.MemberUserIds.Append(userId).Distinct().ToList();
-        if (request.Type == ConversationType.Group && memberIds.Count < 3)
-        {
-            return Result<ConversationDetailResponse>.Failure("Group conversations require at least three members.");
-        }
-        if (request.Type == ConversationType.DirectMessage && memberIds.Count != 2)
-        {
-            return Result<ConversationDetailResponse>.Failure("Direct conversations require exactly two members.");
-        }
-        foreach (var memberId in memberIds)
-        {
-            if (!await admission.CanAdmitMemberAsync(memberId, workspace.Id, project?.Id, cancellationToken))
-            {
-                return Result<ConversationDetailResponse>.Failure("Conversation member not found.");
-            }
-        }
-
-        if (request.Type == ConversationType.DirectMessage)
-        {
-            var existing = await messaging.FindDirectAsync(
-                request.WorkspaceId.Value,
-                project?.Id,
-                memberIds[0],
-                memberIds[1],
-                cancellationToken);
-            if (existing is not null)
-            {
-                if (!await authorization.CanViewConversation(userId, existing.Id, cancellationToken))
-                {
-                    return Result<ConversationDetailResponse>.Failure("Conversation not found.");
-                }
-
-                return Result<ConversationDetailResponse>.Success(await ToDetailAsync(existing, cancellationToken, userId));
-            }
-        }
-
-        var conversation = new Conversation
-        {
-            WorkspaceId = request.WorkspaceId.Value,
-            ProjectId = project?.Id,
-            Type = request.Type,
-            Title = request.Type == ConversationType.DirectMessage ? null : request.Title?.Trim(),
-            CreatedByUserId = userId
-        };
-        await messaging.AddConversationAsync(conversation, cancellationToken);
-        foreach (var memberId in memberIds)
-        {
-            await messaging.AddMemberAsync(new ConversationMember
-            {
-                ConversationId = conversation.Id,
-                UserId = memberId,
-                Role = memberId == userId ? ConversationMemberRole.Admin : ConversationMemberRole.Member,
-                CanRead = true,
-                CanPost = true,
-                CanManageMembers = memberId == userId,
-                CanCreateThread = request.Type != ConversationType.Group,
-                JoinedAt = clock.UtcNow
-            }, cancellationToken);
-        }
-        await AuditAsync(userId, "ConversationCreated", conversation.Id, cancellationToken);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        return Result<ConversationDetailResponse>.Success(await ToDetailAsync(conversation, cancellationToken, userId));
-    }
-
-    public async Task<Result<ConversationDetailResponse>> GetAsync(Guid conversationId, CancellationToken cancellationToken = default)
-    {
-        if (!CurrentUserIdentity.TryGetAuthenticatedUserId(currentUser, out var userId)) return Result<ConversationDetailResponse>.Failure("Conversation not found.");
-        if (!await authorization.CanViewConversation(userId, conversationId, cancellationToken))
-        {
-            return await DenyAsync<ConversationDetailResponse>(userId, "ConversationAccessDenied", "Conversation", conversationId, "Conversation not found.", cancellationToken);
-        }
-
-        var conversation = await messaging.GetConversationAsync(conversationId, cancellationToken);
-        return conversation is null ? Result<ConversationDetailResponse>.Failure("Conversation not found.") : Result<ConversationDetailResponse>.Success(await ToDetailAsync(conversation, cancellationToken, userId));
-    }
-
-    public async Task<Result<ConversationDetailResponse>> UpdateAsync(Guid conversationId, UpdateConversationRequest request, CancellationToken cancellationToken = default)
-    {
-        if (!CurrentUserIdentity.TryGetAuthenticatedUserId(currentUser, out var userId)) return Result<ConversationDetailResponse>.Failure("You are not allowed to manage this conversation.");
-        if (!await authorization.CanManageConversation(userId, conversationId, cancellationToken))
-        {
-            return await DenyAsync<ConversationDetailResponse>(userId, "ConversationManageDenied", "Conversation", conversationId, "You are not allowed to manage this conversation.", cancellationToken);
-        }
-
-        var conversation = await messaging.GetConversationAsync(conversationId, cancellationToken);
-        if (conversation is null || conversation.Type is ConversationType.DirectMessage or ConversationType.Group) return Result<ConversationDetailResponse>.Failure("Conversation not found.");
-        conversation.Title = request.Title?.Trim();
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        return Result<ConversationDetailResponse>.Success(await ToDetailAsync(conversation, cancellationToken));
-    }
-
-    public Task<Result> LeaveAsync(Guid conversationId, CancellationToken cancellationToken = default) =>
-        WithGroupMembershipMutationAsync(conversationId, token => LeaveCoreAsync(conversationId, token), cancellationToken);
-
-    private async Task<Result> LeaveCoreAsync(Guid conversationId, CancellationToken cancellationToken)
-    {
-        if (!CurrentUserIdentity.TryGetAuthenticatedUserId(currentUser, out var userId)) return Result.Failure("Authentication is required.");
-        var group = await messaging.GetCurrentGroupAsync(conversationId, cancellationToken);
-        var conversation = await messaging.GetConversationAsync(conversationId, cancellationToken);
-        if (conversation is null) return Result.Failure("Conversation not found.");
-        if (conversation.Type == ConversationType.Group &&
-            (group is null || !await authorization.CanViewConversation(userId, conversationId, cancellationToken)))
-            return Result.Failure("Conversation not found.");
-        var member = group is not null
-            ? await messaging.GetGroupMemberForMutationAsync(conversationId, userId, cancellationToken)
-            : await messaging.GetMemberAsync(conversationId, userId, cancellationToken);
-        if (member is null) return Result.Failure("Conversation not found.");
-        if (group is not null && !IsActiveParticipant(member)) return Result.Failure("Conversation not found.");
-        member.LeftAt = clock.UtcNow;
-        await AuditAsync(userId, "ConversationMemberLeft", conversationId, cancellationToken);
-        if (group is not null) await PublishGroupMembershipChangeAsync(group, userId, "member_left", cancellationToken);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        return Result.Success();
-    }
-
-    public async Task<Result<IReadOnlyList<ConversationMemberResponse>>> ListMembersAsync(Guid conversationId, CancellationToken cancellationToken = default)
-    {
-        if (!CurrentUserIdentity.TryGetAuthenticatedUserId(currentUser, out var userId)) return Result<IReadOnlyList<ConversationMemberResponse>>.Failure("Conversation not found.");
-        if (!await authorization.CanViewConversation(userId, conversationId, cancellationToken))
-        {
-            return await DenyAsync<IReadOnlyList<ConversationMemberResponse>>(userId, "ConversationAccessDenied", "Conversation", conversationId, "Conversation not found.", cancellationToken);
-        }
-
-        var members = await messaging.ListMembersAsync(conversationId, cancellationToken);
-        var conversation = await messaging.GetConversationAsync(conversationId, cancellationToken);
-        return Result<IReadOnlyList<ConversationMemberResponse>>.Success(members.Select(member => ToMember(member, conversation?.Type == ConversationType.Group)).ToList());
-    }
-
-    public Task<Result<ConversationMemberResponse>> AddMemberAsync(Guid conversationId, AddConversationMemberRequest request, CancellationToken cancellationToken = default) =>
-        WithGroupMembershipMutationAsync(conversationId, token => AddMemberCoreAsync(conversationId, request, token), cancellationToken);
-
-    private async Task<Result<ConversationMemberResponse>> AddMemberCoreAsync(Guid conversationId, AddConversationMemberRequest request, CancellationToken cancellationToken)
-    {
-        if (!CurrentUserIdentity.TryGetAuthenticatedUserId(currentUser, out var userId)) return Result<ConversationMemberResponse>.Failure("You are not allowed to manage this conversation.");
-        if (!await authorization.CanManageConversation(userId, conversationId, cancellationToken))
-        {
-            return await DenyAsync<ConversationMemberResponse>(userId, "ConversationManageDenied", "Conversation", conversationId, "You are not allowed to manage this conversation.", cancellationToken);
-        }
-
-        var conversation = await messaging.GetConversationAsync(conversationId, cancellationToken);
-        if (conversation is null || conversation.Type == ConversationType.DirectMessage) return Result<ConversationMemberResponse>.Failure("Direct conversations cannot add extra members.");
-        if (conversation.Type == ConversationType.Thread) return Result<ConversationMemberResponse>.Failure("Thread membership is inherited from the parent conversation.");
-        if (!await admission.CanAdmitMemberAsync(userId, conversation.WorkspaceId, conversation.ProjectId, cancellationToken) ||
-            !await admission.CanAdmitMemberAsync(request.UserId, conversation.WorkspaceId, conversation.ProjectId, cancellationToken))
-        {
-            return Result<ConversationMemberResponse>.Failure("User not found.");
-        }
-        var existingMember = conversation.Type == ConversationType.Group
-            ? await messaging.GetGroupMemberForMutationAsync(conversationId, request.UserId, cancellationToken)
-            : await messaging.GetMemberAsync(conversationId, request.UserId, cancellationToken);
-        if (IsActiveParticipant(existingMember)) return Result<ConversationMemberResponse>.Failure("User is already a conversation member.");
-        var user = await users.GetByIdAsync(request.UserId, cancellationToken);
-        if (user is null) return Result<ConversationMemberResponse>.Failure("User not found.");
-        // The generic membership route must not elevate a Workspace ReadOnly
-        // recipient to a writable channel participant. The canonical
-        // Workspace-channel admission route applies this same boundary.
-        var workspaceRole = conversation.Type == ConversationType.WorkspaceChannel
-            ? (await workspaces.GetCurrentMemberAsync(conversation.WorkspaceId, request.UserId, cancellationToken))?.Role
-            : null;
-        var readOnly = workspaceRole == WorkspaceRole.ReadOnly;
-        var member = existingMember ?? new ConversationMember { ConversationId = conversationId, UserId = request.UserId };
-        member.User = user;
-        member.Role = readOnly ? ConversationMemberRole.ReadOnly : ConversationMemberRole.Member;
-        member.CanRead = true;
-        member.CanPost = !readOnly;
-        member.CanManageMembers = false;
-        member.CanCreateThread = conversation.Type != ConversationType.Group && !readOnly;
-        member.JoinedAt = clock.UtcNow;
-        member.LeftAt = null;
-        member.RemovedAt = null;
-        member.RemovedByUserId = null;
-        if (existingMember is null)
-        {
-            await messaging.AddMemberAsync(member, cancellationToken);
-        }
-        await AuditAsync(userId, "ConversationMemberAdded", conversationId, cancellationToken);
-        if (conversation.Type == ConversationType.Group) await PublishGroupMembershipChangeAsync(conversation, request.UserId, "member_added", cancellationToken);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        return Result<ConversationMemberResponse>.Success(ToMember(member));
-    }
-
-    public Task<Result> RemoveMemberAsync(Guid conversationId, Guid userId, CancellationToken cancellationToken = default) =>
-        WithGroupMembershipMutationAsync(conversationId, token => RemoveMemberCoreAsync(conversationId, userId, token), cancellationToken);
-
-    private async Task<Result> RemoveMemberCoreAsync(Guid conversationId, Guid removeUserId, CancellationToken cancellationToken)
-    {
-        if (!CurrentUserIdentity.TryGetAuthenticatedUserId(currentUser, out var userId)) return Result.Failure("You are not allowed to manage this conversation.");
-        if (!await authorization.CanManageConversation(userId, conversationId, cancellationToken))
-        {
-            return await DenyAsync(userId, "ConversationManageDenied", "Conversation", conversationId, "You are not allowed to manage this conversation.", cancellationToken);
-        }
-
-        var group = await messaging.GetCurrentGroupAsync(conversationId, cancellationToken);
-        if (group is not null && !await admission.CanAdmitMemberAsync(userId, group.WorkspaceId, null, cancellationToken))
-            return Result.Failure("Conversation not found.");
-        var member = group is not null
-            ? await messaging.GetGroupMemberForMutationAsync(conversationId, removeUserId, cancellationToken)
-            : await messaging.GetMemberAsync(conversationId, removeUserId, cancellationToken);
-        if (member is null) return Result.Failure("Conversation member not found.");
-        if (group is not null && (member.LeftAt.HasValue || member.RemovedAt.HasValue))
-            return Result.Failure("Conversation member not found.");
-        member.LeftAt = clock.UtcNow;
-        member.RemovedAt = member.LeftAt;
-        member.RemovedByUserId = userId;
-        await AuditAsync(userId, "ConversationMemberRemoved", conversationId, cancellationToken);
-        if (group is not null) await PublishGroupMembershipChangeAsync(group, removeUserId, "member_removed", cancellationToken);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        return Result.Success();
-    }
-
-    public async Task<Result<PagedResponse<MessageResponse>>> ListMessagesAsync(Guid conversationId, MessageListQuery query, CancellationToken cancellationToken = default)
-    {
-        if (!CurrentUserIdentity.TryGetAuthenticatedUserId(currentUser, out var userId)) return Result<PagedResponse<MessageResponse>>.Failure("Conversation not found.");
-        if (!await authorization.CanViewConversation(userId, conversationId, cancellationToken))
-        {
-            return await DenyAsync<PagedResponse<MessageResponse>>(userId, "ConversationAccessDenied", "Conversation", conversationId, "Conversation not found.", cancellationToken);
-        }
-
-        PagedResponse<Message> page;
-        if (query.AnchorMessageId.HasValue)
-        {
-            var focusMessage = await messaging.GetMessageAsync(query.AnchorMessageId.Value, cancellationToken);
-            if (focusMessage is null ||
-                focusMessage.DeletedAt.HasValue ||
-                focusMessage.ConversationId != conversationId)
-            {
-                return await DenyAsync<PagedResponse<MessageResponse>>(
-                    userId,
-                    "ConversationAccessDenied",
-                    "Message",
-                    query.AnchorMessageId.Value,
-                    "Message not found.",
-                    cancellationToken,
-                    "anchor_message_denied");
-            }
-
-            // Replies are rendered inside their root's thread panel. Anchor
-            // the Conversation timeline on that root while preserving the
-            // exact reply identity in the route so the client can open/focus it.
-            var timelineAnchorId = focusMessage.ThreadRootMessageId ?? focusMessage.Id;
-            page = await messaging.ListMessageContextAsync(
-                conversationId,
-                timelineAnchorId,
-                query.SafeLimit,
-                cancellationToken);
-        }
-        else
-        {
-            page = await messaging.ListMessagesAsync(conversationId, query.SafeLimit, query.Before, cancellationToken);
-        }
-        var threadSummaries = await messaging.GetThreadSummariesAsync(
-            conversationId,
-            page.Items.Select(message => message.Id).ToArray(),
-            MaximumThreadParticipantNames,
-            cancellationToken);
-        return Result<PagedResponse<MessageResponse>>.Success(new PagedResponse<MessageResponse>(
-            page.Items
-                .Select(message => ToMessage(message, threadSummaries.GetValueOrDefault(message.Id)))
-                .ToList(),
-            1,
-            query.SafeLimit,
-            page.TotalCount));
-    }
-
-    public Task<Result<MessageResponse>> SendMessageAsync(Guid conversationId, SendMessageRequest request, CancellationToken cancellationToken = default)
-    {
-        return SendMessageCoreAsync(conversationId, request, threadRootMessageId: null, cancellationToken);
-    }
-
-    private async Task<Result<MessageResponse>> SendMessageCoreAsync(
-        Guid conversationId,
-        SendMessageRequest request,
-        Guid? threadRootMessageId,
-        CancellationToken cancellationToken)
-    {
-        if (!CurrentUserIdentity.TryGetAuthenticatedUserId(currentUser, out var userId)) return Result<MessageResponse>.Failure("You are not allowed to send messages.");
-        if (!await authorization.CanSendMessage(userId, conversationId, cancellationToken))
-        {
-            var denial = await DenyAsync<MessageResponse>(userId, "communication.message_post_denied", "Conversation", conversationId, "You are not allowed to send messages.", cancellationToken, "post_permission_denied");
-            // Classify current participant posting denial only while the resource remains visible.
-            // Hidden/missing conversations retain the same non-disclosing legacy response.
-            if (await authorization.CanViewConversation(userId, conversationId, cancellationToken))
-            {
-                var participant = await messaging.GetMemberAsync(conversationId, userId, cancellationToken);
-                if (participant is not null &&
-                    (!participant.CanPost || participant.Role == ConversationMemberRole.ReadOnly))
-                    return denial with { ErrorDetail = new ApplicationErrorDetail("Forbidden", denial.Error!) };
-            }
-            return denial;
-        }
-
-        var attachments = request.Attachments ?? [];
-        var conversation = await messaging.GetConversationAsync(conversationId, cancellationToken);
-        if (conversation is null) return Result<MessageResponse>.Failure("Conversation not found.");
-
-        // WorkspaceChannel history is readable after archival, but new messages and
-        // idempotent replays still require current persisted contribution authority.
-        if (conversation.Type == ConversationType.WorkspaceChannel &&
-            (conversation.TenantId != currentTenant.TenantId ||
-             !await admission.CanPostWorkspaceChannelAsync(userId, conversation.Id, conversation.WorkspaceId, threadRootMessageId, cancellationToken)))
-        {
-            return await DenyAsync<MessageResponse>(userId, "communication.message_post_denied", "Conversation", conversationId, "You are not allowed to send messages.", cancellationToken, "workspace_contribution_denied");
-        }
-
-        if (request.ClientRequestId.HasValue)
-        {
-            var existing = await messaging.FindMessageByClientRequestIdAsync(conversationId, userId, request.ClientRequestId.Value, cancellationToken);
-            if (existing is not null)
-            {
-                if (existing.ThreadRootMessageId != threadRootMessageId)
-                {
-                    return Result<MessageResponse>.Failure("Client request identity is already used for another message target.");
-                }
-                return Result<MessageResponse>.Success(ToMessage(existing));
-            }
-        }
-        var normalizedBody = request.Body?.Trim() ?? string.Empty;
-        if (!IsSupportedMvpType(conversation.Type) && conversation.Type != ConversationType.WorkspaceChannel)
-        {
-            return await DenyAsync<MessageResponse>(userId, "communication.message_post_denied", "Conversation", conversationId, "You are not allowed to send messages.", cancellationToken, "disabled_conversation_type");
-        }
-
-        if (conversation.IsArchived)
-        {
-            return await DenyAsync<MessageResponse>(userId, "communication.message_post_denied", "Conversation", conversationId, "You are not allowed to send messages.", cancellationToken, "archived_conversation");
-        }
-
-        if (conversation.IsLocked)
-        {
-            return await DenyAsync<MessageResponse>(userId, "communication.message_post_denied", "Conversation", conversationId, "You are not allowed to send messages.", cancellationToken, conversation.Type == ConversationType.Thread ? "locked_thread" : "locked_conversation");
-        }
-
-        if (string.IsNullOrWhiteSpace(normalizedBody) && attachments.Count == 0)
-        {
-            await LogCommunicationAuditAsync(userId, "communication.message_post_denied", "Conversation", conversation.Id, conversation, null, conversation.Type == ConversationType.Thread ? conversation.Id : null, "deny", "body_empty", cancellationToken);
-            await unitOfWork.SaveChangesAsync(cancellationToken);
-            return Result<MessageResponse>.Failure("Message body or attachment is required.");
-        }
-
-        if (normalizedBody.Length > safetyOptions.MaxMessageLength)
-        {
-            await LogCommunicationAuditAsync(userId, "communication.message_post_denied", "Conversation", conversation.Id, conversation, null, conversation.Type == ConversationType.Thread ? conversation.Id : null, "deny", "body_too_large", cancellationToken);
-            await unitOfWork.SaveChangesAsync(cancellationToken);
-            return Result<MessageResponse>.Failure("Message body is too large.");
-        }
-
-        if (attachments.Count > safetyOptions.MaxAttachmentsPerMessage)
-        {
-            await LogCommunicationAuditAsync(userId, "communication.message_post_denied", "Conversation", conversation.Id, conversation, null, conversation.Type == ConversationType.Thread ? conversation.Id : null, "deny", "attachment_count_too_large", cancellationToken);
-            await unitOfWork.SaveChangesAsync(cancellationToken);
-            return Result<MessageResponse>.Failure("Too many attachments.");
-        }
-
-        var safetyDecision = safetyGuard.CheckMessagePost(new CommunicationSafetyScope(userId, conversation.TenantId, conversation.WorkspaceId, conversation.Id), normalizedBody, clock.UtcNow);
-        if (!safetyDecision.IsAllowed)
-        {
-            var action = safetyDecision.ReasonCode == "duplicate_post" ? "communication.spam_guard_triggered" : "communication.rate_limited";
-            await LogCommunicationAuditAsync(userId, action, "Conversation", conversation.Id, conversation, null, conversation.Type == ConversationType.Thread ? conversation.Id : null, "deny", safetyDecision.ReasonCode, cancellationToken);
-            await unitOfWork.SaveChangesAsync(cancellationToken);
-            return Result<MessageResponse>.Failure("Message cannot be posted right now.");
-        }
-
-        var canonicalAttachments = new List<Attachment>(attachments.Count);
-        var canonicalFileObjectIds = new HashSet<Guid>();
-        foreach (var reference in attachments)
-        {
-            var source = await ResolveMessageAttachmentSourceAsync(conversation, reference.AttachmentId, cancellationToken);
-            if (source is null)
-            {
-                await LogCommunicationAuditAsync(userId, "communication.message_post_denied", "Conversation", conversation.Id, conversation, null, conversation.Type == ConversationType.Thread ? conversation.Id : null, "deny", "attachment_unavailable", cancellationToken);
-                await unitOfWork.SaveChangesAsync(cancellationToken);
-                return Result<MessageResponse>.Failure("Attachment is unavailable or not authorized.");
-            }
-
-            if (canonicalFileObjectIds.Add(source.FileObjectId))
-            {
-                canonicalAttachments.Add(source);
-            }
-        }
-
-        var message = new Message
-        {
-            // Notification policy is evaluated before the unit-of-work save that
-            // normally stamps tenant-owned entities. Carry the already-authorized
-            // conversation tenant so preference checks can fail closed without
-            // suppressing every newly posted Message notification.
-            TenantId = conversation.TenantId,
-            WorkspaceId = conversation.WorkspaceId,
-            ConversationId = conversationId,
-            AuthorUserId = userId,
-            Body = normalizedBody,
-            ClientRequestId = request.ClientRequestId,
-            ThreadRootMessageId = threadRootMessageId,
-            Version = 1,
-            CreatedAt = clock.UtcNow
-        };
-        await messaging.AddMessageAsync(message, cancellationToken);
-        foreach (var source in canonicalAttachments)
-        {
-            var fileObject = source.FileObject!;
-            var attachment = new Attachment
-            {
-                TenantId = conversation.TenantId,
-                FileObjectId = fileObject.Id,
-                WorkspaceId = conversation.WorkspaceId,
-                OwnerType = AttachmentOwnerType.Message,
-                OwnerId = message.Id,
-                OwnerUserId = userId,
-                UploadedByUserId = fileObject.UploadedByUserId,
-                FileName = fileObject.OriginalFileName,
-                StoredFileName = fileObject.Id.ToString("N"),
-                FilePath = fileObject.StorageKey,
-                ContentType = fileObject.ContentType,
-                Extension = Path.GetExtension(fileObject.OriginalFileName),
-                SizeBytes = fileObject.SizeBytes,
-                StorageProvider = source.StorageProvider,
-                StorageKey = fileObject.StorageKey,
-                ScanStatus = source.ScanStatus,
-                FileObject = fileObject
-            };
-            await messaging.AddAttachmentAsync(attachment, new MessageAttachment
-            {
-                TenantId = conversation.TenantId,
-                MessageId = message.Id,
-                AttachmentId = attachment.Id
-            }, cancellationToken);
-            await AuditAsync(userId, "MessageAttachmentAdded", message.Id, cancellationToken);
-        }
-        var requestedMentionUserIds = (request.MentionedUserIds ?? [])
-            .Where(mentionedUserId => mentionedUserId != Guid.Empty && mentionedUserId != userId)
-            .ToHashSet();
-        var members = await messaging.ListMembersAsync(conversationId, cancellationToken);
-        foreach (var member in members.Where(m => m.UserId != userId && IsActiveParticipant(m)))
-        {
-            if (requestedMentionUserIds.Contains(member.UserId))
-            {
-                await notifications.CreateAsync(
-                    member.UserId,
-                    NotificationType.Mention,
-                    "You were mentioned in a message",
-                    "Open the conversation to review the mention.",
-                    "Message",
-                    message.Id,
-                    cancellationToken);
-            }
-            else
-            {
-                await notifications.NotifyAsync(member.UserId, "New direct message", "You have a new message.", "Message", message.Id, cancellationToken);
-            }
-        }
-        await LogCommunicationAuditAsync(
-            userId,
-            threadRootMessageId.HasValue ? "communication.thread_reply_posted" : "communication.message_posted",
-            "Message",
-            message.Id,
-            conversation,
-            message.Id,
-            threadRootMessageId ?? (conversation.Type == ConversationType.Thread ? conversation.Id : null),
-            "allow",
-            threadRootMessageId.HasValue ? "thread_reply_posted" : "posted",
-            cancellationToken);
-        message.AuthorUser = await users.GetByIdAsync(userId, cancellationToken);
-        var createdEvent = await EnqueueMessageCreatedAsync(conversation, message, userId, cancellationToken);
-        if (!createdEvent.IsSuccess)
-        {
-            return Result<MessageResponse>.Failure(createdEvent.Error!);
-        }
-        if (threadRootMessageId.HasValue)
-        {
-            var existingSummary = await messaging.GetThreadSummaryAsync(
-                conversationId,
-                threadRootMessageId.Value,
-                MaximumThreadParticipantNames,
-                cancellationToken: cancellationToken);
-            var threadChanged = await EnqueueThreadChangedAsync(
-                conversation,
-                threadRootMessageId.Value,
-                existingSummary.ReplyCount + 1,
-                message.CreatedAt,
-                "replyCreated",
-                userId,
-                cancellationToken);
-            if (!threadChanged.IsSuccess)
-            {
-                return Result<MessageResponse>.Failure(threadChanged.Error!);
-            }
-        }
-        var committedMessage = message;
-        if (request.ClientRequestId.HasValue)
-        {
-            var commitResult = await messageIdempotency.CommitAsync(message, cancellationToken);
-            committedMessage = commitResult.Message;
-            if (committedMessage.ThreadRootMessageId != threadRootMessageId)
-            {
-                return Result<MessageResponse>.Failure("Client request identity is already used for another message target.");
-            }
-        }
-        else
-        {
-            await unitOfWork.SaveChangesAsync(cancellationToken);
-        }
-        return Result<MessageResponse>.Success(ToMessage(committedMessage));
-    }
-
-    private async Task<Attachment?> ResolveMessageAttachmentSourceAsync(
-        Conversation conversation,
-        Guid attachmentId,
-        CancellationToken cancellationToken)
-    {
-        if (attachmentId == Guid.Empty ||
-            !currentTenant.IsAvailable ||
-            currentTenant.IsPlatformScope ||
-            currentTenant.TenantId != conversation.TenantId)
-        {
-            return null;
-        }
-
-        // Reuse the canonical Files open boundary first. This revalidates the
-        // current actor, tenant, owner scope, scan/classification state and
-        // current file authorization without trusting any browser metadata.
-        var authorized = await fileService.GetAsync(attachmentId, cancellationToken);
-        if (!authorized.IsSuccess)
-        {
-            return null;
-        }
-
-        var source = await files.GetAttachmentAsync(attachmentId, cancellationToken);
-        if (source is null ||
-            source.TenantId != conversation.TenantId ||
-            source.WorkspaceId != conversation.WorkspaceId ||
-            source.DeletedAt.HasValue ||
-            !source.OwnerType.HasValue ||
-            !source.OwnerId.HasValue ||
-            source.FileObject is null ||
-            source.FileObjectId == Guid.Empty)
-        {
-            return null;
-        }
-
-        var fileObject = source.FileObject;
-        // Message search currently treats only workspace-scoped FileObjects as
-        // canonical Message attachments. Keep send-side promotion inside that
-        // same fail-closed contract until project-scoped search is specified.
-        if (fileObject.TenantId != conversation.TenantId ||
-            fileObject.WorkspaceId != conversation.WorkspaceId ||
-            fileObject.ProjectId.HasValue ||
-            fileObject.DeletedAt.HasValue ||
-            fileObject.Status != FileObjectStatus.Active ||
-            source.ScanStatus != FileScanStatus.Clean ||
-            !fileObject.Classification.HasValue ||
-            fileObject.Classification == DataClassification.UnknownSensitive ||
-            string.IsNullOrWhiteSpace(fileObject.OriginalFileName) ||
-            string.IsNullOrWhiteSpace(fileObject.ContentType) ||
-            string.IsNullOrWhiteSpace(fileObject.StorageKey) ||
-            string.IsNullOrWhiteSpace(source.StorageProvider))
-        {
-            return null;
-        }
-
-        var owner = await files.ResolveOwnerAsync(source.OwnerType.Value, source.OwnerId.Value, cancellationToken);
-        if (owner is null ||
-            owner.WorkspaceId != conversation.WorkspaceId ||
-            (owner.ConversationId.HasValue && owner.ConversationId.Value != conversation.Id) ||
-            (owner.ProjectId.HasValue && owner.ProjectId != conversation.ProjectId) ||
-            (fileObject.ProjectId.HasValue && fileObject.ProjectId != conversation.ProjectId))
-        {
-            return null;
-        }
-
-        var extension = Path.GetExtension(fileObject.OriginalFileName).ToLowerInvariant();
-        if (fileObject.SizeBytes <= 0 ||
-            fileObject.SizeBytes > MaxAttachmentBytes ||
-            !AllowedExtensions.Contains(extension))
-        {
-            return null;
-        }
-
-        return source;
-    }
-
-    public async Task<Result<MessageThreadResponse>> GetMessageThreadAsync(
-        Guid messageId,
-        Guid? anchorReplyMessageId = null,
-        CancellationToken cancellationToken = default)
-    {
-        if (!CurrentUserIdentity.TryGetAuthenticatedUserId(currentUser, out var userId))
-        {
-            return Result<MessageThreadResponse>.Failure("Message thread not found.");
-        }
-
-        var rootMessage = await messaging.GetMessageAsync(messageId, cancellationToken);
-        if (rootMessage is null || rootMessage.ThreadRootMessageId.HasValue)
-        {
-            return await DenyAsync<MessageThreadResponse>(
-                userId,
-                "MessageThreadAccessDenied",
-                "Message",
-                messageId,
-                "Message thread not found.",
-                cancellationToken,
-                "thread_root_invalid");
-        }
-
-        var conversation = await messaging.GetConversationAsync(rootMessage.ConversationId, cancellationToken);
-        if (conversation is null ||
-            conversation.Type is ConversationType.Thread or ConversationType.Group ||
-            !await authorization.CanViewConversation(userId, rootMessage.ConversationId, cancellationToken))
-        {
-            return await DenyAsync<MessageThreadResponse>(
-                userId,
-                "MessageThreadAccessDenied",
-                "Message",
-                messageId,
-                "Message thread not found.",
-                cancellationToken,
-                "conversation_read_denied");
-        }
-
-        if (anchorReplyMessageId.HasValue)
-        {
-            var anchorReply = await messaging.GetMessageAsync(anchorReplyMessageId.Value, cancellationToken);
-            if (anchorReply is null ||
-                anchorReply.DeletedAt.HasValue ||
-                anchorReply.ConversationId != rootMessage.ConversationId ||
-                anchorReply.ThreadRootMessageId != rootMessage.Id)
-            {
-                return await DenyAsync<MessageThreadResponse>(
-                    userId,
-                    "MessageThreadAccessDenied",
-                    "Message",
-                    messageId,
-                    "Message thread not found.",
-                    cancellationToken,
-                    "thread_reply_anchor_invalid");
-            }
-        }
-
-        var replyPage = anchorReplyMessageId.HasValue
-            ? await messaging.ListThreadReplyContextAsync(
-                rootMessage.ConversationId,
-                rootMessage.Id,
-                anchorReplyMessageId.Value,
-                MaximumThreadReplies,
-                cancellationToken)
-            : await messaging.ListThreadRepliesAsync(
-                rootMessage.ConversationId,
-                rootMessage.Id,
-                MaximumThreadReplies,
-                before: null,
-                cancellationToken: cancellationToken);
-        if (anchorReplyMessageId.HasValue &&
-            !replyPage.Items.Any(message =>
-                message.Id == anchorReplyMessageId.Value &&
-                !message.DeletedAt.HasValue))
-        {
-            return await DenyAsync<MessageThreadResponse>(
-                userId,
-                "MessageThreadAccessDenied",
-                "Message",
-                messageId,
-                "Message thread not found.",
-                cancellationToken,
-                "thread_reply_anchor_invalid");
-        }
-        var summary = await messaging.GetThreadSummaryAsync(
-            rootMessage.ConversationId,
-            rootMessage.Id,
-            MaximumThreadParticipantNames,
-            cancellationToken: cancellationToken);
-        var replies = replyPage.Items
-            .OrderBy(message => message.CreatedAt)
-            .ThenBy(message => message.Id)
-            .Select(message => ToMessage(message))
-            .ToList();
-        return Result<MessageThreadResponse>.Success(new MessageThreadResponse(
-            ToMessage(rootMessage, summary),
-            replies,
-            summary,
-            replyPage.TotalCount > replies.Count,
-            MaximumThreadReplies));
-    }
-
-    public async Task<Result<ThreadMessageCreatedResponse>> SendThreadMessageAsync(
-        Guid messageId,
-        SendThreadMessageRequest request,
-        CancellationToken cancellationToken = default)
-    {
-        if (!CurrentUserIdentity.TryGetAuthenticatedUserId(currentUser, out var userId))
-        {
-            return Result<ThreadMessageCreatedResponse>.Failure("Message thread not found.");
-        }
-
-        var rootMessage = await messaging.GetMessageAsync(messageId, cancellationToken);
-        if (rootMessage is null || rootMessage.ThreadRootMessageId.HasValue || rootMessage.DeletedAt.HasValue)
-        {
-            return await DenyAsync<ThreadMessageCreatedResponse>(
-                userId,
-                "MessageThreadReplyDenied",
-                "Message",
-                messageId,
-                "Message thread not found.",
-                cancellationToken,
-                rootMessage?.DeletedAt.HasValue == true ? "thread_root_deleted" : "thread_root_invalid");
-        }
-
-        var conversation = await messaging.GetConversationAsync(rootMessage.ConversationId, cancellationToken);
-        if (conversation is null ||
-            conversation.Type is ConversationType.Thread or ConversationType.Group ||
-            !await authorization.CanSendMessage(userId, rootMessage.ConversationId, cancellationToken))
-        {
-            return await DenyAsync<ThreadMessageCreatedResponse>(
-                userId,
-                "MessageThreadReplyDenied",
-                "Message",
-                messageId,
-                "Message thread not found.",
-                cancellationToken,
-                "conversation_post_denied");
-        }
-
-        var existingSummary = await messaging.GetThreadSummaryAsync(
-            rootMessage.ConversationId,
-            rootMessage.Id,
-            MaximumThreadParticipantNames,
-            cancellationToken: cancellationToken);
-        // WorkspaceChannel first-reply permission is checked from a fresh posting
-        // snapshot inside SendMessageCoreAsync, alongside current parent authority.
-        if (conversation.Type != ConversationType.WorkspaceChannel && existingSummary.ReplyCount == 0 &&
-            !await authorization.CanCreateThread(userId, rootMessage.ConversationId, cancellationToken))
-        {
-            return await DenyAsync<ThreadMessageCreatedResponse>(
-                userId,
-                "MessageThreadReplyDenied",
-                "Message",
-                messageId,
-                "Message thread not found.",
-                cancellationToken,
-                "thread_create_denied");
-        }
-
-        var sendResult = await SendMessageCoreAsync(
-            rootMessage.ConversationId,
-            new SendMessageRequest(
-                request.Body,
-                Attachments: null,
-                ClientRequestId: request.ClientRequestId,
-                MentionedUserIds: request.MentionedUserIds),
-            rootMessage.Id,
-            cancellationToken);
-        if (!sendResult.IsSuccess)
-        {
-            return Result<ThreadMessageCreatedResponse>.Failure(sendResult.Error!);
-        }
-
-        var summary = await messaging.GetThreadSummaryAsync(
-            rootMessage.ConversationId,
-            rootMessage.Id,
-            MaximumThreadParticipantNames,
-            cancellationToken: cancellationToken);
-        return Result<ThreadMessageCreatedResponse>.Success(new ThreadMessageCreatedResponse(
-            sendResult.Value!,
-            summary));
-    }
-
-    public async Task<Result<MessageResponse>> UpdateMessageAsync(Guid messageId, UpdateMessageRequest request, CancellationToken cancellationToken = default)
-    {
-        if (!CurrentUserIdentity.TryGetAuthenticatedUserId(currentUser, out var userId)) return Result<MessageResponse>.Failure("You are not allowed to edit this message.");
-        if (!await authorization.CanEditMessage(userId, messageId, cancellationToken))
-        {
-            return await DenyAsync<MessageResponse>(userId, "communication.message_edit_denied", "Message", messageId, "You are not allowed to edit this message.", cancellationToken, "author_required");
-        }
-
-        if (string.IsNullOrWhiteSpace(request.Body)) return Result<MessageResponse>.Failure("Message body is required.");
-        var normalizedBody = request.Body.Trim();
-        if (normalizedBody.Length > safetyOptions.MaxMessageLength) return Result<MessageResponse>.Failure("Message body is too large.");
-        var message = await messaging.GetMessageAsync(messageId, cancellationToken);
-        var conversation = await messaging.GetConversationAsync(message!.ConversationId, cancellationToken);
-        if (conversation is null) return Result<MessageResponse>.Failure("Message not found.");
-        message.Body = normalizedBody;
-        message.EditedAt = clock.UtcNow;
-        message.Version++;
-        await LogCommunicationAuditAsync(userId, "communication.message_edited", "Message", message.Id, conversation, message.Id, conversation.Type == ConversationType.Thread ? conversation.Id : null, "allow", "author", cancellationToken);
-        var updatedEvent = await EnqueueMessageUpdatedAsync(conversation, message, userId, cancellationToken);
-        if (!updatedEvent.IsSuccess)
-        {
-            return Result<MessageResponse>.Failure(updatedEvent.Error!);
-        }
-        if (message.ThreadRootMessageId.HasValue)
-        {
-            var summary = await messaging.GetThreadSummaryAsync(
-                message.ConversationId,
-                message.ThreadRootMessageId.Value,
-                MaximumThreadParticipantNames,
-                cancellationToken: cancellationToken);
-            var threadChanged = await EnqueueThreadChangedAsync(
-                conversation,
-                message.ThreadRootMessageId.Value,
-                summary.ReplyCount,
-                summary.LatestReplyAt,
-                "replyUpdated",
-                userId,
-                cancellationToken);
-            if (!threadChanged.IsSuccess)
-            {
-                return Result<MessageResponse>.Failure(threadChanged.Error!);
-            }
-        }
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        return Result<MessageResponse>.Success(ToMessage(message));
-    }
-
-    public async Task<Result> DeleteMessageAsync(Guid messageId, CancellationToken cancellationToken = default)
-    {
-        if (!CurrentUserIdentity.TryGetAuthenticatedUserId(currentUser, out var userId)) return Result.Failure("You are not allowed to delete this message.");
-        if (!await authorization.CanDeleteMessage(userId, messageId, cancellationToken))
-        {
-            return await DenyAsync(userId, "communication.message_delete_denied", "Message", messageId, "You are not allowed to delete this message.", cancellationToken, "moderation_permission_denied");
-        }
-
-        var message = await messaging.GetMessageAsync(messageId, cancellationToken);
-        var conversation = await messaging.GetConversationAsync(message!.ConversationId, cancellationToken);
-        if (conversation is null) return Result.Failure("Message not found.");
-        var reasonCode = message.AuthorUserId == userId ? "author_delete" : "moderation_delete";
-        message.MarkDeleted(clock.UtcNow, userId, reasonCode);
-        message.Body = string.Empty;
-        message.Version++;
-        await LogCommunicationAuditAsync(userId, "communication.message_deleted", "Message", message.Id, conversation, message.Id, conversation.Type == ConversationType.Thread ? conversation.Id : null, "allow", reasonCode, cancellationToken);
-        var deletedEvent = await EnqueueMessageDeletedAsync(conversation, message, userId, cancellationToken);
-        if (!deletedEvent.IsSuccess)
-        {
-            return Result.Failure(deletedEvent.Error!);
-        }
-        if (message.ThreadRootMessageId.HasValue)
-        {
-            var summary = await messaging.GetThreadSummaryAsync(
-                message.ConversationId,
-                message.ThreadRootMessageId.Value,
-                MaximumThreadParticipantNames,
-                cancellationToken: cancellationToken);
-            var threadChanged = await EnqueueThreadChangedAsync(
-                conversation,
-                message.ThreadRootMessageId.Value,
-                summary.ReplyCount,
-                summary.LatestReplyAt,
-                "replyDeleted",
-                userId,
-                cancellationToken);
-            if (!threadChanged.IsSuccess)
-            {
-                return Result.Failure(threadChanged.Error!);
-            }
-        }
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        return Result.Success();
-    }
-
-    public async Task<Result> ReportMessageAsync(Guid messageId, MessageReportRequest request, CancellationToken cancellationToken = default)
-    {
-        if (!CurrentUserIdentity.TryGetAuthenticatedUserId(currentUser, out var userId)) return Result.Failure("You are not allowed to report this message.");
-        var message = await messaging.GetMessageAsync(messageId, cancellationToken);
-        if (message is null || message.DeletedAt.HasValue || !await authorization.CanViewConversation(userId, message.ConversationId, cancellationToken))
-        {
-            return await DenyAsync(userId, "communication.message_report_denied", "Message", messageId, "Message not found.", cancellationToken, "report_target_not_visible");
-        }
-
-        var conversation = await messaging.GetConversationAsync(message.ConversationId, cancellationToken);
-        if (conversation is null) return Result.Failure("Message not found.");
-        var safetyDecision = safetyGuard.CheckReport(new CommunicationSafetyScope(userId, conversation.TenantId, conversation.WorkspaceId, conversation.Id), clock.UtcNow);
-        if (!safetyDecision.IsAllowed)
-        {
-            await LogCommunicationAuditAsync(userId, "communication.rate_limited", "Message", message.Id, conversation, message.Id, conversation.Type == ConversationType.Thread ? conversation.Id : null, "deny", safetyDecision.ReasonCode, cancellationToken);
-            await unitOfWork.SaveChangesAsync(cancellationToken);
-            return Result.Failure("Report cannot be created right now.");
-        }
-
-        await LogCommunicationAuditAsync(userId, "communication.message_reported", "Message", message.Id, conversation, message.Id, conversation.Type == ConversationType.Thread ? conversation.Id : null, "allow", NormalizeReasonCode(request.ReasonCode, "reported"), cancellationToken);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        return Result.Success();
-    }
-
-    public async Task<Result> ReportConversationAsync(Guid conversationId, ConversationReportRequest request, CancellationToken cancellationToken = default)
-    {
-        if (!CurrentUserIdentity.TryGetAuthenticatedUserId(currentUser, out var userId)) return Result.Failure("You are not allowed to report this conversation.");
-        if (!await authorization.CanViewConversation(userId, conversationId, cancellationToken))
-        {
-            return await DenyAsync(userId, "communication.message_report_denied", "Conversation", conversationId, "Conversation not found.", cancellationToken, "report_target_not_visible");
-        }
-
-        var conversation = await messaging.GetConversationAsync(conversationId, cancellationToken);
-        if (conversation is null) return Result.Failure("Conversation not found.");
-        var safetyDecision = safetyGuard.CheckReport(new CommunicationSafetyScope(userId, conversation.TenantId, conversation.WorkspaceId, conversation.Id), clock.UtcNow);
-        if (!safetyDecision.IsAllowed)
-        {
-            await LogCommunicationAuditAsync(userId, "communication.rate_limited", "Conversation", conversation.Id, conversation, null, conversation.Type == ConversationType.Thread ? conversation.Id : null, "deny", safetyDecision.ReasonCode, cancellationToken);
-            await unitOfWork.SaveChangesAsync(cancellationToken);
-            return Result.Failure("Report cannot be created right now.");
-        }
-
-        await LogCommunicationAuditAsync(userId, "communication.message_reported", "Conversation", conversation.Id, conversation, null, conversation.Type == ConversationType.Thread ? conversation.Id : null, "allow", NormalizeReasonCode(request.ReasonCode, "reported"), cancellationToken);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        return Result.Success();
-    }
-
-    public async Task<Result> MarkReadAsync(Guid conversationId, MarkConversationReadRequest request, CancellationToken cancellationToken = default)
-    {
-        if (!CurrentUserIdentity.TryGetAuthenticatedUserId(currentUser, out var userId)) return Result.Failure("Conversation not found.");
-        if (!await authorization.CanViewConversation(userId, conversationId, cancellationToken))
-        {
-            return await DenyAsync(userId, "ConversationReadDenied", "Conversation", conversationId, "Conversation not found.", cancellationToken, "participant_missing");
-        }
-
-        if (!await ValidateReadableConversationMessageAsync(userId, conversationId, request.LastReadMessageId, cancellationToken))
-        {
-            return await DenyAsync(userId, "ConversationReadDenied", "Conversation", conversationId, "Message not found.", cancellationToken, "cursor_message_denied");
-        }
-
-        var member = await messaging.GetMemberAsync(conversationId, userId, cancellationToken);
-        if (!IsActiveParticipant(member))
-        {
-            return await DenyAsync(userId, "ConversationReadDenied", "Conversation", conversationId, "Conversation not found.", cancellationToken, "participant_removed");
-        }
-
-        var state = await messaging.GetReadStateAsync(conversationId, userId, cancellationToken);
-        if (state is null)
-        {
-            state = new ReadState { UserId = userId, ScopeType = ReadScopeType.Conversation, ScopeId = conversationId, ConversationId = conversationId, LastReadAt = clock.UtcNow };
-            await messaging.AddReadStateAsync(state, cancellationToken);
-        }
-        var cursorMessage = request.LastReadMessageId.HasValue
-            ? await messaging.GetMessageAsync(request.LastReadMessageId.Value, cancellationToken)
-            : null;
-        var proposedSequence = cursorMessage?.CreatedAt.UtcTicks ?? state.LastReadSequence;
-        var advanced = proposedSequence > state.LastReadSequence;
-        if (advanced)
-        {
-            state.LastReadMessageId = request.LastReadMessageId;
-            state.LastReadItemId = request.LastReadMessageId;
-            state.LastReadAt = clock.UtcNow;
-            state.LastReadSequence = proposedSequence;
-            state.StateVersion++;
-            member!.LastReadMessageId = request.LastReadMessageId;
-            member.LastReadAt = state.LastReadAt;
-            member.UnreadCursorMessageId = null;
-        }
-        await AuditParticipantStateAsync(userId, "mark_read", conversationId, "allow", "self_state_only", cancellationToken);
-        if (advanced)
-        {
-            var unread = await messaging.CountUnreadMessagesAsync(conversationId, userId, state.LastReadAt, cancellationToken);
-            var unreadEvent = await EnqueueUnreadChangedAsync(conversationId, userId, state, unread, cancellationToken);
-            if (!unreadEvent.IsSuccess)
-            {
-                return Result.Failure(unreadEvent.Error!);
-            }
-        }
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        return Result.Success();
-    }
-
-    public async Task<Result<ParticipantStateResponse>> GetParticipantStateAsync(Guid conversationId, CancellationToken cancellationToken = default)
-    {
-        if (!CurrentUserIdentity.TryGetAuthenticatedUserId(currentUser, out var userId)) return Result<ParticipantStateResponse>.Failure("Conversation not found.");
-        if (!await authorization.CanViewConversation(userId, conversationId, cancellationToken))
-        {
-            return await DenyAsync<ParticipantStateResponse>(userId, "ParticipantStateReadDenied", "Conversation", conversationId, "Conversation not found.", cancellationToken, "self_state_only");
-        }
-
-        var member = await messaging.GetMemberAsync(conversationId, userId, cancellationToken);
-        if (!IsActiveParticipant(member))
-        {
-            return await DenyAsync<ParticipantStateResponse>(userId, "ParticipantStateReadDenied", "Conversation", conversationId, "Conversation not found.", cancellationToken, "participant_removed");
-        }
-
-        return Result<ParticipantStateResponse>.Success(await ToParticipantStateAsync(member!, userId, cancellationToken));
-    }
-
-    public async Task<Result<ParticipantStateResponse>> UpdateParticipantStateAsync(Guid conversationId, UpdateParticipantStateRequest request, CancellationToken cancellationToken = default)
-    {
-        if (!CurrentUserIdentity.TryGetAuthenticatedUserId(currentUser, out var userId)) return Result<ParticipantStateResponse>.Failure("Conversation not found.");
-        if (!await authorization.CanViewConversation(userId, conversationId, cancellationToken))
-        {
-            return await DenyAsync<ParticipantStateResponse>(userId, "ParticipantStateUpdateDenied", "Conversation", conversationId, "Conversation not found.", cancellationToken, "self_state_only");
-        }
-
-        var member = await messaging.GetMemberAsync(conversationId, userId, cancellationToken);
-        if (!IsActiveParticipant(member))
-        {
-            return await DenyAsync<ParticipantStateResponse>(userId, "ParticipantStateUpdateDenied", "Conversation", conversationId, "Conversation not found.", cancellationToken, "participant_removed");
-        }
-
-        if (!await ValidateReadableConversationMessageAsync(userId, conversationId, request.LastReadMessageId, cancellationToken) ||
-            !await ValidateReadableConversationMessageAsync(userId, conversationId, request.UnreadCursorMessageId, cancellationToken))
-        {
-            return await DenyAsync<ParticipantStateResponse>(userId, "ParticipantStateUpdateDenied", "Conversation", conversationId, "Message not found.", cancellationToken, "cursor_message_denied");
-        }
-
-        var now = clock.UtcNow;
-        member!.LastOpenedAt = request.LastOpenedAt ?? now;
-        if (request.LastReadMessageId.HasValue)
-        {
-            var state = await messaging.GetReadStateAsync(conversationId, userId, cancellationToken);
-            if (state is null)
-            {
-                state = new ReadState { UserId = userId, ScopeType = ReadScopeType.Conversation, ScopeId = conversationId, ConversationId = conversationId, LastReadAt = now };
-                await messaging.AddReadStateAsync(state, cancellationToken);
-            }
-            var cursorMessage = await messaging.GetMessageAsync(request.LastReadMessageId.Value, cancellationToken);
-            var proposedSequence = cursorMessage?.CreatedAt.UtcTicks ?? state.LastReadSequence;
-            if (proposedSequence > state.LastReadSequence)
-            {
-                member.LastReadMessageId = request.LastReadMessageId;
-                member.LastReadAt = now;
-                state.LastReadMessageId = request.LastReadMessageId;
-                state.LastReadItemId = request.LastReadMessageId;
-                state.LastReadAt = now;
-                state.LastReadSequence = proposedSequence;
-                state.StateVersion++;
-                var unread = await messaging.CountUnreadMessagesAsync(conversationId, userId, state.LastReadAt, cancellationToken);
-                var unreadEvent = await EnqueueUnreadChangedAsync(conversationId, userId, state, unread, cancellationToken);
-                if (!unreadEvent.IsSuccess)
-                {
-                    return Result<ParticipantStateResponse>.Failure(unreadEvent.Error!);
-                }
-            }
-        }
-
-        if (request.UnreadCursorMessageId.HasValue)
-        {
-            member.UnreadCursorMessageId = request.UnreadCursorMessageId;
-        }
-
-        if (request.IsMuted.HasValue)
-        {
-            member.IsMuted = request.IsMuted.Value;
-        }
-
-        if (request.IsArchived.HasValue)
-        {
-            member.IsArchived = request.IsArchived.Value;
-        }
-
-        if (request.IsLater.HasValue)
-        {
-            member.IsLater = request.IsLater.Value;
-        }
-
-        await AuditParticipantStateAsync(userId, "update_participant_state", conversationId, "allow", "self_state_only", cancellationToken);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        return Result<ParticipantStateResponse>.Success(await ToParticipantStateAsync(member, userId, cancellationToken));
-    }
-
-    private async Task<Result<ConversationDetailResponse>> SetConversationLockAsync(Guid conversationId, bool isLocked, string? reasonCode, CancellationToken cancellationToken)
-    {
-        if (!CurrentUserIdentity.TryGetAuthenticatedUserId(currentUser, out var userId)) return Result<ConversationDetailResponse>.Failure("You are not allowed to manage this conversation.");
-        if (!await authorization.CanModerateConversation(userId, conversationId, cancellationToken))
-        {
-            return await DenyAsync<ConversationDetailResponse>(userId, isLocked ? "communication.conversation_lock_denied" : "communication.conversation_unlock_denied", "Conversation", conversationId, "You are not allowed to manage this conversation.", cancellationToken, "moderation_permission_denied");
-        }
-
-        var conversation = await messaging.GetConversationAsync(conversationId, cancellationToken);
-        if (conversation is null || conversation.Type == ConversationType.Group || !IsSupportedMvpType(conversation.Type))
-        {
-            return Result<ConversationDetailResponse>.Failure("Conversation not found.");
-        }
-
-        conversation.IsLocked = isLocked;
-        var action = isLocked
-            ? conversation.Type == ConversationType.Thread ? "communication.thread_locked" : "communication.conversation_locked"
-            : conversation.Type == ConversationType.Thread ? "communication.thread_unlocked" : "communication.conversation_unlocked";
-        await LogCommunicationAuditAsync(userId, action, "Conversation", conversation.Id, conversation, null, conversation.Type == ConversationType.Thread ? conversation.Id : null, "allow", NormalizeReasonCode(reasonCode, isLocked ? "locked" : "unlocked"), cancellationToken);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        return Result<ConversationDetailResponse>.Success(await ToDetailAsync(conversation, cancellationToken));
-    }
-
-    private static bool HasInvalidGroupMemberIds(IReadOnlyList<Guid>? memberUserIds) =>
-        memberUserIds is null || memberUserIds.Contains(Guid.Empty);
-
-    private static bool IsSupportedMvpType(ConversationType type) => type is ConversationType.DirectMessage or ConversationType.Group or ConversationType.ProjectChannel or ConversationType.Thread;
-
-    private async Task<T> WithGroupMembershipMutationAsync<T>(Guid conversationId, Func<CancellationToken, Task<T>> operation, CancellationToken cancellationToken)
-    {
-        if (await messaging.GetCurrentGroupAsync(conversationId, cancellationToken) is null)
-            return await operation(cancellationToken);
-        return await unitOfWork.ExecuteInTransactionAsync(async token =>
-        {
-            await messaging.PrepareGroupMembershipMutationAsync(conversationId, token);
-            return await operation(token);
-        }, cancellationToken);
-    }
-
-    private Task PublishGroupMembershipChangeAsync(Conversation group, Guid affectedUserId, string change, CancellationToken cancellationToken) =>
-        authorizationChanges?.PublishAsync(group.TenantId, affectedUserId, "conversation", group.Id, change, cancellationToken) ?? Task.CompletedTask;
-
-    private async Task<bool> CanBindConversationToProjectAsync(
-        Project project,
-        Guid userId,
-        CancellationToken cancellationToken)
-    {
-        // A Project-bound conversation is an operational surface.  The
-        // generic Messaging create command must not substitute for explicit
-        // Project activation or provision channels for a provenance-ambiguous
-        // Planning/Suspended Project.
-        return project.Status is ProjectStatus.Active or ProjectStatus.Review or ProjectStatus.Completed &&
-               await projectAuthorization.CanViewProject(userId, project.Id, cancellationToken);
-    }
-
-    private async Task<Result<ConversationDetailResponse>> CreateThreadAsync(CreateConversationRequest request, Guid userId, CancellationToken cancellationToken)
-    {
-        if (!request.ParentConversationId.HasValue || request.ParentConversationId.Value == Guid.Empty)
-        {
-            return Result<ConversationDetailResponse>.Failure("Thread conversations require ParentConversationId.");
-        }
-
-        var parent = await messaging.GetConversationAsync(request.ParentConversationId.Value, cancellationToken);
-        if (parent is null || parent.Type == ConversationType.Group || parent is { Type: ConversationType.Thread, ParentConversationId: null })
-        {
-            return Result<ConversationDetailResponse>.Failure("Parent conversation not found.");
-        }
-
-        if (parent.IsArchived || parent.IsLocked)
-        {
-            return Result<ConversationDetailResponse>.Failure("Parent conversation cannot accept threads.");
-        }
-
-        if (!await authorization.CanCreateThread(userId, parent.Id, cancellationToken))
-        {
-            return await DenyAsync<ConversationDetailResponse>(userId, "ConversationThreadCreateDenied", "Conversation", parent.Id, "Parent conversation not found.", cancellationToken, "participant_thread_create_denied");
-        }
-
-        var safetyDecision = safetyGuard.CheckThreadCreate(new CommunicationSafetyScope(userId, parent.TenantId, parent.WorkspaceId, parent.Id), clock.UtcNow);
-        if (!safetyDecision.IsAllowed)
-        {
-            await LogCommunicationAuditAsync(userId, "communication.rate_limited", "Conversation", parent.Id, parent, null, null, "deny", safetyDecision.ReasonCode, cancellationToken);
-            await unitOfWork.SaveChangesAsync(cancellationToken);
-            return Result<ConversationDetailResponse>.Failure("Thread cannot be created right now.");
-        }
-
-        if (request.WorkspaceId.HasValue && request.WorkspaceId.Value != parent.WorkspaceId)
-        {
-            return Result<ConversationDetailResponse>.Failure("Thread workspace scope must match parent conversation.");
-        }
-
-        if (request.ProjectId.HasValue && request.ProjectId != parent.ProjectId)
-        {
-            return Result<ConversationDetailResponse>.Failure("Thread project scope must match parent conversation.");
-        }
-
-        var parentMembers = (await messaging.ListMembersAsync(parent.Id, cancellationToken))
-            .Where(IsActiveParticipant)
-            .ToList();
-        var requestedMembers = request.MemberUserIds.Distinct().ToList();
-        if (requestedMembers.Any(memberId => parentMembers.All(parentMember => parentMember.UserId != memberId)))
-        {
-            return Result<ConversationDetailResponse>.Failure("Thread membership must stay within the parent conversation.");
-        }
-
-        var conversation = new Conversation
-        {
-            WorkspaceId = parent.WorkspaceId,
-            ProjectId = parent.ProjectId,
-            Type = ConversationType.Thread,
-            Title = request.Title?.Trim(),
-            ParentConversationId = parent.Id,
-            RootConversationId = parent.RootConversationId ?? parent.Id,
-            CreatedByUserId = userId
-        };
-        await messaging.AddConversationAsync(conversation, cancellationToken);
-        foreach (var parentMember in parentMembers)
-        {
-            await messaging.AddMemberAsync(new ConversationMember
-            {
-                ConversationId = conversation.Id,
-                UserId = parentMember.UserId,
-                Role = parentMember.Role,
-                CanRead = parentMember.CanRead,
-                CanPost = parentMember.CanPost,
-                CanManageMembers = false,
-                CanCreateThread = parentMember.CanCreateThread,
-                JoinedAt = clock.UtcNow
-            }, cancellationToken);
-        }
-
-        await AuditAsync(userId, "ConversationThreadCreated", conversation.Id, cancellationToken);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        return Result<ConversationDetailResponse>.Success(await ToDetailAsync(conversation, cancellationToken));
-    }
-
-    public async Task<Result<ConversationDetailResponse>> LockAsync(Guid conversationId, ConversationLockRequest request, CancellationToken cancellationToken = default)
-    {
-        return await SetConversationLockAsync(conversationId, isLocked: true, request.ReasonCode, cancellationToken);
-    }
-
-    public async Task<Result<ConversationDetailResponse>> UnlockAsync(Guid conversationId, ConversationLockRequest request, CancellationToken cancellationToken = default)
-    {
-        return await SetConversationLockAsync(conversationId, isLocked: false, request.ReasonCode, cancellationToken);
-    }
-
-    public async Task<Result<ConversationDetailResponse>> ArchiveAsync(Guid conversationId, CancellationToken cancellationToken = default)
-    {
-        if (!CurrentUserIdentity.TryGetAuthenticatedUserId(currentUser, out var userId)) return Result<ConversationDetailResponse>.Failure("You are not allowed to manage this conversation.");
-        if (!await authorization.CanModerateConversation(userId, conversationId, cancellationToken))
-        {
-            return await DenyAsync<ConversationDetailResponse>(userId, "communication.conversation_archive_denied", "Conversation", conversationId, "You are not allowed to manage this conversation.", cancellationToken, "moderation_permission_denied");
-        }
-
-        var conversation = await messaging.GetConversationAsync(conversationId, cancellationToken);
-        if (conversation is null || conversation.Type == ConversationType.Group || !IsSupportedMvpType(conversation.Type))
-        {
-            return Result<ConversationDetailResponse>.Failure("Conversation not found.");
-        }
-
-        conversation.IsArchived = true;
-        await LogCommunicationAuditAsync(userId, "communication.conversation_archived", "Conversation", conversation.Id, conversation, messageId: null, threadId: conversation.Type == ConversationType.Thread ? conversation.Id : null, decision: "allow", reasonCode: "archived", cancellationToken);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        return Result<ConversationDetailResponse>.Success(await ToDetailAsync(conversation, cancellationToken));
-    }
-
-    private Task AuditAsync(Guid actorUserId, string action, Guid targetId, CancellationToken cancellationToken) => auditLogger.LogAsync(new AuditLogEntry(actorUserId, action, "Message", targetId), cancellationToken);
-
-    private Task LogCommunicationAuditAsync(
-        Guid actorUserId,
-        string action,
-        string entityType,
-        Guid entityId,
-        Conversation conversation,
-        Guid? messageId,
-        Guid? threadId,
-        string decision,
-        string reasonCode,
-        CancellationToken cancellationToken)
-    {
-        return auditLogger.LogAsync(new AuditLogEntry(
-            actorUserId,
-            action,
-            entityType,
-            entityId,
-            "Communication safety event.",
-            WorkspaceId: conversation.WorkspaceId,
-            ProjectId: conversation.ProjectId,
-            Metadata: new Dictionary<string, object?>
-            {
-                ["actorUserId"] = actorUserId,
-                ["tenantId"] = conversation.TenantId,
-                ["workspaceId"] = conversation.WorkspaceId,
-                ["conversationId"] = conversation.Id,
-                ["threadId"] = threadId,
-                ["messageId"] = messageId,
-                ["targetOperation"] = action,
-                ["decision"] = decision,
-                ["reasonCode"] = reasonCode,
-                ["conversationType"] = conversation.Type.ToString(),
-                ["timestamp"] = clock.UtcNow
-            }),
-            cancellationToken);
-    }
-
-    private Task AuditParticipantStateAsync(Guid actorUserId, string operation, Guid conversationId, string decision, string reasonCode, CancellationToken cancellationToken)
-    {
-        return auditLogger.LogAsync(new AuditLogEntry(
-            actorUserId,
-            operation == "mark_read" ? "ConversationMarkedRead" : "ParticipantStateUpdated",
-            "Conversation",
-            conversationId,
-            "Conversation participant state updated.",
-            Metadata: new Dictionary<string, object?>
-            {
-                ["operation"] = operation,
-                ["decision"] = decision,
-                ["reasonCode"] = reasonCode
-            }),
-            cancellationToken);
-    }
-
-    private async Task<Result<T>> DenyAsync<T>(Guid actorUserId, string action, string entityType, Guid entityId, string error, CancellationToken cancellationToken, string? reasonCode = null)
-    {
-        await auditLogger.LogAsync(new AuditLogEntry(
-            actorUserId,
-            action,
-            entityType,
-            entityId,
-            "Conversation access denied.",
-            Metadata: await BuildDenialMetadataAsync(actorUserId, action, entityType, entityId, reasonCode, cancellationToken)),
-            cancellationToken);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        return Result<T>.Failure(error);
-    }
-    private async Task<Result> DenyAsync(Guid actorUserId, string action, string entityType, Guid entityId, string error, CancellationToken cancellationToken, string? reasonCode = null)
-    {
-        await auditLogger.LogAsync(new AuditLogEntry(
-            actorUserId,
-            action,
-            entityType,
-            entityId,
-            "Conversation access denied.",
-            Metadata: await BuildDenialMetadataAsync(actorUserId, action, entityType, entityId, reasonCode, cancellationToken)),
-            cancellationToken);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        return Result.Failure(error);
-    }
-
-    private async Task<ConversationDetailResponse> ToDetailAsync(Conversation conversation, CancellationToken cancellationToken, Guid? viewerUserId = null)
-    {
-        var members = await messaging.ListMembersAsync(conversation.Id, cancellationToken);
-        return new ConversationDetailResponse(
-            conversation.Id,
-            conversation.WorkspaceId,
-            conversation.ProjectId,
-            conversation.Type,
-            ConversationTitleFor(conversation, members, viewerUserId),
-            conversation.ParentConversationId,
-            conversation.RootConversationId,
-            conversation.IsArchived,
-            conversation.IsLocked,
-            members.Select(member => ToMember(member, conversation.Type == ConversationType.Group)).ToList(),
-            conversation.CreatedAt,
-            conversation.UpdatedAt);
-    }
-
-    private static string? ConversationTitleFor(Conversation conversation, IReadOnlyList<ConversationMember> members, Guid? viewerUserId)
-    {
-        if (conversation.Type != ConversationType.DirectMessage)
-        {
-            return conversation.Title;
-        }
-
-        if (!string.IsNullOrWhiteSpace(conversation.Title))
-        {
-            return conversation.Title;
-        }
-
-        return members
-            .Where(member => member.UserId != viewerUserId && IsActiveParticipant(member))
-            .Select(member => member.User?.DisplayName)
-            .FirstOrDefault(displayName => !string.IsNullOrWhiteSpace(displayName))
-            ?? "Direct message";
-    }
-
-    private async Task<ParticipantStateResponse> ToParticipantStateAsync(ConversationMember member, Guid actorUserId, CancellationToken cancellationToken)
-    {
-        var unread = await messaging.CountUnreadMessagesAsync(member.ConversationId, actorUserId, member.LastReadAt, cancellationToken);
-        return new ParticipantStateResponse(
-            member.Id,
-            member.UserId,
-            member.ConversationId,
-            member.LastOpenedAt,
-            member.LastReadMessageId,
-            member.LastReadAt,
-            member.UnreadCursorMessageId,
-            unread,
-            member.IsMuted,
-            member.IsArchived,
-            member.IsLater,
-            member.CreatedAt,
-            member.UpdatedAt);
-    }
-
-    private async Task<bool> ValidateReadableConversationMessageAsync(Guid actorUserId, Guid conversationId, Guid? messageId, CancellationToken cancellationToken)
-    {
-        if (!messageId.HasValue)
-        {
-            return true;
-        }
-
-        var message = await messaging.GetMessageAsync(messageId.Value, cancellationToken);
-        return message is not null &&
-            message.ConversationId == conversationId &&
-            !message.DeletedAt.HasValue &&
-            await authorization.CanViewConversation(actorUserId, message.ConversationId, cancellationToken);
-    }
-
-    private async Task<IReadOnlyDictionary<string, object?>> BuildDenialMetadataAsync(Guid actorUserId, string action, string entityType, Guid entityId, string? reasonCode, CancellationToken cancellationToken)
-    {
-        Conversation? conversation = null;
-        Guid? messageId = null;
-        if (entityType == "Conversation")
-        {
-            conversation = await messaging.GetConversationAsync(entityId, cancellationToken);
-        }
-        else if (entityType == "Message")
-        {
-            var message = await messaging.GetMessageAsync(entityId, cancellationToken);
-            if (message is not null)
-            {
-                messageId = message.Id;
-                conversation = await messaging.GetConversationAsync(message.ConversationId, cancellationToken);
-            }
-        }
-
-        return new Dictionary<string, object?>
-        {
-            ["actorUserId"] = actorUserId,
-            ["tenantId"] = conversation?.TenantId,
-            ["workspaceId"] = conversation?.WorkspaceId,
-            ["conversationId"] = conversation?.Id,
-            ["threadId"] = conversation?.Type == ConversationType.Thread ? conversation.Id : null,
-            ["messageId"] = messageId,
-            ["targetOperation"] = action,
-            ["decision"] = "deny",
-            ["reasonCode"] = reasonCode ?? DefaultReasonCode(action),
-            ["participantState"] = conversation is not null
-                ? await GetParticipantStateAsync(conversation.Id, actorUserId, cancellationToken)
-                : "unknown",
-            ["conversationType"] = conversation?.Type.ToString(),
-            ["timestamp"] = clock.UtcNow
-        };
-    }
-
-    private async Task<string> GetParticipantStateAsync(Guid conversationId, Guid actorUserId, CancellationToken cancellationToken)
-    {
-        var member = await messaging.GetMemberAsync(conversationId, actorUserId, cancellationToken);
-        if (member is null)
-        {
-            return "missing";
-        }
-
-        return IsActiveParticipant(member) ? "active" : "removed";
-    }
-
-    private static string DefaultReasonCode(string action)
-    {
-        return action switch
-        {
-            "ConversationAccessDenied" or "ConversationReadDenied" => "participant_read_denied",
-            "ParticipantStateReadDenied" => "self_state_only",
-            "ParticipantStateUpdateDenied" => "state_update_denied",
-            "MessageSendDenied" or "communication.message_post_denied" => "participant_post_denied",
-            "communication.message_edit_denied" => "author_required",
-            "communication.message_delete_denied" => "moderation_permission_denied",
-            "communication.message_report_denied" => "report_target_not_visible",
-            "communication.conversation_lock_denied" => "moderation_permission_denied",
-            "ConversationManageDenied" => "participant_manage_members_denied",
-            "ConversationThreadCreateDenied" => "participant_thread_create_denied",
-            _ => "participant_missing"
-        };
-    }
-
-    private static string NormalizeReasonCode(string? reasonCode, string fallback)
-    {
-        if (string.IsNullOrWhiteSpace(reasonCode))
-        {
-            return fallback;
-        }
-
-        var trimmed = reasonCode.Trim();
-        return trimmed.Length > 80 ? trimmed[..80] : trimmed;
-    }
-
-    private static bool IsActiveParticipant(ConversationMember? member)
-    {
-        return member is { LeftAt: null, RemovedAt: null, CanRead: true };
-    }
-
-    private static ConversationMemberResponse ToMember(ConversationMember member, bool isGroup = false) => new(
-        member.UserId,
-        member.User?.DisplayName ?? string.Empty,
-        member.User?.Email ?? string.Empty,
-        member.Role,
-        member.CanRead,
-        member.CanPost,
-        member.CanManageMembers,
-        !isGroup && member.CanCreateThread,
-        member.JoinedAt,
-        member.LeftAt,
-        member.RemovedAt);
-    private static MessageResponse ToMessage(
-        Message message,
-        MessageThreadSummaryResponse? threadSummary = null) => new(
-        message.Id,
-        message.WorkspaceId,
-        message.ConversationId,
-        message.AuthorUserId,
-        message.AuthorUser?.DisplayName ?? string.Empty,
-        message.DeletedAt.HasValue ? string.Empty : message.Body,
-        message.DeletedAt.HasValue
-            ? []
-            : message.Attachments.Select(link => new AttachmentResponse(
-                link.AttachmentId,
-                link.Attachment?.FileName ?? string.Empty,
-                link.Attachment?.ContentType ?? string.Empty,
-                link.Attachment?.SizeBytes ?? 0)).ToList(),
-        message.CreatedAt,
-        message.UpdatedAt,
-        message.EditedAt,
-        message.DeletedAt.HasValue,
-        message.ClientRequestId,
-        message.Version,
-        message.ThreadRootMessageId,
-        threadSummary);
-
-    private Task<Result<Guid>> EnqueueMessageCreatedAsync(Conversation conversation, Message message, Guid actorUserId, CancellationToken cancellationToken)
-    {
-        var payload = JsonSerializer.SerializeToElement(new
-        {
-            message = new
-            {
-                id = message.Id,
-                conversationId = message.ConversationId,
-                sender = new { userId = message.AuthorUserId, displayName = message.AuthorUser?.DisplayName ?? string.Empty, status = "active" },
-                body = message.Body,
-                createdAt = message.CreatedAt,
-                updatedAt = message.UpdatedAt,
-                version = message.Version,
-                clientRequestId = message.ClientRequestId,
-                threadRootMessageId = message.ThreadRootMessageId,
-                attachmentSummaries = Array.Empty<object>()
-            }
-        });
-        return EnqueueMessagingEventAsync("Messaging.MessageCreated.v1", "Message", message.Id, message.Version, actorUserId, message.ClientRequestId?.ToString(), payload, [new RealtimeRoutingTarget(RealtimeSubscriptionType.Conversation, conversation.Id)], cancellationToken);
-    }
-
-    private Task<Result<Guid>> EnqueueMessageUpdatedAsync(Conversation conversation, Message message, Guid actorUserId, CancellationToken cancellationToken)
-    {
-        var payload = JsonSerializer.SerializeToElement(new { conversationId = conversation.Id, messageId = message.Id, messageVersion = message.Version, threadRootMessageId = message.ThreadRootMessageId, updatedAt = message.EditedAt, body = message.Body, attachmentSummaries = Array.Empty<object>(), requiresRefetch = false });
-        return EnqueueMessagingEventAsync("Messaging.MessageUpdated.v1", "Message", message.Id, message.Version, actorUserId, null, payload, [new RealtimeRoutingTarget(RealtimeSubscriptionType.Conversation, conversation.Id)], cancellationToken);
-    }
-
-    private Task<Result<Guid>> EnqueueMessageDeletedAsync(Conversation conversation, Message message, Guid actorUserId, CancellationToken cancellationToken)
-    {
-        var payload = JsonSerializer.SerializeToElement(new { conversationId = conversation.Id, messageId = message.Id, messageVersion = message.Version, threadRootMessageId = message.ThreadRootMessageId, deletedAt = message.DeletedAt, deletionMode = "tombstone", displayText = (string?)null });
-        return EnqueueMessagingEventAsync("Messaging.MessageDeleted.v1", "Message", message.Id, message.Version, actorUserId, null, payload, [new RealtimeRoutingTarget(RealtimeSubscriptionType.Conversation, conversation.Id)], cancellationToken);
-    }
-
-    private Task<Result<Guid>> EnqueueThreadChangedAsync(
-        Conversation conversation,
-        Guid threadRootMessageId,
-        int replyCount,
-        DateTimeOffset? latestReplyAt,
-        string change,
-        Guid actorUserId,
-        CancellationToken cancellationToken)
-    {
-        var payload = JsonSerializer.SerializeToElement(new
-        {
-            conversationId = conversation.Id,
-            threadRootMessageId,
-            latestReplyAt,
-            replyCount,
-            change,
-            // Participant display names are deliberately not placed in this
-            // metadata-only event. Consumers must refresh the authorized HTTP
-            // projection so a new participant cannot leave summary names stale.
-            requiresRefetch = true
-        });
-        return EnqueueMessagingEventAsync(
-            "Messaging.ThreadChanged.v1",
-            "MessageThread",
-            threadRootMessageId,
-            aggregateVersion: null,
-            actorUserId,
-            null,
-            payload,
-            [new RealtimeRoutingTarget(RealtimeSubscriptionType.Conversation, conversation.Id)],
-            cancellationToken);
-    }
-
-    private Task<Result<Guid>> EnqueueUnreadChangedAsync(Guid conversationId, Guid userId, ReadState state, int unreadCount, CancellationToken cancellationToken)
-    {
-        var payload = JsonSerializer.SerializeToElement(new { conversationId, userId, lastReadSequence = state.LastReadSequence, unreadCount, stateVersion = state.StateVersion, updatedAt = state.LastReadAt });
-        return EnqueueMessagingEventAsync("Messaging.ConversationUnreadChanged.v1", "ConversationReadState", state.Id, state.StateVersion, userId, null, payload, [new RealtimeRoutingTarget(RealtimeSubscriptionType.User, userId)], cancellationToken);
-    }
-
-    private Task<Result<Guid>> EnqueueMessagingEventAsync(string eventType, string aggregateType, Guid aggregateId, long? aggregateVersion, Guid actorUserId, string? causationId, JsonElement payload, IReadOnlyCollection<RealtimeRoutingTarget> routingTargets, CancellationToken cancellationToken)
-    {
-        var tenantId = ConversationTenantId();
-        if (tenantId == Guid.Empty)
-        {
-            return Task.FromResult(Result<Guid>.Failure("A matching active tenant context is required."));
-        }
-        return outbox.EnqueueAsync(new DurableEventEnvelope(Guid.NewGuid(), eventType, RealtimeEventCatalog.PayloadSchemaVersion1, clock.UtcNow, tenantId, aggregateType, aggregateId, aggregateVersion, new RealtimeActor("User", actorUserId), null, causationId, payload), routingTargets, cancellationToken);
-    }
-
-    private Guid ConversationTenantId() =>
-        currentTenant is { IsAvailable: true, IsPlatformScope: false }
-            ? currentTenant.TenantId
-            : Guid.Empty;
-}
+YªçŠx-®éÜj×¢ëiºÚ+Š§j[h‘éÜ¢éíßmví:-jZ.¶›­–)Ş³WW6–ær6övÆF2äÆ–6F–öâä6öÖÖöã°§W6–ær6övÆF2äÆ–6F–öâä6öÖÖöâä–çFW&f6W3°§W6–ær6övÆF2äÆ–6F–öâäf–ÆW3°§W6–ær6övÆF2äÆ–6F–öâå&ö¦V7G3°§W6–ær6övÆF2äÆ–6F–öâå&VÇF–ÖS°§W6–ær6övÆF2äFöÖ–âäVçF—F–W3°§W6–ær6övÆF2äFöÖ–âäVçV×3°§W6–ær7—7FVÒåFW‡Bä§6öã° ¦æÖW76R6övÆF2äÆ–6F–öâäÖW76v–æs° §V&Æ–26VÆVB6Æ726öçfW'6F–öå6W'f–6R€¢”ÖW76v–æu&W÷6—F÷'’ÖW76v–ærÀ¢•W6W%&W÷6—F÷'’W6W'2À¢•v÷&·76U&W÷6—F÷'’v÷&·76W2À¢•&ö¦V7E&W÷6—F÷'’&ö¦V7G2À¢•&ö¦V7DWF†÷&—¦F–öå6W'f–6R&ö¦V7DWF†÷&—¦F–öâÀ¢”6öçfW'6F–öäWF†÷&—¦F–öå6W'f–6RWF†÷&—¦F–öâÀ¢”f–ÆU&W÷6—F÷'’f–ÆW2À¢”f–ÆU6W'f–6Rf–ÆU6W'f–6RÀ¢”7W'&VçEW6W"7W'&VçEW6W"À¢”6Æö6²6Æö6²À¢6öÖ×Væ–6F–öå6fWG”÷F–öç26fWG”÷F–öç2À¢”6öÖ×Væ–6F–öå6fWG”wV&B6fWG”wV&BÀ¢”VF—DÆövvW"VF—DÆövvW"À¢”æ÷F–f–6F–öå6W'f–6Ræ÷F–f–6F–öç2À¢•G&ç67F–öæÄ÷WF&÷‚÷WF&÷‚À¢”7W'&VçEFVæçB7W'&VçEFVæçBÀ¢6öçfW'6F–öäFÖ—76–öâFÖ—76–öâÀ¢”ÖW76vT–FV×÷FVæ7”6öÖÖ—D6ö÷&F–æF÷"ÖW76vT–FV×÷FVæ7’À¢•Væ—Döev÷&²Væ—Döev÷&²À¢”WF†÷&—¦F–öå7FFT6†ævUV&Æ—6†W#òWF†÷&—¦F–öä6†ævW2ÒçVÆÂ’¢”6öçfW'6F–öå6W'f–6P§°¢&—fFR6öç7BÆöærÖ„GF6†ÖVçD'—FW2Ò#R¢#B¢#C°¢&—fFR6öç7B–çBÖ†–×VÕF‡&VE&WÆ–W2Ò°¢&—fFR6öç7B–çBÖ†–×VÕF‡&VE'F–6—çDæÖW2Ò3°¢&—fFR7FF–2&VFöæÇ’†6…6WCÇ7G&–æsâÆÆ÷vVDW‡FVç6–öç2Ò²"çFb"Â"çær"Â"æ§r"Â"æ§Vr"Â"æv–b"Â"çG‡B"Â"æFö7‚"Â"ç†Ç7‚"Â"çG‚"Â"ç¦—%Ó° ¢V&Æ–27–æ2F6³Å&W7VÇCÄ6öçfW'6F–öä–æ&÷…&W7öç6SãâÆ—7D7–æ2„6öçfW'6F–öäÆ—7EVW'’VW'’Â6æ6VÆÆF–öåFö¶Vâ6æ6VÆÆF–öåFö¶VâÒFVfVÇB¢°¢–b‚7W'&VçEW6W$–FVçF—G’åG'”vWDWF†VçF–6FVEW6W$–B†7W'&VçEW6W"Â÷WBf"W6W$–B’’&WGW&â&W7VÇCÄ6öçfW'6F–öä–æ&÷…&W7öç6Sâäf–ÇW&R‚$WF†VçF–6F–öâ—2&WV—&VBâ"“°¢–b‚VçVÒä—4FVf–æVB‡VW'’åf–Wr’’&WGW&â&W7VÇCÄ6öçfW'6F–öä–æ&÷…&W7öç6Sâäf–ÇW&R‚$–æ&÷‚f–Wr—2–çfÆ–Bâ"“°¢f"–æ&÷‚Òv—BÖW76v–æräÆ—7D–æ&÷„f÷%W6W$7–æ2€¢W6W$–BÀ¢VW'’åf–WrÀ¢VW'’å6fUvRÀ¢VW'’å6fUvU6—¦RÀ¢6æ6VÆÆF–öåFö¶Vâ“°¢f"6öçfW'6F–öç2Ò–æ&÷‚åvS°¢f"&VF&ÆT–G2Òv—BÖW76v–æräf–ÇFW%&VF&ÆT6öçfW'6F–öä–G47–æ2€¢W6W$–BÀ¢6öçfW'6F–öç2ä—FV×2å6VÆV7B†6öçfW'6F–öâÓâ6öçfW'6F–öâä–B’åFô'&’‚’À¢6æ6VÆÆF–öåFö¶Vâ“°¢f"vTFWF–Ç2Òv—BÖW76v–ærävWD–æ&÷…vTFWF–Ç47–æ2€¢W6W$–BÂ6öçfW'6F–öç2ä—FV×2åv†W&R†—FVÒÓâ&VF&ÆT–G2ä6öçF–ç2†—FVÒä–B’’åFô'&’‚’Â6æ6VÆÆF–öåFö¶Vâ“°¢f"ÖVçF–öä6öçfW'6F–öä–G2ÒvTFWF–Ç2—2çVÆÀ¢òv—BÖVçF–öäGFVçF–öå&W6öÇfW"äÆ—7EVç&VDÖVçF–öä6öçfW'6F–öä–G47–æ2†æ÷F–f–6F–öç2ÂÖW76v–ærÂW6W$–BÂ&VF&ÆT–G2Â6æ6VÆÆF–öåFö¶Vâ¢¢æWr†6…6WCÄwV–Câ‚“°¢f"&W7VÇBÒæWrÆ—7CÄ6öçfW'6F–öäÆ—7D—FVÕ&W7öç6Sâ‚“°¢f÷&V6‚‡f"6öçfW'6F–öâ–â6öçfW'6F–öç2ä—FV×2¢°¢òò&W÷6—F÷'’f–ÇFW&–ær&V7W'6—fVÇ’66÷W2v–ærö6÷VçG2âF†—0¢òò&F6†VB6†V6²—2F†Rf–æÂ7W'&VçBÖWF†÷&—¦F–öâ&÷VæF'¢òò&Vf÷&Rç’F—FÆR÷"Æ7BÖÖW76vR6öçFVçB—2ÖVBà¢–b‚&VF&ÆT–G2ä6öçF–ç2†6öçfW'6F–öâä–B’¢°¢6öçF–çVS°¢Ğ ¢6öçfW'6F–öä–æ&÷…vTFWF–Ç2FWF–Ç3°¢–b‡vTFWF–Ç2—2æ÷BçVÆÂ¢°¢FWF–Ç2ÒvTFWF–Ç5¶6öçfW'6F–öâä–EÓ°¢Ğ¢VÇ6P¢°¢f"vRÒv—BÖW76v–æräÆ—7DÖW76vW47–æ2†6öçfW'6F–öâä–BÂÂçVÆÂÂ6æ6VÆÆF–öåFö¶Vâ“°¢f"&VBÒv—BÖW76v–ærävWE&VE7FFT7–æ2†6öçfW'6F–öâä–BÂW6W$–BÂ6æ6VÆÆF–öåFö¶Vâ“°¢FWF–Ç2ÒæWr6öçfW'6F–öä–æ&÷…vTFWF–Ç2€¢vRä—FV×2äf—'7D÷$FVfVÇB‚’À¢v—BÖW76v–ærä6÷VçEVç&VDÖW76vW47–æ2†6öçfW'6F–öâä–BÂW6W$–BÂ&VCòäÆ7E&VDBÂ6æ6VÆÆF–öåFö¶Vâ’À¢ÖVçF–öä6öçfW'6F–öä–G2ä6öçF–ç2†6öçfW'6F–öâä–B’À¢v—BÖW76v–ærävWDÖVÖ&W$7–æ2†6öçfW'6F–öâä–BÂW6W$–BÂ6æ6VÆÆF–öåFö¶Vâ’À¢6öçfW'6F–öâåG—RÓÒ6öçfW'6F–öåG—RäF—&V7DÖW76vRòv—BÖW76v–æräÆ—7DÖVÖ&W'47–æ2†6öçfW'6F–öâä–BÂ6æ6VÆÆF–öåFö¶Vâ’¢µÒ“°¢Ğ¢&W7VÇBäFB†æWr6öçfW'6F–öäÆ—7D—FVÕ&W7öç6R€¢6öçfW'6F–öâä–BÀ¢6öçfW'6F–öâåv÷&·76T–BÀ¢6öçfW'6F–öâå&ö¦V7D–BÀ¢6öçfW'6F–öâåG—RÀ¢6öçfW'6F–öåF—FÆTf÷"†6öçfW'6F–öâÂFWF–Ç2äÖVÖ&W'2ÂW6W$–B’À¢6öçfW'6F–öâå&VçD6öçfW'6F–öä–BÀ¢6öçfW'6F–öâå&ö÷D6öçfW'6F–öä–BÀ¢FWF–Ç2äÆ7DÖW76vR—2çVÆÂòçVÆÂ¢FôÖW76vR†FWF–Ç2äÆ7DÖW76vR’À¢FWF–Ç2åVç&VD6÷VçBÀ¢FWF–Ç2ä†5Vç&VDÖVçF–öâÀ¢FWF–Ç2ä7W'&VçDÖVÖ&W#òä—4×WFVBóòfÇ6RÀ¢FWF–Ç2ä7W'&VçDÖVÖ&W#òä—4&6†—fVBóòfÇ6RÀ¢FWF–Ç2ä7W'&VçDÖVÖ&W#òä—4ÆFW"óòfÇ6RÀ¢6öçfW'6F–öâä7&VFVDBÀ¢6öçfW'6F–öâåWFFVDB’“°¢Ğ¢&WGW&â&W7VÇCÄ6öçfW'6F–öä–æ&÷…&W7öç6Sâå7V66W72†æWr6öçfW'6F–öä–æ&÷…&W7öç6R€¢&W7VÇBÀ¢6öçfW'6F–öç2åvRÀ¢6öçfW'6F–öç2åvU6—¦RÀ¢6öçfW'6F–öç2åF÷FÄ6÷VçBÀ¢VW'’åf–WrÀ¢–æ&÷‚ä6÷VçG2’“°¢Ğ ¢V&Æ–27–æ2F6³Å&W7VÇCÄ•&VDöæÇ”Æ—7CÄ6öçfW'6F–öå&V6—–VçE&W7öç6SããâÆ—7E&V6—–VçG47–æ2‡7G&–æsòVW'’Â6æ6VÆÆF–öåFö¶Vâ6æ6VÆÆF–öåFö¶VâÒFVfVÇB¢°¢–b‚7W'&VçEW6W$–FVçF—G’åG'”vWDWF†VçF–6FVEW6W$–B†7W'&VçEW6W"Â÷WBf"W6W$–B’¢°¢&WGW&â&W7VÇCÄ•&VDöæÇ”Æ—7CÄ6öçfW'6F–öå&V6—–VçE&W7öç6Sãâäf–ÇW&R‚$WF†VçF–6F–öâ—2&WV—&VBâ"“°¢Ğ ¢f"&V6—–VçG2Òv—BÖW76v–ærå6V&6„F—&V7E&V6—–VçG47–æ2‡W6W$–BÂVW'’Â#Â6æ6VÆÆF–öåFö¶Vâ“°¢&WGW&â&W7VÇCÄ•&VDöæÇ”Æ—7CÄ6öçfW'6F–öå&V6—–VçE&W7öç6Sãâå7V66W72€¢&V6—–VçG0¢å6VÆV7B‡W6W"ÓâæWr6öçfW'6F–öå&V6—–VçE&W7öç6R‡W6W"ä–BÂW6W"äF—7Æ”æÖR’¢åFôÆ—7B‚’“°¢Ğ ¢V&Æ–27–æ2F6³Å&W7VÇCÄ6öçfW'6F–öäFWF–Å&W7öç6Sãâ7&VFTF—&V7D7–æ2„7&VFTF—&V7D6öçfW'6F–öå&WVW7B&WVW7BÂ6æ6VÆÆF–öåFö¶Vâ6æ6VÆÆF–öåFö¶VâÒFVfVÇB¢°¢–b‚7W'&VçEW6W$–FVçF—G’åG'”vWDWF†VçF–6FVEW6W$–B†7W'&VçEW6W"Â÷WBf"W6W$–B’¢°¢&WGW&â&W7VÇCÄ6öçfW'6F–öäFWF–Å&W7öç6Sâäf–ÇW&R‚$WF†VçF–6F–öâ—2&WV—&VBâ"“°¢Ğ ¢–b‡&WVW7Bå&V6—–VçEW6W$–BÓÒwV–BäV×G’ÇÂ&WVW7Bå&V6—–VçEW6W$–BÓÒW6W$–B¢°¢&WGW&â&W7VÇCÄ6öçfW'6F–öäFWF–Å&W7öç6Sâäf–ÇW&R‚%&V6—–VçBW6W"—2æ÷BÆÆ÷vVBâ"“°¢Ğ ¢f"W†—7F–ærÒv—BÖW76v–æräf–æDF—&V7Df÷%W6W'47–æ2‡W6W$–BÂ&WVW7Bå&V6—–VçEW6W$–BÂ6æ6VÆÆF–öåFö¶Vâ“°¢–b†W†—7F–ær—2æ÷BçVÆÂ¢°¢–b‚v—BFÖ—76–öâä6äFÖ—DÖVÖ&W$7–æ2‡W6W$–BÂW†—7F–æråv÷&·76T–BÂW†—7F–ærå&ö¦V7D–BÂ6æ6VÆÆF–öåFö¶Vâ’ÇÀ¢v—BFÖ—76–öâä6äFÖ—DÖVÖ&W$7–æ2‡&WVW7Bå&V6—–VçEW6W$–BÂW†—7F–æråv÷&·76T–BÂW†—7F–ærå&ö¦V7D–BÂ6æ6VÆÆF–öåFö¶Vâ’ÇÀ¢v—BWF†÷&—¦F–öâä6åf–Wt6öçfW'6F–öâ‡W6W$–BÂW†—7F–ærä–BÂ6æ6VÆÆF–öåFö¶Vâ’¢°¢&WGW&â&W7VÇCÄ6öçfW'6F–öäFWF–Å&W7öç6Sâäf–ÇW&R‚$6öçfW'6F–öâæ÷Bf÷VæBâ"“°¢Ğ ¢&WGW&â&W7VÇCÄ6öçfW'6F–öäFWF–Å&W7öç6Sâå7V66W72†v—BFôFWF–Ä7–æ2†W†—7F–ærÂ6æ6VÆÆF–öåFö¶VâÂW6W$–B’“°¢Ğ ¢f"6†&VEv÷&·76RÒv—BÖW76v–æräf–æE6†&VD7F—fUv÷&·76T7–æ2‡W6W$–BÂ&WVW7Bå&V6—–VçEW6W$–BÂ6æ6VÆÆF–öåFö¶Vâ“°¢f"&V6—–VçBÒv—BW6W'2ävWD'”–D7–æ2‡&WVW7Bå&V6—–VçEW6W$–BÂ6æ6VÆÆF–öåFö¶Vâ“°¢–b‡&V6—–VçB—2çVÆÂÇÀ¢&V6—–VçBäFVÆWFVDBä†5fÇVRÇÀ¢&V6—–VçBå7FGW2ÒW6W%7FGW2ä7F—fRÇÀ¢6†&VEv÷&·76R—2çVÆÂ¢°¢&WGW&â&W7VÇCÄ6öçfW'6F–öäFWF–Å&W7öç6Sâäf–ÇW&R‚%&V6—–VçBW6W"æ÷Bf÷VæBâ"“°¢Ğ ¢&WGW&âv—B7&VFT7–æ2†æWr7&VFT6öçfW'6F–öå&WVW7B€¢6öçfW'6F–öåG—RäF—&V7DÖW76vRÀ¢çVÆÂÀ¢·&WVW7Bå&V6—–VçEW6W$–EÒÀ¢6†&VEv÷&·76Rä–B’Â6æ6VÆÆF–öåFö¶Vâ“°¢Ğ ¢V&Æ–27–æ2F6³Å&W7VÇCÄ6öçfW'6F–öäFWF–Å&W7öç6Sãâ7&VFT7–æ2„7&VFT6öçfW'6F–öå&WVW7B&WVW7BÂ6æ6VÆÆF–öåFö¶Vâ6æ6VÆÆF–öåFö¶VâÒFVfVÇB¢°¢–b‚7W'&VçEW6W$–FVçF—G’åG'”vWDWF†VçF–6FVEW6W$–B†7W'&VçEW6W"Â÷WBf"W6W$–B’’&WGW&â&W7VÇCÄ6öçfW'6F–öäFWF–Å&W7öç6Sâäf–ÇW&R‚$WF†VçF–6F–öâ—2&WV—&VBâ"“° ¢–b‚—57W÷'FVD×gG—R‡&WVW7BåG—R’¢°¢&WGW&â&W7VÇCÄ6öçfW'6F–öäFWF–Å&W7öç6Sâäf–ÇW&R‚$6öçfW'6F–öâG—R—2æ÷B7W÷'FVB–âÕeâ"“°¢Ğ ¢–b‡&WVW7BåG—RÓÒ6öçfW'6F–öåG—Räw&÷Wb`¢‡&WVW7Bå&ö¦V7D–Bä†5fÇVRÇÂ&WVW7Bå&VçD6öçfW'6F–öä–Bä†5fÇVRÇÀ¢†4–çfÆ–Dw&÷WÖVÖ&W$–G2‡&WVW7BäÖVÖ&W%W6W$–G2’ÇÀ¢&WVW7BåF—FÆSòåG&–Ò‚’äÆVæwF‚â#ÇÂ&WVW7BåF—FÆSòä6öçF–ç2‚uÃr’ÓÒG'VR’¢°¢&WGW&â&W7VÇCÄ6öçfW'6F–öäFWF–Å&W7öç6Sâäf–ÇW&R‚$w&÷W6öçfW'6F–öâ&WVW7B—2–çfÆ–Bâ"“°¢Ğ ¢–b‡&WVW7BåG—RÓÒ6öçfW'6F–öåG—RåF‡&VB¢°¢&WGW&âv—B7&VFUF‡&VD7–æ2‡&WVW7BÂW6W$–BÂ6æ6VÆÆF–öåFö¶Vâ“°¢Ğ ¢–b‚&WVW7Båv÷&·76T–Bä†5fÇVRÇÂ&WVW7Båv÷&·76T–BåfÇVRÓÒwV–BäV×G’¢°¢&WGW&â&W7VÇCÄ6öçfW'6F–öäFWF–Å&W7öç6Sâäf–ÇW&R‚%v÷&·76T–B—2&WV—&VBâ"“°¢Ğ ¢f"v÷&·76RÒv—Bv÷&·76W2ävWD'”–D7–æ2‡&WVW7Båv÷&·76T–BåfÇVRÂ6æ6VÆÆF–öåFö¶Vâ“°¢–b‡v÷&·76R—2çVÆÂÇÂv÷&·76RäFVÆWFVDBä†5fÇVRÇÂv÷&·76Rå7FGW2Òv÷&·76U7FGW2ä7F—fR¢°¢&WGW&â&W7VÇCÄ6öçfW'6F–öäFWF–Å&W7öç6Sâäf–ÇW&R‚%v÷&·76Ræ÷Bf÷VæBâ"“°¢Ğ ¢&ö¦V7Cò&ö¦V7BÒçVÆÃ°¢–b‡&WVW7BåG—RÓÒ6öçfW'6F–öåG—Rå&ö¦V7D6†ææVÂ¢°¢–b‚&WVW7Bå&ö¦V7D–Bä†5fÇVRÇÂ&WVW7Bå&ö¦V7D–BåfÇVRÓÒwV–BäV×G’¢°¢&WGW&â&W7VÇCÄ6öçfW'6F–öäFWF–Å&W7öç6Sâäf–ÇW&R‚%&ö¦V7D6†ææVÂ&WV—&W2&ö¦V7D–Bâ"“°¢Ğ ¢&ö¦V7BÒv—B&ö¦V7G2ävWE&ö¦V7D7–æ2‡&WVW7Bå&ö¦V7D–BåfÇVRÂ6æ6VÆÆF–öåFö¶Vâ“°¢–b‡&ö¦V7B—2çVÆÂÇÂ&ö¦V7BäFVÆWFVDBä†5fÇVRÇÂ&ö¦V7Båv÷&·76T–BÒ&WVW7Båv÷&·76T–BåfÇVR¢°¢&WGW&â&W7VÇCÄ6öçfW'6F–öäFWF–Å&W7öç6Sâäf–ÇW&R‚%&ö¦V7B×W7B&VÆöærFòF†R6VÆV7FVBv÷&·76Râ"“°¢Ğ ¢–b‚v—B6ä&–æD6öçfW'6F–öåFõ&ö¦V7D7–æ2‡&ö¦V7BÂW6W$–BÂ6æ6VÆÆF–öåFö¶Vâ’¢°¢&WGW&â&W7VÇCÄ6öçfW'6F–öäFWF–Å&W7öç6Sâäf–ÇW&R‚%&ö¦V7Bæ÷Bf÷VæBâ"“°¢Ğ¢Ğ¢VÇ6R–b‡&WVW7Bå&ö¦V7D–Bä†5fÇVR¢°¢&ö¦V7BÒv—B&ö¦V7G2ävWE&ö¦V7D7–æ2‡&WVW7Bå&ö¦V7D–BåfÇVRÂ6æ6VÆÆF–öåFö¶Vâ“°¢–b‡&ö¦V7B—2çVÆÂÇÂ&ö¦V7BäFVÆWFVDBä†5fÇVRÇÂ&ö¦V7Båv÷&·76T–BÒ&WVW7Båv÷&·76T–BåfÇVR¢°¢&WGW&â&W7VÇCÄ6öçfW'6F–öäFWF–Å&W7öç6Sâäf–ÇW&R‚%&ö¦V7B×W7B&VÆöærFòF†R6VÆV7FVBv÷&·76Râ"“°¢Ğ ¢–b‚v—B6ä&–æD6öçfW'6F–öåFõ&ö¦V7D7–æ2‡&ö¦V7BÂW6W$–BÂ6æ6VÆÆF–öåFö¶Vâ’¢°¢&WGW&â&W7VÇCÄ6öçfW'6F–öäFWF–Å&W7öç6Sâäf–ÇW&R‚%&ö¦V7Bæ÷Bf÷VæBâ"“°¢Ğ¢Ğ ¢f"ÖVÖ&W$–G2Ò&WVW7BäÖVÖ&W%W6W$–G2äVæB‡W6W$–B’äF—7F–æ7B‚’åFôÆ—7B‚“°¢–b‡&WVW7BåG—RÓÒ6öçfW'6F–öåG—Räw&÷WbbÖVÖ&W$–G2ä6÷VçBÂ2¢°¢&WGW&â&W7VÇCÄ6öçfW'6F–öäFWF–Å&W7öç6Sâäf–ÇW&R‚$w&÷W6öçfW'6F–öç2&WV—&RBÆV7BF‡&VRÖVÖ&W'2â"“°¢Ğ¢–b‡&WVW7BåG—RÓÒ6öçfW'6F–öåG—RäF—&V7DÖW76vRbbÖVÖ&W$–G2ä6÷VçBÒ"¢°¢&WGW&â&W7VÇCÄ6öçfW'6F–öäFWF–Å&W7öç6Sâäf–ÇW&R‚$F—&V7B6öçfW'6F–öç2&WV—&RW†7FÇ’GvòÖVÖ&W'2â"“°¢Ğ¢f÷&V6‚‡f"ÖVÖ&W$–B–âÖVÖ&W$–G2¢°¢–b‚v—BFÖ—76–öâä6äFÖ—DÖVÖ&W$7–æ2†ÖVÖ&W$–BÂv÷&·76Rä–BÂ&ö¦V7Còä–BÂ6æ6VÆÆF–öåFö¶Vâ’¢°¢&WGW&â&W7VÇCÄ6öçfW'6F–öäFWF–Å&W7öç6Sâäf–ÇW&R‚$6öçfW'6F–öâÖVÖ&W"æ÷Bf÷VæBâ"“°¢Ğ¢Ğ ¢–b‡&WVW7BåG—RÓÒ6öçfW'6F–öåG—RäF—&V7DÖW76vR¢°¢f"W†—7F–ærÒv—BÖW76v–æräf–æDF—&V7D7–æ2€¢&WVW7Båv÷&·76T–BåfÇVRÀ¢&ö¦V7Còä–BÀ¢ÖVÖ&W$–G5³ÒÀ¢ÖVÖ&W$–G5³ÒÀ¢6æ6VÆÆF–öåFö¶Vâ“°¢–b†W†—7F–ær—2æ÷BçVÆÂ¢°¢–b‚v—BWF†÷&—¦F–öâä6åf–Wt6öçfW'6F–öâ‡W6W$–BÂW†—7F–ærä–BÂ6æ6VÆÆF–öåFö¶Vâ’¢°¢&WGW&â&W7VÇCÄ6öçfW'6F–öäFWF–Å&W7öç6Sâäf–ÇW&R‚$6öçfW'6F–öâæ÷Bf÷VæBâ"“°¢Ğ ¢&WGW&â&W7VÇCÄ6öçfW'6F–öäFWF–Å&W7öç6Sâå7V66W72†v—BFôFWF–Ä7–æ2†W†—7F–ærÂ6æ6VÆÆF–öåFö¶VâÂW6W$–B’“°¢Ğ¢Ğ ¢f"6öçfW'6F–öâÒæWr6öçfW'6F–öà¢°¢v÷&·76T–BÒ&WVW7Båv÷&·76T–BåfÇVRÀ¢&ö¦V7D–BÒ&ö¦V7Còä–BÀ¢G—RÒ&WVW7BåG—RÀ¢F—FÆRÒ&WVW7BåG—RÓÒ6öçfW'6F–öåG—RäF—&V7DÖW76vRòçVÆÂ¢&WVW7BåF—FÆSòåG&–Ò‚’À¢7&VFVD'•W6W$–BÒW6W$–@¢Ó°¢v—BÖW76v–æräFD6öçfW'6F–öä7–æ2†6öçfW'6F–öâÂ6æ6VÆÆF–öåFö¶Vâ“°¢f÷&V6‚‡f"ÖVÖ&W$–B–âÖVÖ&W$–G2¢°¢v—BÖW76v–æräFDÖVÖ&W$7–æ2†æWr6öçfW'6F–öäÖVÖ&W ¢°¢6öçfW'6F–öä–BÒ6öçfW'6F–öâä–BÀ¢W6W$–BÒÖVÖ&W$–BÀ¢&öÆRÒÖVÖ&W$–BÓÒW6W$–Bò6öçfW'6F–öäÖVÖ&W%&öÆRäFÖ–â¢6öçfW'6F–öäÖVÖ&W%&öÆRäÖVÖ&W"À¢6å&VBÒG'VRÀ¢6å÷7BÒG'VRÀ¢6äÖævTÖVÖ&W'2ÒÖVÖ&W$–BÓÒW6W$–BÀ¢6ä7&VFUF‡&VBÒ&WVW7BåG—RÒ6öçfW'6F–öåG—Räw&÷WÀ¢¦ö–æVDBÒ6Æö6²åWF4æ÷p¢ÒÂ6æ6VÆÆF–öåFö¶Vâ“°¢Ğ¢v—BVF—D7–æ2‡W6W$–BÂ$6öçfW'6F–öä7&VFVB"Â6öçfW'6F–öâä–BÂ6æ6VÆÆF–öåFö¶Vâ“°¢v—BVæ—Döev÷&²å6fT6†ævW47–æ2†6æ6VÆÆF–öåFö¶Vâ“°¢&WGW&â&W7VÇCÄ6öçfW'6F–öäFWF–Å&W7öç6Sâå7V66W72†v—BFôFWF–Ä7–æ2†6öçfW'6F–öâÂ6æ6VÆÆF–öåFö¶VâÂW6W$–B’“°¢Ğ ¢V&Æ–27–æ2F6³Å&W7VÇCÄ6öçfW'6F–öäFWF–Å&W7öç6SãâvWD7–æ2„wV–B6öçfW'6F–öä–BÂ6æ6VÆÆF–öåFö¶Vâ6æ6VÆÆF–öåFö¶VâÒFVfVÇB¢°¢–b‚7W'&VçEW6W$–FVçF—G’åG'”vWDWF†VçF–6FVEW6W$–B†7W'&VçEW6W"Â÷WBf"W6W$–B’’&WGW&â&W7VÇCÄ6öçfW'6F–öäFWF–Å&W7öç6Sâäf–ÇW&R‚$6öçfW'6F–öâæ÷Bf÷VæBâ"“°¢–b‚v—BWF†÷&—¦F–öâä6åf–Wt6öçfW'6F–öâ‡W6W$–BÂ6öçfW'6F–öä–BÂ6æ6VÆÆF–öåFö¶Vâ’¢°¢&WGW&âv—BFVç”7–æ3Ä6öçfW'6F–öäFWF–Å&W7öç6Sâ‡W6W$–BÂ$6öçfW'6F–öä66W74FVæ–VB"Â$6öçfW'6F–öâ"Â6öçfW'6F–öä–BÂ$6öçfW'6F–öâæ÷Bf÷VæBâ"Â6æ6VÆÆF–öåFö¶Vâ“°¢Ğ ¢f"6öçfW'6F–öâÒv—BÖW76v–ærävWD6öçfW'6F–öä7–æ2†6öçfW'6F–öä–BÂ6æ6VÆÆF–öåFö¶Vâ“°¢&WGW&â6öçfW'6F–öâ—2çVÆÂò&W7VÇCÄ6öçfW'6F–öäFWF–Å&W7öç6Sâäf–ÇW&R‚$6öçfW'6F–öâæ÷Bf÷VæBâ"’¢&W7VÇCÄ6öçfW'6F–öäFWF–Å&W7öç6Sâå7V66W72†v—BFôFWF–Ä7–æ2†6öçfW'6F–öâÂ6æ6VÆÆF–öåFö¶VâÂW6W$–B’“°¢Ğ ¢V&Æ–27–æ2F6³Å&W7VÇCÄ6öçfW'6F–öäFWF–Å&W7öç6SãâWFFT7–æ2„wV–B6öçfW'6F–öä–BÂWFFT6öçfW'6F–öå&WVW7B&WVW7BÂ6æ6VÆÆF–öåFö¶Vâ6æ6VÆÆF–öåFö¶VâÒFVfVÇB¢°¢–b‚7W'&VçEW6W$–FVçF—G’åG'”vWDWF†VçF–6FVEW6W$–B†7W'&VçEW6W"Â÷WBf"W6W$–B’’&WGW&â&W7VÇCÄ6öçfW'6F–öäFWF–Å&W7öç6Sâäf–ÇW&R‚%–÷R&Ræ÷BÆÆ÷vVBFòÖævRF†—26öçfW'6F–öââ"“°¢–b‚v—BWF†÷&—¦F–öâä6äÖævT6öçfW'6F–öâ‡W6W$–BÂ6öçfW'6F–öä–BÂ6æ6VÆÆF–öåFö¶Vâ’¢°¢&WGW&âv—BFVç”7–æ3Ä6öçfW'6F–öäFWF–Å&W7öç6Sâ‡W6W$–BÂ$6öçfW'6F–öäÖævTFVæ–VB"Â$6öçfW'6F–öâ"Â6öçfW'6F–öä–BÂ%–÷R&Ræ÷BÆÆ÷vVBFòÖævRF†—26öçfW'6F–öââ"Â6æ6VÆÆF–öåFö¶Vâ“°¢Ğ ¢f"6öçfW'6F–öâÒv—BÖW76v–ærävWD6öçfW'6F–öä7–æ2†6öçfW'6F–öä–BÂ6æ6VÆÆF–öåFö¶Vâ“°¢–b†6öçfW'6F–öâ—2çVÆÂÇÂ6öçfW'6F–öâåG—R—26öçfW'6F–öåG—RäF—&V7DÖW76vR÷"6öçfW'6F–öåG—Räw&÷W’&WGW&â&W7VÇCÄ6öçfW'6F–öäFWF–Å&W7öç6Sâäf–ÇW&R‚$6öçfW'6F–öâæ÷Bf÷VæBâ"“°¢6öçfW'6F–öâåF—FÆRÒ&WVW7BåF—FÆSòåG&–Ò‚“°¢v—BVæ—Döev÷&²å6fT6†ævW47–æ2†6æ6VÆÆF–öåFö¶Vâ“°¢&WGW&â&W7VÇCÄ6öçfW'6F–öäFWF–Å&W7öç6Sâå7V66W72†v—BFôFWF–Ä7–æ2†6öçfW'6F–öâÂ6æ6VÆÆF–öåFö¶Vâ’“°¢Ğ ¢V&Æ–2F6³Å&W7VÇCâÆVfT7–æ2„wV–B6öçfW'6F–öä–BÂ6æ6VÆÆF–öåFö¶Vâ6æ6VÆÆF–öåFö¶VâÒFVfVÇB’Óà¢v—F„w&÷WÖVÖ&W'6†—×WFF–öä7–æ2†6öçfW'6F–öä–BÂFö¶VâÓâÆVfT6÷&T7–æ2†6öçfW'6F–öä–BÂFö¶Vâ’Â6æ6VÆÆF–öåFö¶Vâ“° ¢&—fFR7–æ2F6³Å&W7VÇCâÆVfT6÷&T7–æ2„wV–B6öçfW'6F–öä–BÂ6æ6VÆÆF–öåFö¶Vâ6æ6VÆÆF–öåFö¶Vâ¢°¢–b‚7W'&VçEW6W$–FVçF—G’åG'”vWDWF†VçF–6FVEW6W$–B†7W'&VçEW6W"Â÷WBf"W6W$–B’’&WGW&â&W7VÇBäf–ÇW&R‚$WF†VçF–6F–öâ—2&WV—&VBâ"“°¢f"w&÷WÒv—BÖW76v–ærävWD7W'&VçDw&÷W7–æ2†6öçfW'6F–öä–BÂ6æ6VÆÆF–öåFö¶Vâ“°¢f"6öçfW'6F–öâÒv—BÖW76v–ærävWD6öçfW'6F–öä7–æ2†6öçfW'6F–öä–BÂ6æ6VÆÆF–öåFö¶Vâ“°¢–b†6öçfW'6F–öâ—2çVÆÂ’&WGW&â&W7VÇBäf–ÇW&R‚$6öçfW'6F–öâæ÷Bf÷VæBâ"“°¢–b†6öçfW'6F–öâåG—RÓÒ6öçfW'6F–öåG—Räw&÷Wb`¢†w&÷W—2çVÆÂÇÂv—BWF†÷&—¦F–öâä6åf–Wt6öçfW'6F–öâ‡W6W$–BÂ6öçfW'6F–öä–BÂ6æ6VÆÆF–öåFö¶Vâ’’¢&WGW&â&W7VÇBäf–ÇW&R‚$6öçfW'6F–öâæ÷Bf÷VæBâ"“°¢f"ÖVÖ&W"Òw&÷W—2æ÷BçVÆÀ¢òv—BÖW76v–ærävWDw&÷WÖVÖ&W$f÷$×WFF–öä7–æ2†6öçfW'6F–öä–BÂW6W$–BÂ6æ6VÆÆF–öåFö¶Vâ¢¢v—BÖW76v–ærävWDÖVÖ&W$7–æ2†6öçfW'6F–öä–BÂW6W$–BÂ6æ6VÆÆF–öåFö¶Vâ“°¢–b†ÖVÖ&W"—2çVÆÂ’&WGW&â&W7VÇBäf–ÇW&R‚$6öçfW'6F–öâæ÷Bf÷VæBâ"“°¢–b†w&÷W—2æ÷BçVÆÂbb—47F—fU'F–6—çB†ÖVÖ&W"’’&WGW&â&W7VÇBäf–ÇW&R‚$6öçfW'6F–öâæ÷Bf÷VæBâ"“°¢ÖVÖ&W"äÆVgDBÒ6Æö6²åWF4æ÷s°¢v—BVF—D7–æ2‡W6W$–BÂ$6öçfW'6F–öäÖVÖ&W$ÆVgB"Â6öçfW'6F–öä–BÂ6æ6VÆÆF–öåFö¶Vâ“°¢–b†w&÷W—2æ÷BçVÆÂ’v—BV&Æ—6„w&÷WÖVÖ&W'6†—6†ævT7–æ2†w&÷WÂW6W$–BÂ&ÖVÖ&W%öÆVgB"Â6æ6VÆÆF–öåFö¶Vâ“°¢v—BVæ—Döev÷&²å6fT6†ævW47–æ2†6æ6VÆÆF–öåFö¶Vâ“°¢&WGW&â&W7VÇBå7V66W72‚“°¢Ğ ¢V&Æ–27–æ2F6³Å&W7VÇCÄ•&VDöæÇ”Æ—7CÄ6öçfW'6F–öäÖVÖ&W%&W7öç6SããâÆ—7DÖVÖ&W'47–æ2„wV–B6öçfW'6F–öä–BÂ6æ6VÆÆF–öåFö¶Vâ6æ6VÆÆF–öåFö¶VâÒFVfVÇB¢°¢–b‚7W'&VçEW6W$–FVçF—G’åG'”vWDWF†VçF–6FVEW6W$–B†7W'&VçEW6W"Â÷WBf"W6W$–B’’&WGW&â&W7VÇCÄ•&VDöæÇ”Æ—7CÄ6öçfW'6F–öäÖVÖ&W%&W7öç6Sãâäf–ÇW&R‚$6öçfW'6F–öâæ÷Bf÷VæBâ"“°¢–b‚v—BWF†÷&—¦F–öâä6åf–Wt6öçfW'6F–öâ‡W6W$–BÂ6öçfW'6F–öä–BÂ6æ6VÆÆF–öåFö¶Vâ’¢°¢&WGW&âv—BFVç”7–æ3Ä•&VDöæÇ”Æ—7CÄ6öçfW'6F–öäÖVÖ&W%&W7öç6Sãâ‡W6W$–BÂ$6öçfW'6F–öä66W74FVæ–VB"Â$6öçfW'6F–öâ"Â6öçfW'6F–öä–BÂ$6öçfW'6F–öâæ÷Bf÷VæBâ"Â6æ6VÆÆF–öåFö¶Vâ“°¢Ğ ¢f"ÖVÖ&W'2Òv—BÖW76v–æräÆ—7DÖVÖ&W'47–æ2†6öçfW'6F–öä–BÂ6æ6VÆÆF–öåFö¶Vâ“°¢f"6öçfW'6F–öâÒv—BÖW76v–ærävWD6öçfW'6F–öä7–æ2†6öçfW'6F–öä–BÂ6æ6VÆÆF–öåFö¶Vâ“°¢&WGW&â&W7VÇCÄ•&VDöæÇ”Æ—7CÄ6öçfW'6F–öäÖVÖ&W%&W7öç6Sãâå7V66W72†ÖVÖ&W'2å6VÆV7B†ÖVÖ&W"ÓâFôÖVÖ&W"†ÖVÖ&W"Â6öçfW'6F–öãòåG—RÓÒ6öçfW'6F–öåG—Räw&÷W’’åFôÆ—7B‚’“°¢Ğ ¢V&Æ–2F6³Å&W7VÇCÄ6öçfW'6F–öäÖVÖ&W%&W7öç6SãâFDÖVÖ&W$7–æ2„wV–B6öçfW'6F–öä–BÂFD6öçfW'6F–öäÖVÖ&W%&WVW7B&WVW7BÂ6æ6VÆÆF–öåFö¶Vâ6æ6VÆÆF–öåFö¶VâÒFVfVÇB’Óà¢v—F„w&÷WÖVÖ&W'6†—×WFF–öä7–æ2†6öçfW'6F–öä–BÂFö¶VâÓâFDÖVÖ&W$6÷&T7–æ2†6öçfW'6F–öä–BÂ&WVW7BÂFö¶Vâ’Â6æ6VÆÆF–öåFö¶Vâ“° ¢&—fFR7–æ2F6³Å&W7VÇCÄ6öçfW'6F–öäÖVÖ&W%&W7öç6SãâFDÖVÖ&W$6÷&T7–æ2„wV–B6öçfW'6F–öä–BÂFD6öçfW'6F–öäÖVÖ&W%&WVW7B&WVW7BÂ6æ6VÆÆF–öåFö¶Vâ6æ6VÆÆF–öåFö¶Vâ¢°¢–b‚7W'&VçEW6W$–FVçF—G’åG'”vWDWF†VçF–6FVEW6W$–B†7W'&VçEW6W"Â÷WBf"W6W$–B’’&WGW&â&W7VÇCÄ6öçfW'6F–öäÖVÖ&W%&W7öç6Sâäf–ÇW&R‚%–÷R&Ræ÷BÆÆ÷vVBFòÖævRF†—26öçfW'6F–öââ"“°¢–b‚v—BWF†÷&—¦F–öâä6äÖævT6öçfW'6F–öâ‡W6W$–BÂ6öçfW'6F–öä–BÂ6æ6VÆÆF–öåFö¶Vâ’¢°¢&WGW&âv—BFVç”7–æ3Ä6öçfW'6F–öäÖVÖ&W%&W7öç6Sâ‡W6W$–BÂ$6öçfW'6F–öäÖævTFVæ–VB"Â$6öçfW'6F–öâ"Â6öçfW'6F–öä–BÂ%–÷R&Ræ÷BÆÆ÷vVBFòÖævRF†—26öçfW'6F–öââ"Â6æ6VÆÆF–öåFö¶Vâ“°¢Ğ ¢f"6öçfW'6F–öâÒv—BÖW76v–ærävWD6öçfW'6F–öä7–æ2†6öçfW'6F–öä–BÂ6æ6VÆÆF–öåFö¶Vâ“°¢–b†6öçfW'6F–öâ—2çVÆÂÇÂ6öçfW'6F–öâåG—RÓÒ6öçfW'6F–öåG—RäF—&V7DÖW76vR’&WGW&â&W7VÇCÄ6öçfW'6F–öäÖVÖ&W%&W7öç6Sâäf–ÇW&R‚$F—&V7B6öçfW'6F–öç26ææ÷BFBW‡G&ÖVÖ&W'2â"“°¢–b†6öçfW'6F–öâåG—RÓÒ6öçfW'6F–öåG—RåF‡&VB’&WGW&â&W7VÇCÄ6öçfW'6F–öäÖVÖ&W%&W7öç6Sâäf–ÇW&R‚%F‡&VBÖVÖ&W'6†——2–æ†W&—FVBg&öÒF†R&VçB6öçfW'6F–öââ"“°¢–b‚v—BFÖ—76–öâä6äFÖ—DÖVÖ&W$7–æ2‡W6W$–BÂ6öçfW'6F–öâåv÷&·76T–BÂ6öçfW'6F–öâå&ö¦V7D–BÂ6æ6VÆÆF–öåFö¶Vâ’ÇÀ¢v—BFÖ—76–öâä6äFÖ—DÖVÖ&W$7–æ2‡&WVW7BåW6W$–BÂ6öçfW'6F–öâåv÷&·76T–BÂ6öçfW'6F–öâå&ö¦V7D–BÂ6æ6VÆÆF–öåFö¶Vâ’¢°¢&WGW&â&W7VÇCÄ6öçfW'6F–öäÖVÖ&W%&W7öç6Sâäf–ÇW&R‚%W6W"æ÷Bf÷VæBâ"“°¢Ğ¢f"W†—7F–ætÖVÖ&W"Ò6öçfW'6F–öâåG—RÓÒ6öçfW'6F–öåG—Räw&÷W ¢òv—BÖW76v–ærävWDw&÷WÖVÖ&W$f÷$×WFF–öä7–æ2†6öçfW'6F–öä–BÂ&WVW7BåW6W$–BÂ6æ6VÆÆF–öåFö¶Vâ¢¢v—BÖW76v–ærävWDÖVÖ&W$7–æ2†6öçfW'6F–öä–BÂ&WVW7BåW6W$–BÂ6æ6VÆÆF–öåFö¶Vâ“°¢–b„—47F—fU'F–6—çB†W†—7F–ætÖVÖ&W"’’&WGW&â&W7VÇCÄ6öçfW'6F–öäÖVÖ&W%&W7öç6Sâäf–ÇW&R‚%W6W"—2Ç&VG’6öçfW'6F–öâÖVÖ&W"â"“°¢f"W6W"Òv—BW6W'2ävWD'”–D7–æ2‡&WVW7BåW6W$–BÂ6æ6VÆÆF–öåFö¶Vâ“°¢–b‡W6W"—2çVÆÂ’&WGW&â&W7VÇCÄ6öçfW'6F–öäÖVÖ&W%&W7öç6Sâäf–ÇW&R‚%W6W"æ÷Bf÷VæBâ"“°¢òòF†RvVæW&–2ÖVÖ&W'6†—&÷WFR×W7Bæ÷BVÆWfFRv÷&·76R&VDöæÇ¢òò&V6—–VçBFòw&—F&ÆR6†ææVÂ'F–6—çBâF†R6æöæ–6À¢òòv÷&·76RÖ6†ææVÂFÖ—76–öâ&÷WFRÆ–W2F†—26ÖR&÷VæF'’à¢f"v÷&·76U&öÆRÒ6öçfW'6F–öâåG—RÓÒ6öçfW'6F–öåG—Råv÷&·76T6†ææVÀ¢ò†v—Bv÷&·76W2ävWD7W'&VçDÖVÖ&W$7–æ2†6öçfW'6F–öâåv÷&·76T–BÂ&WVW7BåW6W$–BÂ6æ6VÆÆF–öåFö¶Vâ’“òå&öÆP¢¢çVÆÃ°¢f"&VDöæÇ’Òv÷&·76U&öÆRÓÒv÷&·76U&öÆRå&VDöæÇ“°¢f"ÖVÖ&W"ÒW†—7F–ætÖVÖ&W"óòæWr6öçfW'6F–öäÖVÖ&W"²6öçfW'6F–öä–BÒ6öçfW'6F–öä–BÂW6W$–BÒ&WVW7BåW6W$–BÓ°¢ÖVÖ&W"åW6W"ÒW6W#°¢ÖVÖ&W"å&öÆRÒ&VDöæÇ’ò6öçfW'6F–öäÖVÖ&W%&öÆRå&VDöæÇ’¢6öçfW'6F–öäÖVÖ&W%&öÆRäÖVÖ&W#°¢ÖVÖ&W"ä6å&VBÒG'VS°¢ÖVÖ&W"ä6å÷7BÒ&VDöæÇ“°¢ÖVÖ&W"ä6äÖævTÖVÖ&W'2ÒfÇ6S°¢ÖVÖ&W"ä6ä7&VFUF‡&VBÒ6öçfW'6F–öâåG—RÒ6öçfW'6F–öåG—Räw&÷Wbb&VDöæÇ“°¢ÖVÖ&W"ä¦ö–æVDBÒ6Æö6²åWF4æ÷s°¢ÖVÖ&W"äÆVgDBÒçVÆÃ°¢ÖVÖ&W"å&VÖ÷fVDBÒçVÆÃ°¢ÖVÖ&W"å&VÖ÷fVD'•W6W$–BÒçVÆÃ°¢–b†W†—7F–ætÖVÖ&W"—2çVÆÂ¢°¢v—BÖW76v–æräFDÖVÖ&W$7–æ2†ÖVÖ&W"Â6æ6VÆÆF–öåFö¶Vâ“°¢Ğ¢v—BVF—D7–æ2‡W6W$–BÂ$6öçfW'6F–öäÖVÖ&W$FFVB"Â6öçfW'6F–öä–BÂ6æ6VÆÆF–öåFö¶Vâ“°¢–b†6öçfW'6F–öâåG—RÓÒ6öçfW'6F–öåG—Räw&÷W’v—BV&Æ—6„w&÷WÖVÖ&W'6†—6†ævT7–æ2†6öçfW'6F–öâÂ&WVW7BåW6W$–BÂ&ÖVÖ&W%öFFVB"Â6æ6VÆÆF–öåFö¶Vâ“°¢v—BVæ—Döev÷&²å6fT6†ævW47–æ2†6æ6VÆÆF–öåFö¶Vâ“°¢&WGW&â&W7VÇCÄ6öçfW'6F–öäÖVÖ&W%&W7öç6Sâå7V66W72…FôÖVÖ&W"†ÖVÖ&W"’“°¢Ğ ¢V&Æ–2F6³Å&W7VÇCâ&VÖ÷fTÖVÖ&W$7–æ2„wV–B6öçfW'6F–öä–BÂwV–BW6W$–BÂ6æ6VÆÆF–öåFö¶Vâ6æ6VÆÆF–öåFö¶VâÒFVfVÇB’Óà¢v—F„w&÷WÖVÖ&W'6†—×WFF–öä7–æ2†6öçfW'6F–öä–BÂFö¶VâÓâ&VÖ÷fTÖVÖ&W$6÷&T7–æ2†6öçfW'6F–öä–BÂW6W$–BÂFö¶Vâ’Â6æ6VÆÆF–öåFö¶Vâ“° ¢&—fFR7–æ2F6³Å&W7VÇCâ&VÖ÷fTÖVÖ&W$6÷&T7–æ2„wV–B6öçfW'6F–öä–BÂwV–B&VÖ÷fUW6W$–BÂ6æ6VÆÆF–öåFö¶Vâ6æ6VÆÆF–öåFö¶Vâ¢°¢–b‚7W'&VçEW6W$–FVçF—G’åG'”vWDWF†VçF–6FVEW6W$–B†7W'&VçEW6W"Â÷WBf"W6W$–B’’&WGW&â&W7VÇBäf–ÇW&R‚%–÷R&Ræ÷BÆÆ÷vVBFòÖævRF†—26öçfW'6F–öââ"“°¢–b‚v—BWF†÷&—¦F–öâä6äÖævT6öçfW'6F–öâ‡W6W$–BÂ6öçfW'6F–öä–BÂ6æ6VÆÆF–öåFö¶Vâ’¢°¢&WGW&âv—BFVç”7–æ2‡W6W$–BÂ$6öçfW'6F–öäÖævTFVæ–VB"Â$6öçfW'6F–öâ"Â6öçfW'6F–öä–BÂ%–÷R&Ræ÷BÆÆ÷vVBFòÖævRF†—26öçfW'6F–öââ"Â6æ6VÆÆF–öåFö¶Vâ“°¢Ğ ¢f"w&÷WÒv—BÖW76v–ærävWD7W'&VçDw&÷W7–æ2†6öçfW'6F–öä–BÂ6æ6VÆÆF–öåFö¶Vâ“°¢f"6öçfW'6F–öâÒv—BÖW76v–ærävWD6öçfW'6F–öä7–æ2†6öçfW'6F–öä–BÂ6æ6VÆÆF–öåFö¶Vâ“°¢–b†6öçfW'6F–öâ—2çVÆÂ’&WGW&â&W7VÇBäf–ÇW&R‚$6öçfW'6F–öâæ÷Bf÷VæBâ"“°¢–b†w&÷W—2æ÷BçVÆÂbbv—BFÖ—76–öâä6äFÖ—DÖVÖ&W$7–æ2‡W6W$–BÂw&÷Wåv÷&·76T–BÂçVÆÂÂ6æ6VÆÆF–öåFö¶Vâ’¢&WGW&â&W7VÇBäf–ÇW&R‚$6öçfW'6F–öâæ÷Bf÷VæBâ"“°¢f"ÖVÖ&W"Òw&÷W—2æ÷BçVÆÀ¢òv—BÖW76v–ærävWDw&÷WÖVÖ&W$f÷$×WFF–öä7–æ2†6öçfW'6F–öä–BÂ&VÖ÷fUW6W$–BÂ6æ6VÆÆF–öåFö¶Vâ¢¢v—BÖW76v–ærävWDÖVÖ&W$7–æ2†6öçfW'6F–öä–BÂ&VÖ÷fUW6W$–BÂ6æ6VÆÆF–öåFö¶Vâ“°¢–b†ÖVÖ&W"—2çVÆÂ’&WGW&â&W7VÇBäf–ÇW&R‚$6öçfW'6F–öâÖVÖ&W"æ÷Bf÷VæBâ"“°¢–b†w&÷W—2æ÷BçVÆÂbb†ÖVÖ&W"äÆVgDBä†5fÇVRÇÂÖVÖ&W"å&VÖ÷fVDBä†5fÇVR’¢&WGW&â&W7VÇBäf–ÇW&R‚$6öçfW'6F–öâÖVÖ&W"æ÷Bf÷VæBâ"“°¢ÖVÖ&W"äÆVgDBÒ6Æö6²åWF4æ÷s°¢ÖVÖ&W"å&VÖ÷fVDBÒÖVÖ&W"äÆVgDC°¢ÖVÖ&W"å&VÖ÷fVD'•W6W$–BÒW6W$–C°¢v—BVF—D7–æ2‡W6W$–BÂ$6öçfW'6F–öäÖVÖ&W%&VÖ÷fVB"Â6öçfW'6F–öä–BÂ6æ6VÆÆF–öåFö¶Vâ“°¢–b†w&÷W—2æ÷BçVÆÂ’v—BV&Æ—6„w&÷WÖVÖ&W'6†—6†ævT7–æ2†w&÷WÂ&VÖ÷fUW6W$–BÂ&ÖVÖ&W%÷&VÖ÷fVB"Â6æ6VÆÆF–öåFö¶Vâ“°¢–b†WF†÷&—¦F–öä6†ævW2—2æ÷BçVÆÂ¢°¢v—BWF†÷&—¦F–öä6†ævW2åV&Æ—6„7–æ2€¢6öçfW'6F–öâåFVæçD–BÂ&VÖ÷fUW6W$–BÂ&6öçfW'6F–öâ"Â6öçfW'6F–öä–BÂ'&Wfö¶VB"Â6æ6VÆÆF–öåFö¶Vâ“°¢Ğ¢v—BVæ—Döev÷&²å6fT6†ævW47–æ2†6æ6VÆÆF–öåFö¶Vâ“°¢&WGW&â&W7VÇBå7V66W72‚“°¢Ğ ¢V&Æ–27–æ2F6³Å&W7VÇCÅvVE&W7öç6SÄÖW76vU&W7öç6SããâÆ—7DÖW76vW47–æ2„wV–B6öçfW'6F–öä–BÂÖW76vTÆ—7EVW'’VW'’Â6æ6VÆÆF–öåFö¶Vâ6æ6VÆÆF–öåFö¶VâÒFVfVÇB¢°¢–b‚7W'&VçEW6W$–FVçF—G’åG'”vWDWF†VçF–6FVEW6W$–B†7W'&VçEW6W"Â÷WBf"W6W$–B’’&WGW&â&W7VÇCÅvVE&W7öç6SÄÖW76vU&W7öç6Sãâäf–ÇW&R‚$6öçfW'6F–öâæ÷Bf÷VæBâ"“°¢–b‚v—BWF†÷&—¦F–öâä6åf–Wt6öçfW'6F–öâ‡W6W$–BÂ6öçfW'6F–öä–BÂ6æ6VÆÆF–öåFö¶Vâ’¢°¢&WGW&âv—BFVç”7–æ3ÅvVE&W7öç6SÄÖW76vU&W7öç6Sãâ‡W6W$–BÂ$6öçfW'6F–öä66W74FVæ–VB"Â$6öçfW'6F–öâ"Â6öçfW'6F–öä–BÂ$6öçfW'6F–öâæ÷Bf÷VæBâ"Â6æ6VÆÆF–öåFö¶Vâ“°¢Ğ ¢vVE&W7öç6SÄÖW76vSâvS°¢–b‡VW'’äæ6†÷$ÖW76vT–Bä†5fÇVR¢°¢f"fö7W4ÖW76vRÒv—BÖW76v–ærävWDÖW76vT7–æ2‡VW'’äæ6†÷$ÖW76vT–BåfÇVRÂ6æ6VÆÆF–öåFö¶Vâ“°¢–b†fö7W4ÖW76vR—2çVÆÂÇÀ¢fö7W4ÖW76vRäFVÆWFVDBä†5fÇVRÇÀ¢fö7W4ÖW76vRä6öçfW'6F–öä–BÒ6öçfW'6F–öä–B¢°¢&WGW&âv—BFVç”7–æ3ÅvVE&W7öç6SÄÖW76vU&W7öç6Sãâ€¢W6W$–BÀ¢$6öçfW'6F–öä66W74FVæ–VB"À¢$ÖW76vR"À¢VW'’äæ6†÷$ÖW76vT–BåfÇVRÀ¢$ÖW76vRæ÷Bf÷VæBâ"À¢6æ6VÆÆF–öåFö¶VâÀ¢&æ6†÷%öÖW76vUöFVæ–VB"“°¢Ğ ¢òò&WÆ–W2&R&VæFW&VB–ç6–FRF†V—"&ö÷Bw2F‡&VBæVÂâæ6†÷ ¢òòF†R6öçfW'6F–öâF–ÖVÆ–æRöâF†B&ö÷Bv†–ÆR&W6W'f–ærF†P¢òòW†7B&WÇ’–FVçF—G’–âF†R&÷WFR6òF†R6Æ–VçB6â÷Vâöfö7W2—Bà¢f"F–ÖVÆ–æTæ6†÷$–BÒfö7W4ÖW76vRåF‡&VE&ö÷DÖW76vT–Bóòfö7W4ÖW76vRä–C°¢vRÒv—BÖW76v–æräÆ—7DÖW76vT6öçFW‡D7–æ2€¢6öçfW'6F–öä–BÀ¢F–ÖVÆ–æTæ6†÷$–BÀ¢VW'’å6fTÆ–Ö—BÀ¢6æ6VÆÆF–öåFö¶Vâ“°¢Ğ¢VÇ6P¢°¢vRÒv—BÖW76v–æräÆ—7DÖW76vW47–æ2†6öçfW'6F–öä–BÂVW'’å6fTÆ–Ö—BÂVW'’ä&Vf÷&RÂ6æ6VÆÆF–öåFö¶Vâ“°¢Ğ¢f"F‡&VE7VÖÖ&–W2Òv—BÖW76v–ærävWEF‡&VE7VÖÖ&–W47–æ2€¢6öçfW'6F–öä–BÀ¢vRä—FV×2å6VÆV7B†ÖW76vRÓâÖW76vRä–B’åFô'&’‚’À¢Ö†–×VÕF‡&VE'F–6—çDæÖW2À¢6æ6VÆÆF–öåFö¶Vâ“°¢&WGW&â&W7VÇCÅvVE&W7öç6SÄÖW76vU&W7öç6Sãâå7V66W72†æWrvVE&W7öç6SÄÖW76vU&W7öç6Sâ€¢vRä—FV×0¢å6VÆV7B†ÖW76vRÓâFôÖW76vR†ÖW76vRÂF‡&VE7VÖÖ&–W2ävWEfÇVT÷$FVfVÇB†ÖW76vRä–B’’¢åFôÆ—7B‚’À¢À¢VW'’å6fTÆ–Ö—BÀ¢vRåF÷FÄ6÷VçB’“°¢Ğ ¢V&Æ–2F6³Å&W7VÇCÄÖW76vU&W7öç6Sãâ6VæDÖW76vT7–æ2„wV–B6öçfW'6F–öä–BÂ6VæDÖW76vU&WVW7B&WVW7BÂ6æ6VÆÆF–öåFö¶Vâ6æ6VÆÆF–öåFö¶VâÒFVfVÇB¢°¢&WGW&â6VæDÖW76vT6÷&T7–æ2†6öçfW'6F–öä–BÂ&WVW7BÂF‡&VE&ö÷DÖW76vT–C¢çVÆÂÂ6æ6VÆÆF–öåFö¶Vâ“°¢Ğ ¢&—fFR7–æ2F6³Å&W7VÇCÄÖW76vU&W7öç6Sãâ6VæDÖW76vT6÷&T7–æ2€¢wV–B6öçfW'6F–öä–BÀ¢6VæDÖW76vU&WVW7B&WVW7BÀ¢wV–CòF‡&VE&ö÷DÖW76vT–BÀ¢6æ6VÆÆF–öåFö¶Vâ6æ6VÆÆF–öåFö¶Vâ¢°¢–b‚7W'&VçEW6W$–FVçF—G’åG'”vWDWF†VçF–6FVEW6W$–B†7W'&VçEW6W"Â÷WBf"W6W$–B’’&WGW&â&W7VÇCÄÖW76vU&W7öç6Sâäf–ÇW&R‚%–÷R&Ræ÷BÆÆ÷vVBFò6VæBÖW76vW2â"“°¢–b‚v—BWF†÷&—¦F–öâä6å6VæDÖW76vR‡W6W$–BÂ6öçfW'6F–öä–BÂ6æ6VÆÆF–öåFö¶Vâ’¢°¢f"FVæ–ÂÒv—BFVç”7–æ3ÄÖW76vU&W7öç6Sâ‡W6W$–BÂ&6öÖ×Væ–6F–öâæÖW76vU÷÷7EöFVæ–VB"Â$6öçfW'6F–öâ"Â6öçfW'6F–öä–BÂ%–÷R&Ræ÷BÆÆ÷vVBFò6VæBÖW76vW2â"Â6æ6VÆÆF–öåFö¶VâÂ'÷7E÷W&Ö—76–öåöFVæ–VB"“°¢òò6Æ76–g’7W'&VçB'F–6—çB÷7F–ærFVæ–ÂöæÇ’v†–ÆRF†R&W6÷W&6R&VÖ–ç2f—6–&ÆRà¢òò†–FFVâöÖ—76–ær6öçfW'6F–öç2&WF–âF†R6ÖRæöâÖF—66Æ÷6–ærÆVv7’&W7öç6Rà¢–b†v—BWF†÷&—¦F–öâä6åf–Wt6öçfW'6F–öâ‡W6W$–BÂ6öçfW'6F–öä–BÂ6æ6VÆÆF–öåFö¶Vâ’¢°¢f"'F–6—çBÒv—BÖW76v–ærävWDÖVÖ&W$7–æ2†6öçfW'6F–öä–BÂW6W$–BÂ6æ6VÆÆF–öåFö¶Vâ“°¢–b‡'F–6—çB—2æ÷BçVÆÂb`¢‚'F–6—çBä6å÷7BÇÂ'F–6—çBå&öÆRÓÒ6öçfW'6F–öäÖVÖ&W%&öÆRå&VDöæÇ’’¢&WGW&âFVæ–Âv—F‚²W'&÷$FWF–ÂÒæWrÆ–6F–öäW'&÷$FWF–Â‚$f÷&&–FFVâ"ÂFVæ–ÂäW'&÷"’Ó°¢Ğ¢&WGW&âFVæ–Ã°¢Ğ ¢f"GF6†ÖVçG2Ò&WVW7BäGF6†ÖVçG2óòµÓ°¢f"6öçfW'6F–öâÒv—BÖW76v–ærävWD6öçfW'6F–öä7–æ2†6öçfW'6F–öä–BÂ6æ6VÆÆF–öåFö¶Vâ“°¢–b†6öçfW'6F–öâ—2çVÆÂ’&WGW&â&W7VÇCÄÖW76vU&W7öç6Sâäf–ÇW&R‚$6öçfW'6F–öâæ÷Bf÷VæBâ"“° ¢òòv÷&·76T6†ææVÂ†—7F÷'’—2&VF&ÆRgFW"&6†—fÂÂ'WBæWrÖW76vW2æ@¢òò–FV×÷FVçB&WÆ—27F–ÆÂ&WV—&R7W'&VçBW'6—7FVB6öçG&–'WF–öâWF†÷&—G’à¢–b†6öçfW'6F–öâåG—RÓÒ6öçfW'6F–öåG—Råv÷&·76T6†ææVÂb`¢†6öçfW'6F–öâåFVæçD–BÒ7W'&VçEFVæçBåFVæçD–BÇÀ¢v—BFÖ—76–öâä6å÷7Ev÷&·76T6†ææVÄ7–æ2‡W6W$–BÂ6öçfW'6F–öâä–BÂ6öçfW'6F–öâåv÷&·76T–BÂF‡&VE&ö÷DÖW76vT–BÂ6æ6VÆÆF–öåFö¶Vâ’’¢°¢&WGW&âv—BFVç”7–æ3ÄÖW76vU&W7öç6Sâ‡W6W$–BÂ&6öÖ×Væ–6F–öâæÖW76vU÷÷7EöFVæ–VB"Â$6öçfW'6F–öâ"Â6öçfW'6F–öä–BÂ%–÷R&Ræ÷BÆÆ÷vVBFò6VæBÖW76vW2â"Â6æ6VÆÆF–öåFö¶VâÂ'v÷&·76Uö6öçG&–'WF–öåöFVæ–VB"“°¢Ğ ¢–b‡&WVW7Bä6Æ–VçE&WVW7D–Bä†5fÇVR¢°¢f"W†—7F–ærÒv—BÖW76v–æräf–æDÖW76vT'”6Æ–VçE&WVW7D–D7–æ2†6öçfW'6F–öä–BÂW6W$–BÂ&WVW7Bä6Æ–VçE&WVW7D–BåfÇVRÂ6æ6VÆÆF–öåFö¶Vâ“°¢–b†W†—7F–ær—2æ÷BçVÆÂ¢°¢–b†W†—7F–æråF‡&VE&ö÷DÖW76vT–BÒF‡&VE&ö÷DÖW76vT–B¢°¢&WGW&â&W7VÇCÄÖW76vU&W7öç6Sâäf–ÇW&R‚$6Æ–VçB&WVW7B–FVçF—G’—2Ç&VG’W6VBf÷"æ÷F†W"ÖW76vRF&vWBâ"“°¢Ğ¢&WGW&â&W7VÇCÄÖW76vU&W7öç6Sâå7V66W72…FôÖW76vR†W†—7F–ær’“°¢Ğ¢Ğ¢f"æ÷&ÖÆ—¦VD&öG’Ò&WVW7Bä&öG“òåG&–Ò‚’óò7G&–æräV×G“°¢–b‚—57W÷'FVD×gG—R†6öçfW'6F–öâåG—R’bb6öçfW'6F–öâåG—RÒ6öçfW'6F–öåG—Råv÷&·76T6†ææVÂ¢°¢&WGW&âv—BFVç”7–æ3ÄÖW76vU&W7öç6Sâ‡W6W$–BÂ&6öÖ×Væ–6F–öâæÖW76vU÷÷7EöFVæ–VB"Â$6öçfW'6F–öâ"Â6öçfW'6F–öä–BÂ%–÷R&Ræ÷BÆÆ÷vVBFò6VæBÖW76vW2â"Â6æ6VÆÆF–öåFö¶VâÂ&F—6&ÆVEö6öçfW'6F–öå÷G—R"“°¢Ğ ¢–b†6öçfW'6F–öâä—4&6†—fVB¢°¢&WGW&âv—BFVç”7–æ3ÄÖW76vU&W7öç6Sâ‡W6W$–BÂ&6öÖ×Væ–6F–öâæÖW76vU÷÷7EöFVæ–VB"Â$6öçfW'6F–öâ"Â6öçfW'6F–öä–BÂ%–÷R&Ræ÷BÆÆ÷vVBFò6VæBÖW76vW2â"Â6æ6VÆÆF–öåFö¶VâÂ&&6†—fVEö6öçfW'6F–öâ"“°¢Ğ ¢–b†6öçfW'6F–öâä—4Æö6¶VB¢°¢&WGW&âv—BFVç”7–æ3ÄÖW76vU&W7öç6Sâ‡W6W$–BÂ&6öÖ×Væ–6F–öâæÖW76vU÷÷7EöFVæ–VB"Â$6öçfW'6F–öâ"Â6öçfW'6F–öä–BÂ%–÷R&Ræ÷BÆÆ÷vVBFò6VæBÖW76vW2â"Â6æ6VÆÆF–öåFö¶VâÂ6öçfW'6F–öâåG—RÓÒ6öçfW'6F–öåG—RåF‡&VBò&Æö6¶VE÷F‡&VB"¢&Æö6¶VEö6öçfW'6F–öâ"“°¢Ğ ¢–b‡7G&–ærä—4çVÆÄ÷%v†—FU76R†æ÷&ÖÆ—¦VD&öG’’bbGF6†ÖVçG2ä6÷VçBÓÒ¢°¢v—BÆöt6öÖ×Væ–6F–öäVF—D7–æ2‡W6W$–BÂ&6öÖ×Væ–6F–öâæÖW76vU÷÷7EöFVæ–VB"Â$6öçfW'6F–öâ"Â6öçfW'6F–öâä–BÂ6öçfW'6F–öâÂçVÆÂÂ6öçfW'6F–öâåG—RÓÒ6öçfW'6F–öåG—RåF‡&VBò6öçfW'6F–öâä–B¢çVÆÂÂ&FVç’"Â&&öG•öV×G’"Â6æ6VÆÆF–öåFö¶Vâ“°¢v—BVæ—Döev÷&²å6fT6†ævW47–æ2†6æ6VÆÆF–öåFö¶Vâ“°¢&WGW&â&W7VÇCÄÖW76vU&W7öç6Sâäf–ÇW&R‚$ÖW76vR&öG’÷"GF6†ÖVçB—2&WV—&VBâ"“°¢Ğ ¢–b†æ÷&ÖÆ—¦VD&öG’äÆVæwF‚â6fWG”÷F–öç2äÖ„ÖW76vTÆVæwF‚¢°¢v—BÆöt6öÖ×Væ–6F–öäVF—D7–æ2‡W6W$–BÂ&6öÖ×Væ–6F–öâæÖW76vU÷÷7EöFVæ–VB"Â$6öçfW'6F–öâ"Â6öçfW'6F–öâä–BÂ6öçfW'6F–öâÂçVÆÂÂ6öçfW'6F–öâåG—RÓÒ6öçfW'6F–öåG—RåF‡&VBò6öçfW'6F–öâä–B¢çVÆÂÂ&FVç’"Â&&öG•÷FöõöÆ&vR"Â6æ6VÆÆF–öåFö¶Vâ“°¢v—BVæ—Döev÷&²å6fT6†ævW47–æ2†6æ6VÆÆF–öåFö¶Vâ“°¢&WGW&â&W7VÇCÄÖW76vU&W7öç6Sâäf–ÇW&R‚$ÖW76vR&öG’—2FöòÆ&vRâ"“°¢Ğ ¢–b†GF6†ÖVçG2ä6÷VçBâ6fWG”÷F–öç2äÖ„GF6†ÖVçG5W$ÖW76vR¢°¢v—BÆöt6öÖ×Væ–6F–öäVF—D7–æ2‡W6W$–BÂ&6öÖ×Væ–6F–öâæÖW76vU÷÷7EöFVæ–VB"Â$6öçfW'6F–öâ"Â6öçfW'6F–öâä–BÂ6öçfW'6F–öâÂçVÆÂÂ6öçfW'6F–öâåG—RÓÒ6öçfW'6F–öåG—RåF‡&VBò6öçfW'6F–öâä–B¢çVÆÂÂ&FVç’"Â&GF6†ÖVçEö6÷VçE÷FöõöÆ&vR"Â6æ6VÆÆF–öåFö¶Vâ“°¢v—BVæ—Döev÷&²å6fT6†ævW47–æ2†6æ6VÆÆF–öåFö¶Vâ“°¢&WGW&â&W7VÇCÄÖW76vU&W7öç6Sâäf–ÇW&R‚%FöòÖç’GF6†ÖVçG2â"“°¢Ğ ¢f"6fWG”FV6—6–öâÒ6fWG”wV&Bä6†V6´ÖW76vU÷7B†æWr6öÖ×Væ–6F–öå6fWG•66÷R‡W6W$–BÂ6öçfW'6F–öâåFVæçD–BÂ6öçfW'6F–öâåv÷&·76T–BÂ6öçfW'6F–öâä–B’Âæ÷&ÖÆ—¦VD&öG’Â6Æö6²åWF4æ÷r“°¢–b‚6fWG”FV6—6–öâä—4ÆÆ÷vVB¢°¢f"7F–öâÒ6fWG”FV6—6–öâå&V6öä6öFRÓÒ&GWÆ–6FU÷÷7B"ò&6öÖ×Væ–6F–öâç7ÕöwV&E÷G&–vvW&VB"¢&6öÖ×Væ–6F–öâç&FUöÆ–Ö—FVB#°¢v—BÆöt6öÖ×Væ–6F–öäVF—D7–æ2‡W6W$–BÂ7F–öâÂ$6öçfW'6F–öâ"Â6öçfW'6F–öâä–BÂ6öçfW'6F–öâÂçVÆÂÂ6öçfW'6F–öâåG—RÓÒ6öçfW'6F–öåG—RåF‡&VBò6öçfW'6F–öâä–B¢çVÆÂÂ&FVç’"Â6fWG”FV6—6–öâå&V6öä6öFRÂ6æ6VÆÆF–öåFö¶Vâ“°¢v—BVæ—Döev÷&²å6fT6†ævW47–æ2†6æ6VÆÆF–öåFö¶Vâ“°¢&WGW&â&W7VÇCÄÖW76vU&W7öç6Sâäf–ÇW&R‚$ÖW76vR6ææ÷B&R÷7FVB&–v‡Bæ÷râ"“°¢Ğ ¢f"6æöæ–6ÄGF6†ÖVçG2ÒæWrÆ—7CÄGF6†ÖVçCâ†GF6†ÖVçG2ä6÷VçB“°¢f"6æöæ–6Äf–ÆTö&¦V7D–G2ÒæWr†6…6WCÄwV–Câ‚“°¢f÷&V6‚‡f"&VfW&Væ6R–âGF6†ÖVçG2¢°¢f"6÷W&6RÒv—B&W6öÇfTÖW76vTGF6†ÖVçE6÷W&6T7–æ2†6öçfW'6F–öâÂ&VfW&Væ6RäGF6†ÖVçD–BÂ6æ6VÆÆF–öåFö¶Vâ“°¢–b‡6÷W&6R—2çVÆÂ¢°¢v—BÆöt6öÖ×Væ–6F–öäVF—D7–æ2‡W6W$–BÂ&6öÖ×Væ–6F–öâæÖW76vU÷÷7EöFVæ–VB"Â$6öçfW'6F–öâ"Â6öçfW'6F–öâä–BÂ6öçfW'6F–öâÂçVÆÂÂ6öçfW'6F–öâåG—RÓÒ6öçfW'6F–öåG—RåF‡&VBò6öçfW'6F–öâä–B¢çVÆÂÂ&FVç’"Â&GF6†ÖVçE÷Væf–Æ&ÆR"Â6æ6VÆÆF–öåFö¶Vâ“°¢v—BVæ—Döev÷&²å6fT6†ævW47–æ2†6æ6VÆÆF–öåFö¶Vâ“°¢&WGW&â&W7VÇCÄÖW76vU&W7öç6Sâäf–ÇW&R‚$GF6†ÖVçB—2Væf–Æ&ÆR÷"æ÷BWF†÷&—¦VBâ"“°¢Ğ ¢–b†6æöæ–6Äf–ÆTö&¦V7D–G2äFB‡6÷W&6Räf–ÆTö&¦V7D–B’¢°¢6æöæ–6ÄGF6†ÖVçG2äFB‡6÷W&6R“°¢Ğ¢Ğ ¢f"ÖW76vRÒæWrÖW76vP¢°¢òòæ÷F–f–6F–öâöÆ–7’—2WfÇVFVB&Vf÷&RF†RVæ—BÖöb×v÷&²6fRF†@¢òòæ÷&ÖÆÇ’7F×2FVæçBÖ÷væVBVçF—F–W2â6''’F†RÇ&VG’ÖWF†÷&—¦V@¢òò6öçfW'6F–öâFVæçB6ò&VfW&Væ6R6†V6·26âf–Â6Æ÷6VBv—F†÷W@¢òò7W&W76–ærWfW'’æWvÇ’÷7FVBÖW76vRæ÷F–f–6F–öâà¢FVæçD–BÒ6öçfW'6F–öâåFVæçD–BÀ¢v÷&·76T–BÒ6öçfW'6F–öâåv÷&·76T–BÀ¢6öçfW'6F–öä–BÒ6öçfW'6F–öä–BÀ¢WF†÷%W6W$–BÒW6W$–BÀ¢&öG’Òæ÷&ÖÆ—¦VD&öG’À¢6Æ–VçE&WVW7D–BÒ&WVW7Bä6Æ–VçE&WVW7D–BÀ¢F‡&VE&ö÷DÖW76vT–BÒF‡&VE&ö÷DÖW76vT–BÀ¢fW'6–öâÒÀ¢7&VFVDBÒ6Æö6²åWF4æ÷p¢Ó°¢v—BÖW76v–æräFDÖW76vT7–æ2†ÖW76vRÂ6æ6VÆÆF–öåFö¶Vâ“°¢f÷&V6‚‡f"6÷W&6R–â6æöæ–6ÄGF6†ÖVçG2¢°¢f"f–ÆTö&¦V7BÒ6÷W&6Räf–ÆTö&¦V7B°¢f"GF6†ÖVçBÒæWrGF6†ÖVç@¢°¢FVæçD–BÒ6öçfW'6F–öâåFVæçD–BÀ¢f–ÆTö&¦V7D–BÒf–ÆTö&¦V7Bä–BÀ¢v÷&·76T–BÒ6öçfW'6F–öâåv÷&·76T–BÀ¢÷væW%G—RÒGF6†ÖVçD÷væW%G—RäÖW76vRÀ¢÷væW$–BÒÖW76vRä–BÀ¢÷væW%W6W$–BÒW6W$–BÀ¢WÆöFVD'•W6W$–BÒf–ÆTö&¦V7BåWÆöFVD'•W6W$–BÀ¢f–ÆTæÖRÒf–ÆTö&¦V7Bä÷&–v–æÄf–ÆTæÖRÀ¢7F÷&VDf–ÆTæÖRÒf–ÆTö&¦V7Bä–BåFõ7G&–ær‚$â"’À¢f–ÆUF‚Òf–ÆTö&¦V7Bå7F÷&vT¶W’À¢6öçFVçEG—RÒf–ÆTö&¦V7Bä6öçFVçEG—RÀ¢W‡FVç6–öâÒF‚ävWDW‡FVç6–öâ†f–ÆTö&¦V7Bä÷&–v–æÄf–ÆTæÖR’À¢6—¦T'—FW2Òf–ÆTö&¦V7Bå6—¦T'—FW2À¢7F÷&vU&÷f–FW"Ò6÷W&6Rå7F÷&vU&÷f–FW"À¢7F÷&vT¶W’Òf–ÆTö&¦V7Bå7F÷&vT¶W’À¢66å7FGW2Ò6÷W&6Rå66å7FGW2À¢f–ÆTö&¦V7BÒf–ÆTö&¦V7@¢Ó°¢v—BÖW76v–æräFDGF6†ÖVçD7–æ2†GF6†ÖVçBÂæWrÖW76vTGF6†ÖVç@¢°¢FVæçD–BÒ6öçfW'6F–öâåFVæçD–BÀ¢ÖW76vT–BÒÖW76vRä–BÀ¢GF6†ÖVçD–BÒGF6†ÖVçBä–@¢ÒÂ6æ6VÆÆF–öåFö¶Vâ“°¢v—BVF—D7–æ2‡W6W$–BÂ$ÖW76vTGF6†ÖVçDFFVB"ÂÖW76vRä–BÂ6æ6VÆÆF–öåFö¶Vâ“°¢Ğ¢f"&WVW7FVDÖVçF–öåW6W$–G2Ò‡&WVW7BäÖVçF–öæVEW6W$–G2óòµÒ¢åv†W&R†ÖVçF–öæVEW6W$–BÓâÖVçF–öæVEW6W$–BÒwV–BäV×G’bbÖVçF–öæVEW6W$–BÒW6W$–B¢åFô†6…6WB‚“°¢f"ÖVÖ&W'2Òv—BÖW76v–æräÆ—7DÖVÖ&W'47–æ2†6öçfW'6F–öä–BÂ6æ6VÆÆF–öåFö¶Vâ“°¢f÷&V6‚‡f"ÖVÖ&W"–âÖVÖ&W'2åv†W&R†ÒÓâÒåW6W$–BÒW6W$–Bbb—47F—fU'F–6—çB†Ò’’¢°¢–b‡&WVW7FVDÖVçF–öåW6W$–G2ä6öçF–ç2†ÖVÖ&W"åW6W$–B’¢°¢v—Bæ÷F–f–6F–öç2ä7&VFT7–æ2€¢ÖVÖ&W"åW6W$–BÀ¢æ÷F–f–6F–öåG—RäÖVçF–öâÀ¢%–÷RvW&RÖVçF–öæVB–âÖW76vR"À¢$÷VâF†R6öçfW'6F–öâFò&Wf–WrF†RÖVçF–öââ"À¢$ÖW76vR"À¢ÖW76vRä–BÀ¢6æ6VÆÆF–öåFö¶Vâ“°¢Ğ¢VÇ6P¢°¢v—Bæ÷F–f–6F–öç2äæ÷F–g”7–æ2†ÖVÖ&W"åW6W$–BÂ$æWrF—&V7BÖW76vR"Â%–÷R†fRæWrÖW76vRâ"Â$ÖW76vR"ÂÖW76vRä–BÂ6æ6VÆÆF–öåFö¶Vâ“°¢Ğ¢Ğ¢v—BÆöt6öÖ×Væ–6F–öäVF—D7–æ2€¢W6W$–BÀ¢F‡&VE&ö÷DÖW76vT–Bä†5fÇVRò&6öÖ×Væ–6F–öâçF‡&VE÷&WÇ•÷÷7FVB"¢&6öÖ×Væ–6F–öâæÖW76vU÷÷7FVB"À¢$ÖW76vR"À¢ÖW76vRä–BÀ¢6öçfW'6F–öâÀ¢ÖW76vRä–BÀ¢F‡&VE&ö÷DÖW76vT–Bóò†6öçfW'6F–öâåG—RÓÒ6öçfW'6F–öåG—RåF‡&VBò6öçfW'6F–öâä–B¢çVÆÂ’À¢&ÆÆ÷r"À¢F‡&VE&ö÷DÖW76vT–Bä†5fÇVRò'F‡&VE÷&WÇ•÷÷7FVB"¢'÷7FVB"À¢6æ6VÆÆF–öåFö¶Vâ“°¢ÖW76vRäWF†÷%W6W"Òv—BW6W'2ävWD'”–D7–æ2‡W6W$–BÂ6æ6VÆÆF–öåFö¶Vâ“°¢f"7&VFVDWfVçBÒv—BVçVWVTÖW76vT7&VFVD7–æ2†6öçfW'6F–öâÂÖW76vRÂW6W$–BÂ6æ6VÆÆF–öåFö¶Vâ“°¢–b‚7&VFVDWfVçBä—57V66W72¢°¢&WGW&â&W7VÇCÄÖW76vU&W7öç6Sâäf–ÇW&R†7&VFVDWfVçBäW'&÷"“°¢Ğ¢–b‡F‡&VE&ö÷DÖW76vT–Bä†5fÇVR¢°¢f"W†—7F–æu7VÖÖ'’Òv—BÖW76v–ærävWEF‡&VE7VÖÖ'”7–æ2€¢6öçfW'6F–öä–BÀ¢F‡&VE&ö÷DÖW76vT–BåfÇVRÀ¢Ö†–×VÕF‡&VE'F–6—çDæÖW2À¢6æ6VÆÆF–öåFö¶Vã¢6æ6VÆÆF–öåFö¶Vâ“°¢f"F‡&VD6†ævVBÒv—BVçVWVUF‡&VD6†ævVD7–æ2€¢6öçfW'6F–öâÀ¢F‡&VE&ö÷DÖW76vT–BåfÇVRÀ¢W†—7F–æu7VÖÖ'’å&WÇ”6÷VçB²À¢ÖW76vRä7&VFVDBÀ¢'&WÇ”7&VFVB"À¢W6W$–BÀ¢6æ6VÆÆF–öåFö¶Vâ“°¢–b‚F‡&VD6†ævVBä—57V66W72¢°¢&WGW&â&W7VÇCÄÖW76vU&W7öç6Sâäf–ÇW&R‡F‡&VD6†ævVBäW'&÷"“°¢Ğ¢Ğ¢f"6öÖÖ—GFVDÖW76vRÒÖW76vS°¢–b‡&WVW7Bä6Æ–VçE&WVW7D–Bä†5fÇVR¢°¢f"6öÖÖ—E&W7VÇBÒv—BÖW76vT–FV×÷FVæ7’ä6öÖÖ—D7–æ2†ÖW76vRÂ6æ6VÆÆF–öåFö¶Vâ“°¢6öÖÖ—GFVDÖW76vRÒ6öÖÖ—E&W7VÇBäÖW76vS°¢–b†6öÖÖ—GFVDÖW76vRåF‡&VE&ö÷DÖW76vT–BÒF‡&VE&ö÷DÖW76vT–B¢°¢&WGW&â&W7VÇCÄÖW76vU&W7öç6Sâäf–ÇW&R‚$6Æ–VçB&WVW7B–FVçF—G’—2Ç&VG’W6VBf÷"æ÷F†W"ÖW76vRF&vWBâ"“°¢Ğ¢Ğ¢VÇ6P¢°¢v—BVæ—Döev÷&²å6fT6†ævW47–æ2†6æ6VÆÆF–öåFö¶Vâ“°¢Ğ¢&WGW&â&W7VÇCÄÖW76vU&W7öç6Sâå7V66W72…FôÖW76vR†6öÖÖ—GFVDÖW76vR’“°¢Ğ ¢&—fFR7–æ2F6³ÄGF6†ÖVçCóâ&W6öÇfTÖW76vTGF6†ÖVçE6÷W&6T7–æ2€¢6öçfW'6F–öâ6öçfW'6F–öâÀ¢wV–BGF6†ÖVçD–BÀ¢6æ6VÆÆF–öåFö¶Vâ6æ6VÆÆF–öåFö¶Vâ¢°¢–b†GF6†ÖVçD–BÓÒwV–BäV×G’ÇÀ¢7W'&VçEFVæçBä—4f–Æ&ÆRÇÀ¢7W'&VçEFVæçBä—5ÆFf÷&Õ66÷RÇÀ¢7W'&VçEFVæçBåFVæçD–BÒ6öçfW'6F–öâåFVæçD–B¢°¢&WGW&âçVÆÃ°¢Ğ ¢òò&WW6RF†R6æöæ–6Âf–ÆW2÷Vâ&÷VæF'’f—'7BâF†—2&WfÆ–FFW2F†P¢òò7W'&VçB7F÷"ÂFVæçBÂ÷væW"66÷RÂ66âö6Æ76–f–6F–öâ7FFRæ@¢òò7W'&VçBf–ÆRWF†÷&—¦F–öâv—F†÷WBG'W7F–ærç’'&÷w6W"ÖWFFFà¢f"WF†÷&—¦VBÒv—Bf–ÆU6W'f–6RävWD7–æ2†GF6†ÖVçD–BÂ6æ6VÆÆF–öåFö¶Vâ“°¢–b‚WF†÷&—¦VBä—57V66W72¢°¢&WGW&âçVÆÃ°¢Ğ ¢f"6÷W&6RÒv—Bf–ÆW2ävWDGF6†ÖVçD7–æ2†GF6†ÖVçD–BÂ6æ6VÆÆF–öåFö¶Vâ“°¢–b‡6÷W&6R—2çVÆÂÇÀ¢6÷W&6RåFVæçD–BÒ6öçfW'6F–öâåFVæçD–BÇÀ¢6÷W&6Råv÷&·76T–BÒ6öçfW'6F–öâåv÷&·76T–BÇÀ¢6÷W&6RäFVÆWFVDBä†5fÇVRÇÀ¢6÷W&6Rä÷væW%G—Rä†5fÇVRÇÀ¢6÷W&6Rä÷væW$–Bä†5fÇVRÇÀ¢6÷W&6Räf–ÆTö&¦V7B—2çVÆÂÇÀ¢6÷W&6Räf–ÆTö&¦V7D–BÓÒwV–BäV×G’¢°¢&WGW&âçVÆÃ°¢Ğ ¢f"f–ÆTö&¦V7BÒ6÷W&6Räf–ÆTö&¦V7C°¢òòÖW76vR6V&6‚7W'&VçFÇ’G&VG2öæÇ’v÷&·76R×66÷VBf–ÆTö&¦V7G20¢òò6æöæ–6ÂÖW76vRGF6†ÖVçG2â¶VW6VæB×6–FR&öÖ÷F–öâ–ç6–FRF†@¢òò6ÖRf–ÂÖ6Æ÷6VB6öçG&7BVçF–Â&ö¦V7B×66÷VB6V&6‚—27V6–f–VBà¢–b†f–ÆTö&¦V7BåFVæçD–BÒ6öçfW'6F–öâåFVæçD–BÇÀ¢f–ÆTö&¦V7Båv÷&·76T–BÒ6öçfW'6F–öâåv÷&·76T–BÇÀ¢f–ÆTö&¦V7Bå&ö¦V7D–Bä†5fÇVRÇÀ¢f–ÆTö&¦V7BäFVÆWFVDBä†5fÇVRÇÀ¢f–ÆTö&¦V7Bå7FGW2Òf–ÆTö&¦V7E7FGW2ä7F—fRÇÀ¢6÷W&6Rå66å7FGW2Òf–ÆU66å7FGW2ä6ÆVâÇÀ¢f–ÆTö&¦V7Bä6Æ76–f–6F–öâä†5fÇVRÇÀ¢f–ÆTö&¦V7Bä6Æ76–f–6F–öâÓÒFF6Æ76–f–6F–öâåVæ¶æ÷vå6Vç6—F—fRÇÀ¢7G&–ærä—4çVÆÄ÷%v†—FU76R†f–ÆTö&¦V7Bä÷&–v–æÄf–ÆTæÖR’ÇÀ¢7G&–ærä—4çVÆÄ÷%v†—FU76R†f–ÆTö&¦V7Bä6öçFVçEG—R’ÇÀ¢7G&–ærä—4çVÆÄ÷%v†—FU76R†f–ÆTö&¦V7Bå7F÷&vT¶W’’ÇÀ¢7G&–ærä—4çVÆÄ÷%v†—FU76R‡6÷W&6Rå7F÷&vU&÷f–FW"’¢°¢&WGW&âçVÆÃ°¢Ğ ¢f"÷væW"Òv—Bf–ÆW2å&W6öÇfT÷væW$7–æ2‡6÷W&6Rä÷væW%G—RåfÇVRÂ6÷W&6Rä÷væW$–BåfÇVRÂ6æ6VÆÆF–öåFö¶Vâ“°¢–b†÷væW"—2çVÆÂÇÀ¢÷væW"åv÷&·76T–BÒ6öçfW'6F–öâåv÷&·76T–BÇÀ¢†÷væW"ä6öçfW'6F–öä–Bä†5fÇVRbb÷væW"ä6öçfW'6F–öä–BåfÇVRÒ6öçfW'6F–öâä–B’ÇÀ¢†÷væW"å&ö¦V7D–Bä†5fÇVRbb÷væW"å&ö¦V7D–BÒ6öçfW'6F–öâå&ö¦V7D–B’ÇÀ¢†f–ÆTö&¦V7Bå&ö¦V7D–Bä†5fÇVRbbf–ÆTö&¦V7Bå&ö¦V7D–BÒ6öçfW'6F–öâå&ö¦V7D–B’¢°¢&WGW&âçVÆÃ°¢Ğ ¢f"W‡FVç6–öâÒF‚ävWDW‡FVç6–öâ†f–ÆTö&¦V7Bä÷&–v–æÄf–ÆTæÖR’åFôÆ÷vW$–çf&–çB‚“°¢–b†f–ÆTö&¦V7Bå6—¦T'—FW2ÃÒÇÀ¢f–ÆTö&¦V7Bå6—¦T'—FW2âÖ„GF6†ÖVçD'—FW2ÇÀ¢ÆÆ÷vVDW‡FVç6–öç2ä6öçF–ç2†W‡FVç6–öâ’¢°¢&WGW&âçVÆÃ°¢Ğ ¢&WGW&â6÷W&6S°¢Ğ ¢V&Æ–27–æ2F6³Å&W7VÇCÄÖW76vUF‡&VE&W7öç6SãâvWDÖW76vUF‡&VD7–æ2€¢wV–BÖW76vT–BÀ¢wV–Còæ6†÷%&WÇ”ÖW76vT–BÒçVÆÂÀ¢6æ6VÆÆF–öåFö¶Vâ6æ6VÆÆF–öåFö¶VâÒFVfVÇB¢°¢–b‚7W'&VçEW6W$–FVçF—G’åG'”vWDWF†VçF–6FVEW6W$–B†7W'&VçEW6W"Â÷WBf"W6W$–B’¢°¢&WGW&â&W7VÇCÄÖW7=µÛ»h‘éì¶»§q«^u•ˆ¤ì(€€€€€€€ô((€€€€€€€Ù…ÈÍ•¹‘I•ÍÕ±Ğ€ô…İ…¥ĞM•¹‘5•ÍÍ…•½É•Íå¹Œ (€€€€€€€€€€€É½½Ñ5•ÍÍ…”¹½¹Ù•ÉÍ…Ñ¥½¹%°(€€€€€€€€€€€¹•ÜM•¹‘5•ÍÍ…•I•ÅÕ•ÍĞ (€€€€€€€€€€€€€€€É•ÅÕ•ÍĞ¹	½‘ä°(€€€€€€€€€€€€€€€ÑÑ…¡µ•¹ÑÌè¹Õ±°°(€€€€€€€€€€€€€€€±¥•¹ÑI•ÅÕ•ÍÑ%èÉ•ÅÕ•ÍĞ¹±¥•¹ÑI•ÅÕ•ÍÑ%°(€€€€€€€€€€€€€€€5•¹Ñ¥½¹•‘UÍ•É%‘ÌèÉ•ÅÕ•ÍĞ¹5•¹Ñ¥½¹•‘UÍ•É%‘Ì¤°(€€€€€€€€€€€É½½Ñ5•ÍÍ…”¹%°(€€€€€€€€€€€…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€¥˜€ …Í•¹‘I•ÍÕ±Ğ¹%ÍMÕ•ÍÌ¤(€€€€€€€ì(€€€€€€€€€€€É•ÑÕÉ¸I•ÍÕ±ĞñQ¡É•…‘5•ÍÍ…•É•…Ñ•‘I•ÍÁ½¹Í”ø¹…¥±ÕÉ”¡Í•¹‘I•ÍÕ±Ğ¹ÉÉ½È„¤ì(€€€€€€€ô((€€€€€€€Ù…ÈÍÕµµ…Éä€ô…İ…¥Ğµ•ÍÍ…¥¹œ¹•ÑQ¡É•…‘MÕµµ…ÉåÍå¹Œ (€€€€€€€€€€€É½½Ñ5•ÍÍ…”¹½¹Ù•ÉÍ…Ñ¥½¹%°(€€€€€€€€€€€É½½Ñ5•ÍÍ…”¹%°(€€€€€€€€€€€5…á¥µÕµQ¡É•…‘A…ÉÑ¥¥Á…¹Ñ9…µ•Ì°(€€€€€€€€€€€…¹•±±…Ñ¥½¹Q½­•¸è…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€É•ÑÕÉ¸I•ÍÕ±ĞñQ¡É•…‘5•ÍÍ…•É•…Ñ•‘I•ÍÁ½¹Í”ø¹MÕ•ÍÌ¡¹•ÜQ¡É•…‘5•ÍÍ…•É•…Ñ•‘I•ÍÁ½¹Í” (€€€€€€€€€€€Í•¹‘I•ÍÕ±Ğ¹Y…±Õ”„°(€€€€€€€€€€€ÍÕµµ…Éä¤¤ì(€€€ô((€€€ÁÕ‰±¥Œ…Íå¹ŒQ…Í¬ñI•ÍÕ±Ğñ5•ÍÍ…•I•ÍÁ½¹Í”øøUÁ‘…Ñ•5•ÍÍ…•Íå¹Œ¡Õ¥µ•ÍÍ…•%°UÁ‘…Ñ•5•ÍÍ…•I•ÅÕ•ÍĞÉ•ÅÕ•ÍĞ°…¹•±±…Ñ¥½¹Q½­•¸…¹•±±…Ñ¥½¹Q½­•¸€ô‘•™…Õ±Ğ¤(€€€ì(€€€€€€€¥˜€ …ÕÉÉ•¹ÑUÍ•É%‘•¹Ñ¥Ñä¹QÉå•ÑÕÑ¡•¹Ñ¥…Ñ•‘UÍ•É%¡ÕÉÉ•¹ÑUÍ•È°½ÕĞÙ…ÈÕÍ•É%¤¤É•ÑÕÉ¸I•ÍÕ±Ğñ5•ÍÍ…•I•ÍÁ½¹Í”ø¹…¥±ÕÉ” ‰e½Ô…É”¹½Ğ…±±½İ•Ñ¼•‘¥ĞÑ¡¥Ìµ•ÍÍ…”¸ˆ¤ì(€€€€€€€¥˜€ ……İ…¥Ğ…ÕÑ¡½É¥é…Ñ¥½¸¹…¹‘¥Ñ5•ÍÍ…”¡ÕÍ•É%°µ•ÍÍ…•%°…¹•±±…Ñ¥½¹Q½­•¸¤¤(€€€€€€€ì(€€€€€€€€€€€É•ÑÕÉ¸…İ…¥Ğ•¹åÍå¹Œñ5•ÍÍ…•I•ÍÁ½¹Í”ø¡ÕÍ•É%°€‰½µµÕ¹¥…Ñ¥½¸¹µ•ÍÍ…•}•‘¥Ñ}‘•¹¥•ˆ°€‰5•ÍÍ…”ˆ°µ•ÍÍ…•%°€‰e½Ô…É”¹½Ğ…±±½İ•Ñ¼•‘¥ĞÑ¡¥Ìµ•ÍÍ…”¸ˆ°…¹•±±…Ñ¥½¹Q½­•¸°€‰…ÕÑ¡½É}É•ÅÕ¥É•ˆ¤ì(€€€€€€€ô((€€€€€€€¥˜€¡ÍÑÉ¥¹œ¹%Í9Õ±±=É]¡¥Ñ•MÁ…”¡É•ÅÕ•ÍĞ¹	½‘ä¤¤É•ÑÕÉ¸I•ÍÕ±Ğñ5•ÍÍ…•I•ÍÁ½¹Í”ø¹…¥±ÕÉ” ‰5•ÍÍ…”‰½‘ä¥ÌÉ•ÅÕ¥É•¸ˆ¤ì(€€€€€€€Ù…È¹½Éµ…±¥é•‘	½‘ä€ôÉ•ÅÕ•ÍĞ¹	½‘ä¹QÉ¥´ ¤ì(€€€€€€€¥˜€¡¹½Éµ…±¥é•‘	½‘ä¹1•¹Ñ €øÍ…™•Ñå=ÁÑ¥½¹Ì¹5…á5•ÍÍ…•1•¹Ñ ¤É•ÑÕÉ¸I•ÍÕ±Ğñ5•ÍÍ…•I•ÍÁ½¹Í”ø¹…¥±ÕÉ” ‰5•ÍÍ…”‰½‘ä¥ÌÑ½¼±…É”¸ˆ¤ì(€€€€€€€Ù…Èµ•ÍÍ…”€ô…İ…¥Ğµ•ÍÍ…¥¹œ¹•Ñ5•ÍÍ…•Íå¹Œ¡µ•ÍÍ…•%°…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€Ù…È½¹Ù•ÉÍ…Ñ¥½¸€ô…İ…¥Ğµ•ÍÍ…¥¹œ¹•Ñ½¹Ù•ÉÍ…Ñ¥½¹Íå¹Œ¡µ•ÍÍ…”„¹½¹Ù•ÉÍ…Ñ¥½¹%°…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€¥˜€¡½¹Ù•ÉÍ…Ñ¥½¸¥Ì¹Õ±°¤É•ÑÕÉ¸I•ÍÕ±Ğñ5•ÍÍ…•I•ÍÁ½¹Í”ø¹…¥±ÕÉ” ‰5•ÍÍ…”¹½Ğ™½Õ¹¸ˆ¤ì(€€€€€€€µ•ÍÍ…”¹	½‘ä€ô¹½Éµ…±¥é•‘	½‘äì(€€€€€€€µ•ÍÍ…”¹‘¥Ñ•‘Ğ€ô±½¬¹UÑ9½Üì(€€€€€€€µ•ÍÍ…”¹Y•ÉÍ¥½¸¬¬ì(€€€€€€€…İ…¥Ğ1½½µµÕ¹¥…Ñ¥½¹Õ‘¥ÑÍå¹Œ¡ÕÍ•É%°€‰½µµÕ¹¥…Ñ¥½¸¹µ•ÍÍ…•}•‘¥Ñ•ˆ°€‰5•ÍÍ…”ˆ°µ•ÍÍ…”¹%°½¹Ù•ÉÍ…Ñ¥½¸°µ•ÍÍ…”¹%°½¹Ù•ÉÍ…Ñ¥½¸¹QåÁ”€ôô½¹Ù•ÉÍ…Ñ¥½¹QåÁ”¹Q¡É•…€ü½¹Ù•ÉÍ…Ñ¥½¸¹%€è¹Õ±°°€‰…±±½Üˆ°€‰…ÕÑ¡½Èˆ°…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€Ù…ÈÕÁ‘…Ñ•‘Ù•¹Ğ€ô…İ…¥Ğ¹ÅÕ•Õ•5•ÍÍ…•UÁ‘…Ñ•‘Íå¹Œ¡½¹Ù•ÉÍ…Ñ¥½¸°µ•ÍÍ…”°ÕÍ•É%°…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€¥˜€ …ÕÁ‘…Ñ•‘Ù•¹Ğ¹%ÍMÕ•ÍÌ¤(€€€€€€€ì(€€€€€€€€€€€É•ÑÕÉ¸I•ÍÕ±Ğñ5•ÍÍ…•I•ÍÁ½¹Í”ø¹…¥±ÕÉ”¡ÕÁ‘…Ñ•‘Ù•¹Ğ¹ÉÉ½È„¤ì(€€€€€€€ô(€€€€€€€¥˜€¡µ•ÍÍ…”¹Q¡É•…‘I½½Ñ5•ÍÍ…•%¹!…ÍY…±Õ”¤(€€€€€€€ì(€€€€€€€€€€€Ù…ÈÍÕµµ…Éä€ô…İ…¥Ğµ•ÍÍ…¥¹œ¹•ÑQ¡É•…‘MÕµµ…ÉåÍå¹Œ (€€€€€€€€€€€€€€€µ•ÍÍ…”¹½¹Ù•ÉÍ…Ñ¥½¹%°(€€€€€€€€€€€€€€€µ•ÍÍ…”¹Q¡É•…‘I½½Ñ5•ÍÍ…•%¹Y…±Õ”°(€€€€€€€€€€€€€€€5…á¥µÕµQ¡É•…‘A…ÉÑ¥¥Á…¹Ñ9…µ•Ì°(€€€€€€€€€€€€€€€…¹•±±…Ñ¥½¹Q½­•¸è…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€€€€€Ù…ÈÑ¡É•…‘¡…¹•€ô…İ…¥Ğ¹ÅÕ•Õ•Q¡É•…‘¡…¹•‘Íå¹Œ (€€€€€€€€€€€€€€€½¹Ù•ÉÍ…Ñ¥½¸°(€€€€€€€€€€€€€€€µ•ÍÍ…”¹Q¡É•…‘I½½Ñ5•ÍÍ…•%¹Y…±Õ”°(€€€€€€€€€€€€€€€ÍÕµµ…Éä¹I•Á±å½Õ¹Ğ°(€€€€€€€€€€€€€€€ÍÕµµ…Éä¹1…Ñ•ÍÑI•Á±åĞ°(€€€€€€€€€€€€€€€€‰É•Á±åUÁ‘…Ñ•ˆ°(€€€€€€€€€€€€€€€ÕÍ•É%°(€€€€€€€€€€€€€€€…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€€€€€¥˜€ …Ñ¡É•…‘¡…¹•¹%ÍMÕ•ÍÌ¤(€€€€€€€€€€€ì(€€€€€€€€€€€€€€€É•ÑÕÉ¸I•ÍÕ±Ğñ5•ÍÍ…•I•ÍÁ½¹Í”ø¹…¥±ÕÉ”¡Ñ¡É•…‘¡…¹•¹ÉÉ½È„¤ì(€€€€€€€€€€€ô(€€€€€€€ô(€€€€€€€…İ…¥ĞÕ¹¥Ñ=™]½É¬¹M…Ù•¡…¹•ÍÍå¹Œ¡…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€É•ÑÕÉ¸I•ÍÕ±Ğñ5•ÍÍ…•I•ÍÁ½¹Í”ø¹MÕ•ÍÌ¡Q½5•ÍÍ…”¡µ•ÍÍ…”¤¤ì(€€€ô((€€€ÁÕ‰±¥Œ…Íå¹ŒQ…Í¬ñI•ÍÕ±Ğø•±•Ñ•5•ÍÍ…•Íå¹Œ¡Õ¥µ•ÍÍ…•%°…¹•±±…Ñ¥½¹Q½­•¸…¹•±±…Ñ¥½¹Q½­•¸€ô‘•™…Õ±Ğ¤(€€€ì(€€€€€€€¥˜€ …ÕÉÉ•¹ÑUÍ•É%‘•¹Ñ¥Ñä¹QÉå•ÑÕÑ¡•¹Ñ¥…Ñ•‘UÍ•É%¡ÕÉÉ•¹ÑUÍ•È°½ÕĞÙ…ÈÕÍ•É%¤¤É•ÑÕÉ¸I•ÍÕ±Ğ¹…¥±ÕÉ” ‰e½Ô…É”¹½Ğ…±±½İ•Ñ¼‘•±•Ñ”Ñ¡¥Ìµ•ÍÍ…”¸ˆ¤ì(€€€€€€€¥˜€ ……İ…¥Ğ…ÕÑ¡½É¥é…Ñ¥½¸¹…¹•±•Ñ•5•ÍÍ…”¡ÕÍ•É%°µ•ÍÍ…•%°…¹•±±…Ñ¥½¹Q½­•¸¤¤(€€€€€€€ì(€€€€€€€€€€€É•ÑÕÉ¸…İ…¥Ğ•¹åÍå¹Œ¡ÕÍ•É%°€‰½µµÕ¹¥…Ñ¥½¸¹µ•ÍÍ…•}‘•±•Ñ•}‘•¹¥•ˆ°€‰5•ÍÍ…”ˆ°µ•ÍÍ…•%°€‰e½Ô…É”¹½Ğ…±±½İ•Ñ¼‘•±•Ñ”Ñ¡¥Ìµ•ÍÍ…”¸ˆ°…¹•±±…Ñ¥½¹Q½­•¸°€‰µ½‘•É…Ñ¥½¹}Á•Éµ¥ÍÍ¥½¹}‘•¹¥•ˆ¤ì(€€€€€€€ô((€€€€€€€Ù…Èµ•ÍÍ…”€ô…İ…¥Ğµ•ÍÍ…¥¹œ¹•Ñ5•ÍÍ…•Íå¹Œ¡µ•ÍÍ…•%°…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€Ù…È½¹Ù•ÉÍ…Ñ¥½¸€ô…İ…¥Ğµ•ÍÍ…¥¹œ¹•Ñ½¹Ù•ÉÍ…Ñ¥½¹Íå¹Œ¡µ•ÍÍ…”„¹½¹Ù•ÉÍ…Ñ¥½¹%°…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€¥˜€¡½¹Ù•ÉÍ…Ñ¥½¸¥Ì¹Õ±°¤É•ÑÕÉ¸I•ÍÕ±Ğ¹…¥±ÕÉ” ‰5•ÍÍ…”¹½Ğ™½Õ¹¸ˆ¤ì(€€€€€€€Ù…ÈÉ•…Í½¹½‘”€ôµ•ÍÍ…”¹ÕÑ¡½ÉUÍ•É%€ôôÕÍ•É%€ü€‰…ÕÑ¡½É}‘•±•Ñ”ˆ€è€‰µ½‘•É…Ñ¥½¹}‘•±•Ñ”ˆì(€€€€€€€µ•ÍÍ…”¹5…É­•±•Ñ•¡±½¬¹UÑ9½Ü°ÕÍ•É%°É•…Í½¹½‘”¤ì(€€€€€€€µ•ÍÍ…”¹	½‘ä€ôÍÑÉ¥¹œ¹µÁÑäì(€€€€€€€µ•ÍÍ…”¹Y•ÉÍ¥½¸¬¬ì(€€€€€€€…İ…¥Ğ1½½µµÕ¹¥…Ñ¥½¹Õ‘¥ÑÍå¹Œ¡ÕÍ•É%°€‰½µµÕ¹¥…Ñ¥½¸¹µ•ÍÍ…•}‘•±•Ñ•ˆ°€‰5•ÍÍ…”ˆ°µ•ÍÍ…”¹%°½¹Ù•ÉÍ…Ñ¥½¸°µ•ÍÍ…”¹%°½¹Ù•ÉÍ…Ñ¥½¸¹QåÁ”€ôô½¹Ù•ÉÍ…Ñ¥½¹QåÁ”¹Q¡É•…€ü½¹Ù•ÉÍ…Ñ¥½¸¹%€è¹Õ±°°€‰…±±½Üˆ°É•…Í½¹½‘”°…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€Ù…È‘•±•Ñ•‘Ù•¹Ğ€ô…İ…¥Ğ¹ÅÕ•Õ•5•ÍÍ…••±•Ñ•‘Íå¹Œ¡½¹Ù•ÉÍ…Ñ¥½¸°µ•ÍÍ…”°ÕÍ•É%°…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€¥˜€ …‘•±•Ñ•‘Ù•¹Ğ¹%ÍMÕ•ÍÌ¤(€€€€€€€ì(€€€€€€€€€€€É•ÑÕÉ¸I•ÍÕ±Ğ¹…¥±ÕÉ”¡‘•±•Ñ•‘Ù•¹Ğ¹ÉÉ½È„¤ì(€€€€€€€ô(€€€€€€€¥˜€¡µ•ÍÍ…”¹Q¡É•…‘I½½Ñ5•ÍÍ…•%¹!…ÍY…±Õ”¤(€€€€€€€ì(€€€€€€€€€€€Ù…ÈÍÕµµ…Éä€ô…İ…¥Ğµ•ÍÍ…¥¹œ¹•ÑQ¡É•…‘MÕµµ…ÉåÍå¹Œ (€€€€€€€€€€€€€€€µ•ÍÍ…”¹½¹Ù•ÉÍ…Ñ¥½¹%°(€€€€€€€€€€€€€€€µ•ÍÍ…”¹Q¡É•…‘I½½Ñ5•ÍÍ…•%¹Y…±Õ”°(€€€€€€€€€€€€€€€5…á¥µÕµQ¡É•…‘A…ÉÑ¥¥Á…¹Ñ9…µ•Ì°(€€€€€€€€€€€€€€€…¹•±±…Ñ¥½¹Q½­•¸è…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€€€€€Ù…ÈÑ¡É•…‘¡…¹•€ô…İ…¥Ğ¹ÅÕ•Õ•Q¡É•…‘¡…¹•‘Íå¹Œ (€€€€€€€€€€€€€€€½¹Ù•ÉÍ…Ñ¥½¸°(€€€€€€€€€€€€€€€µ•ÍÍ…”¹Q¡É•…‘I½½Ñ5•ÍÍ…•%¹Y…±Õ”°(€€€€€€€€€€€€€€€ÍÕµµ…Éä¹I•Á±å½Õ¹Ğ°(€€€€€€€€€€€€€€€ÍÕµµ…Éä¹1…Ñ•ÍÑI•Á±åĞ°(€€€€€€€€€€€€€€€€‰É•Á±å•±•Ñ•ˆ°(€€€€€€€€€€€€€€€ÕÍ•É%°(€€€€€€€€€€€€€€€…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€€€€€¥˜€ …Ñ¡É•…‘¡…¹•¹%ÍMÕ•ÍÌ¤(€€€€€€€€€€€ì(€€€€€€€€€€€€€€€É•ÑÕÉ¸I•ÍÕ±Ğ¹…¥±ÕÉ”¡Ñ¡É•…‘¡…¹•¹ÉÉ½È„¤ì(€€€€€€€€€€€ô(€€€€€€€ô(€€€€€€€…İ…¥ĞÕ¹¥Ñ=™]½É¬¹M…Ù•¡…¹•ÍÍå¹Œ¡…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€É•ÑÕÉ¸I•ÍÕ±Ğ¹MÕ•ÍÌ ¤ì(€€€ô((€€€ÁÕ‰±¥Œ…Íå¹ŒQ…Í¬ñI•ÍÕ±ĞøI•Á½ÉÑ5•ÍÍ…•Íå¹Œ¡Õ¥µ•ÍÍ…•%°5•ÍÍ…•I•Á½ÉÑI•ÅÕ•ÍĞÉ•ÅÕ•ÍĞ°…¹•±±…Ñ¥½¹Q½­•¸…¹•±±…Ñ¥½¹Q½­•¸€ô‘•™…Õ±Ğ¤(€€€ì(€€€€€€€¥˜€ …ÕÉÉ•¹ÑUÍ•É%‘•¹Ñ¥Ñä¹QÉå•ÑÕÑ¡•¹Ñ¥…Ñ•‘UÍ•É%¡ÕÉÉ•¹ÑUÍ•È°½ÕĞÙ…ÈÕÍ•É%¤¤É•ÑÕÉ¸I•ÍÕ±Ğ¹…¥±ÕÉ” ‰e½Ô…É”¹½Ğ…±±½İ•Ñ¼É•Á½ÉĞÑ¡¥Ìµ•ÍÍ…”¸ˆ¤ì(€€€€€€€Ù…Èµ•ÍÍ…”€ô…İ…¥Ğµ•ÍÍ…¥¹œ¹•Ñ5•ÍÍ…•Íå¹Œ¡µ•ÍÍ…•%°…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€¥˜€¡µ•ÍÍ…”¥Ì¹Õ±°ñğµ•ÍÍ…”¹•±•Ñ•‘Ğ¹!…ÍY…±Õ”ñğ€……İ…¥Ğ…ÕÑ¡½É¥é…Ñ¥½¸¹…¹Y¥•İ½¹Ù•ÉÍ…Ñ¥½¸¡ÕÍ•É%°µ•ÍÍ…”¹½¹Ù•ÉÍ…Ñ¥½¹%°…¹•±±…Ñ¥½¹Q½­•¸¤¤(€€€€€€€ì(€€€€€€€€€€€É•ÑÕÉ¸…İ…¥Ğ•¹åÍå¹Œ¡ÕÍ•É%°€‰½µµÕ¹¥…Ñ¥½¸¹µ•ÍÍ…•}É•Á½ÉÑ}‘•¹¥•ˆ°€‰5•ÍÍ…”ˆ°µ•ÍÍ…•%°€‰5•ÍÍ…”¹½Ğ™½Õ¹¸ˆ°…¹•±±…Ñ¥½¹Q½­•¸°€‰É•Á½ÉÑ}Ñ…É•Ñ}¹½Ñ}Ù¥Í¥‰±”ˆ¤ì(€€€€€€€ô((€€€€€€€Ù…È½¹Ù•ÉÍ…Ñ¥½¸€ô…İ…¥Ğµ•ÍÍ…¥¹œ¹•Ñ½¹Ù•ÉÍ…Ñ¥½¹Íå¹Œ¡µ•ÍÍ…”¹½¹Ù•ÉÍ…Ñ¥½¹%°…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€¥˜€¡½¹Ù•ÉÍ…Ñ¥½¸¥Ì¹Õ±°¤É•ÑÕÉ¸I•ÍÕ±Ğ¹…¥±ÕÉ” ‰5•ÍÍ…”¹½Ğ™½Õ¹¸ˆ¤ì(€€€€€€€Ù…ÈÍ…™•Ñå•¥Í¥½¸€ôÍ…™•ÑåÕ…É¹¡•­I•Á½ÉĞ¡¹•Ü½µµÕ¹¥…Ñ¥½¹M…™•ÑåM½Á”¡ÕÍ•É%°½¹Ù•ÉÍ…Ñ¥½¸¹Q•¹…¹Ñ%°½¹Ù•ÉÍ…Ñ¥½¸¹]½É­ÍÁ…•%°½¹Ù•ÉÍ…Ñ¥½¸¹%¤°±½¬¹UÑ9½Ü¤ì(€€€€€€€¥˜€ …Í…™•Ñå•¥Í¥½¸¹%Í±±½İ•¤(€€€€€€€ì(€€€€€€€€€€€…İ…¥Ğ1½½µµÕ¹¥…Ñ¥½¹Õ‘¥ÑÍå¹Œ¡ÕÍ•É%°€‰½µµÕ¹¥…Ñ¥½¸¹É…Ñ•}±¥µ¥Ñ•ˆ°€‰5•ÍÍ…”ˆ°µ•ÍÍ…”¹%°½¹Ù•ÉÍ…Ñ¥½¸°µ•ÍÍ…”¹%°½¹Ù•ÉÍ…Ñ¥½¸¹QåÁ”€ôô½¹Ù•ÉÍ…Ñ¥½¹QåÁ”¹Q¡É•…€ü½¹Ù•ÉÍ…Ñ¥½¸¹%€è¹Õ±°°€‰‘•¹äˆ°Í…™•Ñå•¥Í¥½¸¹I•…Í½¹½‘”°…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€€€€€…İ…¥ĞÕ¹¥Ñ=™]½É¬¹M…Ù•¡…¹•ÍÍå¹Œ¡…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€€€€€É•ÑÕÉ¸I•ÍÕ±Ğ¹…¥±ÕÉ” ‰I•Á½ÉĞ…¹¹½Ğ‰”É•…Ñ•É¥¡Ğ¹½Ü¸ˆ¤ì(€€€€€€€ô((€€€€€€€…İ…¥Ğ1½½µµÕ¹¥…Ñ¥½¹Õ‘¥ÑÍå¹Œ¡ÕÍ•É%°€‰½µµÕ¹¥…Ñ¥½¸¹µ•ÍÍ…•}É•Á½ÉÑ•ˆ°€‰5•ÍÍ…”ˆ°µ•ÍÍ…”¹%°½¹Ù•ÉÍ…Ñ¥½¸°µ•ÍÍ…”¹%°½¹Ù•ÉÍ…Ñ¥½¸¹QåÁ”€ôô½¹Ù•ÉÍ…Ñ¥½¹QåÁ”¹Q¡É•…€ü½¹Ù•ÉÍ…Ñ¥½¸¹%€è¹Õ±°°€‰…±±½Üˆ°9½Éµ…±¥é•I•…Í½¹½‘”¡É•ÅÕ•ÍĞ¹I•…Í½¹½‘”°€‰É•Á½ÉÑ•ˆ¤°…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€…İ…¥ĞÕ¹¥Ñ=™]½É¬¹M…Ù•¡…¹•ÍÍå¹Œ¡…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€É•ÑÕÉ¸I•ÍÕ±Ğ¹MÕ•ÍÌ ¤ì(€€€ô((€€€ÁÕ‰±¥Œ…Íå¹ŒQ…Í¬ñI•ÍÕ±ĞøI•Á½ÉÑ½¹Ù•ÉÍ…Ñ¥½¹Íå¹Œ¡Õ¥½¹Ù•ÉÍ…Ñ¥½¹%°½¹Ù•ÉÍ…Ñ¥½¹I•Á½ÉÑI•ÅÕ•ÍĞÉ•ÅÕ•ÍĞ°…¹•±±…Ñ¥½¹Q½­•¸…¹•±±…Ñ¥½¹Q½­•¸€ô‘•™…Õ±Ğ¤(€€€ì(€€€€€€€¥˜€ …ÕÉÉ•¹ÑUÍ•É%‘•¹Ñ¥Ñä¹QÉå•ÑÕÑ¡•¹Ñ¥…Ñ•‘UÍ•É%¡ÕÉÉ•¹ÑUÍ•È°½ÕĞÙ…ÈÕÍ•É%¤¤É•ÑÕÉ¸I•ÍÕ±Ğ¹…¥±ÕÉ” ‰e½Ô…É”¹½Ğ…±±½İ•Ñ¼É•Á½ÉĞÑ¡¥Ì½¹Ù•ÉÍ…Ñ¥½¸¸ˆ¤ì(€€€€€€€¥˜€ ……İ…¥Ğ…ÕÑ¡½É¥é…Ñ¥½¸¹…¹Y¥•İ½¹Ù•ÉÍ…Ñ¥½¸¡ÕÍ•É%°½¹Ù•ÉÍ…Ñ¥½¹%°…¹•±±…Ñ¥½¹Q½­•¸¤¤(€€€€€€€ì(€€€€€€€€€€€É•ÑÕÉ¸…İ…¥Ğ•¹åÍå¹Œ¡ÕÍ•É%°€‰½µµÕ¹¥…Ñ¥½¸¹µ•ÍÍ…•}É•Á½ÉÑ}‘•¹¥•ˆ°€‰½¹Ù•ÉÍ…Ñ¥½¸ˆ°½¹Ù•ÉÍ…Ñ¥½¹%°€‰½¹Ù•ÉÍ…Ñ¥½¸¹½Ğ™½Õ¹¸ˆ°…¹•±±…Ñ¥½¹Q½­•¸°€‰É•Á½ÉÑ}Ñ…É•Ñ}¹½Ñ}Ù¥Í¥‰±”ˆ¤ì(€€€€€€€ô((€€€€€€€Ù…È½¹Ù•ÉÍ…Ñ¥½¸€ô…İ…¥Ğµ•ÍÍ…¥¹œ¹•Ñ½¹Ù•ÉÍ…Ñ¥½¹Íå¹Œ¡½¹Ù•ÉÍ…Ñ¥½¹%°…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€¥˜€¡½¹Ù•ÉÍ…Ñ¥½¸¥Ì¹Õ±°¤É•ÑÕÉ¸I•ÍÕ±Ğ¹…¥±ÕÉ” ‰½¹Ù•ÉÍ…Ñ¥½¸¹½Ğ™½Õ¹¸ˆ¤ì(€€€€€€€Ù…ÈÍ…™•Ñå•¥Í¥½¸€ôÍ…™•ÑåÕ…É¹¡•­I•Á½ÉĞ¡¹•Ü½µµÕ¹¥…Ñ¥½¹M…™•ÑåM½Á”¡ÕÍ•É%°½¹Ù•ÉÍ…Ñ¥½¸¹Q•¹…¹Ñ%°½¹Ù•ÉÍ…Ñ¥½¸¹]½É­ÍÁ…•%°½¹Ù•ÉÍ…Ñ¥½¸¹%¤°±½¬¹UÑ9½Ü¤ì(€€€€€€€¥˜€ …Í…™•Ñå•¥Í¥½¸¹%Í±±½İ•¤(€€€€€€€ì(€€€€€€€€€€€…İ…¥Ğ1½½µµÕ¹¥…Ñ¥½¹Õ‘¥ÑÍå¹Œ¡ÕÍ•É%°€‰½µµÕ¹¥…Ñ¥½¸¹É…Ñ•}±¥µ¥Ñ•ˆ°€‰½¹Ù•ÉÍ…Ñ¥½¸ˆ°½¹Ù•ÉÍ…Ñ¥½¸¹%°½¹Ù•ÉÍ…Ñ¥½¸°¹Õ±°°½¹Ù•ÉÍ…Ñ¥½¸¹QåÁ”€ôô½¹Ù•ÉÍ…Ñ¥½¹QåÁ”¹Q¡É•…€ü½¹Ù•ÉÍ…Ñ¥½¸¹%€è¹Õ±°°€‰‘•¹äˆ°Í…™•Ñå•¥Í¥½¸¹I•…Í½¹½‘”°…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€€€€€…İ…¥ĞÕ¹¥Ñ=™]½É¬¹M…Ù•¡…¹•ÍÍå¹Œ¡…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€€€€€É•ÑÕÉ¸I•ÍÕ±Ğ¹…¥±ÕÉ” ‰I•Á½ÉĞ…¹¹½Ğ‰”É•…Ñ•É¥¡Ğ¹½Ü¸ˆ¤ì(€€€€€€€ô((€€€€€€€…İ…¥Ğ1½½µµÕ¹¥…Ñ¥½¹Õ‘¥ÑÍå¹Œ¡ÕÍ•É%°€‰½µµÕ¹¥…Ñ¥½¸¹µ•ÍÍ…•}É•Á½ÉÑ•ˆ°€‰½¹Ù•ÉÍ…Ñ¥½¸ˆ°½¹Ù•ÉÍ…Ñ¥½¸¹%°½¹Ù•ÉÍ…Ñ¥½¸°¹Õ±°°½¹Ù•ÉÍ…Ñ¥½¸¹QåÁ”€ôô½¹Ù•ÉÍ…Ñ¥½¹QåÁ”¹Q¡É•…€ü½¹Ù•ÉÍ…Ñ¥½¸¹%€è¹Õ±°°€‰…±±½Üˆ°9½Éµ…±¥é•I•…Í½¹½‘”¡É•ÅÕ•ÍĞ¹I•…Í½¹½‘”°€‰É•Á½ÉÑ•ˆ¤°…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€…İ…¥ĞÕ¹¥Ñ=™]½É¬¹M…Ù•¡…¹•ÍÍå¹Œ¡…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€É•ÑÕÉ¸I•ÍÕ±Ğ¹MÕ•ÍÌ ¤ì(€€€ô((€€€ÁÕ‰±¥Œ…Íå¹ŒQ…Í¬ñI•ÍÕ±Ğø5…É­I•…‘Íå¹Œ¡Õ¥½¹Ù•ÉÍ…Ñ¥½¹%°5…É­½¹Ù•ÉÍ…Ñ¥½¹I•…‘I•ÅÕ•ÍĞÉ•ÅÕ•ÍĞ°…¹•±±…Ñ¥½¹Q½­•¸…¹•±±…Ñ¥½¹Q½­•¸€ô‘•™…Õ±Ğ¤(€€€ì(€€€€€€€¥˜€ …ÕÉÉ•¹ÑUÍ•É%‘•¹Ñ¥Ñä¹QÉå•ÑÕÑ¡•¹Ñ¥…Ñ•‘UÍ•É%¡ÕÉÉ•¹ÑUÍ•È°½ÕĞÙ…ÈÕÍ•É%¤¤É•ÑÕÉ¸I•ÍÕ±Ğ¹…¥±ÕÉ” ‰½¹Ù•ÉÍ…Ñ¥½¸¹½Ğ™½Õ¹¸ˆ¤ì(€€€€€€€¥˜€ ……İ…¥Ğ…ÕÑ¡½É¥é…Ñ¥½¸¹…¹Y¥•İ½¹Ù•ÉÍ…Ñ¥½¸¡ÕÍ•É%°½¹Ù•ÉÍ…Ñ¥½¹%°…¹•±±…Ñ¥½¹Q½­•¸¤¤(€€€€€€€ì(€€€€€€€€€€€É•ÑÕÉ¸…İ…¥Ğ•¹åÍå¹Œ¡ÕÍ•É%°€‰½¹Ù•ÉÍ…Ñ¥½¹I•…‘•¹¥•ˆ°€‰½¹Ù•ÉÍ…Ñ¥½¸ˆ°½¹Ù•ÉÍ…Ñ¥½¹%°€‰½¹Ù•ÉÍ…Ñ¥½¸¹½Ğ™½Õ¹¸ˆ°…¹•±±…Ñ¥½¹Q½­•¸°€‰Á…ÉÑ¥¥Á…¹Ñ}µ¥ÍÍ¥¹œˆ¤ì(€€€€€€€ô((€€€€€€€¥˜€ ……İ…¥ĞY…±¥‘…Ñ•I•…‘…‰±•½¹Ù•ÉÍ…Ñ¥½¹5•ÍÍ…•Íå¹Œ¡ÕÍ•É%°½¹Ù•ÉÍ…Ñ¥½¹%°É•ÅÕ•ÍĞ¹1…ÍÑI•…‘5•ÍÍ…•%°…¹•±±…Ñ¥½¹Q½­•¸¤¤(€€€€€€€ì(€€€€€€€€€€€É•ÑÕÉ¸…İ…¥Ğ•¹åÍå¹Œ¡ÕÍ•É%°€‰½¹Ù•ÉÍ…Ñ¥½¹I•…‘•¹¥•ˆ°€‰½¹Ù•ÉÍ…Ñ¥½¸ˆ°½¹Ù•ÉÍ…Ñ¥½¹%°€‰5•ÍÍ…”¹½Ğ™½Õ¹¸ˆ°…¹•±±…Ñ¥½¹Q½­•¸°€‰ÕÉÍ½É}µ•ÍÍ…•}‘•¹¥•ˆ¤ì(€€€€€€€ô((€€€€€€€Ù…Èµ•µ‰•È€ô…İ…¥Ğµ•ÍÍ…¥¹œ¹•Ñ5•µ‰•ÉÍå¹Œ¡½¹Ù•ÉÍ…Ñ¥½¹%°ÕÍ•É%°…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€¥˜€ …%ÍÑ¥Ù•A…ÉÑ¥¥Á…¹Ğ¡µ•µ‰•È¤¤(€€€€€€€ì(€€€€€€€€€€€É•ÑÕÉ¸…İ…¥Ğ•¹åÍå¹Œ¡ÕÍ•É%°€‰½¹Ù•ÉÍ…Ñ¥½¹I•…‘•¹¥•ˆ°€‰½¹Ù•ÉÍ…Ñ¥½¸ˆ°½¹Ù•ÉÍ…Ñ¥½¹%°€‰½¹Ù•ÉÍ…Ñ¥½¸¹½Ğ™½Õ¹¸ˆ°…¹•±±…Ñ¥½¹Q½­•¸°€‰Á…ÉÑ¥¥Á…¹Ñ}É•µ½Ù•ˆ¤ì(€€€€€€€ô((€€€€€€€Ù…ÈÍÑ…Ñ”€ô…İ…¥Ğµ•ÍÍ…¥¹œ¹•ÑI•…‘MÑ…Ñ•Íå¹Œ¡½¹Ù•ÉÍ…Ñ¥½¹%°ÕÍ•É%°…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€¥˜€¡ÍÑ…Ñ”¥Ì¹Õ±°¤(€€€€€€€ì(€€€€€€€€€€€ÍÑ…Ñ”€ô¹•ÜI•…‘MÑ…Ñ”ìUÍ•É%€ôÕÍ•É%°M½Á•QåÁ”€ôI•…‘M½Á•QåÁ”¹½¹Ù•ÉÍ…Ñ¥½¸°M½Á•%€ô½¹Ù•ÉÍ…Ñ¥½¹%°½¹Ù•ÉÍ…Ñ¥½¹%€ô½¹Ù•ÉÍ…Ñ¥½¹%°1…ÍÑI•…‘Ğ€ô±½¬¹UÑ9½Üôì(€€€€€€€€€€€…İ…¥Ğµ•ÍÍ…¥¹œ¹‘‘I•…‘MÑ…Ñ•Íå¹Œ¡ÍÑ…Ñ”°…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€ô(€€€€€€€Ù…ÈÕÉÍ½É5•ÍÍ…”€ôÉ•ÅÕ•ÍĞ¹1…ÍÑI•…‘5•ÍÍ…•%¹!…ÍY…±Õ”(€€€€€€€€€€€€ü…İ…¥Ğµ•ÍÍ…¥¹œ¹•Ñ5•ÍÍ…•Íå¹Œ¡É•ÅÕ•ÍĞ¹1…ÍÑI•…‘5•ÍÍ…•%¹Y…±Õ”°…¹•±±…Ñ¥½¹Q½­•¸¤(€€€€€€€€€€€€è¹Õ±°ì(€€€€€€€Ù…ÈÁÉ½Á½Í•‘M•ÅÕ•¹”€ôÕÉÍ½É5•ÍÍ…”ü¹É•…Ñ•‘Ğ¹UÑQ¥­Ì€üüÍÑ…Ñ”¹1…ÍÑI•…‘M•ÅÕ•¹”ì(€€€€€€€Ù…È…‘Ù…¹•€ôÁÉ½Á½Í•‘M•ÅÕ•¹”€øÍÑ…Ñ”¹1…ÍÑI•…‘M•ÅÕ•¹”ì(€€€€€€€¥˜€¡…‘Ù…¹•¤(€€€€€€€ì(€€€€€€€€€€€ÍÑ…Ñ”¹1…ÍÑI•…‘5•ÍÍ…•%€ôÉ•ÅÕ•ÍĞ¹1…ÍÑI•…‘5•ÍÍ…•%ì(€€€€€€€€€€€ÍÑ…Ñ”¹1…ÍÑI•…‘%Ñ•µ%€ôÉ•ÅÕ•ÍĞ¹1…ÍÑI•…‘5•ÍÍ…•%ì(€€€€€€€€€€€ÍÑ…Ñ”¹1…ÍÑI•…‘Ğ€ô±½¬¹UÑ9½Üì(€€€€€€€€€€€ÍÑ…Ñ”¹1…ÍÑI•…‘M•ÅÕ•¹”€ôÁÉ½Á½Í•‘M•ÅÕ•¹”ì(€€€€€€€€€€€ÍÑ…Ñ”¹MÑ…Ñ•Y•ÉÍ¥½¸¬¬ì(€€€€€€€€€€€µ•µ‰•È„¹1…ÍÑI•…‘5•ÍÍ…•%€ôÉ•ÅÕ•ÍĞ¹1…ÍÑI•…‘5•ÍÍ…•%ì(€€€€€€€€€€€µ•µ‰•È¹1…ÍÑI•…‘Ğ€ôÍÑ…Ñ”¹1…ÍÑI•…‘Ğì(€€€€€€€€€€€µ•µ‰•È¹U¹É•…‘ÕÉÍ½É5•ÍÍ…•%€ô¹Õ±°ì(€€€€€€€ô(€€€€€€€…İ…¥ĞÕ‘¥ÑA…ÉÑ¥¥Á…¹ÑMÑ…Ñ•Íå¹Œ¡ÕÍ•É%°€‰µ…É­}É•…ˆ°½¹Ù•ÉÍ…Ñ¥½¹%°€‰…±±½Üˆ°€‰Í•±™}ÍÑ…Ñ•}½¹±äˆ°…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€¥˜€¡…‘Ù…¹•¤(€€€€€€€ì(€€€€€€€€€€€Ù…ÈÕ¹É•…€ô…İ…¥Ğµ•ÍÍ…¥¹œ¹½Õ¹ÑU¹É•…‘5•ÍÍ…•ÍÍå¹Œ¡½¹Ù•ÉÍ…Ñ¥½¹%°ÕÍ•É%°ÍÑ…Ñ”¹1…ÍÑI•…‘Ğ°…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€€€€€Ù…ÈÕ¹É•…‘Ù•¹Ğ€ô…İ…¥Ğ¹ÅÕ•Õ•U¹É•…‘¡…¹•‘Íå¹Œ¡½¹Ù•ÉÍ…Ñ¥½¹%°ÕÍ•É%°ÍÑ…Ñ”°Õ¹É•…°…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€€€€€¥˜€ …Õ¹É•…‘Ù•¹Ğ¹%ÍMÕ•ÍÌ¤(€€€€€€€€€€€ì(€€€€€€€€€€€€€€€É•ÑÕÉ¸I•ÍÕ±Ğ¹…¥±ÕÉ”¡Õ¹É•…‘Ù•¹Ğ¹ÉÉ½È„¤ì(€€€€€€€€€€€ô(€€€€€€€ô(€€€€€€€…İ…¥ĞÕ¹¥Ñ=™]½É¬¹M…Ù•¡…¹•ÍÍå¹Œ¡…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€É•ÑÕÉ¸I•ÍÕ±Ğ¹MÕ•ÍÌ ¤ì(€€€ô((€€€ÁÕ‰±¥Œ…Íå¹ŒQ…Í¬ñI•ÍÕ±ĞñA…ÉÑ¥¥Á…¹ÑMÑ…Ñ•I•ÍÁ½¹Í”øø•ÑA…ÉÑ¥¥Á…¹ÑMÑ…Ñ•Íå¹Œ¡Õ¥½¹Ù•ÉÍ…Ñ¥½¹%°…¹•±±…Ñ¥½¹Q½­•¸…¹•±±…Ñ¥½¹Q½­•¸€ô‘•™…Õ±Ğ¤(€€€ì(€€€€€€€¥˜€ …ÕÉÉ•¹ÑUÍ•É%‘•¹Ñ¥Ñä¹QÉå•ÑÕÑ¡•¹Ñ¥…Ñ•‘UÍ•É%¡ÕÉÉ•¹ÑUÍ•È°½ÕĞÙ…ÈÕÍ•É%¤¤É•ÑÕÉ¸I•ÍÕ±ĞñA…ÉÑ¥¥Á…¹ÑMÑ…Ñ•I•ÍÁ½¹Í”ø¹…¥±ÕÉ” ‰½¹Ù•ÉÍ…Ñ¥½¸¹½Ğ™½Õ¹¸ˆ¤ì(€€€€€€€¥˜€ ……İ…¥Ğ…ÕÑ¡½É¥é…Ñ¥½¸¹…¹Y¥•İ½¹Ù•ÉÍ…Ñ¥½¸¡ÕÍ•É%°½¹Ù•ÉÍ…Ñ¥½¹%°…¹•±±…Ñ¥½¹Q½­•¸¤¤(€€€€€€€ì(€€€€€€€€€€€É•ÑÕÉ¸…İ…¥Ğ•¹åÍå¹ŒñA…ÉÑ¥¥Á…¹ÑMÑ…Ñ•I•ÍÁ½¹Í”ø¡ÕÍ•É%°€‰A…ÉÑ¥¥Á…¹ÑMÑ…Ñ•I•…‘•¹¥•ˆ°€‰½¹Ù•ÉÍ…Ñ¥½¸ˆ°½¹Ù•ÉÍ…Ñ¥½¹%°€‰½¹Ù•ÉÍ…Ñ¥½¸¹½Ğ™½Õ¹¸ˆ°…¹•±±…Ñ¥½¹Q½­•¸°€‰Í•±™}ÍÑ…Ñ•}½¹±äˆ¤ì(€€€€€€€ô((€€€€€€€Ù…Èµ•µ‰•È€ô…İ…¥Ğµ•ÍÍ…¥¹œ¹•Ñ5•µ‰•ÉÍå¹Œ¡½¹Ù•ÉÍ…Ñ¥½¹%°ÕÍ•É%°…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€¥˜€ …%ÍÑ¥Ù•A…ÉÑ¥¥Á…¹Ğ¡µ•µ‰•È¤¤(€€€€€€€ì(€€€€€€€€€€€É•ÑÕÉ¸…İ…¥Ğ•¹åÍå¹ŒñA…ÉÑ¥¥Á…¹ÑMÑ…Ñ•I•ÍÁ½¹Í”ø¡ÕÍ•É%°€‰A…ÉÑ¥¥Á…¹ÑMÑ…Ñ•I•…‘•¹¥•ˆ°€‰½¹Ù•ÉÍ…Ñ¥½¸ˆ°½¹Ù•ÉÍ…Ñ¥½¹%°€‰½¹Ù•ÉÍ…Ñ¥½¸¹½Ğ™½Õ¹¸ˆ°…¹•±±…Ñ¥½¹Q½­•¸°€‰Á…ÉÑ¥¥Á…¹Ñ}É•µ½Ù•ˆ¤ì(€€€€€€€ô((€€€€€€€É•ÑÕÉ¸I•ÍÕ±ĞñA…ÉÑ¥¥Á…¹ÑMÑ…Ñ•I•ÍÁ½¹Í”ø¹MÕ•ÍÌ¡…İ…¥ĞQ½A…ÉÑ¥¥Á…¹ÑMÑ…Ñ•Íå¹Œ¡µ•µ‰•È„°ÕÍ•É%°…¹•±±…Ñ¥½¹Q½­•¸¤¤ì(€€€ô((€€€ÁÕ‰±¥Œ…Íå¹ŒQ…Í¬ñI•ÍÕ±ĞñA…ÉÑ¥¥Á…¹ÑMÑ…Ñ•I•ÍÁ½¹Í”øøUÁ‘…Ñ•A…ÉÑ¥¥Á…¹ÑMÑ…Ñ•Íå¹Œ¡Õ¥½¹Ù•ÉÍ…Ñ¥½¹%°UÁ‘…Ñ•A…ÉÑ¥¥Á…¹ÑMÑ…Ñ•I•ÅÕ•ÍĞÉ•ÅÕ•ÍĞ°…¹•±±…Ñ¥½¹Q½­•¸…¹•±±…Ñ¥½¹Q½­•¸€ô‘•™…Õ±Ğ¤(€€€ì(€€€€€€€¥˜€ …ÕÉÉ•¹ÑUÍ•É%‘•¹Ñ¥Ñä¹QÉå•ÑÕÑ¡•¹Ñ¥…Ñ•‘UÍ•É%¡ÕÉÉ•¹ÑUÍ•È°½ÕĞÙ…ÈÕÍ•É%¤¤É•ÑÕÉ¸I•ÍÕ±ĞñA…ÉÑ¥¥Á…¹ÑMÑ…Ñ•I•ÍÁ½¹Í”ø¹…¥±ÕÉ” ‰½¹Ù•ÉÍ…Ñ¥½¸¹½Ğ™½Õ¹¸ˆ¤ì(€€€€€€€¥˜€ ……İ…¥Ğ…ÕÑ¡½É¥é…Ñ¥½¸¹…¹Y¥•İ½¹Ù•ÉÍ…Ñ¥½¸¡ÕÍ•É%°½¹Ù•ÉÍ…Ñ¥½¹%°…¹•±±…Ñ¥½¹Q½­•¸¤¤(€€€€€€€ì(€€€€€€€€€€€É•ÑÕÉ¸…İ…¥Ğ•¹åÍå¹ŒñA…ÉÑ¥¥Á…¹ÑMÑ…Ñ•I•ÍÁ½¹Í”ø¡ÕÍ•É%°€‰A…ÉÑ¥¥Á…¹ÑMÑ…Ñ•UÁ‘…Ñ••¹¥•ˆ°€‰½¹Ù•ÉÍ…Ñ¥½¸ˆ°½¹Ù•ÉÍ…Ñ¥½¹%°€‰½¹Ù•ÉÍ…Ñ¥½¸¹½Ğ™½Õ¹¸ˆ°…¹•±±…Ñ¥½¹Q½­•¸°€‰Í•±™}ÍÑ…Ñ•}½¹±äˆ¤ì(€€€€€€€ô((€€€€€€€Ù…Èµ•µ‰•È€ô…İ…¥Ğµ•ÍÍ…¥¹œ¹•Ñ5•µ‰•ÉÍå¹Œ¡½¹Ù•ÉÍ…Ñ¥½¹%°ÕÍ•É%°…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€¥˜€ …%ÍÑ¥Ù•A…ÉÑ¥¥Á…¹Ğ¡µ•µ‰•È¤¤(€€€€€€€ì(€€€€€€€€€€€É•ÑÕÉ¸…İ…¥Ğ•¹åÍå¹ŒñA…ÉÑ¥¥Á…¹ÑMÑ…Ñ•I•ÍÁ½¹Í”ø¡ÕÍ•É%°€‰A…ÉÑ¥¥Á…¹ÑMÑ…Ñ•UÁ‘…Ñ••¹¥•ˆ°€‰½¹Ù•ÉÍ…Ñ¥½¸ˆ°½¹Ù•ÉÍ…Ñ¥½¹%°€‰½¹Ù•ÉÍ…Ñ¥½¸¹½Ğ™½Õ¹¸ˆ°…¹•±±…Ñ¥½¹Q½­•¸°€‰Á…ÉÑ¥¥Á…¹Ñ}É•µ½Ù•ˆ¤ì(€€€€€€€ô((€€€€€€€¥˜€ ……İ…¥ĞY…±¥‘…Ñ•I•…‘…‰±•½¹Ù•ÉÍ…Ñ¥½¹5•ÍÍ…•Íå¹Œ¡ÕÍ•É%°½¹Ù•ÉÍ…Ñ¥½¹%°É•ÅÕ•ÍĞ¹1…ÍÑI•…‘5•ÍÍ…•%°…¹•±±…Ñ¥½¹Q½­•¸¤ñğ(€€€€€€€€€€€€……İ…¥ĞY…±¥‘…Ñ•I•…‘…‰±•½¹Ù•ÉÍ…Ñ¥½¹5•ÍÍ…•Íå¹Œ¡ÕÍ•É%°½¹Ù•ÉÍ…Ñ¥½¹%°É•ÅÕ•ÍĞ¹U¹É•…‘ÕÉÍ½É5•ÍÍ…•%°…¹•±±…Ñ¥½¹Q½­•¸¤¤(€€€€€€€ì(€€€€€€€€€€€É•ÑÕÉ¸…İ…¥Ğ•¹åÍå¹ŒñA…ÉÑ¥¥Á…¹ÑMÑ…Ñ•I•ÍÁ½¹Í”ø¡ÕÍ•É%°€‰A…ÉÑ¥¥Á…¹ÑMÑ…Ñ•UÁ‘…Ñ••¹¥•ˆ°€‰½¹Ù•ÉÍ…Ñ¥½¸ˆ°½¹Ù•ÉÍ…Ñ¥½¹%°€‰5•ÍÍ…”¹½Ğ™½Õ¹¸ˆ°…¹•±±…Ñ¥½¹Q½­•¸°€‰ÕÉÍ½É}µ•ÍÍ…•}‘•¹¥•ˆ¤ì(€€€€€€€ô((€€€€€€€Ù…È¹½Ü€ô±½¬¹UÑ9½Üì(€€€€€€€µ•µ‰•È„¹1…ÍÑ=Á•¹•‘Ğ€ôÉ•ÅÕ•ÍĞ¹1…ÍÑ=Á•¹•‘Ğ€üü¹½Üì(€€€€€€€¥˜€¡É•ÅÕ•ÍĞ¹1…ÍÑI•…‘5•ÍÍ…•%¹!…ÍY…±Õ”¤(€€€€€€€ì(€€€€€€€€€€€Ù…ÈÍÑ…Ñ”€ô…İ…¥Ğµ•ÍÍ…¥¹œ¹•ÑI•…‘MÑ…Ñ•Íå¹Œ¡½¹Ù•ÉÍ…Ñ¥½¹%°ÕÍ•É%°…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€€€€€¥˜€¡ÍÑ…Ñ”¥Ì¹Õ±°¤(€€€€€€€€€€€ì(€€€€€€€€€€€€€€€ÍÑ…Ñ”€ô¹•ÜI•…‘MÑ…Ñ”ìUÍ•É%€ôÕÍ•É%°M½Á•QåÁ”€ôI•…‘M½Á•QåÁ”¹½¹Ù•ÉÍ…Ñ¥½¸°M½Á•%€ô½¹Ù•ÉÍ…Ñ¥½¹%°½¹Ù•ÉÍ…Ñ¥½¹%€ô½¹Ù•ÉÍ…Ñ¥½¹%°1…ÍÑI•…‘Ğ€ô¹½Üôì(€€€€€€€€€€€€€€€…İ…¥Ğµ•ÍÍ…¥¹œ¹‘‘I•…‘MÑ…Ñ•Íå¹Œ¡ÍÑ…Ñ”°…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€€€€€ô(€€€€€€€€€€€Ù…ÈÕÉÍ½É5•ÍÍ…”€ô…İ…¥Ğµ•ÍÍ…¥¹œ¹•Ñ5•ÍÍ…•Íå¹Œ¡É•ÅÕ•ÍĞ¹1…ÍÑI•…‘5•ÍÍ…•%¹Y…±Õ”°…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€€€€€Ù…ÈÁÉ½Á½Í•‘M•ÅÕ•¹”€ôÕÉÍ½É5•ÍÍ…”ü¹É•…Ñ•‘Ğ¹UÑQ¥­Ì€üüÍÑ…Ñ”¹1…ÍÑI•…‘M•ÅÕ•¹”ì(€€€€€€€€€€€¥˜€¡ÁÉ½Á½Í•‘M•ÅÕ•¹”€øÍÑ…Ñ”¹1…ÍÑI•…‘M•ÅÕ•¹”¤(€€€€€€€€€€€ì(€€€€€€€€€€€€€€€µ•µ‰•È¹1…ÍÑI•…‘5•ÍÍ…•%€ôÉ•ÅÕ•ÍĞ¹1…ÍÑI•…‘5•ÍÍ…•%ì(€€€€€€€€€€€€€€€µ•µ‰•È¹1…ÍÑI•…‘Ğ€ô¹½Üì(€€€€€€€€€€€€€€€ÍÑ…Ñ”¹1…ÍÑI•…‘5•ÍÍ…•%€ôÉ•ÅÕ•ÍĞ¹1…ÍÑI•…‘5•ÍÍ…•%ì(€€€€€€€€€€€€€€€ÍÑ…Ñ”¹1…ÍÑI•…‘%Ñ•µ%€ôÉ•ÅÕ•ÍĞ¹1…ÍÑI•…‘5•ÍÍ…•%ì(€€€€€€€€€€€€€€€ÍÑ…Ñ”¹1…ÍÑI•…‘Ğ€ô¹½Üì(€€€€€€€€€€€€€€€ÍÑ…Ñ”¹1…ÍÑI•…‘M•ÅÕ•¹”€ôÁÉ½Á½Í•‘M•ÅÕ•¹”ì(€€€€€€€€€€€€€€€ÍÑ…Ñ”¹MÑ…Ñ•Y•ÉÍ¥½¸¬¬ì(€€€€€€€€€€€€€€€Ù…ÈÕ¹É•…€ô…İ…¥Ğµ•ÍÍ…¥¹œ¹½Õ¹ÑU¹É•…‘5•ÍÍ…•ÍÍå¹Œ¡½¹Ù•ÉÍ…Ñ¥½¹%°ÕÍ•É%°ÍÑ…Ñ”¹1…ÍÑI•…‘Ğ°…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€€€€€€€€€Ù…ÈÕ¹É•…‘Ù•¹Ğ€ô…İ…¥Ğ¹ÅÕ•Õ•U¹É•…‘¡…¹•‘Íå¹Œ¡½¹Ù•ÉÍ…Ñ¥½¹%°ÕÍ•É%°ÍÑ…Ñ”°Õ¹É•…°…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€€€€€€€€€¥˜€ …Õ¹É•…‘Ù•¹Ğ¹%ÍMÕ•ÍÌ¤(€€€€€€€€€€€€€€€ì(€€€€€€€€€€€€€€€€€€€É•ÑÕÉ¸I•ÍÕ±ĞñA…ÉÑ¥¥Á…¹ÑMÑ…Ñ•I•ÍÁ½¹Í”ø¹…¥±ÕÉ”¡Õ¹É•…‘Ù•¹Ğ¹ÉÉ½È„¤ì(€€€€€€€€€€€€€€€ô(€€€€€€€€€€€ô(€€€€€€€ô((€€€€€€€¥˜€¡É•ÅÕ•ÍĞ¹U¹É•…‘ÕÉÍ½É5•ÍÍ…•%¹!…ÍY…±Õ”¤(€€€€€€€ì(€€€€€€€€€€€µ•µ‰•È¹U¹É•…‘ÕÉÍ½É5•ÍÍ…•%€ôÉ•ÅÕ•ÍĞ¹U¹É•…‘ÕÉÍ½É5•ÍÍ…•%ì(€€€€€€€ô((€€€€€€€¥˜€¡É•ÅÕ•ÍĞ¹%Í5ÕÑ•¹!…ÍY…±Õ”¤(€€€€€€€ì(€€€€€€€€€€€µ•µ‰•È¹%Í5ÕÑ•€ôÉ•ÅÕ•ÍĞ¹%Í5ÕÑ•¹Y…±Õ”ì(€€€€€€€ô((€€€€€€€¥˜€¡É•ÅÕ•ÍĞ¹%ÍÉ¡¥Ù•¹!…ÍY…±Õ”¤(€€€€€€€ì(€€€€€€€€€€€µ•µ‰•È¹%ÍÉ¡¥Ù•€ôÉ•ÅÕ•ÍĞ¹%ÍÉ¡¥Ù•¹Y…±Õ”ì(€€€€€€€ô((€€€€€€€¥˜€¡É•ÅÕ•ÍĞ¹%Í1…Ñ•È¹!…ÍY…±Õ”¤(€€€€€€€ì(€€€€€€€€€€€µ•µ‰•È¹%Í1…Ñ•È€ôÉ•ÅÕ•ÍĞ¹%Í1…Ñ•È¹Y…±Õ”ì(€€€€€€€ô((€€€€€€€…İ…¥ĞÕ‘¥ÑA…ÉÑ¥¥Á…¹ÑMÑ…Ñ•Íå¹Œ¡ÕÍ•É%°€‰ÕÁ‘…Ñ•}Á…ÉÑ¥¥Á…¹Ñ}ÍÑ…Ñ”ˆ°½¹Ù•ÉÍ…Ñ¥½¹%°€‰…±±½Üˆ°€‰Í•±™}ÍÑ…Ñ•}½¹±äˆ°…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€…İ…¥ĞÕ¹¥Ñ=™]½É¬¹M…Ù•¡…¹•ÍÍå¹Œ¡…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€É•ÑÕÉ¸I•ÍÕ±ĞñA…ÉÑ¥¥Á…¹ÑMÑ…Ñ•I•ÍÁ½¹Í”ø¹MÕ•ÍÌ¡…İ…¥ĞQ½A…ÉÑ¥¥Á…¹ÑMÑ…Ñ•Íå¹Œ¡µ•µ‰•È°ÕÍ•É%°…¹•±±…Ñ¥½¹Q½­•¸¤¤ì(€€€ô((€€€ÁÉ¥Ù…Ñ”…Íå¹ŒQ…Í¬ñI•ÍÕ±Ğñ½¹Ù•ÉÍ…Ñ¥½¹•Ñ…¥±I•ÍÁ½¹Í”øøM•Ñ½¹Ù•ÉÍ…Ñ¥½¹1½­Íå¹Œ¡Õ¥½¹Ù•ÉÍ…Ñ¥½¹%°‰½½°¥Í1½­•°ÍÑÉ¥¹œüÉ•…Í½¹½‘”°…¹•±±…Ñ¥½¹Q½­•¸…¹•±±…Ñ¥½¹Q½­•¸¤(€€€ì(€€€€€€€¥˜€ …ÕÉÉ•¹ÑUÍ•É%‘•¹Ñ¥Ñä¹QÉå•ÑÕÑ¡•¹Ñ¥…Ñ•‘UÍ•É%¡ÕÉÉ•¹ÑUÍ•È°½ÕĞÙ…ÈÕÍ•É%¤¤É•ÑÕÉ¸I•ÍÕ±Ğñ½¹Ù•ÉÍ…Ñ¥½¹•Ñ…¥±I•ÍÁ½¹Í”ø¹…¥±ÕÉ” ‰e½Ô…É”¹½Ğ…±±½İ•Ñ¼µ…¹…”Ñ¡¥Ì½¹Ù•ÉÍ…Ñ¥½¸¸ˆ¤ì(€€€€€€€¥˜€ ……İ…¥Ğ…ÕÑ¡½É¥é…Ñ¥½¸¹…¹5½‘•É…Ñ•½¹Ù•ÉÍ…Ñ¥½¸¡ÕÍ•É%°½¹Ù•ÉÍ…Ñ¥½¹%°…¹•±±…Ñ¥½¹Q½­•¸¤¤(€€€€€€€ì(€€€€€€€€€€€É•ÑÕÉ¸…İ…¥Ğ•¹åÍå¹Œñ½¹Ù•ÉÍ…Ñ¥½¹•Ñ…¥±I•ÍÁ½¹Í”ø¡ÕÍ•É%°¥Í1½­•€ü€‰½µµÕ¹¥…Ñ¥½¸¹½¹Ù•ÉÍ…Ñ¥½¹}±½­}‘•¹¥•ˆ€è€‰½µµÕ¹¥…Ñ¥½¸¹½¹Ù•ÉÍ…Ñ¥½¹}Õ¹±½­}‘•¹¥•ˆ°€‰½¹Ù•ÉÍ…Ñ¥½¸ˆ°½¹Ù•ÉÍ…Ñ¥½¹%°€‰e½Ô…É”¹½Ğ…±±½İ•Ñ¼µ…¹…”Ñ¡¥Ì½¹Ù•ÉÍ…Ñ¥½¸¸ˆ°…¹•±±…Ñ¥½¹Q½­•¸°€‰µ½‘•É…Ñ¥½¹}Á•Éµ¥ÍÍ¥½¹}‘•¹¥•ˆ¤ì(€€€€€€€ô((€€€€€€€Ù…È½¹Ù•ÉÍ…Ñ¥½¸€ô…İ…¥Ğµ•ÍÍ…¥¹œ¹•Ñ½¹Ù•ÉÍ…Ñ¥½¹Íå¹Œ¡½¹Ù•ÉÍ…Ñ¥½¹%°…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€¥˜€¡½¹Ù•ÉÍ…Ñ¥½¸¥Ì¹Õ±°ñğ½¹Ù•ÉÍ…Ñ¥½¸¹QåÁ”€ôô½¹Ù•ÉÍ…Ñ¥½¹QåÁ”¹É½ÕÀñğ€…%ÍMÕÁÁ½ÉÑ•‘5ÙÁQåÁ”¡½¹Ù•ÉÍ…Ñ¥½¸¹QåÁ”¤¤(€€€€€€€ì(€€€€€€€€€€€É•ÑÕÉ¸I•ÍÕ±Ğñ½¹Ù•ÉÍ…Ñ¥½¹•Ñ…¥±I•ÍÁ½¹Í”ø¹…¥±ÕÉ” ‰½¹Ù•ÉÍ…Ñ¥½¸¹½Ğ™½Õ¹¸ˆ¤ì(€€€€€€€ô((€€€€€€€½¹Ù•ÉÍ…Ñ¥½¸¹%Í1½­•€ô¥Í1½­•ì(€€€€€€€Ù…È…Ñ¥½¸€ô¥Í1½­•(€€€€€€€€€€€€ü½¹Ù•ÉÍ…Ñ¥½¸¹QåÁ”€ôô½¹Ù•ÉÍ…Ñ¥½¹QåÁ”¹Q¡É•…€ü€‰½µµÕ¹¥…Ñ¥½¸¹Ñ¡É•…‘}±½­•ˆ€è€‰½µµÕ¹¥…Ñ¥½¸¹½¹Ù•ÉÍ…Ñ¥½¹}±½­•ˆ(€€€€€€€€€€€€è½¹Ù•ÉÍ…Ñ¥½¸¹QåÁ”€ôô½¹Ù•ÉÍ…Ñ¥½¹QåÁ”¹Q¡É•…€ü€‰½µµÕ¹¥…Ñ¥½¸¹Ñ¡É•…‘}Õ¹±½­•ˆ€è€‰½µµÕ¹¥…Ñ¥½¸¹½¹Ù•ÉÍ…Ñ¥½¹}Õ¹±½­•ˆì(€€€€€€€…İ…¥Ğ1½½µµÕ¹¥…Ñ¥½¹Õ‘¥ÑÍå¹Œ¡ÕÍ•É%°…Ñ¥½¸°€‰½¹Ù•ÉÍ…Ñ¥½¸ˆ°½¹Ù•ÉÍ…Ñ¥½¸¹%°½¹Ù•ÉÍ…Ñ¥½¸°¹Õ±°°½¹Ù•ÉÍ…Ñ¥½¸¹QåÁ”€ôô½¹Ù•ÉÍ…Ñ¥½¹QåÁ”¹Q¡É•…€ü½¹Ù•ÉÍ…Ñ¥½¸¹%€è¹Õ±°°€‰…±±½Üˆ°9½Éµ…±¥é•I•…Í½¹½‘”¡É•…Í½¹½‘”°¥Í1½­•€ü€‰±½­•ˆ€è€‰Õ¹±½­•ˆ¤°…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€…İ…¥ĞÕ¹¥Ñ=™]½É¬¹M…Ù•¡…¹•ÍÍå¹Œ¡…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€É•ÑÕÉ¸I•ÍÕ±Ğñ½¹Ù•ÉÍ…Ñ¥½¹•Ñ…¥±I•ÍÁ½¹Í”ø¹MÕ•ÍÌ¡…İ…¥ĞQ½•Ñ…¥±Íå¹Œ¡½¹Ù•ÉÍ…Ñ¥½¸°…¹•±±…Ñ¥½¹Q½­•¸¤¤ì(€€€ô((€€€ÁÉ¥Ù…Ñ”ÍÑ…Ñ¥Œ‰½½°!…Í%¹Ù…±¥‘É½ÕÁ5•µ‰•É%‘Ì¡%I•…‘=¹±å1¥ÍĞñÕ¥øüµ•µ‰•ÉUÍ•É%‘Ì¤€ôø(€€€€€€€µ•µ‰•ÉUÍ•É%‘Ì¥Ì¹Õ±°ñğµ•µ‰•ÉUÍ•É%‘Ì¹½¹Ñ…¥¹Ì¡Õ¥¹µÁÑä¤ì((€€€ÁÉ¥Ù…Ñ”ÍÑ…Ñ¥Œ‰½½°%ÍMÕÁÁ½ÉÑ•‘5ÙÁQåÁ”¡½¹Ù•ÉÍ…Ñ¥½¹QåÁ”ÑåÁ”¤€ôøÑåÁ”¥Ì½¹Ù•ÉÍ…Ñ¥½¹QåÁ”¹¥É•Ñ5•ÍÍ…”½È½¹Ù•ÉÍ…Ñ¥½¹QåÁ”¹É½ÕÀ½È½¹Ù•ÉÍ…Ñ¥½¹QåÁ”¹AÉ½©•Ñ¡…¹¹•°½È½¹Ù•ÉÍ…Ñ¥½¹QåÁ”¹Q¡É•…ì((€€€ÁÉ¥Ù…Ñ”…Íå¹ŒQ…Í¬ñPø]¥Ñ¡É½ÕÁ5•µ‰•ÉÍ¡¥Á5ÕÑ…Ñ¥½¹Íå¹ŒñPø¡Õ¥½¹Ù•ÉÍ…Ñ¥½¹%°Õ¹Œñ…¹•±±…Ñ¥½¹Q½­•¸°Q…Í¬ñPøø½Á•É…Ñ¥½¸°…¹•±±…Ñ¥½¹Q½­•¸…¹•±±…Ñ¥½¹Q½­•¸¤(€€€ì(€€€€€€€¥˜€¡…İ…¥Ğµ•ÍÍ…¥¹œ¹•ÑÕÉÉ•¹ÑÉ½ÕÁÍå¹Œ¡½¹Ù•ÉÍ…Ñ¥½¹%°…¹•±±…Ñ¥½¹Q½­•¸¤¥Ì¹Õ±°¤(€€€€€€€€€€€É•ÑÕÉ¸…İ…¥Ğ½Á•É…Ñ¥½¸¡…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€É•ÑÕÉ¸…İ…¥ĞÕ¹¥Ñ=™]½É¬¹á•ÕÑ•%¹QÉ…¹Í…Ñ¥½¹Íå¹Œ¡…Íå¹ŒÑ½­•¸€ôø(€€€€€€€ì(€€€€€€€€€€€…İ…¥Ğµ•ÍÍ…¥¹œ¹AÉ•Á…É•É½ÕÁ5•µ‰•ÉÍ¡¥Á5ÕÑ…Ñ¥½¹Íå¹Œ¡½¹Ù•ÉÍ…Ñ¥½¹%°Ñ½­•¸¤ì(€€€€€€€€€€€É•ÑÕÉ¸…İ…¥Ğ½Á•É…Ñ¥½¸¡Ñ½­•¸¤ì(€€€€€€€ô°…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€ô((€€€ÁÉ¥Ù…Ñ”Q…Í¬AÕ‰±¥Í¡É½ÕÁ5•µ‰•ÉÍ¡¥Á¡…¹•Íå¹Œ¡½¹Ù•ÉÍ…Ñ¥½¸É½ÕÀ°Õ¥…™™•Ñ•‘UÍ•É%°ÍÑÉ¥¹œ¡…¹”°…¹•±±…Ñ¥½¹Q½­•¸…¹•±±…Ñ¥½¹Q½­•¸¤€ôø(€€€€€€€…ÕÑ¡½É¥é…Ñ¥½¹¡…¹•Ìü¹AÕ‰±¥Í¡Íå¹Œ¡É½ÕÀ¹Q•¹…¹Ñ%°…™™•Ñ•‘UÍ•É%°€‰½¹Ù•ÉÍ…Ñ¥½¸ˆ°É½ÕÀ¹%°¡…¹”°…¹•±±…Ñ¥½¹Q½­•¸¤€üüQ…Í¬¹½µÁ±•Ñ•‘Q…Í¬ì((€€€ÁÉ¥Ù…Ñ”…Íå¹ŒQ…Í¬ñ‰½½°ø…¹	¥¹‘½¹Ù•ÉÍ…Ñ¥½¹Q½AÉ½©•ÑÍå¹Œ (€€€€€€€AÉ½©•ĞÁÉ½©•Ğ°(€€€€€€€Õ¥ÕÍ•É%°(€€€€€€€…¹•±±…Ñ¥½¹Q½­•¸…¹•±±…Ñ¥½¹Q½­•¸¤(€€€ì(€€€€€€€€¼¼AÉ½©•Ğµ‰½Õ¹½¹Ù•ÉÍ…Ñ¥½¸¥Ì…¸½Á•É…Ñ¥½¹…°ÍÕÉ™…”¸€Q¡”(€€€€€€€€¼¼•¹•É¥Œ5•ÍÍ…¥¹œÉ•…Ñ”½µµ…¹µÕÍĞ¹½ĞÍÕ‰ÍÑ¥ÑÕÑ”™½È•áÁ±¥¥Ğ(€€€€€€€€¼¼AÉ½©•Ğ…Ñ¥Ù…Ñ¥½¸½ÈÁÉ½Ù¥Í¥½¸¡…¹¹•±Ì™½È„ÁÉ½Ù•¹…¹”µ…µ‰¥Õ½ÕÌ(€€€€€€€€¼¼A±…¹¹¥¹œ½MÕÍÁ•¹‘•AÉ½©•Ğ¸(€€€€€€€É•ÑÕÉ¸ÁÉ½©•Ğ¹MÑ…ÑÕÌ¥ÌAÉ½©•ÑMÑ…ÑÕÌ¹Ñ¥Ù”½ÈAÉ½©•ÑMÑ…ÑÕÌ¹I•Ù¥•Ü½ÈAÉ½©•ÑMÑ…ÑÕÌ¹½µÁ±•Ñ•€˜˜(€€€€€€€€€€€€€€…İ…¥ĞÁÉ½©•ÑÕÑ¡½É¥é…Ñ¥½¸¹…¹Y¥•İAÉ½©•Ğ¡ÕÍ•É%°ÁÉ½©•Ğ¹%°…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€ô((€€€ÁÉ¥Ù…Ñ”…Íå¹ŒQ…Í¬ñI•ÍÕ±Ğñ½¹Ù•ÉÍ…Ñ¥½¹•Ñ…¥±I•ÍÁ½¹Í”øøÉ•…Ñ•Q¡É•…‘Íå¹Œ¡É•…Ñ•½¹Ù•ÉÍ…Ñ¥½¹I•ÅÕ•ÍĞÉ•ÅÕ•ÍĞ°Õ¥ÕÍ•É%°…¹•±±…Ñ¥½¹Q½­•¸…¹•±±…Ñ¥½¹Q½­•¸¤(€€€ì(€€€€€€€¥˜€ …É•ÅÕ•ÍĞ¹A…É•¹Ñ½¹Ù•ÉÍ…Ñ¥½¹%¹!…ÍY…±Õ”ñğÉ•ÅÕ•ÍĞ¹A…É•¹Ñ½¹Ù•ÉÍ…Ñ¥½¹%¹Y…±Õ”€ôôÕ¥¹µÁÑä¤(€€€€€€€ì(€€€€€€€€€€€É•ÑÕÉ¸I•ÍÕ±Ğñ½¹Ù•ÉÍ…Ñ¥½¹•Ñ…¥±I•ÍÁ½¹Í”ø¹…¥±ÕÉ” ‰Q¡É•…½¹Ù•ÉÍ…Ñ¥½¹ÌÉ•ÅÕ¥É”A…É•¹Ñ½¹Ù•ÉÍ…Ñ¥½¹%¸ˆ¤ì(€€€€€€€ô((€€€€€€€Ù…ÈÁ…É•¹Ğ€ô…İ…¥Ğµ•ÍÍ…¥¹œ¹•Ñ½¹Ù•ÉÍ…Ñ¥½¹Íå¹Œ¡É•ÅÕ•ÍĞ¹A…É•¹Ñ½¹Ù•ÉÍ…Ñ¥½¹%¹Y…±Õ”°…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€¥˜€¡Á…É•¹Ğ¥Ì¹Õ±°ñğÁ…É•¹Ğ¹QåÁ”€ôô½¹Ù•ÉÍ…Ñ¥½¹QåÁ”¹É½ÕÀñğÁ…É•¹Ğ¥ÌìQåÁ”è½¹Ù•ÉÍ…Ñ¥½¹QåÁ”¹Q¡É•…°A…É•¹Ñ½¹Ù•ÉÍ…Ñ¥½¹%è¹Õ±°ô¤(€€€€€€€ì(€€€€€€€€€€€É•ÑÕÉ¸I•ÍÕ±Ğñ½¹Ù•ÉÍ…Ñ¥½¹•Ñ…¥±I•ÍÁ½¹Í”ø¹…¥±ÕÉ” ‰A…É•¹Ğ½¹Ù•ÉÍ…Ñ¥½¸¹½Ğ™½Õ¹¸ˆ¤ì(€€€€€€€ô((€€€€€€€¥˜€¡Á…É•¹Ğ¹%ÍÉ¡¥Ù•ñğÁ…É•¹Ğ¹%Í1½­•¤(€€€€€€€ì(€€€€€€€€€€€É•ÑÕÉ¸I•ÍÕ±Ğñ½¹Ù•ÉÍ…Ñ¥½¹•Ñ…¥±I•ÍÁ½¹Í”ø¹…¥±ÕÉ” ‰A…É•¹Ğ½¹Ù•ÉÍ…Ñ¥½¸…¹¹½Ğ…•ÁĞÑ¡É•…‘Ì¸ˆ¤ì(€€€€€€€ô((€€€€€€€¥˜€ ……İ…¥Ğ…ÕÑ¡½É¥é…Ñ¥½¸¹…¹É•…Ñ•Q¡É•…¡ÕÍ•É%°Á…É•¹Ğ¹%°…¹•±±…Ñ¥½¹Q½­•¸¤¤(€€€€€€€ì(€€€€€€€€€€€É•ÑÕÉ¸…İ…¥Ğ•¹åÍå¹Œñ½¹Ù•ÉÍ…Ñ¥½¹•Ñ…¥±I•ÍÁ½¹Í”ø¡ÕÍ•É%°€‰½¹Ù•ÉÍ…Ñ¥½¹Q¡É•…‘É•…Ñ••¹¥•ˆ°€‰½¹Ù•ÉÍ…Ñ¥½¸ˆ°Á…É•¹Ğ¹%°€‰A…É•¹Ğ½¹Ù•ÉÍ…Ñ¥½¸¹½Ğ™½Õ¹¸ˆ°…¹•±±…Ñ¥½¹Q½­•¸°€‰Á…ÉÑ¥¥Á…¹Ñ}Ñ¡É•…‘}É•…Ñ•}‘•¹¥•ˆ¤ì(€€€€€€€ô((€€€€€€€Ù…ÈÍ…™•Ñå•¥Í¥½¸€ôÍ…™•ÑåÕ…É¹¡•­Q¡É•…‘É•…Ñ”¡¹•Ü½µµÕ¹¥…Ñ¥½¹M…™•ÑåM½Á”¡ÕÍ•É%°Á…É•¹Ğ¹Q•¹…¹Ñ%°Á…É•¹Ğ¹]½É­ÍÁ…•%°Á…É•¹Ğ¹%¤°±½¬¹UÑ9½Ü¤ì(€€€€€€€¥˜€ …Í…™•Ñå•¥Í¥½¸¹%Í±±½İ•¤(€€€€€€€ì(€€€€€€€€€€€…İ…¥Ğ1½½µµÕ¹¥…Ñ¥½¹Õ‘¥ÑÍå¹Œ¡ÕÍ•É%°€‰½µµÕ¹¥…Ñ¥½¸¹É…Ñ•}±¥µ¥Ñ•ˆ°€‰½¹Ù•ÉÍ…Ñ¥½¸ˆ°Á…É•¹Ğ¹%°Á…É•¹Ğ°¹Õ±°°¹Õ±°°€‰‘•¹äˆ°Í…™•Ñå•¥Í¥½¸¹I•…Í½¹½‘”°…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€€€€€…İ…¥ĞÕ¹¥Ñ=™]½É¬¹M…Ù•¡…¹•ÍÍå¹Œ¡…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€€€€€É•ÑÕÉ¸I•ÍÕ±Ğñ½¹Ù•ÉÍ…Ñ¥½¹•Ñ…¥±I•ÍÁ½¹Í”ø¹…¥±ÕÉ” ‰Q¡É•……¹¹½Ğ‰”É•…Ñ•É¥¡Ğ¹½Ü¸ˆ¤ì(€€€€€€€ô((€€€€€€€¥˜€¡É•ÅÕ•ÍĞ¹]½É­ÍÁ…•%¹!…ÍY…±Õ”€˜˜É•ÅÕ•ÍĞ¹]½É­ÍÁ…•%¹Y…±Õ”€„ôÁ…É•¹Ğ¹]½É­ÍÁ…•%¤(€€€€€€€ì(€€€€€€€€€€€É•ÑÕÉ¸I•ÍÕ±Ğñ½¹Ù•ÉÍ…Ñ¥½¹•Ñ…¥±I•ÍÁ½¹Í”ø¹…¥±ÕÉ” ‰Q¡É•…İ½É­ÍÁ…”Í½Á”µÕÍĞµ…Ñ Á…É•¹Ğ½¹Ù•ÉÍ…Ñ¥½¸¸ˆ¤ì(€€€€€€€ô((€€€€€€€¥˜€¡É•ÅÕ•ÍĞ¹AÉ½©•Ñ%¹!…ÍY…±Õ”€˜˜É•ÅÕ•ÍĞ¹AÉ½©•Ñ%€„ôÁ…É•¹Ğ¹AÉ½©•Ñ%¤(€€€€€€€ì(€€€€€€€€€€€É•ÑÕÉ¸I•ÍÕ±Ğñ½¹Ù•ÉÍ…Ñ¥½¹•Ñ…¥±I•ÍÁ½¹Í”ø¹…¥±ÕÉ” ‰Q¡É•…ÁÉ½©•ĞÍ½Á”µÕÍĞµ…Ñ Á…É•¹Ğ½¹Ù•ÉÍ…Ñ¥½¸¸ˆ¤ì(€€€€€€€ô((€€€€€€€Ù…ÈÁ…É•¹Ñ5•µ‰•ÉÌ€ô€¡…İ…¥Ğµ•ÍÍ…¥¹œ¹1¥ÍÑ5•µ‰•ÉÍÍå¹Œ¡Á…É•¹Ğ¹%°…¹•±±…Ñ¥½¹Q½­•¸¤¤(€€€€€€€€€€€€¹]¡•É”¡%ÍÑ¥Ù•A…ÉÑ¥¥Á…¹Ğ¤(€€€€€€€€€€€€¹Q½1¥ÍĞ ¤ì(€€€€€€€Ù…ÈÉ•ÅÕ•ÍÑ•‘5•µ‰•ÉÌ€ôÉ•ÅÕ•ÍĞ¹5•µ‰•ÉUÍ•É%‘Ì¹¥ÍÑ¥¹Ğ ¤¹Q½1¥ÍĞ ¤ì(€€€€€€€¥˜€¡É•ÅÕ•ÍÑ•‘5•µ‰•ÉÌ¹¹ä¡µ•µ‰•É%€ôøÁ…É•¹Ñ5•µ‰•ÉÌ¹±°¡Á…É•¹Ñ5•µ‰•È€ôøÁ…É•¹Ñ5•µ‰•È¹UÍ•É%€„ôµ•µ‰•É%¤¤¤(€€€€€€€ì(€€€€€€€€€€€É•ÑÕÉ¸I•ÍÕ±Ğñ½¹Ù•ÉÍ…Ñ¥½¹•Ñ…¥±I•ÍÁ½¹Í”ø¹…¥±ÕÉ” ‰Q¡É•…µ•µ‰•ÉÍ¡¥ÀµÕÍĞÍÑ…äİ¥Ñ¡¥¸Ñ¡”Á…É•¹Ğ½¹Ù•ÉÍ…Ñ¥½¸¸ˆ¤ì(€€€€€€€ô((€€€€€€€Ù…È½¹Ù•ÉÍ…Ñ¥½¸€ô¹•Ü½¹Ù•ÉÍ…Ñ¥½¸(€€€€€€€ì(€€€€€€€€€€€]½É­ÍÁ…•%€ôÁ…É•¹Ğ¹]½É­ÍÁ…•%°(€€€€€€€€€€€AÉ½©•Ñ%€ôÁ…É•¹Ğ¹AÉ½©•Ñ%°(€€€€€€€€€€€QåÁ”€ô½¹Ù•ÉÍ…Ñ¥½¹QåÁ”¹Q¡É•…°(€€€€€€€€€€€Q¥Ñ±”€ôÉ•ÅÕ•ÍĞ¹Q¥Ñ±”ü¹QÉ¥´ ¤°(€€€€€€€€€€€A…É•¹Ñ½¹Ù•ÉÍ…Ñ¥½¹%€ôÁ…É•¹Ğ¹%°(€€€€€€€€€€€I½½Ñ½¹Ù•ÉÍ…Ñ¥½¹%€ôÁ…É•¹Ğ¹I½½Ñ½¹Ù•ÉÍ…Ñ¥½¹%€üüÁ…É•¹Ğ¹%°(€€€€€€€€€€€É•…Ñ•‘	åUÍ•É%€ôÕÍ•É%(€€€€€€€ôì(€€€€€€€…İ…¥Ğµ•ÍÍ…¥¹œ¹‘‘½¹Ù•ÉÍ…Ñ¥½¹Íå¹Œ¡½¹Ù•ÉÍ…Ñ¥½¸°…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€™½É•… €¡Ù…ÈÁ…É•¹Ñ5•µ‰•È¥¸Á…É•¹Ñ5•µ‰•ÉÌ¤(€€€€€€€ì(€€€€€€€€€€€…İ…¥Ğµ•ÍÍ…¥¹œ¹‘‘5•µ‰•ÉÍå¹Œ¡¹•Ü½¹Ù•ÉÍ…Ñ¥½¹5•µ‰•È(€€€€€€€€€€€ì(€€€€€€€€€€€€€€€½¹Ù•ÉÍ…Ñ¥½¹%€ô½¹Ù•ÉÍ…Ñ¥½¸¹%°(€€€€€€€€€€€€€€€UÍ•É%€ôÁ…É•¹Ñ5•µ‰•È¹UÍ•É%°(€€€€€€€€€€€€€€€I½±”€ôÁ…É•¹Ñ5•µ‰•È¹I½±”°(€€€€€€€€€€€€€€€…¹I•…€ôÁ…É•¹Ñ5•µ‰•È¹…¹I•…°(€€€€€€€€€€€€€€€…¹A½ÍĞ€ôÁ…É•¹Ñ5•µ‰•È¹…¹A½ÍĞ°(€€€€€€€€€€€€€€€…¹5…¹…•5•µ‰•ÉÌ€ô™…±Í”°(€€€€€€€€€€€€€€€…¹É•…Ñ•Q¡É•…€ôÁ…É•¹Ñ5•µ‰•È¹…¹É•…Ñ•Q¡É•…°(€€€€€€€€€€€€€€€)½¥¹•‘Ğ€ô±½¬¹UÑ9½Ü(€€€€€€€€€€€ô°…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€ô((€€€€€€€…İ…¥ĞÕ‘¥ÑÍå¹Œ¡ÕÍ•É%°€‰½¹Ù•ÉÍ…Ñ¥½¹Q¡É•…‘É•…Ñ•ˆ°½¹Ù•ÉÍ…Ñ¥½¸¹%°…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€…İ…¥ĞÕ¹¥Ñ=™]½É¬¹M…Ù•¡…¹•ÍÍå¹Œ¡…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€É•ÑÕÉ¸I•ÍÕ±Ğñ½¹Ù•ÉÍ…Ñ¥½¹•Ñ…¥±I•ÍÁ½¹Í”ø¹MÕ•ÍÌ¡…İ…¥ĞQ½•Ñ…¥±Íå¹Œ¡½¹Ù•ÉÍ…Ñ¥½¸°…¹•±±…Ñ¥½¹Q½­•¸¤¤ì(€€€ô((€€€ÁÕ‰±¥Œ…Íå¹ŒQ…Í¬ñI•ÍÕ±Ğñ½¹Ù•ÉÍ…Ñ¥½¹•Ñ…¥±I•ÍÁ½¹Í”øø1½­Íå¹Œ¡Õ¥½¹Ù•ÉÍ…Ñ¥½¹%°½¹Ù•ÉÍ…Ñ¥½¹1½­I•ÅÕ•ÍĞÉ•ÅÕ•ÍĞ°…¹•±±…Ñ¥½¹Q½­•¸…¹•±±…Ñ¥½¹Q½­•¸€ô‘•™…Õ±Ğ¤(€€€ì(€€€€€€€É•ÑÕÉ¸…İ…¥ĞM•Ñ½¹Ù•ÉÍ…Ñ¥½¹1½­Íå¹Œ¡½¹Ù•ÉÍ…Ñ¥½¹%°¥Í1½­•èÑÉÕ”°É•ÅÕ•ÍĞ¹I•…Í½¹½‘”°…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€ô((€€€ÁÕ‰±¥Œ…Íå¹ŒQ…Í¬ñI•ÍÕ±Ğñ½¹Ù•ÉÍ…Ñ¥½¹•Ñ…¥±I•ÍÁ½¹Í”øøU¹±½­Íå¹Œ¡Õ¥½¹Ù•ÉÍ…Ñ¥½¹%°½¹Ù•ÉÍ…Ñ¥½¹1½­I•ÅÕ•ÍĞÉ•ÅÕ•ÍĞ°…¹•±±…Ñ¥½¹Q½­•¸…¹•±±…Ñ¥½¹Q½­•¸€ô‘•™…Õ±Ğ¤(€€€ì(€€€€€€€É•ÑÕÉ¸…İ…¥ĞM•Ñ½¹Ù•ÉÍ…Ñ¥½¹1½­Íå¹Œ¡½¹Ù•ÉÍ…Ñ¥½¹%°¥Í1½­•è™…±Í”°É•ÅÕ•ÍĞ¹I•…Í½¹½‘”°…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€ô((€€€ÁÕ‰±¥Œ…Íå¹ŒQ…Í¬ñI•ÍÕ±Ğñ½¹Ù•ÉÍ…Ñ¥½¹•Ñ…¥±I•ÍÁ½¹Í”øøÉ¡¥Ù•Íå¹Œ¡Õ¥½¹Ù•ÉÍ…Ñ¥½¹%°…¹•±±…Ñ¥½¹Q½­•¸…¹•±±…Ñ¥½¹Q½­•¸€ô‘•™…Õ±Ğ¤(€€€ì(€€€€€€€¥˜€ …ÕÉÉ•¹ÑUÍ•É%‘•¹Ñ¥Ñä¹QÉå•ÑÕÑ¡•¹Ñ¥…Ñ•‘UÍ•É%¡ÕÉÉ•¹ÑUÍ•È°½ÕĞÙ…ÈÕÍ•É%¤¤É•ÑÕÉ¸I•ÍÕ±Ğñ½¹Ù•ÉÍ…Ñ¥½¹•Ñ…¥±I•ÍÁ½¹Í”ø¹…¥±ÕÉ” ‰e½Ô…É”¹½Ğ…±±½İ•Ñ¼µ…¹…”Ñ¡¥Ì½¹Ù•ÉÍ…Ñ¥½¸¸ˆ¤ì(€€€€€€€¥˜€ ……İ…¥Ğ…ÕÑ¡½É¥é…Ñ¥½¸¹…¹5½‘•É…Ñ•½¹Ù•ÉÍ…Ñ¥½¸¡ÕÍ•É%°½¹Ù•ÉÍ…Ñ¥½¹%°…¹•±±…Ñ¥½¹Q½­•¸¤¤(€€€€€€€ì(€€€€€€€€€€€É•ÑÕÉ¸…İ…¥Ğ•¹åÍå¹Œñ½¹Ù•ÉÍ…Ñ¥½¹•Ñ…¥±I•ÍÁ½¹Í”ø¡ÕÍ•É%°€‰½µµÕ¹¥…Ñ¥½¸¹½¹Ù•ÉÍ…Ñ¥½¹}…É¡¥Ù•}‘•¹¥•ˆ°€‰½¹Ù•ÉÍ…Ñ¥½¸ˆ°½¹Ù•ÉÍ…Ñ¥½¹%°€‰e½Ô…É”¹½Ğ…±±½İ•Ñ¼µ…¹…”Ñ¡¥Ì½¹Ù•ÉÍ…Ñ¥½¸¸ˆ°…¹•±±…Ñ¥½¹Q½­•¸°€‰µ½‘•É…Ñ¥½¹}Á•Éµ¥ÍÍ¥½¹}‘•¹¥•ˆ¤ì(€€€€€€€ô((€€€€€€€Ù…È½¹Ù•ÉÍ…Ñ¥½¸€ô…İ…¥Ğµ•ÍÍ…¥¹œ¹•Ñ½¹Ù•ÉÍ…Ñ¥½¹Íå¹Œ¡½¹Ù•ÉÍ…Ñ¥½¹%°…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€¥˜€¡½¹Ù•ÉÍ…Ñ¥½¸¥Ì¹Õ±°ñğ½¹Ù•ÉÍ…Ñ¥½¸¹QåÁ”€ôô½¹Ù•ÉÍ…Ñ¥½¹QåÁ”¹É½ÕÀñğ€…%ÍMÕÁÁ½ÉÑ•‘5ÙÁQåÁ”¡½¹Ù•ÉÍ…Ñ¥½¸¹QåÁ”¤¤(€€€€€€€ì(€€€€€€€€€€€É•ÑÕÉ¸I•ÍÕ±Ğñ½¹Ù•ÉÍ…Ñ¥½¹•Ñ…¥±I•ÍÁ½¹Í”ø¹…¥±ÕÉ” ‰½¹Ù•ÉÍ…Ñ¥½¸¹½Ğ™½Õ¹¸ˆ¤ì(€€€€€€€ô((€€€€€€€½¹Ù•ÉÍ…Ñ¥½¸¹%ÍÉ¡¥Ù•€ôÑÉÕ”ì(€€€€€€€…İ…¥Ğ1½½µµÕ¹¥…Ñ¥½¹Õ‘¥ÑÍå¹Œ¡ÕÍ•É%°€‰½µµÕ¹¥…Ñ¥½¸¹½¹Ù•ÉÍ…Ñ¥½¹}…É¡¥Ù•ˆ°€‰½¹Ù•ÉÍ…Ñ¥½¸ˆ°½¹Ù•ÉÍ…Ñ¥½¸¹%°½¹Ù•ÉÍ…Ñ¥½¸°µ•ÍÍ…•%è¹Õ±°°Ñ¡É•…‘%è½¹Ù•ÉÍ…Ñ¥½¸¹QåÁ”€ôô½¹Ù•ÉÍ…Ñ¥½¹QåÁ”¹Q¡É•…€ü½¹Ù•ÉÍ…Ñ¥½¸¹%€è¹Õ±°°‘•¥Í¥½¸è€‰…±±½Üˆ°É•…Í½¹½‘”è€‰…É¡¥Ù•ˆ°…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€…İ…¥ĞÕ¹¥Ñ=™]½É¬¹M…Ù•¡…¹•ÍÍå¹Œ¡…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€É•ÑÕÉ¸I•ÍÕ±Ğñ½¹Ù•ÉÍ…Ñ¥½¹•Ñ…¥±I•ÍÁ½¹Í”ø¹MÕ•ÍÌ¡…İ…¥ĞQ½•Ñ…¥±Íå¹Œ¡½¹Ù•ÉÍ…Ñ¥½¸°…¹•±±…Ñ¥½¹Q½­•¸¤¤ì(€€€ô((€€€ÁÉ¥Ù…Ñ”Q…Í¬Õ‘¥ÑÍå¹Œ¡Õ¥…Ñ½ÉUÍ•É%°ÍÑÉ¥¹œ…Ñ¥½¸°Õ¥Ñ…É•Ñ%°…¹•±±…Ñ¥½¹Q½­•¸…¹•±±…Ñ¥½¹Q½­•¸¤€ôø…Õ‘¥Ñ1½•È¹1½Íå¹Œ¡¹•ÜÕ‘¥Ñ1½¹ÑÉä¡…Ñ½ÉUÍ•É%°…Ñ¥½¸°€‰5•ÍÍ…”ˆ°Ñ…É•Ñ%¤°…¹•±±…Ñ¥½¹Q½­•¸¤ì((€€€ÁÉ¥Ù…Ñ”Q…Í¬1½½µµÕ¹¥…Ñ¥½¹Õ‘¥ÑÍå¹Œ (€€€€€€€Õ¥…Ñ½ÉUÍ•É%°(€€€€€€€ÍÑÉ¥¹œ…Ñ¥½¸°(€€€€€€€ÍÑÉ¥¹œ•¹Ñ¥ÑåQåÁ”°(€€€€€€€Õ¥•¹Ñ¥Ñå%°(€€€€€€€½¹Ù•ÉÍ…Ñ¥½¸½¹Ù•ÉÍ…Ñ¥½¸°(€€€€€€€Õ¥üµ•ÍÍ…•%°(€€€€€€€Õ¥üÑ¡É•…‘%°(€€€€€€€ÍÑÉ¥¹œ‘•¥Í¥½¸°(€€€€€€€ÍÑÉ¥¹œÉ•…Í½¹½‘”°(€€€€€€€…¹•±±…Ñ¥½¹Q½­•¸…¹•±±…Ñ¥½¹Q½­•¸¤(€€€ì(€€€€€€€É•ÑÕÉ¸…Õ‘¥Ñ1½•È¹1½Íå¹Œ¡¹•ÜÕ‘¥Ñ1½¹ÑÉä (€€€€€€€€€€€…Ñ½ÉUÍ•É%°(€€€€€€€€€€€…Ñ¥½¸°(€€€€€€€€€€€•¹Ñ¥ÑåQåÁ”°(€€€€€€€€€€€•¹Ñ¥Ñå%°(€€€€€€€€€€€€‰½µµÕ¹¥…Ñ¥½¸Í…™•Ñä•Ù•¹Ğ¸ˆ°(€€€€€€€€€€€]½É­ÍÁ…•%è½¹Ù•ÉÍ…Ñ¥½¸¹]½É­ÍÁ…•%°(€€€€€€€€€€€AÉ½©•Ñ%è½¹Ù•ÉÍ…Ñ¥½¸¹AÉ½©•Ñ%°(€€€€€€€€€€€5•Ñ…‘…Ñ„è¹•Ü¥Ñ¥½¹…ÉäñÍÑÉ¥¹œ°½‰©•Ğüø(€€€€€€€€€€€ì(€€€€€€€€€€€€€€€l‰…Ñ½ÉUÍ•É%‰t€ô…Ñ½ÉUÍ•É%°(€€€€€€€€€€€€€€€l‰Ñ•¹…¹Ñ%‰t€ô½¹Ù•ÉÍ…Ñ¥½¸¹Q•¹…¹Ñ%°(€€€€€€€€€€€€€€€l‰İ½É­ÍÁ…•%‰t€ô½¹Ù•ÉÍ…Ñ¥½¸¹]½É­ÍÁ…•%°(€€€€€€€€€€€€€€€l‰½¹Ù•ÉÍ…Ñ¥½¹%‰t€ô½¹Ù•ÉÍ…Ñ¥½¸¹%°(€€€€€€€€€€€€€€€l‰Ñ¡É•…‘%‰t€ôÑ¡É•…‘%°(€€€€€€€€€€€€€€€l‰µ•ÍÍ…•%‰t€ôµ•ÍÍ…•%°(€€€€€€€€€€€€€€€l‰Ñ…É•Ñ=Á•É…Ñ¥½¸‰t€ô…Ñ¥½¸°(€€€€€€€€€€€€€€€l‰‘•¥Í¥½¸‰t€ô‘•¥Í¥½¸°(€€€€€€€€€€€€€€€l‰É•…Í½¹½‘”‰t€ôÉ•…Í½¹½‘”°(€€€€€€€€€€€€€€€l‰½¹Ù•ÉÍ…Ñ¥½¹QåÁ”‰t€ô½¹Ù•ÉÍ…Ñ¥½¸¹QåÁ”¹Q½MÑÉ¥¹œ ¤°(€€€€€€€€€€€€€€€l‰Ñ¥µ•ÍÑ…µÀ‰t€ô±½¬¹UÑ9½Ü(€€€€€€€€€€€ô¤°(€€€€€€€€€€€…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€ô((€€€ÁÉ¥Ù…Ñ”Q…Í¬Õ‘¥ÑA…ÉÑ¥¥Á…¹ÑMÑ…Ñ•Íå¹Œ¡Õ¥…Ñ½ÉUÍ•É%°ÍÑÉ¥¹œ½Á•É…Ñ¥½¸°Õ¥½¹Ù•ÉÍ…Ñ¥½¹%°ÍÑÉ¥¹œ‘•¥Í¥½¸°ÍÑÉ¥¹œÉ•…Í½¹½‘”°…¹•±±…Ñ¥½¹Q½­•¸…¹•±±…Ñ¥½¹Q½­•¸¤(€€€ì(€€€€€€€É•ÑÕÉ¸…Õ‘¥Ñ1½•È¹1½Íå¹Œ¡¹•ÜÕ‘¥Ñ1½¹ÑÉä (€€€€€€€€€€€…Ñ½ÉUÍ•É%°(€€€€€€€€€€€½Á•É…Ñ¥½¸€ôô€‰µ…É­}É•…ˆ€ü€‰½¹Ù•ÉÍ…Ñ¥½¹5…É­•‘I•…ˆ€è€‰A…ÉÑ¥¥Á…¹ÑMÑ…Ñ•UÁ‘…Ñ•ˆ°(€€€€€€€€€€€€‰½¹Ù•ÉÍ…Ñ¥½¸ˆ°(€€€€€€€€€€€½¹Ù•ÉÍ…Ñ¥½¹%°(€€€€€€€€€€€€‰½¹Ù•ÉÍ…Ñ¥½¸Á…ÉÑ¥¥Á…¹ĞÍÑ…Ñ”ÕÁ‘…Ñ•¸ˆ°(€€€€€€€€€€€5•Ñ…‘…Ñ„è¹•Ü¥Ñ¥½¹…ÉäñÍÑÉ¥¹œ°½‰©•Ğüø(€€€€€€€€€€€ì(€€€€€€€€€€€€€€€l‰½Á•É…Ñ¥½¸‰t€ô½Á•É…Ñ¥½¸°(€€€€€€€€€€€€€€€l‰‘•¥Í¥½¸‰t€ô‘•¥Í¥½¸°(€€€€€€€€€€€€€€€l‰É•…Í½¹½‘”‰t€ôÉ•…Í½¹½‘”(€€€€€€€€€€€ô¤°(€€€€€€€€€€€…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€ô((€€€ÁÉ¥Ù…Ñ”…Íå¹ŒQ…Í¬ñI•ÍÕ±ĞñPøø•¹åÍå¹ŒñPø¡Õ¥…Ñ½ÉUÍ•É%°ÍÑÉ¥¹œ…Ñ¥½¸°ÍÑÉ¥¹œ•¹Ñ¥ÑåQåÁ”°Õ¥•¹Ñ¥Ñå%°ÍÑÉ¥¹œ•ÉÉ½È°…¹•±±…Ñ¥½¹Q½­•¸…¹•±±…Ñ¥½¹Q½­•¸°ÍÑÉ¥¹œüÉ•…Í½¹½‘”€ô¹Õ±°¤(€€€ì(€€€€€€€…İ…¥Ğ…Õ‘¥Ñ1½•È¹1½Íå¹Œ¡¹•ÜÕ‘¥Ñ1½¹ÑÉä (€€€€€€€€€€€…Ñ½ÉUÍ•É%°(€€€€€€€€€€€…Ñ¥½¸°(€€€€€€€€€€€•¹Ñ¥ÑåQåÁ”°(€€€€€€€€€€€•¹Ñ¥Ñå%°(€€€€€€€€€€€€‰½¹Ù•ÉÍ…Ñ¥½¸…•ÍÌ‘•¹¥•¸ˆ°(€€€€€€€€€€€5•Ñ…‘…Ñ„è…İ…¥Ğ	Õ¥±‘•¹¥…±5•Ñ…‘…Ñ…Íå¹Œ¡…Ñ½ÉUÍ•É%°…Ñ¥½¸°•¹Ñ¥ÑåQåÁ”°•¹Ñ¥Ñå%°É•…Í½¹½‘”°…¹•±±…Ñ¥½¹Q½­•¸¤¤°(€€€€€€€€€€€…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€…İ…¥ĞÕ¹¥Ñ=™]½É¬¹M…Ù•¡…¹•ÍÍå¹Œ¡…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€É•ÑÕÉ¸I•ÍÕ±ĞñPø¹…¥±ÕÉ”¡•ÉÉ½È¤ì(€€€ô(€€€ÁÉ¥Ù…Ñ”…Íå¹ŒQ…Í¬ñI•ÍÕ±Ğø•¹åÍå¹Œ¡Õ¥…Ñ½ÉUÍ•É%°ÍÑÉ¥¹œ…Ñ¥½¸°ÍÑÉ¥¹œ•¹Ñ¥ÑåQåÁ”°Õ¥•¹Ñ¥Ñå%°ÍÑÉ¥¹œ•ÉÉ½È°…¹•±±…Ñ¥½¹Q½­•¸…¹•±±…Ñ¥½¹Q½­•¸°ÍÑÉ¥¹œüÉ•…Í½¹½‘”€ô¹Õ±°¤(€€€ì(€€€€€€€…İ…¥Ğ…Õ‘¥Ñ1½•È¹1½Íå¹Œ¡¹•ÜÕ‘¥Ñ1½¹ÑÉä (€€€€€€€€€€€…Ñ½ÉUÍ•É%°(€€€€€€€€€€€…Ñ¥½¸°(€€€€€€€€€€€•¹Ñ¥ÑåQåÁ”°(€€€€€€€€€€€•¹Ñ¥Ñå%°(€€€€€€€€€€€€‰½¹Ù•ÉÍ…Ñ¥½¸…•ÍÌ‘•¹¥•¸ˆ°(€€€€€€€€€€€5•Ñ…‘…Ñ„è…İ…¥Ğ	Õ¥±‘•¹¥…±5•Ñ…‘…Ñ…Íå¹Œ¡…Ñ½ÉUÍ•É%°…Ñ¥½¸°•¹Ñ¥ÑåQåÁ”°•¹Ñ¥Ñå%°É•…Í½¹½‘”°…¹•±±…Ñ¥½¹Q½­•¸¤¤°(€€€€€€€€€€€…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€…İ…¥ĞÕ¹¥Ñ=™]½É¬¹M…Ù•¡…¹•ÍÍå¹Œ¡…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€É•ÑÕÉ¸I•ÍÕ±Ğ¹…¥±ÕÉ”¡•ÉÉ½È¤ì(€€€ô((€€€ÁÉ¥Ù…Ñ”…Íå¹ŒQ…Í¬ñ½¹Ù•ÉÍ…Ñ¥½¹•Ñ…¥±I•ÍÁ½¹Í”øQ½•Ñ…¥±Íå¹Œ¡½¹Ù•ÉÍ…Ñ¥½¸½¹Ù•ÉÍ…Ñ¥½¸°…¹•±±…Ñ¥½¹Q½­•¸…¹•±±…Ñ¥½¹Q½­•¸°Õ¥üÙ¥•İ•ÉUÍ•É%€ô¹Õ±°¤(€€€ì(€€€€€€€Ù…Èµ•µ‰•ÉÌ€ô…İ…¥Ğµ•ÍÍ…¥¹œ¹1¥ÍÑ5•µ‰•ÉÍÍå¹Œ¡½¹Ù•ÉÍ…Ñ¥½¸¹%°…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€É•ÑÕÉ¸¹•Ü½¹Ù•ÉÍ…Ñ¥½¹•Ñ…¥±I•ÍÁ½¹Í” (€€€€€€€€€€€½¹Ù•ÉÍ…Ñ¥½¸¹%°(€€€€€€€€€€€½¹Ù•ÉÍ…Ñ¥½¸¹]½É­ÍÁ…•%°(€€€€€€€€€€€½¹Ù•ÉÍ…Ñ¥½¸¹AÉ½©•Ñ%°(€€€€€€€€€€€½¹Ù•ÉÍ…Ñ¥½¸¹QåÁ”°(€€€€€€€€€€€½¹Ù•ÉÍ…Ñ¥½¹Q¥Ñ±•½È¡½¹Ù•ÉÍ…Ñ¥½¸°µ•µ‰•ÉÌ°Ù¥•İ•ÉUÍ•É%¤°(€€€€€€€€€€€½¹Ù•ÉÍ…Ñ¥½¸¹A…É•¹Ñ½¹Ù•ÉÍ…Ñ¥½¹%°(€€€€€€€€€€€½¹Ù•ÉÍ…Ñ¥½¸¹I½½Ñ½¹Ù•ÉÍ…Ñ¥½¹%°(€€€€€€€€€€€½¹Ù•ÉÍ…Ñ¥½¸¹%ÍÉ¡¥Ù•°(€€€€€€€€€€€½¹Ù•ÉÍ…Ñ¥½¸¹%Í1½­•°(€€€€€€€€€€€µ•µ‰•ÉÌ¹M•±•Ğ¡µ•µ‰•È€ôøQ½5•µ‰•È¡µ•µ‰•È°½¹Ù•ÉÍ…Ñ¥½¸¹QåÁ”€ôô½¹Ù•ÉÍ…Ñ¥½¹QåÁ”¹É½ÕÀ¤¤¹Q½1¥ÍĞ ¤°(€€€€€€€€€€€½¹Ù•ÉÍ…Ñ¥½¸¹É•…Ñ•‘Ğ°(€€€€€€€€€€€½¹Ù•ÉÍ…Ñ¥½¸¹UÁ‘…Ñ•‘Ğ¤ì(€€€ô((€€€ÁÉ¥Ù…Ñ”ÍÑ…Ñ¥ŒÍÑÉ¥¹œü½¹Ù•ÉÍ…Ñ¥½¹Q¥Ñ±•½È¡½¹Ù•ÉÍ…Ñ¥½¸½¹Ù•ÉÍ…Ñ¥½¸°%I•…‘=¹±å1¥ÍĞñ½¹Ù•ÉÍ…Ñ¥½¹5•µ‰•Èøµ•µ‰•ÉÌ°Õ¥üÙ¥•İ•ÉUÍ•É%¤(€€€ì(€€€€€€€¥˜€¡½¹Ù•ÉÍ…Ñ¥½¸¹QåÁ”€„ô½¹Ù•ÉÍ…Ñ¥½¹QåÁ”¹¥É•Ñ5•ÍÍ…”¤(€€€€€€€ì(€€€€€€€€€€€É•ÑÕÉ¸½¹Ù•ÉÍ…Ñ¥½¸¹Q¥Ñ±”ì(€€€€€€€ô((€€€€€€€¥˜€ …ÍÑÉ¥¹œ¹%Í9Õ±±=É]¡¥Ñ•MÁ…”¡½¹Ù•ÉÍ…Ñ¥½¸¹Q¥Ñ±”¤¤(€€€€€€€ì(€€€€€€€€€€€É•ÑÕÉ¸½¹Ù•ÉÍ…Ñ¥½¸¹Q¥Ñ±”ì(€€€€€€€ô((€€€€€€€É•ÑÕÉ¸µ•µ‰•ÉÌ(€€€€€€€€€€€€¹]¡•É”¡µ•µ‰•È€ôøµ•µ‰•È¹UÍ•É%€„ôÙ¥•İ•ÉUÍ•É%€˜˜%ÍÑ¥Ù•A…ÉÑ¥¥Á…¹Ğ¡µ•µ‰•È¤¤(€€€€€€€€€€€€¹M•±•Ğ¡µ•µ‰•È€ôøµ•µ‰•È¹UÍ•Èü¹¥ÍÁ±…å9…µ”¤(€€€€€€€€€€€€¹¥ÉÍÑ=É•™…Õ±Ğ¡‘¥ÍÁ±…å9…µ”€ôø€…ÍÑÉ¥¹œ¹%Í9Õ±±=É]¡¥Ñ•MÁ…”¡‘¥ÍÁ±…å9…µ”¤¤(€€€€€€€€€€€€üü€‰¥É•Ğµ•ÍÍ…”ˆì(€€€ô((€€€ÁÉ¥Ù…Ñ”…Íå¹ŒQ…Í¬ñA…ÉÑ¥¥Á…¹ÑMÑ…Ñ•I•ÍÁ½¹Í”øQ½A…ÉÑ¥¥Á…¹ÑMÑ…Ñ•Íå¹Œ¡½¹Ù•ÉÍ…Ñ¥½¹5•µ‰•Èµ•µ‰•È°Õ¥…Ñ½ÉUÍ•É%°…¹•±±…Ñ¥½¹Q½­•¸…¹•±±…Ñ¥½¹Q½­•¸¤(€€€ì(€€€€€€€Ù…ÈÕ¹É•…€ô…İ…¥Ğµ•ÍÍ…¥¹œ¹½Õ¹ÑU¹É•…‘5•ÍÍ…•ÍÍå¹Œ¡µ•µ‰•È¹½¹Ù•ÉÍ…Ñ¥½¹%°…Ñ½ÉUÍ•É%°µ•µ‰•È¹1…ÍÑI•…‘Ğ°…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€É•ÑÕÉ¸¹•ÜA…ÉÑ¥¥Á…¹ÑMÑ…Ñ•I•ÍÁ½¹Í” (€€€€€€€€€€€µ•µ‰•È¹%°(€€€€€€€€€€€µ•µ‰•È¹UÍ•É%°(€€€€€€€€€€€µ•µ‰•È¹½¹Ù•ÉÍ…Ñ¥½¹%°(€€€€€€€€€€€µ•µ‰•È¹1…ÍÑ=Á•¹•‘Ğ°(€€€€€€€€€€€µ•µ‰•È¹1…ÍÑI•…‘5•ÍÍ…•%°(€€€€€€€€€€€µ•µ‰•È¹1…ÍÑI•…‘Ğ°(€€€€€€€€€€€µ•µ‰•È¹U¹É•…‘ÕÉÍ½É5•ÍÍ…•%°(€€€€€€€€€€€Õ¹É•…°(€€€€€€€€€€€µ•µ‰•È¹%Í5ÕÑ•°(€€€€€€€€€€€µ•µ‰•È¹%ÍÉ¡¥Ù•°(€€€€€€€€€€€µ•µ‰•È¹%Í1…Ñ•È°(€€€€€€€€€€€µ•µ‰•È¹É•…Ñ•‘Ğ°(€€€€€€€€€€€µ•µ‰•È¹UÁ‘…Ñ•‘Ğ¤ì(€€€ô((€€€ÁÉ¥Ù…Ñ”…Íå¹ŒQ…Í¬ñ‰½½°øY…±¥‘…Ñ•I•…‘…‰±•½¹Ù•ÉÍ…Ñ¥½¹5•ÍÍ…•Íå¹Œ¡Õ¥…Ñ½ÉUÍ•É%°Õ¥½¹Ù•ÉÍ…Ñ¥½¹%°Õ¥üµ•ÍÍ…•%°…¹•±±…Ñ¥½¹Q½­•¸…¹•±±…Ñ¥½¹Q½­•¸¤(€€€ì(€€€€€€€¥˜€ …µ•ÍÍ…•%¹!…ÍY…±Õ”¤(€€€€€€€ì(€€€€€€€€€€€É•ÑÕÉ¸ÑÉÕ”ì(€€€€€€€ô((€€€€€€€Ù…Èµ•ÍÍ…”€ô…İ…¥Ğµ•ÍÍ…¥¹œ¹•Ñ5•ÍÍ…•Íå¹Œ¡µ•ÍÍ…•%¹Y…±Õ”°…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€É•ÑÕÉ¸µ•ÍÍ…”¥Ì¹½Ğ¹Õ±°€˜˜(€€€€€€€€€€€µ•ÍÍ…”¹½¹Ù•ÉÍ…Ñ¥½¹%€ôô½¹Ù•ÉÍ…Ñ¥½¹%€˜˜(€€€€€€€€€€€€…µ•ÍÍ…”¹•±•Ñ•‘Ğ¹!…ÍY…±Õ”€˜˜(€€€€€€€€€€€…İ…¥Ğ…ÕÑ¡½É¥é…Ñ¥½¸¹…¹Y¥•İ½¹Ù•ÉÍ…Ñ¥½¸¡…Ñ½ÉUÍ•É%°µ•ÍÍ…”¹½¹Ù•ÉÍ…Ñ¥½¹%°…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€ô((€€€ÁÉ¥Ù…Ñ”…Íå¹ŒQ…Í¬ñ%I•…‘=¹±å¥Ñ¥½¹…ÉäñÍÑÉ¥¹œ°½‰©•Ğüøø	Õ¥±‘•¹¥…±5•Ñ…‘…Ñ…Íå¹Œ¡Õ¥…Ñ½ÉUÍ•É%°ÍÑÉ¥¹œ…Ñ¥½¸°ÍÑÉ¥¹œ•¹Ñ¥ÑåQåÁ”°Õ¥•¹Ñ¥Ñå%°ÍÑÉ¥¹œüÉ•…Í½¹½‘”°…¹•±±…Ñ¥½¹Q½­•¸…¹•±±…Ñ¥½¹Q½­•¸¤(€€€ì(€€€€€€€½¹Ù•ÉÍ…Ñ¥½¸ü½¹Ù•ÉÍ…Ñ¥½¸€ô¹Õ±°ì(€€€€€€€Õ¥üµ•ÍÍ…•%€ô¹Õ±°ì(€€€€€€€¥˜€¡•¹Ñ¥ÑåQåÁ”€ôô€‰½¹Ù•ÉÍ…Ñ¥½¸ˆ¤(€€€€€€€ì(€€€€€€€€€€€½¹Ù•ÉÍ…Ñ¥½¸€ô…İ…¥Ğµ•ÍÍ…¥¹œ¹•Ñ½¹Ù•ÉÍ…Ñ¥½¹Íå¹Œ¡•¹Ñ¥Ñå%°…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€ô(€€€€€€€•±Í”¥˜€¡•¹Ñ¥ÑåQåÁ”€ôô€‰5•ÍÍ…”ˆ¤(€€€€€€€ì(€€€€€€€€€€€Ù…Èµ•ÍÍ…”€ô…İ…¥Ğµ•ÍÍ…¥¹œ¹•Ñ5•ÍÍ…•Íå¹Œ¡•¹Ñ¥Ñå%°…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€€€€€¥˜€¡µ•ÍÍ…”¥Ì¹½Ğ¹Õ±°¤(€€€€€€€€€€€ì(€€€€€€€€€€€€€€€µ•ÍÍ…•%€ôµ•ÍÍ…”¹%ì(€€€€€€€€€€€€€€€½¹Ù•ÉÍ…Ñ¥½¸€ô…İ…¥Ğµ•ÍÍ…¥¹œ¹•Ñ½¹Ù•ÉÍ…Ñ¥½¹Íå¹Œ¡µ•ÍÍ…”¹½¹Ù•ÉÍ…Ñ¥½¹%°…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€€€€€ô(€€€€€€€ô((€€€€€€€É•ÑÕÉ¸¹•Ü¥Ñ¥½¹…ÉäñÍÑÉ¥¹œ°½‰©•Ğüø(€€€€€€€ì(€€€€€€€€€€€l‰…Ñ½ÉUÍ•É%‰t€ô…Ñ½ÉUÍ•É%°(€€€€€€€€€€€l‰Ñ•¹…¹Ñ%‰t€ô½¹Ù•ÉÍ…Ñ¥½¸ü¹Q•¹…¹Ñ%°(€€€€€€€€€€€l‰İ½É­ÍÁ…•%‰t€ô½¹Ù•ÉÍ…Ñ¥½¸ü¹]½É­ÍÁ…•%°(€€€€€€€€€€€l‰½¹Ù•ÉÍ…Ñ¥½¹%‰t€ô½¹Ù•ÉÍ…Ñ¥½¸ü¹%°(€€€€€€€€€€€l‰Ñ¡É•…‘%‰t€ô½¹Ù•ÉÍ…Ñ¥½¸ü¹QåÁ”€ôô½¹Ù•ÉÍ…Ñ¥½¹QåÁ”¹Q¡É•…€ü½¹Ù•ÉÍ…Ñ¥½¸¹%€è¹Õ±°°(€€€€€€€€€€€l‰µ•ÍÍ…•%‰t€ôµ•ÍÍ…•%°(€€€€€€€€€€€l‰Ñ…É•Ñ=Á•É…Ñ¥½¸‰t€ô…Ñ¥½¸°(€€€€€€€€€€€l‰‘•¥Í¥½¸‰t€ô€‰‘•¹äˆ°(€€€€€€€€€€€l‰É•…Í½¹½‘”‰t€ôÉ•…Í½¹½‘”€üü•™…Õ±ÑI•…Í½¹½‘”¡…Ñ¥½¸¤°(€€€€€€€€€€€l‰Á…ÉÑ¥¥Á…¹ÑMÑ…Ñ”‰t€ô½¹Ù•ÉÍ…Ñ¥½¸¥Ì¹½Ğ¹Õ±°(€€€€€€€€€€€€€€€€ü…İ…¥Ğ•ÑA…ÉÑ¥¥Á…¹ÑMÑ…Ñ•Íå¹Œ¡½¹Ù•ÉÍ…Ñ¥½¸¹%°…Ñ½ÉUÍ•É%°…¹•±±…Ñ¥½¹Q½­•¸¤(€€€€€€€€€€€€€€€€è€‰Õ¹­¹½İ¸ˆ°(€€€€€€€€€€€l‰½¹Ù•ÉÍ…Ñ¥½¹QåÁ”‰t€ô½¹Ù•ÉÍ…Ñ¥½¸ü¹QåÁ”¹Q½MÑÉ¥¹œ ¤°(€€€€€€€€€€€l‰Ñ¥µ•ÍÑ…µÀ‰t€ô±½¬¹UÑ9½Ü(€€€€€€€ôì(€€€ô((€€€ÁÉ¥Ù…Ñ”…Íå¹ŒQ…Í¬ñÍÑÉ¥¹œø•ÑA…ÉÑ¥¥Á…¹ÑMÑ…Ñ•Íå¹Œ¡Õ¥½¹Ù•ÉÍ…Ñ¥½¹%°Õ¥…Ñ½ÉUÍ•É%°…¹•±±…Ñ¥½¹Q½­•¸…¹•±±…Ñ¥½¹Q½­•¸¤(€€€ì(€€€€€€€Ù…Èµ•µ‰•È€ô…İ…¥Ğµ•ÍÍ…¥¹œ¹•Ñ5•µ‰•ÉÍå¹Œ¡½¹Ù•ÉÍ…Ñ¥½¹%°…Ñ½ÉUÍ•É%°…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€€€€€¥˜€¡µ•µ‰•È¥Ì¹Õ±°¤(€€€€€€€ì(€€€€€€€€€€€É•ÑÕÉ¸€‰µ¥ÍÍ¥¹œˆì(€€€€€€€ô((€€€€€€€É•ÑÕÉ¸%ÍÑ¥Ù•A…ÉÑ¥¥Á…¹Ğ¡µ•µ‰•È¤€ü€‰…Ñ¥Ù”ˆ€è€‰É•µ½Ù•ˆì(€€€ô((€€€ÁÉ¥Ù…Ñ”ÍÑ…Ñ¥ŒÍÑÉ¥¹œ•™…Õ±ÑI•…Í½¹½‘”¡ÍÑÉ¥¹œ…Ñ¥½¸¤(€€€ì(€€€€€€€É•ÑÕÉ¸…Ñ¥½¸Íİ¥Ñ (€€€€€€€ì(€€€€€€€€€€€€‰½¹Ù•ÉÍ…Ñ¥½¹•ÍÍ•¹¥•ˆ½È€‰½¹Ù•ÉÍ…Ñ¥½¹I•…‘•¹¥•ˆ€ôø€‰Á…ÉÑ¥¥Á…¹Ñ}É•…‘}‘•¹¥•ˆ°(€€€€€€€€€€€€‰A…ÉÑ¥¥Á…¹ÑMÑ…Ñ•I•…‘•¹¥•ˆ€ôø€‰Í•±™}ÍÑ…Ñ•}½¹±äˆ°(€€€€€€€€€€€€‰A…ÉÑ¥¥Á…¹ÑMÑ…Ñ•UÁ‘…Ñ••¹¥•ˆ€ôø€‰ÍÑ…Ñ•}ÕÁ‘…Ñ•}‘•¹¥•ˆ°(€€€€€€€€€€€€‰5•ÍÍ…•M•¹‘•¹¥•ˆ½È€‰½µµÕ¹¥…Ñ¥½¸¹µ•ÍÍ…•}Á½ÍÑ}‘•¹¥•ˆ€ôø€‰Á…ÉÑ¥¥Á…¹Ñ}Á½ÍÑ}‘•¹¥•ˆ°(€€€€€€€€€€€€‰½µµÕ¹¥…Ñ¥½¸¹µ•ÍÍ…•}•‘¥Ñ}‘•¹¥•ˆ€ôø€‰…ÕÑ¡½É}É•ÅÕ¥É•ˆ°(€€€€€€€€€€€€‰½µµÕ¹¥…Ñ¥½¸¹µ•ÍÍ…•}‘•±•Ñ•}‘•¹¥•ˆ€ôø€‰µ½‘•É…Ñ¥½¹}Á•Éµ¥ÍÍ¥½¹}‘•¹¥•ˆ°(€€€€€€€€€€€€‰½µµÕ¹¥…Ñ¥½¸¹µ•ÍÍ…•}É•Á½ÉÑ}‘•¹¥•ˆ€ôø€‰É•Á½ÉÑ}Ñ…É•Ñ}¹½Ñ}Ù¥Í¥‰±”ˆ°(€€€€€€€€€€€€‰½µµÕ¹¥…Ñ¥½¸¹½¹Ù•ÉÍ…Ñ¥½¹}±½­}‘•¹¥•ˆ€ôø€‰µ½‘•É…Ñ¥½¹}Á•Éµ¥ÍÍ¥½¹}‘•¹¥•ˆ°(€€€€€€€€€€€€‰½¹Ù•ÉÍ…Ñ¥½¹5…¹…••¹¥•ˆ€ôø€‰Á…ÉÑ¥¥Á…¹Ñ}µ…¹…•}µ•µ‰•ÉÍ}‘•¹¥•ˆ°(€€€€€€€€€€€€‰½¹Ù•ÉÍ…Ñ¥½¹Q¡É•…‘É•…Ñ••¹¥•ˆ€ôø€‰Á…ÉÑ¥¥Á…¹Ñ}Ñ¡É•…‘}É•…Ñ•}‘•¹¥•ˆ°(€€€€€€€€€€€|€ôø€‰Á…ÉÑ¥¥Á…¹Ñ}µ¥ÍÍ¥¹œˆ(€€€€€€€ôì(€€€ô((€€€ÁÉ¥Ù…Ñ”ÍÑ…Ñ¥ŒÍÑÉ¥¹œ9½Éµ…±¥é•I•…Í½¹½‘”¡ÍÑÉ¥¹œüÉ•…Í½¹½‘”°ÍÑÉ¥¹œ™…±±‰…¬¤(€€€ì(€€€€€€€¥˜€¡ÍÑÉ¥¹œ¹%Í9Õ±±=É]¡¥Ñ•MÁ…”¡É•…Í½¹½‘”¤¤(€€€€€€€ì(€€€€€€€€€€€É•ÑÕÉ¸™…±±‰…¬ì(€€€€€€€ô((€€€€€€€Ù…ÈÑÉ¥µµ•€ôÉ•…Í½¹½‘”¹QÉ¥´ ¤ì(€€€€€€€É•ÑÕÉ¸ÑÉ¥µµ•¹1•¹Ñ €ø€àÀ€üÑÉ¥µµ•‘l¸¸àÁt€èÑÉ¥µµ•ì(€€€ô((€€€ÁÉ¥Ù…Ñ”ÍÑ…Ñ¥Œ‰½½°%ÍÑ¥Ù•A…ÉÑ¥¥Á…¹Ğ¡½¹Ù•ÉÍ…Ñ¥½¹5•µ‰•Èüµ•µ‰•È¤(€€€ì(€€€€€€€É•ÑÕÉ¸µ•µ‰•È¥Ìì1•™ÑĞè¹Õ±°°I•µ½Ù•‘Ğè¹Õ±°°…¹I•…èÑÉÕ”ôì(€€€ô((€€€ÁÉ¥Ù…Ñ”ÍÑ…Ñ¥Œ½¹Ù•ÉÍ…Ñ¥½¹5•µ‰•ÉI•ÍÁ½¹Í”Q½5•µ‰•È¡½¹Ù•ÉÍ…Ñ¥½¹5•µ‰•Èµ•µ‰•È°‰½½°¥ÍÉ½ÕÀ€ô™…±Í”¤€ôø¹•Ü (€€€€€€€µ•µ‰•È¹UÍ•É%°(€€€€€€€µ•µ‰•È¹UÍ•Èü¹¥ÍÁ±…å9…µ”€üüÍÑÉ¥¹œ¹µÁÑä°(€€€€€€€µ•µ‰•È¹UÍ•Èü¹µ…¥°€üüÍÑÉ¥¹œ¹µÁÑä°(€€€€€€€µ•µ‰•È¹I½±”°(€€€€€€€µ•µ‰•È¹…¹I•…°(€€€€€€€µ•µ‰•È¹…¹A½ÍĞ°(€€€€€€€µ•µ‰•È¹…¹5…¹…•5•µ‰•ÉÌ°(€€€€€€€€…¥ÍÉ½ÕÀ€˜˜µ•µ‰•È¹…¹É•…Ñ•Q¡É•…°(€€€€€€€µ•µ‰•È¹)½¥¹•‘Ğ°(€€€€€€€µ•µ‰•È¹1•™ÑĞ°(€€€€€€€µ•µ‰•È¹I•µ½Ù•‘Ğ¤ì(€€€ÁÉ¥Ù…Ñ”ÍÑ…Ñ¥Œ5•ÍÍ…•I•ÍÁ½¹Í”Q½5•ÍÍ…” (€€€€€€€5•ÍÍ…”µ•ÍÍ…”°(€€€€€€€5•ÍÍ…•Q¡É•…‘MÕµµ…ÉåI•ÍÁ½¹Í”üÑ¡É•…‘MÕµµ…Éä€ô¹Õ±°¤€ôø¹•Ü (€€€€€€€µ•ÍÍ…”¹%°(€€€€€€€µ•ÍÍ…”¹]½É­ÍÁ…•%°(€€€€€€€µ•ÍÍ…”¹½¹Ù•ÉÍ…Ñ¥½¹%°(€€€€€€€µ•ÍÍ…”¹ÕÑ¡½ÉUÍ•É%°(€€€€€€€µ•ÍÍ…”¹ÕÑ¡½ÉUÍ•Èü¹¥ÍÁ±…å9…µ”€üüÍÑÉ¥¹œ¹µÁÑä°(€€€€€€€µ•ÍÍ…”¹•±•Ñ•‘Ğ¹!…ÍY…±Õ”€üÍÑÉ¥¹œ¹µÁÑä€èµ•ÍÍ…”¹	½‘ä°(€€€€€€€µ•ÍÍ…”¹•±•Ñ•‘Ğ¹!…ÍY…±Õ”(€€€€€€€€€€€€ümt(€€€€€€€€€€€€èµ•ÍÍ…”¹ÑÑ…¡µ•¹ÑÌ¹M•±•Ğ¡±¥¹¬€ôø¹•ÜÑÑ…¡µ•¹ÑI•ÍÁ½¹Í” (€€€€€€€€€€€€€€€±¥¹¬¹ÑÑ…¡µ•¹Ñ%°(€€€€€€€€€€€€€€€±¥¹¬¹ÑÑ…¡µ•¹Ğü¹¥±•9…µ”€üüÍÑÉ¥¹œ¹µÁÑä°(€€€€€€€€€€€€€€€±¥¹¬¹ÑÑ…¡µ•¹Ğü¹½¹Ñ•¹ÑQåÁ”€üüÍÑÉ¥¹œ¹µÁÑä°(€€€€€€€€€€€€€€€±¥¹¬¹ÑÑ…¡µ•¹Ğü¹M¥é•	åÑ•Ì€üü€À¤¤¹Q½1¥ÍĞ ¤°(€€€€€€€µ•ÍÍ…”¹É•…Ñ•‘Ğ°(€€€€€€€µ•ÍÍ…”¹UÁ‘…Ñ•‘Ğ°(€€€€€€€µ•ÍÍ…”¹‘¥Ñ•‘Ğ°(€€€€€€€µ•ÍÍ…”¹•±•Ñ•‘Ğ¹!…ÍY…±Õ”°(€€€€€€€µ•ÍÍ…”¹±¥•¹ÑI•ÅÕ•ÍÑ%°(€€€€€€€µ•ÍÍ…”¹Y•ÉÍ¥½¸°(€€€€€€€µ•ÍÍ…”¹Q¡É•…‘I½½Ñ5•ÍÍ…•%°(€€€€€€€Ñ¡É•…‘MÕµµ…Éä¤ì((€€€ÁÉ¥Ù…Ñ”Q…Í¬ñI•ÍÕ±ĞñÕ¥øø¹ÅÕ•Õ•5•ÍÍ…•É•…Ñ•‘Íå¹Œ¡½¹Ù•ÉÍ…Ñ¥½¸½¹Ù•ÉÍ…Ñ¥½¸°5•ÍÍ…”µ•ÍÍ…”°Õ¥…Ñ½ÉUÍ•É%°…¹•±±…Ñ¥½¹Q½­•¸…¹•±±…Ñ¥½¹Q½­•¸¤(€€€ì(€€€€€€€Ù…ÈÁ…å±½…€ô)Í½¹M•É¥…±¥é•È¹M•É¥…±¥é•Q½±•µ•¹Ğ¡¹•Ü(€€€€€€€ì(€€€€€€€€€€€µ•ÍÍ…”€ô¹•Ü(€€€€€€€€€€€ì(€€€€€€€€€€€€€€€¥€ôµ•ÍÍ…”¹%°(€€€€€€€€€€€€€€€½¹Ù•ÉÍ…Ñ¥½¹%€ôµ•ÍÍ…”¹½¹Ù•ÉÍ…Ñ¥½¹%°(€€€€€€€€€€€€€€€Í•¹‘•È€ô¹•ÜìÕÍ•É%€ôµ•ÍÍ…”¹ÕÑ¡½ÉUÍ•É%°‘¥ÍÁ±…å9…µ”€ôµ•ÍÍ…”¹ÕÑ¡½ÉUÍ•Èü¹¥ÍÁ±…å9…µ”€üüÍÑÉ¥¹œ¹µÁÑä°ÍÑ…ÑÕÌ€ô€‰…Ñ¥Ù”ˆô°(€€€€€€€€€€€€€€€‰½‘ä€ôµ•ÍÍ…”¹	½‘ä°(€€€€€€€€€€€€€€€É•…Ñ•‘Ğ€ôµ•ÍÍ…”¹É•…Ñ•‘Ğ°(€€€€€€€€€€€€€€€ÕÁ‘…Ñ•‘Ğ€ôµ•ÍÍ…”¹UÁ‘…Ñ•‘Ğ°(€€€€€€€€€€€€€€€Ù•ÉÍ¥½¸€ôµ•ÍÍ…”¹Y•ÉÍ¥½¸°(€€€€€€€€€€€€€€€±¥•¹ÑI•ÅÕ•ÍÑ%€ôµ•ÍÍ…”¹±¥•¹ÑI•ÅÕ•ÍÑ%°(€€€€€€€€€€€€€€€Ñ¡É•…‘I½½Ñ5•ÍÍ…•%€ôµ•ÍÍ…”¹Q¡É•…‘I½½Ñ5•ÍÍ…•%°(€€€€€€€€€€€€€€€…ÑÑ…¡µ•¹ÑMÕµµ…É¥•Ì€ôÉÉ…ä¹µÁÑäñ½‰©•Ğø ¤(€€€€€€€€€€€ô(€€€€€€€ô¤ì(€€€€€€€É•ÑÕÉ¸¹ÅÕ•Õ•5•ÍÍ…¥¹Ù•¹ÑÍå¹Œ ‰5•ÍÍ…¥¹œ¹5•ÍÍ…•É•…Ñ•¹ØÄˆ°€‰5•ÍÍ…”ˆ°µ•ÍÍ…”¹%°µ•ÍÍ…”¹Y•ÉÍ¥½¸°…Ñ½ÉUÍ•É%°µ•ÍÍ…”¹±¥•¹ÑI•ÅÕ•ÍÑ%ü¹Q½MÑÉ¥¹œ ¤°Á…å±½…°m¹•ÜI•…±Ñ¥µ•I½ÕÑ¥¹Q…É•Ğ¡I•…±Ñ¥µ•MÕ‰ÍÉ¥ÁÑ¥½¹QåÁ”¹½¹Ù•ÉÍ…Ñ¥½¸°½¹Ù•ÉÍ…Ñ¥½¸¹%¥t°…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€ô((€€€ÁÉ¥Ù…Ñ”Q…Í¬ñI•ÍÕ±ĞñÕ¥øø¹ÅÕ•Õ•5•ÍÍ…•UÁ‘…Ñ•‘Íå¹Œ¡½¹Ù•ÉÍ…Ñ¥½¸½¹Ù•ÉÍ…Ñ¥½¸°5•ÍÍ…”µ•ÍÍ…”°Õ¥…Ñ½ÉUÍ•É%°…¹•±±…Ñ¥½¹Q½­•¸…¹•±±…Ñ¥½¹Q½­•¸¤(€€€ì(€€€€€€€Ù…ÈÁ…å±½…€ô)Í½¹M•É¥…±¥é•È¹M•É¥…±¥é•Q½±•µ•¹Ğ¡¹•Üì½¹Ù•ÉÍ…Ñ¥½¹%€ô½¹Ù•ÉÍ…Ñ¥½¸¹%°µ•ÍÍ…•%€ôµ•ÍÍ…”¹%°µ•ÍÍ…•Y•ÉÍ¥½¸€ôµ•ÍÍ…”¹Y•ÉÍ¥½¸°Ñ¡É•…‘I½½Ñ5•ÍÍ…•%€ôµ•ÍÍ…”¹Q¡É•…‘I½½Ñ5•ÍÍ…•%°ÕÁ‘…Ñ•‘Ğ€ôµ•ÍÍ…”¹‘¥Ñ•‘Ğ°‰½‘ä€ôµ•ÍÍ…”¹	½‘ä°…ÑÑ…¡µ•¹ÑMÕµµ…É¥•Ì€ôÉÉ…ä¹µÁÑäñ½‰©•Ğø ¤°É•ÅÕ¥É•ÍI•™•Ñ €ô™…±Í”ô¤ì(€€€€€€€É•ÑÕÉ¸¹ÅÕ•Õ•5•ÍÍ…¥¹Ù•¹ÑÍå¹Œ ‰5•ÍÍ…¥¹œ¹5•ÍÍ…•UÁ‘…Ñ•¹ØÄˆ°€‰5•ÍÍ…”ˆ°µ•ÍÍ…”¹%°µ•ÍÍ…”¹Y•ÉÍ¥½¸°…Ñ½ÉUÍ•É%°¹Õ±°°Á…å±½…°m¹•ÜI•…±Ñ¥µ•I½ÕÑ¥¹Q…É•Ğ¡I•…±Ñ¥µ•MÕ‰ÍÉ¥ÁÑ¥½¹QåÁ”¹½¹Ù•ÉÍ…Ñ¥½¸°½¹Ù•ÉÍ…Ñ¥½¸¹%¥t°…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€ô((€€€ÁÉ¥Ù…Ñ”Q…Í¬ñI•ÍÕ±ĞñÕ¥øø¹ÅÕ•Õ•5•ÍÍ…••±•Ñ•‘Íå¹Œ¡½¹Ù•ÉÍ…Ñ¥½¸½¹Ù•ÉÍ…Ñ¥½¸°5•ÍÍ…”µ•ÍÍ…”°Õ¥…Ñ½ÉUÍ•É%°…¹•±±…Ñ¥½¹Q½­•¸…¹•±±…Ñ¥½¹Q½­•¸¤(€€€ì(€€€€€€€Ù…ÈÁ…å±½…€ô)Í½¹M•É¥…±¥é•È¹M•É¥…±¥é•Q½±•µ•¹Ğ¡¹•Üì½¹Ù•ÉÍ…Ñ¥½¹%€ô½¹Ù•ÉÍ…Ñ¥½¸¹%°µ•ÍÍ…•%€ôµ•ÍÍ…”¹%°µ•ÍÍ…•Y•ÉÍ¥½¸€ôµ•ÍÍ…”¹Y•ÉÍ¥½¸°Ñ¡É•…‘I½½Ñ5•ÍÍ…•%€ôµ•ÍÍ…”¹Q¡É•…‘I½½Ñ5•ÍÍ…•%°‘•±•Ñ•‘Ğ€ôµ•ÍÍ…”¹•±•Ñ•‘Ğ°‘•±•Ñ¥½¹5½‘”€ô€‰Ñ½µ‰ÍÑ½¹”ˆ°‘¥ÍÁ±…åQ•áĞ€ô€¡ÍÑÉ¥¹œü¥¹Õ±°ô¤ì(€€€€€€€É•ÑÕÉ¸¹ÅÕ•Õ•5•ÍÍ…¥¹Ù•¹ÑÍå¹Œ ‰5•ÍÍ…¥¹œ¹5•ÍÍ…••±•Ñ•¹ØÄˆ°€‰5•ÍÍ…”ˆ°µ•ÍÍ…”¹%°µ•ÍÍ…”¹Y•ÉÍ¥½¸°…Ñ½ÉUÍ•É%°¹Õ±°°Á…å±½…°m¹•ÜI•…±Ñ¥µ•I½ÕÑ¥¹Q…É•Ğ¡I•…±Ñ¥µ•MÕ‰ÍÉ¥ÁÑ¥½¹QåÁ”¹½¹Ù•ÉÍ…Ñ¥½¸°½¹Ù•ÉÍ…Ñ¥½¸¹%¥t°…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€ô((€€€ÁÉ¥Ù…Ñ”Q…Í¬ñI•ÍÕ±ĞñÕ¥øø¹ÅÕ•Õ•Q¡É•…‘¡…¹•‘Íå¹Œ (€€€€€€€½¹Ù•ÉÍ…Ñ¥½¸½¹Ù•ÉÍ…Ñ¥½¸°(€€€€€€€Õ¥Ñ¡É•…‘I½½Ñ5•ÍÍ…•%°(€€€€€€€¥¹ĞÉ•Á±å½Õ¹Ğ°(€€€€€€€…Ñ•Q¥µ•=™™Í•Ğü±…Ñ•ÍÑI•Á±åĞ°(€€€€€€€ÍÑÉ¥¹œ¡…¹”°(€€€€€€€Õ¥…Ñ½ÉUÍ•É%°(€€€€€€€…¹•±±…Ñ¥½¹Q½­•¸…¹•±±…Ñ¥½¹Q½­•¸¤(€€€ì(€€€€€€€Ù…ÈÁ…å±½…€ô)Í½¹M•É¥…±¥é•È¹M•É¥…±¥é•Q½±•µ•¹Ğ¡¹•Ü(€€€€€€€ì(€€€€€€€€€€€½¹Ù•ÉÍ…Ñ¥½¹%€ô½¹Ù•ÉÍ…Ñ¥½¸¹%°(€€€€€€€€€€€Ñ¡É•…‘I½½Ñ5•ÍÍ…•%°(€€€€€€€€€€€±…Ñ•ÍÑI•Á±åĞ°(€€€€€€€€€€€É•Á±å½Õ¹Ğ°(€€€€€€€€€€€¡…¹”°(€€€€€€€€€€€€¼¼A…ÉÑ¥¥Á…¹Ğ‘¥ÍÁ±…ä¹…µ•Ì…É”‘•±¥‰•É…Ñ•±ä¹½ĞÁ±…•¥¸Ñ¡¥Ì(€€€€€€€€€€€€¼¼µ•Ñ…‘…Ñ„µ½¹±ä•Ù•¹Ğ¸½¹ÍÕµ•ÉÌµÕÍĞÉ•™É•Í Ñ¡”…ÕÑ¡½É¥é•!QQ@(€€€€€€€€€€€€¼¼ÁÉ½©•Ñ¥½¸Í¼„¹•ÜÁ…ÉÑ¥¥Á…¹Ğ…¹¹½Ğ±•…Ù”ÍÕµµ…Éä¹…µ•ÌÍÑ…±”¸(€€€€€€€€€€€É•ÅÕ¥É•ÍI•™•Ñ €ôÑÉÕ”(€€€€€€€ô¤ì(€€€€€€€É•ÑÕÉ¸¹ÅÕ•Õ•5•ÍÍ…¥¹Ù•¹ÑÍå¹Œ (€€€€€€€€€€€€‰5•ÍÍ…¥¹œ¹Q¡É•…‘¡…¹•¹ØÄˆ°(€€€€€€€€€€€€‰5•ÍÍ…•Q¡É•…ˆ°(€€€€€€€€€€€Ñ¡É•…‘I½½Ñ5•ÍÍ…•%°(€€€€€€€€€€€…É•…Ñ•Y•ÉÍ¥½¸è¹Õ±°°(€€€€€€€€€€€…Ñ½ÉUÍ•É%°(€€€€€€€€€€€¹Õ±°°(€€€€€€€€€€€Á…å±½…°(€€€€€€€€€€€m¹•ÜI•…±Ñ¥µ•I½ÕÑ¥¹Q…É•Ğ¡I•…±Ñ¥µ•MÕ‰ÍÉ¥ÁÑ¥½¹QåÁ”¹½¹Ù•ÉÍ…Ñ¥½¸°½¹Ù•ÉÍ…Ñ¥½¸¹%¥t°(€€€€€€€€€€€…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€ô((€€€ÁÉ¥Ù…Ñ”Q…Í¬ñI•ÍÕ±ĞñÕ¥øø¹ÅÕ•Õ•U¹É•…‘¡…¹•‘Íå¹Œ¡Õ¥½¹Ù•ÉÍ…Ñ¥½¹%°Õ¥ÕÍ•É%°I•…‘MÑ…Ñ”ÍÑ…Ñ”°¥¹ĞÕ¹É•…‘½Õ¹Ğ°…¹•±±…Ñ¥½¹Q½­•¸…¹•±±…Ñ¥½¹Q½­•¸¤(€€€ì(€€€€€€€Ù…ÈÁ…å±½…€ô)Í½¹M•É¥…±¥é•È¹M•É¥…±¥é•Q½±•µ•¹Ğ¡¹•Üì½¹Ù•ÉÍ…Ñ¥½¹%°ÕÍ•É%°±…ÍÑI•…‘M•ÅÕ•¹”€ôÍÑ…Ñ”¹1…ÍÑI•…‘M•ÅÕ•¹”°Õ¹É•…‘½Õ¹Ğ°ÍÑ…Ñ•Y•ÉÍ¥½¸€ôÍÑ…Ñ”¹MÑ…Ñ•Y•ÉÍ¥½¸°ÕÁ‘…Ñ•‘Ğ€ôÍÑ…Ñ”¹1…ÍÑI•…‘Ğô¤ì(€€€€€€€É•ÑÕÉ¸¹ÅÕ•Õ•5•ÍÍ…¥¹Ù•¹ÑÍå¹Œ ‰5•ÍÍ…¥¹œ¹½¹Ù•ÉÍ…Ñ¥½¹U¹É•…‘¡…¹•¹ØÄˆ°€‰½¹Ù•ÉÍ…Ñ¥½¹I•…‘MÑ…Ñ”ˆ°ÍÑ…Ñ”¹%°ÍÑ…Ñ”¹MÑ…Ñ•Y•ÉÍ¥½¸°ÕÍ•É%°¹Õ±°°Á…å±½…°m¹•ÜI•…±Ñ¥µ•I½ÕÑ¥¹Q…É•Ğ¡I•…±Ñ¥µ•MÕ‰ÍÉ¥ÁÑ¥½¹QåÁ”¹UÍ•È°ÕÍ•É%¥t°…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€ô((€€€ÁÉ¥Ù…Ñ”Q…Í¬ñI•ÍÕ±ĞñÕ¥øø¹ÅÕ•Õ•5•ÍÍ…¥¹Ù•¹ÑÍå¹Œ¡ÍÑÉ¥¹œ•Ù•¹ÑQåÁ”°ÍÑÉ¥¹œ…É•…Ñ•QåÁ”°Õ¥…É•…Ñ•%°±½¹œü…É•…Ñ•Y•ÉÍ¥½¸°Õ¥…Ñ½ÉUÍ•É%°ÍÑÉ¥¹œü…ÕÍ…Ñ¥½¹%°)Í½¹±•µ•¹ĞÁ…å±½…°%I•…‘=¹±å½±±•Ñ¥½¸ñI•…±Ñ¥µ•I½ÕÑ¥¹Q…É•ĞøÉ½ÕÑ¥¹Q…É•ÑÌ°…¹•±±…Ñ¥½¹Q½­•¸…¹•±±…Ñ¥½¹Q½­•¸¤(€€€ì(€€€€€€€Ù…ÈÑ•¹…¹Ñ%€ô½¹Ù•ÉÍ…Ñ¥½¹Q•¹…¹Ñ% ¤ì(€€€€€€€¥˜€¡Ñ•¹…¹Ñ%€ôôÕ¥¹µÁÑä¤(€€€€€€€ì(€€€€€€€€€€€É•ÑÕÉ¸Q…Í¬¹É½µI•ÍÕ±Ğ¡I•ÍÕ±ĞñÕ¥ø¹…¥±ÕÉ” ‰µ…Ñ¡¥¹œ…Ñ¥Ù”Ñ•¹…¹Ğ½¹Ñ•áĞ¥ÌÉ•ÅÕ¥É•¸ˆ¤¤ì(€€€€€€€ô(€€€€€€€É•ÑÕÉ¸½ÕÑ‰½à¹¹ÅÕ•Õ•Íå¹Œ¡¹•ÜÕÉ…‰±•Ù•¹Ñ¹Ù•±½Á”¡Õ¥¹9•İÕ¥ ¤°•Ù•¹ÑQåÁ”°I•…±Ñ¥µ•Ù•¹Ñ…Ñ…±½œ¹A…å±½…‘M¡•µ…Y•ÉÍ¥½¸Ä°±½¬¹UÑ9½Ü°Ñ•¹…¹Ñ%°…É•…Ñ•QåÁ”°…É•…Ñ•%°…É•…Ñ•Y•ÉÍ¥½¸°¹•ÜI•…±Ñ¥µ•Ñ½È ‰UÍ•Èˆ°…Ñ½ÉUÍ•É%¤°¹Õ±°°…ÕÍ…Ñ¥½¹%°Á…å±½…¤°É½ÕÑ¥¹Q…É•ÑÌ°…¹•±±…Ñ¥½¹Q½­•¸¤ì(€€€ô((€€€ÁÉ¥Ù…Ñ”Õ¥½¹Ù•ÉÍ…Ñ¥½¹Q•¹…¹Ñ% ¤€ôø(€€€€€€€ÕÉÉ•¹ÑQ•¹…¹Ğ¥Ìì%ÍÙ…¥±…‰±”èÑÉÕ”°%ÍA±…Ñ™½ÉµM½Á”è™…±Í”ô(€€€€€€€€€€€€üÕÉÉ•¹ÑQ•¹…¹Ğ¹Q•¹…¹Ñ%(€€€€€€€€€€€€èÕ¥¹µÁÑäì)ô

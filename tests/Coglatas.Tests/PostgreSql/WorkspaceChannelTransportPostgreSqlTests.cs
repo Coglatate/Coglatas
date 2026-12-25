@@ -169,6 +169,7 @@ public sealed class WorkspaceChannelTransportPostgreSqlTests
             await using var member = await app.ConnectAsync(memberClient, "member", SecurityCiFixtureSeed.TenantASlug);
             var controls = SecurityArchitectureSignalRControlRecorder.Create(GetType());
             Assert.True(await owner.SubscribeAsync("SubscribeConversation", privateId));
+            Assert.True(await member.SubscribeAsync("SubscribeUser"));
             Assert.True(await member.SubscribeAsync("SubscribeWorkspace", workspaceScope.Workspace));
             Assert.True(await member.SubscribeAsync("SubscribeConversation", privateId));
 
@@ -181,10 +182,41 @@ public sealed class WorkspaceChannelTransportPostgreSqlTests
 
             // Remove the Conversation participant using the real scoped service,
             // leaving the member's current Workspace permission untouched.
+            Guid[] priorAuthorizationEvents;
+            await using (var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database))
+                priorAuthorizationEvents = await db.OutboxEvents.AsNoTracking()
+                    .Where(row => row.EventType == "Security.AuthorizationStateChanged.v1")
+                    .Select(row => row.Id).ToArrayAsync();
             using (var removed = await ownerClient.DeleteAsync(
                 $"/api/conversations/{privateId:D}/members/{SecurityCiFixtureSeed.TenantAMemberUserId:D}"))
                 Assert.Equal(HttpStatusCode.OK, removed.StatusCode);
-            await SettleAuthorizationEventsAsync(app, database);
+            Guid invalidationId;
+            await using (var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database))
+            {
+                invalidationId = await db.OutboxEvents.AsNoTracking()
+                    .Where(row => row.EventType == "Security.AuthorizationStateChanged.v1" &&
+                        row.AggregateId == SecurityCiFixtureSeed.TenantAMemberUserId && !priorAuthorizationEvents.Contains(row.Id))
+                    .Select(row => row.Id).SingleAsync();
+            }
+            await AssertDeliveredAsync(app, invalidationId, "Security.AuthorizationStateChanged.v1", member);
+            await using (var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database))
+            {
+                var invalidation = await db.OutboxEvents.AsNoTracking().SingleAsync(row => row.Id == invalidationId);
+                Assert.Equal(OutboxEventStatus.Delivered, invalidation.Status);
+                var routes = JsonSerializer.Deserialize<RealtimeRoutingTarget[]>(invalidation.RoutingJson,
+                    new JsonSerializerOptions(JsonSerializerDefaults.Web));
+                var route = Assert.Single(routes!);
+                Assert.Equal(RealtimeSubscriptionType.User, route.SubscriptionType);
+                Assert.Equal(SecurityCiFixtureSeed.TenantAMemberUserId, route.ResourceId);
+                using var envelope = JsonDocument.Parse(invalidation.PayloadJson);
+                var payload = envelope.RootElement.GetProperty("payload");
+                Assert.Equal(SecurityCiFixtureSeed.TenantAMemberUserId,
+                    payload.GetProperty("affectedUserId").GetGuid());
+                Assert.Equal("conversation", payload.GetProperty("scopeType").GetString());
+                Assert.Equal(privateId, payload.GetProperty("scopeId").GetGuid());
+                Assert.Equal("revoked", payload.GetProperty("change").GetString());
+                Assert.Equal(5, payload.EnumerateObject().Count());
+            }
             await using (var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database))
             {
                 var workspaceMember = await db.WorkspaceMembers.AsNoTracking().SingleAsync(row =>
@@ -219,6 +251,30 @@ public sealed class WorkspaceChannelTransportPostgreSqlTests
             await AssertExcludedAsync(fresh, afterReconnect.Event);
             controls.ObserveIsolation("Messaging.MessageCreated.v1", RealtimeSubscriptionType.Conversation,
                 "PRIVATE_MEMBER_RECONNECT_DENIED", owner, afterReconnect.Event, fresh, afterReconnect.Event);
+
+            // Restore membership without resubscribing either existing socket.
+            // If revocation left the old Hub group behind, current authorization
+            // would now allow the removed socket to receive this event.
+            using (var reinvited = await ownerClient.PostAsJsonAsync(
+                $"{channelRoute}/{privateId:D}/members",
+                new { userId = SecurityCiFixtureSeed.TenantAMemberUserId }))
+                Assert.Equal(HttpStatusCode.OK, reinvited.StatusCode);
+            await SettleAuthorizationEventsAsync(app, database);
+            var afterReinviteBeforeResubscribe = await PostMessageAsync(ownerClient, database, privateScope);
+            await AssertDeliveredAsync(app, afterReinviteBeforeResubscribe.Event,
+                "Messaging.MessageCreated.v1", owner);
+            await AssertExcludedAsync(member, afterReinviteBeforeResubscribe.Event);
+            await AssertExcludedAsync(fresh, afterReinviteBeforeResubscribe.Event);
+            controls.ObserveIsolation("Messaging.MessageCreated.v1", RealtimeSubscriptionType.Conversation,
+                "REINVITE_DOES_NOT_RESTORE_REMOVED_SOCKET_SUBSCRIPTIONS", owner,
+                afterReinviteBeforeResubscribe.Event, member, afterReinviteBeforeResubscribe.Event);
+
+            Assert.True(await member.SubscribeAsync("SubscribeConversation", privateId));
+            Assert.True(await fresh.SubscribeAsync("SubscribeConversation", privateId));
+            var afterResubscribe = await PostMessageAsync(ownerClient, database, privateScope);
+            await AssertDeliveredAsync(app, afterResubscribe.Event, "Messaging.MessageCreated.v1", owner, member, fresh);
+            controls.ObservePositive("Messaging.MessageCreated.v1", RealtimeSubscriptionType.Conversation,
+                "CURRENT_PRIVATE_REINVITATION_DELIVERY", member, afterResubscribe.Event);
             await controls.SaveAsync();
         });
     }
