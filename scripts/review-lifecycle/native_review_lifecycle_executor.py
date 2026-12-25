@@ -45,7 +45,7 @@ def execute(number, registry, api, ledger, enabled=False):
         raise ValueError('lifecycle registry entry unavailable')
     entry = entries[0]
     policy = registry['namespacePolicies'][entry['namespace']]
-    if (entry.get('lifecycle') != 'active' or entry.get('automationOwner') != OWNER
+    if (entry.get('namespace') != 'review' or entry.get('lifecycle') != 'active' or entry.get('automationOwner') != OWNER
             or policy.get('protected') is not False or policy.get('autoAssignable') is not True
             or 'pull-request' not in policy.get('appliesTo', [])):
         raise ValueError('lifecycle ownership is not active')
@@ -79,5 +79,6 @@ def execute(number, registry, api, ledger, enabled=False):
             pass
         raise
     return {'status': 'write-observed', 'label': label}
+
 
 
