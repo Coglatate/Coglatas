@@ -24,6 +24,9 @@ from urllib.parse import quote
 
 import review_batch_item
 import select_review_batch
+import pr_webhook_adapter
+from apply_initial_issue import gh
+from provision_minimum import fingerprint
 from thread_attention_canary import REPO, REPO_ID
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -135,11 +138,13 @@ class Ledger:
                     number INTEGER NOT NULL, received REAL NOT NULL, signed_at REAL NOT NULL, status TEXT NOT NULL);
                     CREATE TABLE journal (id INTEGER PRIMARY KEY, digest TEXT NOT NULL,
                     recorded REAL NOT NULL, entry TEXT NOT NULL,
-                    FOREIGN KEY(digest) REFERENCES deliveries(digest));''')
+                    FOREIGN KEY(digest) REFERENCES deliveries(digest));
+                    CREATE TABLE pr_projection (digest TEXT PRIMARY KEY, body TEXT NOT NULL,
+                    projection_sha256 TEXT NOT NULL, FOREIGN KEY(digest) REFERENCES deliveries(digest));''')
         finally:
             db.close()
 
-    def enqueue(self, digest, delivery_id, number, now, signed_at):
+    def enqueue(self, digest, delivery_id, number, now, signed_at, projection=None):
         if not re.fullmatch(r'[0-9a-f]{64}', digest) or not re.fullmatch(r'[A-Za-z0-9-]{1,128}', delivery_id):
             raise ValueError('invalid delivery identifier')
         if shutil.disk_usage(self.path.parent).free < MIN_FREE_BYTES:
@@ -165,6 +170,11 @@ class Ledger:
                 raise ValueError('stale signed event')
             db.execute('INSERT INTO deliveries(digest,delivery_id,number,received,signed_at,status) VALUES (?,?,?,?,?,?)',
                        (digest, delivery_id, number, now, signed_at, 'pending'))
+            if projection is not None:
+                if projection.get('number') != number:
+                    raise ValueError('projection identity mismatch')
+                db.execute('INSERT INTO pr_projection VALUES (?,?,?)',
+                           (digest, json.dumps(projection, sort_keys=True), fingerprint(projection)))
             return True
 
     def schedule_window(self, window, numbers, now, limit):
@@ -240,6 +250,22 @@ class Ledger:
                 if db.execute('SELECT number FROM deliveries WHERE digest=?', (digest,)).fetchone() != (number,):
                     raise ValueError('persisted scheduled delivery is missing')
             return {'numbers': selected, 'inserted': 0, 'cursor': row[1], 'highWater': row[2]}
+
+    def projection(self, digest):
+        with self.connect() as db:
+            row = db.execute('SELECT body,projection_sha256 FROM pr_projection WHERE digest=?', (digest,)).fetchone()
+        if row is None:
+            return None
+        value = json.loads(row[0])
+        if fingerprint(value) != row[1]:
+            raise ValueError('persisted PR projection changed')
+        return value
+
+    def require_projection_schema(self):
+        # Existing ledgers lack this table. Do not acknowledge events when the
+        # operator has enabled PR defaults against an incompatible ledger.
+        with self.connect() as db:
+            db.execute('SELECT digest,body,projection_sha256 FROM pr_projection LIMIT 0')
 
     def claim(self, now):
         with self.connect() as db:
@@ -433,9 +459,9 @@ class GuardedAPI:
 
 
 def process_one(ledger, pause, apply, revision=verify_revision, process=review_batch_item.process, now=None,
-                token_provider=None, thread_api=None, request_api=None, writer_gate=None):
+                token_provider=None, thread_api=None, request_api=None, writer_gate=None, pr_apply=False, pr_api=gh):
     """Run one claimed delivery; interrupted or uncertain writes block its PR."""
-    if apply and (token_provider is None or writer_gate is None):
+    if (apply or pr_apply) and (token_provider is None or writer_gate is None):
         raise ValueError('restricted installation token and external-writer gate required')
     try:
         check_pause(pause)
@@ -448,13 +474,42 @@ def process_one(ledger, pause, apply, revision=verify_revision, process=review_b
     write_started = False
     try:
         check_pause(pause)
-        if apply:
+        if apply or pr_apply:
             token_provider.ensure()
             writer_gate()
         commit = revision()
         raw_registry = REGISTRY.read_bytes()
         registry = json.loads(raw_registry)
         registry_hash = hashlib.sha256(raw_registry).hexdigest()
+        if pr_apply:
+            projection = ledger.projection(digest)
+            if projection is not None:
+                if projection.get('number') != number:
+                    raise ValueError('delivery projection identity mismatch')
+                def guard_revision(expected):
+                    token_provider.ensure()
+                    writer_gate()
+                    return (revision() == expected and
+                            hashlib.sha256(REGISTRY.read_bytes()).hexdigest() == registry_hash)
+                def paused():
+                    try:
+                        check_pause(pause)
+                        return False
+                    except ValueError:
+                        return True
+                def record_initial(entry):
+                    nonlocal write_started
+                    ledger.record(digest, {'deliverySha256': digest, 'kind': 'initial-pr', **entry})
+                    write_started = True
+                result = pr_webhook_adapter.reconcile_pr_event(
+                    pr_api, registry, projection, expected_main=commit,
+                    expected_registry=fingerprint(registry), revision_is_current=guard_revision,
+                    paused=paused, record_intent=record_initial, apply=True,
+                    now=None if now is None else datetime.fromtimestamp(now, timezone.utc))
+                ledger.record(digest, {'event': 'initial-pr-result', 'status': result['status']})
+                if result['status'] in ('write-or-verification-unknown', 'postcondition-drift'):
+                    ledger.finish(digest, 'uncertain')
+                    return True
         def before_post(kind, cancelled=False):
             if cancelled:
                 ledger.record(digest, {'event': 'write-cancelled-before-post', 'kind': kind, 'number': number})
@@ -493,7 +548,7 @@ def process_one(ledger, pause, apply, revision=verify_revision, process=review_b
     return True
 
 
-def handler_for(ledger, secret, installation_id):
+def handler_for(ledger, secret, installation_id, capture_pr=False):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
             pass  # Do not persist payloads or untrusted request text.
@@ -516,7 +571,12 @@ def handler_for(ledger, secret, installation_id):
                 delivery = self.headers.get('X-GitHub-Delivery', '')
                 if delivery.startswith('schedule-'):
                     raise ValueError('reserved delivery identifier')
-                ledger.enqueue(digest, delivery, number, time.time(), signed_at)
+                projection = None
+                if capture_pr and self.headers.get('X-GitHub-Event') == 'pull_request':
+                    payload = json.loads(body, object_pairs_hook=_no_duplicates)
+                    if payload.get('action') in ('opened', 'ready_for_review'):
+                        projection = pr_webhook_adapter.project_pr_event(payload)
+                ledger.enqueue(digest, delivery, number, time.time(), signed_at, projection)
                 self.send_response(202)
             except ValueError:
                 self.send_response(400)
@@ -590,7 +650,7 @@ def schedule_once(ledger, api, pause, gate, now, revision=verify_revision, limit
 
 
 def serve(ledger, secret, installation_id, pause, apply, port, token_provider=None,
-          schedule=False, writer_gate=None, scheduler_api=None):
+          schedule=False, writer_gate=None, scheduler_api=None, pr_apply=False):
     if not 1 <= port <= 65535:
         raise ValueError('invalid localhost port')
     # A crash leaves the lock in place. An operator must verify no worker is
@@ -623,7 +683,7 @@ def serve(ledger, secret, installation_id, pause, apply, port, token_provider=No
                             continue
                         completed_window = window
                     processed = process_one(ledger, pause, apply, token_provider=token_provider,
-                                            writer_gate=writer_gate)
+                                            writer_gate=writer_gate, pr_apply=pr_apply)
                 except Exception as error:
                     worker_error.append(type(error).__name__)
                     stop.set()
@@ -632,7 +692,7 @@ def serve(ledger, secret, installation_id, pause, apply, port, token_provider=No
                 if not processed:
                     stop.wait(1)
         thread = threading.Thread(target=worker, daemon=True)
-        server = HTTPServer(('127.0.0.1', port), handler_for(ledger, secret, installation_id))
+        server = HTTPServer(('127.0.0.1', port), handler_for(ledger, secret, installation_id, capture_pr=pr_apply))
         thread.start()
         try:
             server.serve_forever()
@@ -660,23 +720,27 @@ def main():
     installation = os.environ.get('REVIEW_WEBHOOK_INSTALLATION_ID', '')
     apply = os.environ.get('REVIEW_WEBHOOK_APPLY') == 'true'
     schedule = os.environ.get('REVIEW_WEBHOOK_SCHEDULE_ENABLED') == 'true'
+    pr_apply = os.environ.get('INITIAL_PR_WEBHOOK_APPLY') == 'true'
     if len(secret) < 32 or not re.fullmatch(r'[1-9][0-9]{0,18}', installation) or args.pause_file is None:
         raise ValueError('webhook secret, installation ID and pause file are required')
     check_pause(args.pause_file)
     provider = None
-    if apply:
+    if apply or pr_apply:
         jwt_path = os.environ.get('REVIEW_APP_JWT_FILE', '')
         if not jwt_path:
             raise ValueError('explicit App JWT file required for write mode')
         provider = InstallationToken(jwt_path, int(installation))
         provider.ensure()  # Mint and verify before serving; never fall back to gh's ambient auth.
-    gate = external_writer_gate if apply or schedule else None
+    gate = external_writer_gate if apply or schedule or pr_apply else None
     if gate:
         if os.environ.get('REVIEW_EXTERNAL_WRITERS_DISABLED') != 'true':
             raise ValueError('explicit external-writer disable acknowledgement required')
         gate()
-    serve(Ledger(args.ledger), secret, int(installation), args.pause_file, apply, args.port, provider,
-          schedule=schedule, writer_gate=gate)
+    ledger = Ledger(args.ledger)
+    if pr_apply:
+        ledger.require_projection_schema()
+    serve(ledger, secret, int(installation), args.pause_file, apply, args.port, provider,
+          schedule=schedule, writer_gate=gate, pr_apply=pr_apply)
 
 
 if __name__ == '__main__':
