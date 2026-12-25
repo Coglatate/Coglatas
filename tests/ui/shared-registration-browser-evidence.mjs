@@ -104,6 +104,48 @@ export async function dismissButtonFailurePhase(locator) {
   }
 }
 
+const dismissFailurePhases = new Set(['click', 'missing', 'ambiguous', 'hidden', 'disabled']
+  .map(state => 'manager-share-dismiss-' + state));
+
+export function validDismissEvidence(phase, value) {
+  return dismissFailurePhases.has(phase) && value && typeof value === 'object' &&
+    Object.keys(value).length === 3 && ['before', 'trustedClick', 'after'].every(key => Object.hasOwn(value, key)) &&
+    ['missing', 'one', 'multiple'].includes(value.before) && typeof value.trustedClick === 'boolean' &&
+    ['panel-absent', 'manage-opener', 'share-present', 'panel-other'].includes(value.after);
+}
+
+export async function observeDismissClick(page) {
+  try {
+    return await page.evaluateHandle(() => {
+      const panelSelector = '[data-testid="shared-registration-links"]';
+      const dismissSelector = '[data-testid="shared-registration-dismiss"]';
+      const matches = document.querySelectorAll(panelSelector + ' ' + dismissSelector).length;
+      const before = matches === 0 ? 'missing' : matches === 1 ? 'one' : 'multiple';
+      let trustedClick = false;
+      const capture = event => {
+        if (event.isTrusted && event.target instanceof Element &&
+            event.target.closest(dismissSelector)?.closest(panelSelector)) trustedClick = true;
+      };
+      document.addEventListener('click', capture, true);
+      return {
+        read() {
+          const panel = document.querySelector(panelSelector);
+          let after = 'panel-absent';
+          if (panel) {
+            if (panel.querySelector('[data-testid="shared-registration-url"]')) after = 'share-present';
+            else if (panel.querySelector('[data-testid="shared-registration-open"]')) after = 'manage-opener';
+            else after = 'panel-other';
+          }
+          return { before, trustedClick, after };
+        },
+        stop() { document.removeEventListener('click', capture, true); },
+      };
+    });
+  } catch {
+    return undefined;
+  }
+}
+
 export function verifySharedRegistrationReceipt(report, source) {
   assert.match(source, /^[a-f0-9]{40}$/u);
   exactKeys(report, ['schemaVersion', 'sourceSha', 'scope', 'qualification', 'release', 'cases']);

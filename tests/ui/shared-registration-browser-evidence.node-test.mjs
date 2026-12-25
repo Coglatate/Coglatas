@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { dismissButtonFailurePhase, observeManagerIssue, phases, profiles, transportFailureKind,
-  validTransportFailure, verifySharedRegistrationReceipt } from './shared-registration-browser-evidence.mjs';
+import { dismissButtonFailurePhase, observeDismissClick, observeManagerIssue, phases, profiles, transportFailureKind,
+  validDismissEvidence, validTransportFailure, verifySharedRegistrationReceipt } from './shared-registration-browser-evidence.mjs';
+import { runInNewContext } from 'node:vm';
 
 const sha = 'a'.repeat(40);
 function fixture() {
@@ -57,6 +58,51 @@ test('reports only fixed dismiss-button observations after a failed click', asyn
   }
   const unavailable = { evaluateAll: () => Promise.reject(new Error('PRIVATE_PATH')) };
   assert.equal(await dismissButtonFailurePhase(unavailable), 'manager-share-dismiss-click');
+});
+
+test('keeps click evidence when the share controls disappear before failure sampling', async () => {
+  const panelSelector = '[data-testid="shared-registration-links"]';
+  const dismissSelector = '[data-testid="shared-registration-dismiss"]';
+  const openerSelector = '[data-testid="shared-registration-open"]';
+  const shareSelector = '[data-testid="shared-registration-url"]';
+  let rendered = shareSelector;
+  let capture;
+  const panel = { querySelector: selector => selector === rendered ? {} : null };
+  class Element {
+    closest(selector) {
+      if (selector === panelSelector || selector === dismissSelector) return this;
+      return null;
+    }
+  }
+  const document = {
+    querySelector: selector => selector === panelSelector && rendered ? panel : null,
+    querySelectorAll: selector => selector === panelSelector + ' ' + dismissSelector ? [{}] : [],
+    addEventListener: (_, listener) => { capture = listener; },
+    removeEventListener: (_, listener) => { if (capture === listener) capture = undefined; },
+  };
+  const observer = await observeDismissClick({
+    evaluateHandle: callback => runInNewContext('(' + callback.toString() + ')()', { Element, document }),
+  });
+  capture({ isTrusted: false, target: new Element() });
+  assert.equal(observer.read().trustedClick, false);
+  capture({ isTrusted: true, target: new Element() });
+  rendered = openerSelector;
+  assert.deepEqual({ ...observer.read() }, { before: 'one', trustedClick: true, after: 'manage-opener' });
+  rendered = null;
+  assert.equal(observer.read().after, 'panel-absent');
+  observer.stop();
+  assert.equal(capture, undefined);
+});
+
+test('accepts only the bounded dismiss evidence shape on a dismiss click failure', () => {
+  const phase = 'manager-share-dismiss-missing';
+  const evidence = { before: 'one', trustedClick: false, after: 'panel-absent' };
+  assert.ok(validDismissEvidence(phase, evidence));
+  assert.ok(!validDismissEvidence('manager-share-url', evidence));
+  for (const invalid of [{ ...evidence, url: 'private' }, { ...evidence, before: 1 },
+    { ...evidence, trustedClick: 'false' }, { ...evidence, after: 'private' }, null]) {
+    assert.ok(!validDismissEvidence(phase, invalid));
+  }
 });
 
 test('separates dispatched, response-observed and failed manager issue requests', () => {
