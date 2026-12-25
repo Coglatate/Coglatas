@@ -217,9 +217,16 @@ def update_errors(config)
     gantt['matchPackageNames'] == ['@syncfusion/ej2-angular-gantt'] &&
     gantt['allowedVersions'] == '/^34\./'
 
+  # Renovate publishes these legacy labels. Any eventual migration needs a
+  # separately reviewed compatibility change.
+  default_labels = config['labels']
+  errors << 'Renovate dependency PRs must preserve the legacy dependencies label' unless
+    default_labels.is_a?(Array) && default_labels.include?('dependencies')
+
   alerts = config.fetch('vulnerabilityAlerts', {})
   errors << 'Renovate vulnerability alert remediation must remain enabled' unless
-    alerts.is_a?(Hash) && alerts.fetch('labels', []).include?('security') &&
+    alerts.is_a?(Hash) && alerts['labels'].is_a?(Array) &&
+    %w[dependencies security].all? { |label| alerts['labels'].include?(label) } &&
     alerts['prConcurrentLimit'].is_a?(Integer) && alerts['prConcurrentLimit'].positive?
 
   errors
@@ -384,6 +391,8 @@ mutations = {
   'unreviewed Node 28' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Retain approved Node 26 LTS for container images' }['allowedVersions'] = '/^28/' },
   'unreviewed Playwright image' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Playwright Docker image must match the root Playwright lockfile' }['enabled'] = true },
   'disable security alert PRs' => ->(x) { x['vulnerabilityAlerts']['prConcurrentLimit'] = 0 },
+  'drop legacy dependency label from routine updates' => ->(x) { x['labels'].delete('dependencies') },
+  'drop legacy dependency label from security updates' => ->(x) { x['vulnerabilityAlerts']['labels'].delete('dependencies') },
   'bypass reviewed Actions SHA gate' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Update GitHub Actions pins together' }['dependencyDashboardApproval'] = false },
   're-enable reviewed Actions via later group rule' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Update GitHub Actions pins together' }['enabled'] = true },
   'unsanctioned npm CLI proposal' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Keep coordinated npm CLI updates out of routine dependency PRs' }['enabled'] = true },
