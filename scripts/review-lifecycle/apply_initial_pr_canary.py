@@ -11,6 +11,7 @@ from apply_initial_issue import REGISTRY, gh
 from apply_initial_pr import REPOSITORY
 from initial_pr_canary_admission import unique_keys, verify
 from review_webhook_worker import verify_revision
+from thread_attention_canary import GitHub
 
 ENVIRONMENT = 'initial-pr-triage-canary'
 COMPETING_WORKFLOWS = ('review-attention-reconciliation.yml', 'review-thread-canary.yml')
@@ -94,7 +95,8 @@ def main():
             raise ValueError('trusted main changed')
         require_competing_workflows_off(gh)
 
-    result = apply_one(gh, registry, retained, main_sha, revision_guard=guard)
+    result = apply_one(gh, registry, retained, main_sha, revision_guard=guard,
+                       post_label=GitHub().post_label)
     print(json.dumps(result, sort_keys=True))
     return 0 if result['status'] == 'applied-and-verified' else 1
 

@@ -1,10 +1,12 @@
+import subprocess
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import actions_initial_pr as actions
 from test_apply_initial_pr import FakeAPI, REPOSITORY, active_policy
+from thread_attention_canary import GitHub
 
 
 class ActionsInitialTests(unittest.TestCase):
@@ -22,9 +24,9 @@ class ActionsInitialTests(unittest.TestCase):
     def plan(self):
         return actions.plan(self.api, self.registry, 1, self.sha, self.native)
 
-    def execute(self, intent):
+    def execute(self, intent, **options):
         return actions.apply_one(self.api, self.registry, intent, self.sha,
-                                 revision_guard=lambda: None, read_native=self.native)
+                                 revision_guard=lambda: None, read_native=self.native, **options)
 
     def test_bounded_candidate_page_skips_drafts(self):
         def listing(args):
@@ -40,6 +42,44 @@ class ActionsInitialTests(unittest.TestCase):
         self.assertEqual(self.execute(intent)['status'], 'applied-and-verified')
         self.assertEqual(self.execute(intent)['status'], 'skipped-drift')
         self.assertEqual(self.api.writes, 1)
+
+    def test_shared_writer_rejection_is_sanitized_and_stops(self):
+        intent = self.plan()
+        response = Mock(returncode=1,
+                        stdout='HTTP/2.0 403 Forbidden\nX-GitHub-Request-Id: AAAA:BBBB:CCCC:DDDD\n\nsecret',
+                        stderr='gh: Forbidden (HTTP 403)')
+        with patch('thread_attention_canary.subprocess.run', return_value=response) as post:
+            result = self.execute(intent, post_label=GitHub().post_label)
+        post.assert_called_once()
+        self.assertIn('--include', post.call_args.args[0])
+        self.assertEqual(self.api.writes, 0)
+        self.assertEqual(result, {
+            'status': 'write-or-verification-unknown', 'number': 1, 'phase': 'post',
+            'postDiagnostics': {'category': 'http-403', 'response': 'http-rejected',
+                                'requestId': 'AAAA:BBBB:CCCC:DDDD', 'githubError': 'forbidden'},
+        })
+
+    def test_subprocess_failure_during_verification_has_read_phase(self):
+        intent = self.plan()
+        original_native = self.native
+        wrote = False
+
+        def post(number, label):
+            nonlocal wrote
+            wrote = True
+            self.assertEqual((number, label), (1, 'review: required'))
+
+        def native(number):
+            if wrote:
+                raise subprocess.TimeoutExpired('secret command', 1)
+            return original_native(number)
+
+        self.native = native
+        writer = Mock(side_effect=post)
+        self.assertEqual(self.execute(intent, post_label=writer), {
+            'status': 'write-or-verification-unknown', 'number': 1, 'phase': 'post-write-read',
+        })
+        writer.assert_called_once()
 
     def test_drift_or_modified_intent_prevents_post(self):
         intent = self.plan()
