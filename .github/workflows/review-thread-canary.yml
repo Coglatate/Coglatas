@@ -61,7 +61,7 @@ jobs:
 
   apply:
     needs: plan
-    if: github.ref == 'refs/heads/main' && inputs.mode == 'apply' && needs.plan.outputs.status == 'planned' && vars.REVIEW_THREAD_CANARY_ENABLED == 'true'
+    if: github.ref == 'refs/heads/main' && inputs.mode == 'apply' && needs.plan.outputs.status == 'planned' && vars.REVIEW_THREAD_CANARY_ENABLED == 'true' && github.run_attempt == 1 && vars.REVIEW_THREAD_CANARY_TARGET_NUMBER != '' && inputs.pr_number == vars.REVIEW_THREAD_CANARY_TARGET_NUMBER && vars.REVIEW_THREAD_CANARY_TARGET_KIND != '' && inputs.attention == vars.REVIEW_THREAD_CANARY_TARGET_KIND && inputs.pr_number != '1399' && inputs.pr_number != '2596'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
