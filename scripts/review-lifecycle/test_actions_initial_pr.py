@@ -73,3 +73,27 @@ class ActionsInitialTests(unittest.TestCase):
             self.assertEqual([item['number'] for item in observed['observations']], [5, 4, 3])
             self.assertEqual([item['result']['status'] for item in observed['observations']],
                              ['planned', 'eligibility-unverified', 'skipped-existing-review'])
+
+    def test_scheduled_band_keys_do_not_shift_with_earlier_inventory_churn(self):
+        first = [1, 33, 40, 47, 64, 65, 9000]
+        second = [3, 4, 32, 33, 40, 47, 64, 65, 9000]
+        with patch.object(actions, 'sufficient_budget', return_value=True), \
+             patch.object(actions.select_review_batch, 'collect', side_effect=[first, second]), \
+             patch.object(actions, 'plan', return_value={'status': 'planned'}):
+            before = actions.observe_window(self.api, self.registry, self.sha, 1)
+            after = actions.observe_window(self.api, self.registry, self.sha, 257)
+        for result in (before, after):
+            self.assertEqual((result['afterExclusive'], result['throughInclusive']), (32, 64))
+            self.assertEqual(result['numbers'], [33, 40, 47])
+            self.assertEqual(result['nextAfter'], 47)
+            self.assertEqual(result['remainingInBand'], 1)
+            self.assertEqual(result['aboveRotationLimit'], 1)
+        self.assertNotEqual(before['inventorySha256'], after['inventorySha256'])
+
+    def test_scheduled_quota_defers_before_listing_and_reports_exact_window(self):
+        with patch.object(actions, 'sufficient_budget', return_value=False), \
+             patch.object(actions.select_review_batch, 'collect') as collect:
+            self.assertEqual(actions.observe_window(self.api, self.registry, self.sha, 2),
+                             {'window': 2, 'afterExclusive': 64, 'throughInclusive': 96,
+                              'status': 'deferred-api-budget'})
+            collect.assert_not_called()

@@ -2,13 +2,20 @@
 import re
 import argparse
 import json
+import time
+from types import SimpleNamespace
 
 import apply_initial_pr as initial
 import native_review_decision as native
+import select_review_batch
 from apply_initial_issue import REGISTRY, gh
 from lifecycle_additive_ledger import digest
 from preflight_item import prestate
 
+WINDOW_SECONDS = 900
+ROTATION_BANDS = 256
+BAND_WIDTH = 32
+OBSERVATION_LIMIT = 3
 
 def candidates(api, limit=10):
     if type(limit) is not int or not 1 <= limit <= 10:
@@ -28,23 +35,54 @@ def candidates(api, limit=10):
     return selected
 
 
-def observe_candidates(api, registry, main_sha, read_native=native.read_snapshot):
-    numbers = candidates(api)
+def sufficient_budget(api, core, graphql):
     quota = api(['rate_limit'])
     resources = quota.get('resources', {}) if isinstance(quota, dict) else {}
-    for name, minimum in (('core', 150), ('graphql', 30)):
+    for name, minimum in (('core', core), ('graphql', graphql)):
         resource = resources.get(name) if isinstance(resources, dict) else None
         remaining = resource.get('remaining') if isinstance(resource, dict) else None
         if type(remaining) is not int or remaining < minimum:
-            return {'status': 'deferred-api-budget', 'numbers': numbers}
+            return False
+    return True
+
+
+def observe(api, registry, main_sha, numbers, read_native):
     observations = []
-    for number in numbers[:3]:
+    for number in numbers:
         try:
             result = plan(api, registry, number, main_sha, read_native)
         except (ValueError, RuntimeError, KeyError, OSError):
             result = {'status': 'eligibility-unverified'}
         observations.append({'number': number, 'result': result})
-    return {'status': 'observed', 'numbers': numbers, 'observations': observations}
+    return observations
+
+
+def observe_candidates(api, registry, main_sha, read_native=native.read_snapshot):
+    numbers = candidates(api)
+    if not sufficient_budget(api, 150, 30):
+        return {'status': 'deferred-api-budget', 'numbers': numbers}
+    return {'status': 'observed', 'numbers': numbers,
+            'observations': observe(api, registry, main_sha, numbers[:OBSERVATION_LIMIT], read_native)}
+
+
+def observe_window(api, registry, main_sha, window, read_native=native.read_snapshot):
+    """Use fixed issue-number bounds unaffected by additions or removals in earlier bands."""
+    if type(window) is not int or window < 0:
+        raise ValueError('invalid scheduled observation window')
+    lower = (window % ROTATION_BANDS) * BAND_WIDTH
+    upper = lower + BAND_WIDTH
+    evidence = {'window': window, 'afterExclusive': lower, 'throughInclusive': upper}
+    if not sufficient_budget(api, 200, 120):
+        return {'status': 'deferred-api-budget', **evidence}
+    inventory = select_review_batch.collect(SimpleNamespace(request=api))
+    in_band = [number for number in inventory if lower < number <= upper]
+    selected = in_band[:OBSERVATION_LIMIT]
+    return {**evidence, 'status': 'observed', 'numbers': selected,
+            'inventorySha256': digest(inventory), 'openPRsObserved': len(inventory),
+            'aboveRotationLimit': sum(number > ROTATION_BANDS * BAND_WIDTH for number in inventory),
+            'remainingInBand': len(in_band) - len(selected),
+            'nextAfter': selected[-1] if len(in_band) > len(selected) else None,
+            'observations': observe(api, registry, main_sha, selected, read_native)}
 
 
 def plan(api, registry, number, main_sha, read_native=native.read_snapshot):
@@ -113,13 +151,17 @@ def main():
     from review_webhook_worker import verify_revision
 
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--number', type=int)
+    target = parser.add_mutually_exclusive_group()
+    target.add_argument('--number', type=int)
+    target.add_argument('--scheduled', action='store_true')
     parser.add_argument('--expected-main', required=True)
     args = parser.parse_args()
     if args.expected_main != verify_revision():
         parser.error('trusted main does not match the workflow revision')
     registry = json.loads(REGISTRY.read_text(encoding='utf-8'))
-    if args.number is None:
+    if args.scheduled:
+        result = observe_window(gh, registry, args.expected_main, int(time.time()) // WINDOW_SECONDS)
+    elif args.number is None:
         result = observe_candidates(gh, registry, args.expected_main)
     else:
         result = plan(gh, registry, args.number, args.expected_main)
