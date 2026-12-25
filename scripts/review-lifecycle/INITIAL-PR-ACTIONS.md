@@ -40,3 +40,24 @@ while an App, local process, or other authorized writer can operate outside it.
 An external writer acknowledgement does not prove exclusive control. Keep the
 production write path unavailable until operators can verify these prerequisites
 and a narrowly scoped workflow permission exception is reviewed.
+
+### Local admission adapter
+
+`initial_pr_canary_admission.verify` reads an operator-pinned commit on
+`refs/heads/initial-pr-canary-authorization`. That independently protected
+ref must carry `governance/initial-pr-canary-authorizations.json` with
+`schemaVersion: 1` and a bounded `reservations` list. Each reservation
+binds `repositoryId`, `runId`, `attempt`, `number`, `headSha`, `mainSha`,
+and `planSha256`, with state `consumed`. An operator records `consumed`
+before releasing approval, even if the workflow never issues a POST. The
+adapter rejects duplicate PRs and runs. Retained entries quarantine those
+targets across runner loss. The register's review policy must forbid
+removing or rewriting them; this adapter cannot prove that property or
+recover an uncertain operation.
+
+The caller must obtain the expected register SHA from independent operator
+authorization and the run ID and attempt from trusted Actions context. It
+must recheck this adapter immediately before the POST alongside the trusted
+revision and external-writer guards. The parser alone does not prove reviewer
+approval, branch protection, or exclusion of another writer. No workflow
+calls this adapter.
