@@ -16,7 +16,7 @@ class CanaryAdmissionTests(unittest.TestCase):
                     'inputs.pr_number == vars.REVIEW_THREAD_CANARY_TARGET_NUMBER',
                     "vars.REVIEW_THREAD_CANARY_TARGET_KIND != ''",
                     'inputs.attention == vars.REVIEW_THREAD_CANARY_TARGET_KIND',
-                    "inputs.pr_number != '1399'", "inputs.pr_number != '2596'"]
+                    "inputs.pr_number != '1399'", "inputs.pr_number != '2596'", "inputs.pr_number != '3647'"]
         self.assertEqual(condition.split(' && '), required)
         plan = workflow.split('\n  apply:\n', 1)[0]
         self.assertNotIn('REVIEW_THREAD_CANARY_TARGET_NUMBER', plan)

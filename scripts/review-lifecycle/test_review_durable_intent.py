@@ -50,7 +50,7 @@ class DurableAttentionIntentTests(unittest.TestCase):
         self.assertEqual(self.events[0]['event'], 'before-write')
 
     def test_uncertain_prs_can_be_observed_but_cannot_apply(self):
-        for number, kind in ((1399, 'threads'), (2596, 'requests')):
+        for number, kind in ((1399, 'threads'), (2596, 'requests'), (3647, 'requests'), (3647, 'threads')):
             with self.subTest(number=number, kind=kind):
                 intent = plan(number, self.reg, ENV, kinds=(kind,), apis=self.apis, now=NOW)
                 self.assertEqual(intent['candidate']['kind'], kind)

@@ -60,6 +60,19 @@ class ReviewBatchTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             select([1], scheduled=True, window=0, after=1, limit=1)
 
+    def test_quarantined_attention_targets_allow_observation_only(self):
+        for number in (1399, 2596, 3647):
+            with self.subTest(number=number), \
+                 patch.object(threads, 'run', return_value={'status': 'planned'}) as thread, \
+                 patch.object(requests, 'run', return_value={'status': 'planned'}) as request:
+                with self.assertRaisesRegex(ValueError, 'write quarantined'):
+                    process(number, registry(), True, list().append, object(), object())
+                thread.assert_not_called()
+                request.assert_not_called()
+                self.assertEqual(process(number, registry(), False, list().append, object(), object()), 0)
+                thread.assert_called_once()
+                request.assert_called_once()
+
     def test_inactive_registry_blocks_apply_but_not_observation(self):
         reg = registry()
         reg['labels'][0]['lifecycle'] = 'proposed'
