@@ -105,6 +105,27 @@ class HistoricalMigrationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             build_plan(bad, self.choices, self.registry, DISPOSITIONS, 'issue')
 
+    def test_manual_type_namespace_variants_block_plan_and_execution(self):
+        for label in ('type : bug', ' Type: bug ', 'TYPE\t: bug'):
+            with self.subTest(label=label):
+                candidate = closed(3)
+                candidate['labels'].append({'name': label})
+                report = proposal(self.registry, [candidate])
+                with self.assertRaises(ValueError):
+                    build_plan(report, [{'number': 3, 'add': ['type: enhancement']}],
+                               self.registry, DISPOSITIONS, 'issue')
+                forged = deepcopy(self.plan)
+                forged['items'] = forged['items'][:1]
+                forged['items'][0]['number'] = 3
+                forged['items'][0]['preState'] = prestate(candidate)
+                forged['planSha256'] = fingerprint({k: v for k, v in forged.items() if k != 'planSha256'})
+                api = HistoricalAPI([candidate], self.registry)
+                with self.assertRaises(ValueError):
+                    execute(forged, self.registry, DISPOSITIONS, api, forged['planSha256'], 0, 1,
+                            self.events.append, verifier=verify_plan, allowed_labels={'type: enhancement'},
+                            kind='issue', state='closed')
+                self.assertEqual(api.writes, [])
+
     def test_wrong_approval_and_write_ahead_failure_prevent_writes(self):
         with self.assertRaises(ValueError):
             verify_plan(self.plan, self.registry, DISPOSITIONS, '0' * 64)
