@@ -84,4 +84,4 @@ def reconcile_pr_event(api, registry, payload, *, expected_main, expected_regist
         guard()
 
     return run(api, registry, projection, trusted_event=True, apply=apply, now=now,
-               audit=write_ahead if apply else None)
+               audit=write_ahead if apply else None, before_post=guard if apply else None)

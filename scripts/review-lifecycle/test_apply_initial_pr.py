@@ -36,6 +36,9 @@ class FakeAPI:
         self.change_head_on_read = 0
         self.uncertain = False
         self.repo_id = REPOSITORY_ID
+        self.reviews = []
+        self.review_reads = 0
+        self.review_after_read = 0
     def __call__(self, args):
         if args[0] == '--method':
             self.writes += 1
@@ -44,6 +47,11 @@ class FakeAPI:
                 raise RuntimeError('uncertain write')
             return []
         path = args[0]
+        if path.endswith('/pulls/1/reviews?per_page=1&page=1'):
+            self.review_reads += 1
+            if self.review_reads == self.review_after_read:
+                self.reviews = [{'state': 'APPROVED'}]
+            return deepcopy(self.reviews)
         if path == f'repos/{REPOSITORY}':
             return {'id': self.repo_id, 'full_name': REPOSITORY}
         if '/labels/review%3A%20required' in path:
@@ -85,6 +93,44 @@ class InitialPRTests(unittest.TestCase):
         self.api.labels = ['manual']
         self.event['pull_request']['draft'] = self.api.pr['draft'] = True
         self.assertEqual(self.invoke(apply=True, audit=self.receipts.append)['status'], 'skipped-draft')
+        self.assertEqual(self.api.writes, 0)
+
+    def test_native_review_history_prevents_initial_label_for_each_event(self):
+        for action in ('opened', 'ready_for_review'):
+            for state in ('APPROVED', 'CHANGES_REQUESTED', 'DISMISSED', 'COMMENTED'):
+                with self.subTest(action=action, state=state):
+                    self.api = FakeAPI()
+                    self.api.reviews = [{'state': state}]
+                    self.event['action'] = action
+                    self.assertEqual(self.invoke(apply=True, audit=self.receipts.append)['status'],
+                                     'skipped-existing-native-review')
+                    self.assertEqual(self.api.writes, 0)
+
+    def test_review_arriving_during_intent_stops_write_and_after_write_is_drift(self):
+        self.api.review_after_read = 2
+        self.assertEqual(self.invoke(apply=True, audit=self.receipts.append)['status'],
+                         'skipped-existing-native-review')
+        self.assertEqual(self.api.writes, 0)
+        self.api = FakeAPI()
+        self.api.review_after_read = 3
+        self.assertEqual(self.invoke(apply=True, audit=self.receipts.append)['status'], 'postcondition-drift')
+        self.assertEqual(self.api.writes, 1)
+
+    def test_malformed_review_history_never_authorizes_write(self):
+        for invalid in (None, {}, [1, 2]):
+            with self.subTest(invalid=invalid):
+                self.api = FakeAPI()
+                self.api.reviews = invalid
+                with self.assertRaises(ValueError):
+                    self.invoke(apply=True, audit=self.receipts.append)
+                self.assertEqual(self.api.writes, 0)
+
+    def test_final_guard_runs_after_review_history_before_post(self):
+        def paused():
+            self.assertEqual(self.api.review_reads, 2)
+            raise ValueError('paused')
+        with self.assertRaises(ValueError):
+            self.invoke(apply=True, audit=self.receipts.append, before_post=paused)
         self.assertEqual(self.api.writes, 0)
 
     def test_whitespace_and_case_variants_of_manual_review_are_preserved(self):
