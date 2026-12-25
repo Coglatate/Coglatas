@@ -34,6 +34,13 @@
       "reason": "Permit the reviewed main-only fixture preparation workflow to create two fixed synthetic issues without changing existing issues or labels."
     },
     {
+      "workflow": ".github/workflows/initial-pr-triage-canary.yml",
+      "jobs": ["apply"],
+      "events": ["workflow_dispatch"],
+      "permissions": ["issues:write"],
+      "reason": "Permit the disabled-by-default main-only manual PR canary apply job to add one approved label under a pre-consumed authorization reservation."
+    },
+    {
       "workflow": ".github/workflows/issue-type-event.yml",
       "jobs": ["apply"],
       "events": ["issues"],
