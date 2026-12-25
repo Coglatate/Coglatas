@@ -15,11 +15,25 @@ plan from the reviewed revision and obtain approval for that exact fingerprint
 before applying. The group has a maximum creation budget of two; enabling label
 creation does not itself enable or authorize item-labeling workflows.
 
+For another coherent group, `--group selected --selection-file selection.json`
+accepts a UTF-8 JSON array of 1 to 50 exact canonical registry names. It rejects
+duplicates, case variants, unknown names and protected namespaces. Planning
+may compare proposed definitions with live inventory, but apply requires the
+registry and every selected definition to be active. The generated plan records
+the exact sorted selection and binds it to the full registry digest, repository
+identity and current inventory. After any activation or inventory drift, create
+a fresh plan and obtain explicit approval for its new fingerprint. Use the
+same selection file at apply; the maximum `--max-create` is the smaller of the
+selection size and 50. The creation command and exclusive durable receipt
+requirements below apply equally to this group. Selection does not authorize
+assignment, metadata updates, protected labels, deletion or namespace policy
+changes.
+
 Run `python3 scripts/label-registry/provision_minimum.py > plan.json` for a live
 inventory comparison. It emits the exact definitions, repository identity,
 registry digest, and a reproducible plan fingerprint. A case collision or
 metadata mismatch stops the entire run. `--apply` also requires the registry and
-all three selected labels to have active lifecycle status. The registry in this change activates only the three selected labels. Activation
+all selected labels to have active lifecycle status. Activation
 takes effect only after review and merge; changing a local file is not evidence
 of approval.
 
@@ -27,7 +41,8 @@ When activation and the exact plan fingerprint are approved, run from the
 reviewed trusted revision with `--apply --plan-file plan.json --approve-plan
 PLAN_SHA256 --max-create 1 --receipt-file /private/path/receipt.jsonl`.
 The new receipt file is created exclusively and flushed before each write.
-The default creation budget is one and the hard maximum is three. The command
+The default creation budget is one; the hard maximum is the selected group size
+and never more than 50. The command
 rechecks the plan against current state before any mutation. A partial batch
 returns a nonzero exit and requires a new plan and approval to continue. Run
 again with a fresh plan to verify a no-op after completion.
