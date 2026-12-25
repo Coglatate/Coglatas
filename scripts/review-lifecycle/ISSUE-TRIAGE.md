@@ -33,7 +33,10 @@ Run `python3 -B -m unittest discover -s scripts/review-lifecycle -p 'test_*.py' 
 opened-issue path behind the repository variable `INITIAL_ISSUE_TRIAGE_ENABLED`.
 An independently gated reopened-issue path also requires
 `REOPENED_ISSUE_TRIAGE_ENABLED=true`; without that additional switch, reopened
-events perform no planning or writes. The adapter requires an active
+events perform no planning or writes. Edited events independently require
+`EDITED_ISSUE_TRIAGE_ENABLED=true`; the master switch must also be true. These
+switches are checked at workflow admission; changing one does not cancel a run
+that has already started. The adapter requires an active
 registry, active selected labels, explicit per-label ownership by this adapter, and matching live label metadata.
 Review and merge the policy and provision labels before enabling the variable;
 do not enable it from an unreviewed branch.
@@ -51,11 +54,12 @@ flushed write-start record identifies that fingerprint. The retained plan proves
 intent only: runner loss can still leave whether a POST occurred unknown. Inspect
 the live issue and available logs before deciding on recovery. Artifact expiry,
 deletion, service failure, and concurrent actors remain limitations. The adapter
-handles fresh opened and reopened issues. On reopening it skips an issue with
+handles fresh opened, reopened and edited issues. On reopening or editing it skips an issue with
 any existing review, review-type, or status classification, including one of
 the target labels, because it does not know whether a historical review remains
 valid. Otherwise it adds the three existing triage defaults without inferring a
-past review outcome. Freshness uses the reopened event's `updated_at` and the
+past review outcome. It does not interpret issue title or body as authorization
+or a review decision. Freshness for reopened and edited events uses `updated_at` and the
 adapter verifies that this timestamp still matches GitHub's current item.
 The retained intent includes event action and update time. The adapter never
 removes labels. A write failure may

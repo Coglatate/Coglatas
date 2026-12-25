@@ -67,8 +67,8 @@ def run(api, registry, event, apply=False, now=None, audit=None, expected_plan=N
     registry = deepcopy(registry)
     event = deepcopy(event)
     action = event.get('action')
-    if action not in ('opened', 'reopened') or not isinstance(event.get('issue'), dict):
-        raise ValueError('only opened or reopened issue events are supported')
+    if action not in ('opened', 'reopened', 'edited') or not isinstance(event.get('issue'), dict):
+        raise ValueError('only opened, reopened or edited issue events are supported')
     source = event['issue']
     number, node = source.get('number'), source.get('node_id')
     if type(number) is not int or number <= 0 or not isinstance(node, str) or not node:
@@ -93,10 +93,12 @@ def run(api, registry, event, apply=False, now=None, audit=None, expected_plan=N
         wanted = {projection.state, *projection.categories, *projection.statuses}
         reason = projection.reason
     else:
-        # Reopening with no classification creates a new triage obligation; it
-        # does not establish the outcome of a previous review.
+        # An unclassified reopened or edited issue may need triage. Neither
+        # action establishes the outcome of any previous review.
         wanted = {'review: required', 'review-type: triage', 'status: needs-triage'}
-        reason = 'A reopened issue without review or triage classifications needs triage.'
+        reason = ('A reopened issue without review or triage classifications needs triage.'
+                  if action == 'reopened' else
+                  'An edited issue without review or triage classifications needs triage.')
     registered = {entry['name']: entry for entry in registry['labels']}
     if registry.get('status') != 'active' or any(
         registered.get(name, {}).get('lifecycle') != 'active'
@@ -121,10 +123,10 @@ def run(api, registry, event, apply=False, now=None, audit=None, expected_plan=N
             or before['updatedAt'] != source.get('updated_at')):
         raise ValueError('fresh issue identity or lifecycle does not match the event')
     existing = set(before['labels'])
-    # A reopened item may already have a human or historical review decision.
-    # Do not supplement any such classification from a reopening event alone.
+    # A reopened or edited item may already have a human or historical review
+    # decision. Do not supplement such classification from that event alone.
     classified = [name for name in existing if re.match(r'^(review(?:\s*-\s*type)?|status)\s*:', name.strip(), re.IGNORECASE)]
-    if (action == 'reopened' and classified) or any(name not in wanted for name in classified):
+    if (action in ('reopened', 'edited') and classified) or any(name not in wanted for name in classified):
         return {'status': 'skipped-existing-classification', 'before': sorted(existing), 'add': []}
     add = tuple(sorted(wanted - existing))
     receipt = {'number': number, 'node_id': node, 'event_action': action,

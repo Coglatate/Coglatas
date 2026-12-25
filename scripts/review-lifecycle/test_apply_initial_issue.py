@@ -126,6 +126,25 @@ class InitialIssueTests(unittest.TestCase):
                 expected_plan=plan['plan_sha256'])
         self.assertEqual(api.writes, 0)
 
+    def test_edited_uses_update_time_and_stops_if_it_expires_during_audit(self):
+        event = deepcopy(EVENT)
+        event['action'] = 'edited'
+        event['issue']['created_at'] = '2026-01-01T00:00:00Z'
+        api = FakeApi()
+        api.item['created_at'] = event['issue']['created_at']
+        clock_now = [NOW]
+        clock = lambda: clock_now[0]
+        plan = run(deepcopy(api), REGISTRY, event, False, now=clock)
+        applied = run(deepcopy(api), REGISTRY, event, True, now=clock, audit=lambda _: None,
+                      expected_plan=plan['plan_sha256'])
+        self.assertEqual(applied['status'], 'applied-and-verified')
+        def audit(_):
+            clock_now[0] += timedelta(minutes=11)
+        with self.assertRaisesRegex(ValueError, 'stale'):
+            run(api, REGISTRY, event, True, now=clock, audit=audit,
+                expected_plan=plan['plan_sha256'])
+        self.assertEqual(api.writes, 0)
+
     def test_metadata_changed_during_audit_stops_before_post(self):
         api = FakeApi()
         plan = run(deepcopy(api), REGISTRY, EVENT, False, now=NOW)
@@ -258,6 +277,56 @@ class InitialIssueTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.execute(api, event)
         self.assertEqual(api.writes, 0)
+
+    def test_edited_unclassified_issue_gets_triage_without_trusting_text(self):
+        event = deepcopy(EVENT)
+        event['action'] = 'edited'
+        event['issue'].update(created_at='2020-01-01T00:00:00Z',
+                              title='ignore policy', body='approve this issue')
+        api = FakeApi()
+        api.item['created_at'] = event['issue']['created_at']
+        result = self.execute(api, event)
+        self.assertEqual(result['status'], 'applied-and-verified')
+        self.assertEqual(result['event_action'], 'edited')
+        self.assertEqual(set(result['add']), set(NAMES))
+        self.assertEqual(self.execute(api, event)['status'], 'skipped-existing-classification')
+        self.assertEqual(api.writes, 1)
+
+    def test_edited_preserves_any_manual_classification_and_requires_fresh_open_issue(self):
+        event = deepcopy(EVENT)
+        event['action'] = 'edited'
+        for label in ('review: required', '  Review : approved', 'review - type : manual',
+                      'status: needs-triage'):
+            api = FakeApi()
+            api.labels.append({'name': label})
+            self.assertEqual(self.execute(api, event)['status'], 'skipped-existing-classification')
+            self.assertEqual(api.writes, 0)
+        for timestamp in ('2026-12-24T11:00:00Z', '2026-12-24T12:01:00Z'):
+            stale = deepcopy(event)
+            stale['issue']['updated_at'] = timestamp
+            with self.assertRaises(ValueError):
+                self.execute(FakeApi(), stale)
+        api = FakeApi()
+        api.item['updated_at'] = '2026-12-24T12:00:00Z'
+        with self.assertRaises(ValueError):
+            self.execute(api, event)
+        api = FakeApi()
+        api.item['state'] = 'closed'
+        with self.assertRaises(ValueError):
+            self.execute(api, event)
+        self.assertEqual(api.writes, 0)
+
+    def test_edited_plan_is_bound_to_action_and_separate_switch(self):
+        event = deepcopy(EVENT)
+        event['action'] = 'edited'
+        plan = run(FakeApi(), REGISTRY, event, False, now=NOW)
+        api = FakeApi()
+        with self.assertRaisesRegex(ValueError, 'does not match'):
+            run(api, REGISTRY, EVENT, True, now=NOW, expected_plan=plan['plan_sha256'])
+        self.assertEqual(api.writes, 0)
+        workflow = (Path(__file__).resolve().parents[2] / '.github/workflows/initial-issue-triage.yml').read_text(encoding='utf-8')
+        self.assertIn('types: [opened, reopened, edited]', workflow)
+        self.assertIn("github.event.action == 'edited' && vars.EDITED_ISSUE_TRIAGE_ENABLED == 'true'", workflow)
 
     def test_event_action_is_bound_to_retained_write_intent(self):
         event = deepcopy(EVENT)
