@@ -1,4 +1,9 @@
+import io
+import os
+import sys
 import unittest
+from contextlib import redirect_stderr
+from unittest.mock import patch
 
 import native_review_lifecycle_executor as executor
 from test_native_review_decision import snapshot
@@ -41,6 +46,41 @@ class Ledger:
 
 
 class ExecutorTests(unittest.TestCase):
+    def test_qualification_checks_exact_registry_and_never_writes(self):
+        api = API(labels=['type: bug'])
+        selected_registry = registry()
+        guard_calls = []
+        main = 'a' * 40
+        digest = executor.registry_digest(selected_registry)
+        result = executor.qualify(42, selected_registry, api, main, lambda *args: guard_calls.append(args))
+        self.assertEqual(result, {'status': 'eligible-at-read', 'label': LABEL,
+                                  'mainSha': main, 'registrySha256': digest})
+        self.assertEqual(guard_calls, [(main, digest), (main, digest)])
+        self.assertEqual(api.writes, 0)
+
+    def test_qualification_rejects_unowned_label_and_metadata_drift(self):
+        api = API()
+        unowned = registry()
+        unowned['labels'][0]['automationOwner'] = 'initial-issue-triage'
+        with self.assertRaisesRegex(ValueError, 'ownership is not active'):
+            executor.qualify(42, unowned, api, 'a' * 40, lambda *args: None)
+        api.definition = lambda label: {'name': label, 'description': 'Changed', 'color': 'aabbcc'}
+        with self.assertRaisesRegex(ValueError, 'metadata differs'):
+            executor.qualify(42, registry(), api, 'a' * 40, lambda *args: None)
+        self.assertEqual(api.writes, 0)
+
+    def test_cli_rejects_missing_token_and_apply_before_github_calls(self):
+        args = ['lifecycle', '42', '--expected-main', 'a' * 40]
+        for argv, environment in ((args, {}), (args + ['--apply'], {'GH_TOKEN': 'test'})):
+            with self.subTest(argv=argv), patch.object(sys, 'argv', argv), \
+                 patch.dict(os.environ, environment, clear=True), redirect_stderr(io.StringIO()), \
+                 patch.object(executor, 'trusted_revision') as guard, \
+                 patch.object(executor, 'ReadOnlyAPI') as api:
+                with self.assertRaises(SystemExit):
+                    executor.main()
+                guard.assert_not_called()
+                api.assert_not_called()
+
     def test_disabled_by_default(self):
         api, log = API(), Ledger()
         self.assertEqual(executor.execute(42, registry(), api, log)['status'], 'disabled')
