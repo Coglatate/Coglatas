@@ -1428,7 +1428,7 @@
       "name": "review: changes-requested",
       "namespace": "review",
       "description": "An effective review requests changes",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
@@ -1442,7 +1442,7 @@
       "name": "review: approved",
       "namespace": "review",
       "description": "Applicable review requirements are satisfied by evidence",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
@@ -1456,7 +1456,7 @@
       "name": "review: deferred",
       "namespace": "review",
       "description": "Review is deferred, for example while a pull request is a draft",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
