@@ -54,7 +54,13 @@ def verify_repository(api):
         raise ValueError('repository identity does not match the allowlist')
 
 
-def run(api, registry, event, apply=False, now=None, audit=None):
+def plan_digest(receipt, registry):
+    plan = {'receipt': receipt, 'registry': registry}
+    return hashlib.sha256(json.dumps(plan, sort_keys=True, separators=(',', ':'),
+                                     ensure_ascii=False).encode('utf-8')).hexdigest()
+
+
+def run(api, registry, event, apply=False, now=None, audit=None, expected_plan=None):
     if event.get('action') != 'opened' or not isinstance(event.get('issue'), dict):
         raise ValueError('only an issue opened event is supported')
     source = event['issue']
@@ -106,8 +112,11 @@ def run(api, registry, event, apply=False, now=None, audit=None):
     add = sorted(wanted - existing)
     receipt = {'number': number, 'node_id': node, 'before': sorted(existing), 'add': add,
                'reason': projection.reason, 'status': 'planned' if add else 'unchanged'}
+    digest = plan_digest(receipt, registry)
     if not apply or not add:
-        return receipt
+        return {**receipt, 'plan_sha256': digest}
+    if expected_plan != digest:
+        raise ValueError('current write intent does not match the retained plan')
     fresh = read_item(api, number)
     if not compare(before, fresh)['evidenceMatches']:
         receipt['status'] = 'skipped-drift'
@@ -116,7 +125,7 @@ def run(api, registry, event, apply=False, now=None, audit=None):
     if not callable(audit):
         raise ValueError('write-ahead audit is required before applying labels')
     audit({'event': 'write-started', 'number': number, 'node_id': node,
-           'before': sorted(existing), 'add': add})
+           'before': sorted(existing), 'add': add, 'plan_sha256': digest})
     try:
         # POST is additive; no unrelated label is replaced or removed.
         api(['--method', 'POST', f'repos/{REPO}/issues/{number}/labels',
@@ -137,6 +146,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--event', type=Path, required=True)
     parser.add_argument('--apply', action='store_true')
+    parser.add_argument('--expected-plan-sha256', help='fingerprint of the retained write intent')
     args = parser.parse_args()
     try:
         registry = json.loads(REGISTRY.read_text(encoding='utf-8'))
@@ -148,7 +158,7 @@ def main():
                               'run_id': os.environ.get('GITHUB_RUN_ID'),
                               'registry_sha256': registry_sha256, **entry}, sort_keys=True),
                   file=sys.stderr, flush=True)
-        result = run(gh, registry, event, args.apply, audit=audit)
+        result = run(gh, registry, event, args.apply, audit=audit, expected_plan=args.expected_plan_sha256)
         result['registry_sha256'] = registry_sha256
         result['mode'] = 'apply' if args.apply else 'dry-run'
         result['run_id'] = os.environ.get('GITHUB_RUN_ID')

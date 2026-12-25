@@ -53,7 +53,8 @@ class FakeApi:
 
 class InitialIssueTests(unittest.TestCase):
     def execute(self, api, event=EVENT, registry=REGISTRY, apply=True):
-        return run(api, registry, event, apply, now=NOW, audit=lambda entry: None)
+        planned = run(deepcopy(api), registry, event, False, now=NOW)
+        return run(api, registry, event, apply, now=NOW, audit=lambda entry: None, expected_plan=planned.get('plan_sha256'))
 
     def test_additive_apply_and_repeat_preserves_selector(self):
         api = FakeApi()
@@ -89,25 +90,43 @@ class InitialIssueTests(unittest.TestCase):
         def audit(entry):
             self.assertEqual(api.writes, 0)
             events.append(entry)
-        result = run(api, REGISTRY, EVENT, True, now=NOW, audit=audit)
+        planned = run(deepcopy(api), REGISTRY, EVENT, False, now=NOW)
+        result = run(api, REGISTRY, EVENT, True, now=NOW, audit=audit, expected_plan=planned['plan_sha256'])
         self.assertEqual(result['status'], 'write-or-verification-unknown')
         self.assertEqual(events, [{'event': 'write-started', 'number': 42, 'node_id': 'I_42',
-                                   'before': ['ci'], 'add': sorted(NAMES)}])
+                                   'before': ['ci'], 'add': sorted(NAMES),
+                                   'plan_sha256': planned['plan_sha256']}])
 
     def test_audit_failure_prevents_write(self):
         api = FakeApi()
         def fail(_entry):
             raise OSError('audit output unavailable')
+        planned = run(deepcopy(api), REGISTRY, EVENT, False, now=NOW)
         with self.assertRaises(OSError):
-            run(api, REGISTRY, EVENT, True, now=NOW, audit=fail)
+            run(api, REGISTRY, EVENT, True, now=NOW, audit=fail, expected_plan=planned['plan_sha256'])
         self.assertEqual(api.writes, 0)
 
     def test_missing_audit_prevents_write_but_allows_planning(self):
         api = FakeApi()
-        self.assertEqual(run(api, REGISTRY, EVENT, False, now=NOW)['status'], 'planned')
+        planned = run(api, REGISTRY, EVENT, False, now=NOW)
+        self.assertEqual(planned['status'], 'planned')
         with self.assertRaisesRegex(ValueError, 'write-ahead audit is required'):
-            run(api, REGISTRY, EVENT, True, now=NOW)
+            run(api, REGISTRY, EVENT, True, now=NOW, expected_plan=planned['plan_sha256'])
         self.assertEqual(api.writes, 0)
+
+    def test_apply_rejects_absent_or_changed_retained_plan(self):
+        api = FakeApi()
+        plan = run(api, REGISTRY, EVENT, False, now=NOW)
+        with self.assertRaisesRegex(ValueError, 'does not match'):
+            run(api, REGISTRY, EVENT, True, now=NOW)
+        api.labels.append({'name': 'new-manual-label'})
+        with self.assertRaisesRegex(ValueError, 'does not match'):
+            run(api, REGISTRY, EVENT, True, now=NOW, expected_plan=plan['plan_sha256'])
+        self.assertEqual(api.writes, 0)
+        changed_registry = deepcopy(REGISTRY)
+        changed_registry['revision'] = 'changed'
+        with self.assertRaisesRegex(ValueError, 'does not match'):
+            run(FakeApi(), changed_registry, EVENT, True, now=NOW, expected_plan=plan['plan_sha256'])
 
     def test_api_timeout_is_reported_without_retry(self):
         with patch('apply_initial_issue.subprocess.run', side_effect=subprocess.TimeoutExpired('gh', 30)) as mocked:
