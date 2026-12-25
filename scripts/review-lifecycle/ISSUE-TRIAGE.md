@@ -31,6 +31,10 @@ do not enable it from an unreviewed branch.
 
 The workflow checks out the trusted event commit, separates read-only planning
 from the write job and re-reads the item immediately before adding labels. It
+limits each GitHub API call to 30 seconds without automatically retrying writes,
+and emits a flushed write-start record to the workflow log before a POST. The
+log is not a durable transaction journal: runner or log loss can leave the
+outcome unknown, and a concurrent actor can still add the same label. The adapter
 only handles freshly opened issues, and skips existing competing review, review
 type, or status classifications. It never removes labels. A write failure may
 have had an unknown outcome; a postcondition mismatch also requires manual
