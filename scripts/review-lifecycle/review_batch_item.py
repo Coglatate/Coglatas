@@ -11,6 +11,7 @@ from pathlib import Path
 import request_attention_canary as requests
 import thread_attention_canary as threads
 
+UNCERTAIN_ATTENTION_PRS = frozenset({1399, 2596, 3647})
 ROOT = Path(__file__).resolve().parents[2]
 OWNERS = {threads.LABEL: 'review-thread-attention', requests.LABEL: 'review-request-attention'}
 
@@ -29,6 +30,8 @@ def active(registry, label):
 def process(number, registry, apply, emit, thread_api=None, request_api=None):
     if type(number) is not int or number <= 0 or type(apply) is not bool:
         raise ValueError('invalid item or mode')
+    if apply and number in UNCERTAIN_ATTENTION_PRS:
+        raise ValueError('attention write quarantined pending reconciliation of a prior uncertain outcome')
     targets = [('threads', threads, thread_api or threads.GitHub()),
                ('requests', requests, request_api or requests.RequestAPI())]
     failures = 0

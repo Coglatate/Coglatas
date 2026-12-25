@@ -12,7 +12,7 @@ from pathlib import Path
 
 import request_attention_canary as requests
 import thread_attention_canary as threads
-from review_batch_item import active
+from review_batch_item import UNCERTAIN_ATTENTION_PRS, active
 
 ROOT = Path(__file__).resolve().parents[2]
 REGISTRY = ROOT / '.github/labels/registry.json'

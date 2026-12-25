@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 from urllib.parse import quote
 
-from thread_attention_canary import GitHub, REPO, REPO_ID, names, remove_obsolete
+from thread_attention_canary import GitHub, LabelPostFailure, REPO, REPO_ID, names, remove_obsolete
 
 ROOT = Path(__file__).resolve().parents[2]
 LABEL = 'review-attention: outstanding-request'
@@ -40,8 +40,7 @@ class RequestAPI(GitHub):
         return self.request([f'repos/{REPO}/labels/{quote(LABEL, safe="")}'])
 
     def add_request_attention(self, number):
-        self.request(['--method', 'POST', f'repos/{REPO}/issues/{number}/labels', '--input', '-'],
-                     payload=json.dumps({'labels': [LABEL]}), attempts=1)
+        self.post_label(number, LABEL)
 
 
 def snapshot(api, number, max_pages=20):
@@ -134,8 +133,11 @@ def run(api, number, registry, apply, emit):
         api.add_request_attention(number)
         phase = 'post-write-read'
         after, after_labels = snapshot(api, number), names(api.labels(number))
-    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
-        emit({'event': 'write-outcome-uncertain', 'number': number, 'phase': phase})
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+        receipt = {'event': 'write-outcome-uncertain', 'number': number, 'phase': phase}
+        if phase == 'post' and isinstance(error, LabelPostFailure):
+            receipt['postDiagnostics'] = error.diagnostics
+        emit(receipt)
         raise
     if (any(after[field] != first[field] for field in ('number', 'id', 'head', 'requests'))
             or set(after_labels) != set(before) | {LABEL}):

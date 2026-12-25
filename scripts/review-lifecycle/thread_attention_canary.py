@@ -30,7 +30,82 @@ QUERY = '''query($number:Int!, $cursor:String) {
 }'''
 
 
+class LabelPostFailure(RuntimeError):
+    def __init__(self, category, **evidence):
+        super().__init__(f'GitHub label POST failed or outcome is uncertain ({category})')
+        self.diagnostics = {'category': category, **evidence}
+
+
+def label_post_response(output):
+    head, separator, body = output.replace('\r\n', '\n').partition('\n\n')
+    lines = head.splitlines()
+    status = re.fullmatch(r'HTTP/\d(?:\.\d)? ([1-5][0-9]{2})(?: .*)?', lines[0]) if lines else None
+    if not separator or not status:
+        return None, {}, output
+    headers = {}
+    for line in lines[1:]:
+        name, colon, value = line.partition(':')
+        if colon:
+            headers.setdefault(name.lower(), []).append(value.strip())
+    return int(status[1]), headers, body
+
+
+def label_post_failure(status, headers, stderr):
+    match = re.fullmatch(r'gh: ([^\r\n]+) \(HTTP ([45][0-9]{2})\)', stderr.strip())
+    reported_status = int(match[2]) if match else None
+    code = status if status is not None else reported_status
+    evidence = {'response': 'uncertain'}
+    if status in (400, 401, 403, 404, 405, 422, 429) and reported_status in (None, status):
+        evidence['response'] = 'http-rejected'
+    request_ids = headers.get('x-github-request-id', [])
+    if len(request_ids) == 1 and re.fullmatch(r'[0-9A-Fa-f]{4,12}(?::[0-9A-Fa-f]{4,12}){3,4}', request_ids[0]):
+        evidence['requestId'] = request_ids[0]
+    permissions = {
+        field.strip().lower()
+        for value in headers.get('x-accepted-github-permissions', [])
+        for field in re.split('[,;]', value)
+    }
+    for permission in ('issues', 'pull_requests'):
+        if f'{permission}=write' in permissions:
+            evidence.setdefault('acceptedWritePermissions', []).append(permission)
+    if headers.get('x-ratelimit-remaining') == ['0']:
+        evidence['rateLimitExhausted'] = True
+    retry_after = headers.get('retry-after', [])
+    if len(retry_after) == 1 and re.fullmatch(r'[1-9][0-9]{0,9}', retry_after[0]):
+        evidence['retryAfterPresent'] = True
+    if match and code == reported_status and code in (403, 429):
+        message = match[1].lower()
+        if message.startswith('resource not accessible by integration'):
+            evidence['githubError'] = 'resource-not-accessible-by-integration'
+        elif 'secondary rate limit' in message:
+            evidence['githubError'] = 'secondary-rate-limit'
+        elif 'api rate limit exceeded' in message:
+            evidence['githubError'] = 'primary-rate-limit'
+        elif message == 'forbidden':
+            evidence['githubError'] = 'forbidden'
+    category = f'http-{code}' if code is not None and 400 <= code < 600 else 'process-failure'
+    return LabelPostFailure(category, **evidence)
+
+
 class GitHub:
+    def post_label(self, number, label):
+        try:
+            result = subprocess.run(
+                ['gh', 'api', '--include', '--method', 'POST', f'repos/{REPO}/issues/{number}/labels',
+                 '--input', '-'],
+                input=json.dumps({'labels': [label]}), text=True, encoding='utf-8',
+                capture_output=True, timeout=60, check=False,
+            )
+            status, headers, body = label_post_response(result.stdout)
+            if result.returncode == 0 and (status is None or 200 <= status < 300):
+                return json.loads(body)
+            failure = label_post_failure(status, headers, result.stderr)
+        except subprocess.TimeoutExpired:
+            failure = LabelPostFailure('timeout', response='uncertain')
+        except (OSError, ValueError):
+            failure = LabelPostFailure('transport-or-response', response='uncertain')
+        raise failure
+
     def request(self, arguments, payload=None, attempts=3, allow_empty=False):
         category = 'unknown'
         for attempt in range(attempts):
@@ -66,8 +141,7 @@ class GitHub:
         return self.request([f'repos/{REPO}/labels/{quote(LABEL, safe="")}'])
 
     def add(self, number):
-        self.request(['--method', 'POST', f'repos/{REPO}/issues/{number}/labels', '--input', '-'],
-                     payload=json.dumps({'labels': [LABEL]}), attempts=1)
+        self.post_label(number, LABEL)
 
     def remove_label(self, number, label):
         self.request(['--method', 'DELETE', f'repos/{REPO}/issues/{number}/labels/{quote(label, safe="")}'],
@@ -244,8 +318,11 @@ def run(api, number, registry, apply, emit):
         api.add(number)
         phase = 'post-write-read'
         after, after_labels = snapshot(api, number), names(api.labels(number))
-    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
-        emit({'event': 'write-outcome-uncertain', 'number': number, 'phase': phase})
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+        receipt = {'event': 'write-outcome-uncertain', 'number': number, 'phase': phase}
+        if phase == 'post' and isinstance(error, LabelPostFailure):
+            receipt['postDiagnostics'] = error.diagnostics
+        emit(receipt)
         raise
     if (any(after[field] != first[field] for field in ('number', 'id', 'head', 'threads'))
             or set(after_labels) != set(before) | {LABEL}):
