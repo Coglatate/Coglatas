@@ -2,7 +2,7 @@ name: Initial Issue Triage
 
 on:
   issues:
-    types: [opened]
+    types: [opened, reopened]
 
 permissions: {}
 
@@ -12,7 +12,7 @@ concurrency:
 
 jobs:
   plan:
-    if: ${{ github.repository == 'Coglatate/Coglatas' && vars.INITIAL_ISSUE_TRIAGE_ENABLED == 'true' }}
+    if: ${{ github.repository == 'Coglatate/Coglatas' && vars.INITIAL_ISSUE_TRIAGE_ENABLED == 'true' && (github.event.action == 'opened' || (github.event.action == 'reopened' && vars.REOPENED_ISSUE_TRIAGE_ENABLED == 'true')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
