@@ -349,26 +349,34 @@ test('authors and publishes a generic survey and Event common survey through the
   await createEventForm.focus();
   await expect(createEventForm).toBeFocused();
   checkpoint('event-draft-create-command');
-  const eventCreate = observe(page, 'POST', formPath);
-  let requestObserved = false;
-  const markDraftRequest = (request: Request) => {
-    if (request.method() === 'POST' && new URL(request.url()).pathname === formPath) {
-      requestObserved = true;
-    }
+  let eventCreateRequested = false;
+  let eventCreateFailed = false;
+  const isEventCreate = (request: Request) =>
+    request.method() === 'POST' && new URL(request.url()).pathname === formPath;
+  const onEventCreateRequest = (request: Request) => {
+    if (isEventCreate(request)) eventCreateRequested = true;
   };
-  page.on('request', markDraftRequest);
+  const onEventCreateFailure = (request: Request) => {
+    if (isEventCreate(request)) eventCreateFailed = true;
+  };
+  page.on('request', onEventCreateRequest);
+  page.on('requestfailed', onEventCreateFailure);
   let eventCreated: Response;
   try {
+    const eventCreate = observe(page, 'POST', formPath);
+    // If the command throws, the independent response waiter can still time out.
+    void eventCreate.catch(() => undefined);
     await createEventForm.press('Enter');
     checkpoint('event-draft-create-await-response');
     eventCreated = await eventCreate.catch((error: unknown) => {
-      checkpoint(requestObserved
-        ? 'event-draft-create-request-without-response'
-        : 'event-draft-create-request-not-observed');
+      checkpoint(eventCreateFailed ? 'event-draft-create-request-failed'
+        : eventCreateRequested ? 'event-draft-create-request-without-response'
+          : 'event-draft-create-request-not-observed');
       throw error;
     });
   } finally {
-    page.off('request', markDraftRequest);
+    page.off('request', onEventCreateRequest);
+    page.off('requestfailed', onEventCreateFailure);
   }
   checkpoint('event-draft-create-receipt');
   if (eventCreated.status() !== 201) {

@@ -375,3 +375,20 @@ test('reports fixed template checkpoints only for the Workspace template case', 
   summary.failures[0].title = r.suites[0].specs[0].title;
   assert.equal(validatedBrowserFailureSummary(summary, 'basic'), null);
 });
+
+test('reports only fixed Event draft transport checkpoints for the cross-tenant journey', () => {
+  const r = report('cross-tenant');
+  const item = r.suites[0].specs[0];
+  item.tests[0].status = 'unexpected';
+  const checkpoint = { type: 'aq-journey-checkpoint', description: '' };
+  item.tests[0].results[0] = { status: 'failed', retry: 0, annotations: [checkpoint] };
+  for (const description of ['event-draft-create-request-not-observed',
+    'event-draft-create-request-failed', 'event-draft-create-request-without-response']) {
+    checkpoint.description = description;
+    const result = browserFailureSummary('cross-tenant', r);
+    assert.equal(result.failures[0].checkpoint, description);
+    assert.deepEqual(validatedBrowserFailureSummary(result, 'cross-tenant'), result);
+  }
+  checkpoint.description = 'event-draft-create-request-failed PRIVATE';
+  assert.equal(browserFailureSummary('cross-tenant', r).failures[0].checkpoint, undefined);
+});
