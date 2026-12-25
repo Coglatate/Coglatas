@@ -13,12 +13,14 @@ import hmac
 import json
 import os
 import re
+import shutil
 import sqlite3
 import subprocess
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from urllib.parse import quote
 
 import review_batch_item
 from thread_attention_canary import REPO, REPO_ID
@@ -27,6 +29,9 @@ ROOT = Path(__file__).resolve().parents[2]
 REGISTRY = ROOT / '.github/labels/registry.json'
 MAX_BODY = 1024 * 1024
 MAX_PENDING = 10000
+MAX_DELIVERIES = 50000
+MAX_JOURNAL = 250000
+MIN_FREE_BYTES = 64 * 1024 * 1024
 MAX_AGE_SECONDS = 600
 EVENTS = {
     'pull_request': {'opened', 'reopened', 'synchronize', 'ready_for_review', 'converted_to_draft',
@@ -68,11 +73,21 @@ def validate_delivery(body, signature, event, installation_id, secret, now=None)
                 or payload['action'] not in EVENTS[event]
                 or (event == 'pull_request' and payload.get('number') != number)):
             raise ValueError('event identity or action mismatch')
-        # All accepted webhook payloads contain the PR. Its server-produced
-        # updated_at is signed in the body; an old or unavailable timestamp
-        # fails closed and the scheduled repair can handle missed signals.
-        signed_time = datetime.strptime(pr['updated_at'], '%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=timezone.utc).timestamp()
-        age = (time.time() if now is None else now) - signed_time
+        # GitHub signs the body, not the event header. Prefer recent signed
+        # server timestamps when available; thread-resolution payloads can lack
+        # one and must then rely on PR updated_at or scheduled repair.
+        stamps = [pr['updated_at']]
+        for field, key in (('review', 'submitted_at'), ('comment', 'updated_at')):
+            obj = payload.get(field)
+            if isinstance(obj, dict) and obj.get(key):
+                stamps.append(obj[key])
+        times = [datetime.strptime(value, '%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=timezone.utc).timestamp()
+                 for value in stamps]
+        clock = time.time() if now is None else now
+        if any(value > clock for value in times):
+            raise ValueError('event timestamp is in the future')
+        signed_time = max(times)
+        age = clock - signed_time
         if age < 0 or age > MAX_AGE_SECONDS:
             raise ValueError('event timestamp is stale or future')
     except (KeyError, TypeError, json.JSONDecodeError, UnicodeDecodeError, RecursionError) as error:
@@ -123,6 +138,8 @@ class Ledger:
     def enqueue(self, digest, delivery_id, number, now, signed_at):
         if not re.fullmatch(r'[0-9a-f]{64}', digest) or not re.fullmatch(r'[A-Za-z0-9-]{1,128}', delivery_id):
             raise ValueError('invalid delivery identifier')
+        if shutil.disk_usage(self.path.parent).free < MIN_FREE_BYTES:
+            raise RuntimeError('ledger disk space below safety threshold')
         with self.connect() as db:
             db.execute('BEGIN IMMEDIATE')
             existing = db.execute('SELECT digest FROM deliveries WHERE digest=? OR delivery_id=?',
@@ -133,6 +150,8 @@ class Ledger:
                 raise ValueError('delivery identifier collision')
             if db.execute("SELECT count(*) FROM deliveries WHERE status='pending'").fetchone()[0] >= MAX_PENDING:
                 raise RuntimeError('queue budget exhausted')
+            if db.execute('SELECT count(*) FROM deliveries').fetchone()[0] >= MAX_DELIVERIES:
+                raise RuntimeError('delivery storage budget exhausted')
             if not 0 <= now - signed_at <= MAX_AGE_SECONDS:
                 raise ValueError('stale signed event')
             db.execute('INSERT INTO deliveries VALUES (?,?,?,?,?,?)', (digest, delivery_id, number, now, signed_at, 'pending'))
@@ -152,7 +171,12 @@ class Ledger:
             return row
 
     def record(self, digest, entry):
+        if shutil.disk_usage(self.path.parent).free < MIN_FREE_BYTES:
+            raise RuntimeError('ledger disk space below safety threshold')
         with self.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            if db.execute('SELECT count(*) FROM journal').fetchone()[0] >= MAX_JOURNAL:
+                raise RuntimeError('journal storage budget exhausted')
             db.execute('INSERT INTO journal(digest,recorded,entry) VALUES (?,?,?)',
                        (digest, time.time(), json.dumps(entry, sort_keys=True)))
 
@@ -192,8 +216,133 @@ def check_pause(path):
     raise ValueError('operator pause is active')
 
 
-def process_one(ledger, pause, apply, revision=verify_revision, process=review_batch_item.process, now=None):
+class InstallationToken:
+    """Mint narrowly scoped installation credentials without ambient gh auth."""
+    PERMISSIONS = {'contents': 'read', 'issues': 'write', 'pull_requests': 'read'}
+
+    def __init__(self, jwt_file, installation_id, run=subprocess.run):
+        self.jwt_file = Path(jwt_file)
+        if not self.jwt_file.is_absolute() or type(installation_id) is not int or installation_id <= 0:
+            raise ValueError('absolute App JWT path and installation ID required')
+        self.installation_id, self.run, self.token, self.expiry = installation_id, run, None, 0
+
+    def api(self, token, args, payload=None):
+        env = dict(os.environ, GH_TOKEN=token, GH_HOST='github.com', GH_PROMPT_DISABLED='1')
+        env.pop('GITHUB_TOKEN', None)
+        result = self.run(['gh', 'api', *args], input=payload, text=True, encoding='utf-8',
+                          capture_output=True, timeout=30, check=True, env=env)
+        return json.loads(result.stdout)
+
+    def ensure(self, now=None):
+        now = time.time() if now is None else now
+        if self.token is None or self.expiry - now < 120:
+            jwt = self.jwt_file.read_text(encoding='utf-8').strip()
+            if len(jwt) > 16384 or not re.fullmatch(r'[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+', jwt):
+                raise ValueError('invalid App JWT')
+            payload = json.dumps({'repository_ids': [REPO_ID], 'permissions': self.PERMISSIONS})
+            issued = self.api(jwt, ['--method', 'POST', f'app/installations/{self.installation_id}/access_tokens',
+                                    '--input', '-'], payload)
+            permissions = issued.get('permissions')
+            allowed = {**self.PERMISSIONS, 'metadata': 'read'}
+            if (not isinstance(permissions, dict) or any(permissions.get(k) != v for k, v in self.PERMISSIONS.items())
+                    or any(allowed.get(k) != v for k, v in permissions.items())):
+                raise ValueError('installation token permission scope mismatch')
+            token = issued.get('token')
+            if not isinstance(token, str) or not token or any(c.isspace() for c in token):
+                raise ValueError('installation token missing')
+            expires = datetime.strptime(issued['expires_at'], '%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=timezone.utc).timestamp()
+            if not 120 <= expires - now <= 3660:
+                raise ValueError('installation token expiry invalid')
+            response = self.api(token, ['installation/repositories?per_page=100'])
+            repos = response.get('repositories')
+            if (response.get('total_count') != 1 or not isinstance(repos, list) or len(repos) != 1
+                    or repos[0].get('id') != REPO_ID or repos[0].get('full_name') != REPO):
+                raise ValueError('installation token repository scope mismatch')
+            self.token, self.expiry = token, expires
+        # All subsequent adapters and revision reads inherit this explicit,
+        # repository-scoped installation token, never ambient gh credentials.
+        os.environ['GH_TOKEN'] = self.token
+        os.environ['GH_HOST'] = 'github.com'
+        os.environ['GH_PROMPT_DISABLED'] = '1'
+        os.environ.pop('GITHUB_TOKEN', None)
+
+
+class GuardedAPI:
+    """Capture native identity sets and revalidate after durable intent."""
+    def __init__(self, kind, raw, number, registry, before_post):
+        self.kind, self.raw, self.number, self.registry, self.before_post = kind, raw, number, registry, before_post
+        self.module = review_batch_item.threads if kind == 'threads' else review_batch_item.requests
+        self.initial, self.initial_labels, self.intent = None, None, None
+
+    def __getattr__(self, name):
+        return getattr(self.raw, name)
+
+    def _capture(self):
+        return self.module.snapshot(self.raw, self.number), review_batch_item.threads.names(self.raw.labels(self.number))
+
+    def _begin(self):
+        if self.initial is None:
+            self.initial, self.initial_labels = self._capture()
+
+    def threads(self, number, cursor):
+        self._begin()
+        return self.raw.threads(number, cursor)
+
+    def requests(self, number, cursor):
+        self._begin()
+        return self.raw.requests(number, cursor)
+
+    def prepare_intent(self, entry):
+        current, labels = self._capture()
+        if self.initial is None or current != self.initial or labels != self.initial_labels:
+            raise ValueError('native evidence or labels changed before intent')
+        label = self.module.LABEL
+        evidence = current['threads'] if self.kind == 'threads' else current['requests']
+        count = sum(not resolved for _, resolved in evidence) if self.kind == 'threads' else len(evidence)
+        count_field = 'unresolvedThreads' if self.kind == 'threads' else 'requests'
+        if (entry.get('nodeId') != current['id'] or entry.get('head') != current['head']
+                or entry.get('beforeLabels') != labels or entry.get(count_field) != count or count < 1
+                or entry.get('intendedAdditions') != [label]):
+            raise ValueError('intent does not match complete native evidence')
+        body = json.dumps({'kind': self.kind, 'snapshot': current, 'labels': labels},
+                          sort_keys=True, separators=(',', ':'), ensure_ascii=False).encode('utf-8')
+        self.intent = (current, labels)
+        return hashlib.sha256(body).hexdigest()
+
+    def _write(self, number, method):
+        try:
+            if number != self.number or self.intent is None:
+                raise ValueError('durable intent missing')
+            current, labels = self._capture()
+            if (current, labels) != self.intent:
+                raise ValueError('native evidence or labels changed after intent')
+            desired = next(x for x in self.registry['labels'] if x['name'] == self.module.LABEL)
+            policy = self.registry['namespacePolicies'][desired['namespace']]
+            definition = self.raw.definition() if self.kind == 'threads' else self.raw.request_definition()
+            if (not review_batch_item.active(self.registry, self.module.LABEL)
+                    or not isinstance(definition, dict) or definition.get('name') != self.module.LABEL
+                    or not isinstance(definition.get('color'), str)
+                    or definition['color'].upper() != policy['color'].upper()
+                    or definition.get('description') != desired['description']):
+                raise ValueError('live label policy or metadata changed')
+            self.before_post(self.kind)
+        except Exception:
+            self.before_post(self.kind, cancelled=True)
+            raise
+        getattr(self.raw, method)(number)
+
+    def add(self, number):
+        self._write(number, 'add')
+
+    def add_request_attention(self, number):
+        self._write(number, 'add_request_attention')
+
+
+def process_one(ledger, pause, apply, revision=verify_revision, process=review_batch_item.process, now=None,
+                token_provider=None, thread_api=None, request_api=None):
     """Run one claimed delivery; interrupted or uncertain writes block its PR."""
+    if apply and token_provider is None:
+        raise ValueError('explicit restricted installation-token provider required')
     try:
         check_pause(pause)
     except ValueError:
@@ -205,22 +354,42 @@ def process_one(ledger, pause, apply, revision=verify_revision, process=review_b
     write_started = False
     try:
         check_pause(pause)
+        if apply:
+            token_provider.ensure()
         commit = revision()
         raw_registry = REGISTRY.read_bytes()
         registry = json.loads(raw_registry)
         registry_hash = hashlib.sha256(raw_registry).hexdigest()
+        def before_post(kind, cancelled=False):
+            if cancelled:
+                ledger.record(digest, {'event': 'write-cancelled-before-post', 'kind': kind, 'number': number})
+                return
+            check_pause(pause)
+            if apply:
+                token_provider.ensure()
+            if revision() != commit or hashlib.sha256(REGISTRY.read_bytes()).hexdigest() != registry_hash:
+                raise ValueError('trusted policy revision changed after intent')
+            check_pause(pause)
+
+        guards = {'threads': GuardedAPI('threads', thread_api or review_batch_item.threads.GitHub(),
+                                        number, registry, before_post),
+                  'requests': GuardedAPI('requests', request_api or review_batch_item.requests.RequestAPI(),
+                                         number, registry, before_post)}
+
         def emit(entry):
             nonlocal write_started
             if entry.get('event') == 'before-write':
                 check_pause(pause)
                 if revision() != commit or hashlib.sha256(REGISTRY.read_bytes()).hexdigest() != registry_hash:
                     raise ValueError('trusted policy revision changed')
+                evidence_sha = guards[entry['kind']].prepare_intent(entry)
                 # Commit before the adapter can POST; a DB failure stops the write.
-                ledger.record(digest, {'commit': commit, 'registryFileSha256': registry_hash, **entry})
+                ledger.record(digest, {'commit': commit, 'registryFileSha256': registry_hash,
+                                       'evidenceSha256': evidence_sha, **entry})
                 write_started = True
             else:
                 ledger.record(digest, entry)
-        failures = process(number, registry, apply, emit)
+        failures = process(number, registry, apply, emit, thread_api=guards['threads'], request_api=guards['requests'])
         ledger.finish(digest, 'uncertain' if failures and write_started else 'failed' if failures else 'done')
     except Exception as error:
         ledger.record(digest, {'event': 'worker-failure', 'errorClass': type(error).__name__})
@@ -260,7 +429,7 @@ def handler_for(ledger, secret, installation_id):
     return Handler
 
 
-def serve(ledger, secret, installation_id, pause, apply, port):
+def serve(ledger, secret, installation_id, pause, apply, port, token_provider=None):
     if not 1 <= port <= 65535:
         raise ValueError('invalid localhost port')
     # A crash leaves the lock in place. An operator must verify no worker is
@@ -275,7 +444,7 @@ def serve(ledger, secret, installation_id, pause, apply, port):
         def worker():
             while not stop.is_set():
                 try:
-                    processed = process_one(ledger, pause, apply)
+                    processed = process_one(ledger, pause, apply, token_provider=token_provider)
                 except Exception as error:
                     worker_error.append(type(error).__name__)
                     stop.set()
@@ -314,7 +483,14 @@ def main():
     if len(secret) < 32 or not re.fullmatch(r'[1-9][0-9]{0,18}', installation) or args.pause_file is None:
         raise ValueError('webhook secret, installation ID and pause file are required')
     check_pause(args.pause_file)
-    serve(Ledger(args.ledger), secret, int(installation), args.pause_file, apply, args.port)
+    provider = None
+    if apply:
+        jwt_path = os.environ.get('REVIEW_APP_JWT_FILE', '')
+        if not jwt_path:
+            raise ValueError('explicit App JWT file required for write mode')
+        provider = InstallationToken(jwt_path, int(installation))
+        provider.ensure()  # Mint and verify before serving; never fall back to gh's ambient auth.
+    serve(Ledger(args.ledger), secret, int(installation), args.pause_file, apply, args.port, provider)
 
 
 if __name__ == '__main__':

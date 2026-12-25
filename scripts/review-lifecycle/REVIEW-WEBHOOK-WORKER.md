@@ -6,15 +6,17 @@ checks the signed repository and installation identities, and queues a bounded
 PR identity. It then uses the existing review-attention adapters to refetch
 current complete native requests and review threads. Payload text, event
 headers, author identity, CI status, and the signal itself do not authorize a
-label write. Native merge rules and approvals are unchanged. The PR update
-timestamp in the signed body must be at most ten minutes old; valid events
-without a recent PR timestamp fail closed and need scheduled reconciliation.
+label write. Native merge rules and approvals are unchanged. The newest signed
+PR-update, review-submission or comment-update timestamp must be at most ten
+minutes old. Review-thread resolution may have no recent signed timestamp even
+for a genuine event; such events fail closed and need scheduled reconciliation.
+Real webhook coverage has not been demonstrated and is a deployment blocker.
 
 The webhook event header and delivery identifier are not signed. They are used
 only to select an allowed wake-up and deduplicate delivery, not as evidence of
 review state. A unique SHA-256 digest of the signed body also prevents replay
 with a changed delivery identifier. This cannot prove when an unseen signed
-body was first delivered. The signed PR timestamp bounds it; fresh API reads
+body was first delivered. The selected signed timestamp bounds it; fresh API reads
 remain authoritative. This worker supports PR lifecycle, review, review-comment
 and native review-thread events, including resolved and unresolved events, but
 the existing adapters do not remove labels or implement initial PR defaults.
@@ -23,24 +25,30 @@ the existing adapters do not remove labels or implement initial PR defaults.
 
 Nothing in this PR deploys or activates a service. A production deployment
 requires a separately reviewed GitHub App installation and webhook secret,
-restricted installation token with the required repository permissions, a
+short-lived App JWT signer, a
 trusted reviewed main checkout, durable private storage, monitoring, an HTTPS
 reverse proxy that forwards raw unmodified bodies, and independent security
 qualification. The listener binds **only** to `127.0.0.1`; it does not provide
 TLS. The proxy must limit request size and time and must not expose secrets.
+Absolute header/body deadlines, connection limits and rate limits must be
+enforced and tested at the proxy: the single-threaded listener's socket timeout
+alone is not an absolute slow-client deadline. This is a deployment blocker.
 Do not run untrusted PR code in this service, its proxy, or token provisioning.
 Subscribe only to pull request, pull request review, pull request review
 comment, and pull request review thread events. GitHub documents the [webhook
 events](https://docs.github.com/en/webhooks/webhook-events-and-payloads) and
 [signature validation](https://docs.github.com/en/webhooks/using-webhooks/validating-webhook-deliveries).
 
-Supply the App installation ID in `REVIEW_WEBHOOK_INSTALLATION_ID`, a secret of
-at least 32 bytes in `REVIEW_WEBHOOK_SECRET`, and a short-lived installation
-token in `GH_TOKEN`. The `gh` client and `git` must be available. Arrange a
-secure token rotation and supervised restart before expiry; do not use a broad
-personal token. The App needs repository contents and pull requests read and
-issues write only when writes are separately approved. The webhook handler
-never creates installation tokens itself.
+Supply the App installation ID in `REVIEW_WEBHOOK_INSTALLATION_ID` and a secret
+of at least 32 bytes in `REVIEW_WEBHOOK_SECRET`. For apply mode, set
+`REVIEW_APP_JWT_FILE` to a private absolute path containing a fresh short-lived
+GitHub App JWT from a trusted external signer. The worker mints an installation
+token for that exact installation, this repository ID only, and contents read,
+pull requests read and issues write. It verifies returned permissions, expiry
+and accessible repository before use; it never falls back to ambient `gh`
+credentials in apply mode. Arrange secure JWT refresh and isolation, and
+independently verify GitHub token-scoping behavior before deployment. The `gh`
+client and `git` must be available.
 
 Create a new ledger on a durable private filesystem using an absolute path:
 
@@ -66,7 +74,11 @@ with SQLite `synchronous=FULL` before the API call. Durability depends on the
 underlying filesystem and storage; qualify those guarantees in the target
 environment and back up the ledger securely. Monitor `pending`, `failed`,
 `expired`, `running`, and `uncertain` rows and the journal. The queue is bounded;
-failed webhooks require manual redelivery or scheduled repair. GitHub does not
+failed webhooks require manual redelivery or scheduled repair. Storage is capped
+at 50,000 deliveries and 250,000 journal rows, with a 64 MiB free-space floor;
+the service rejects new deliveries with 503 and blocks writes when full. It does
+not automatically delete receipts or replay digests. A reviewed archival,
+retention, capacity and alerting procedure remains a deployment blocker. GitHub does not
 automatically guarantee redelivery of a failed webhook. Limit ledger growth and
 retain digests according to an approved replay-retention policy; deleting a
 digest weakens duplicate detection.
