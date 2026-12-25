@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { execFileSync, spawn } from 'node:child_process';
 import { closeSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { phases, profiles, verifySharedRegistrationReceipt } from './shared-registration-browser-evidence.mjs';
+import { phases, profiles, validTransportFailure, verifySharedRegistrationReceipt } from './shared-registration-browser-evidence.mjs';
 
 const sha = /^[0-9a-f]{40}$/;
 const image = /^sha256:[0-9a-f]{64}$/;
@@ -89,6 +89,7 @@ try {
     if (['ADMISSION', 'FIXTURE_LOGIN', 'RECEIPT', 'CLEANUP', ...phases].includes(browser.phase))
       receipt.browserPhase = browser.phase;
     if (profiles.includes(browser.profile)) receipt.browserProfile = browser.profile;
+    if (validTransportFailure(browser.phase, browser.transportFailure)) receipt.transportFailure = browser.transportFailure;
   } catch { browser = undefined; } // Invalid or missing private results cannot supply evidence.
   phase = 'RECEIPT';
   assert.equal(outcome.signal, null);
@@ -118,5 +119,6 @@ try {
   writeFileSync(output, JSON.stringify(receipt, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
   console.log('Shared registration browser: ' + receipt.qualification
     + (receipt.browserPhase ? '; phase: ' + receipt.browserPhase : '')
+    + (receipt.transportFailure ? '; transport: ' + receipt.transportFailure : '')
     + (receipt.browserProfile ? '; profile: ' + receipt.browserProfile : ''));
 }

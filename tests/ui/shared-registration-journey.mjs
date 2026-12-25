@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { chromium, expect, webkit } from '@playwright/test';
-import { dismissButtonFailurePhase, observeManagerIssue } from './shared-registration-browser-evidence.mjs';
+import { dismissButtonFailurePhase, observeManagerIssue, transportFailureKind } from './shared-registration-browser-evidence.mjs';
 
 function requireStatus(response, expected, label) {
   if (response.status() !== expected) throw new Error(label + ' returned an unexpected HTTP status.');
@@ -85,7 +85,7 @@ async function configureSharedLearnerDefault(page, workspaceId, mode, template, 
     };
     const observeFailure = request => {
       if (dispatched && matchesSave(request)) {
-        checkpoint('workspace-default-template-save-request-failed');
+        checkpoint('workspace-default-template-save-request-failed', transportFailureKind(request));
       }
     };
     page.on('request', observeMutation);
@@ -248,7 +248,7 @@ async function issueFromMembers(page, open, panel, path, checkpoint) {
     } catch (error) {
       // The manager panel can close during session reauthorization. Never repeat an issued POST.
       const failurePhase = observation.failurePhase();
-      if (failurePhase === 'manager-issue-transport-failed') checkpoint(failurePhase);
+      if (failurePhase === 'manager-issue-transport-failed') checkpoint(failurePhase, observation.failureKind());
       else if (failurePhase && failedOperation === 'click') checkpoint('manager-issue-dispatched-click');
       else if (failurePhase === 'manager-issue-dispatched' && failedOperation === 'response') {
         checkpoint('manager-issue-dispatched-response');
@@ -274,7 +274,7 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
     const browser = await profile.engine.launch();
     let phase = 'manager';
     onPhase(profile.name, phase);
-    const checkpoint = next => { phase = next; onPhase(profile.name, phase); };
+    const checkpoint = (next, transportFailure) => { phase = next; onPhase(profile.name, phase, transportFailure); };
     try {
       const options = { baseURL, viewport: profile.viewport, extraHTTPHeaders: { 'X-Tenant-Slug': 'default' } };
       const manager = await browser.newContext({ ...options, storageState });
