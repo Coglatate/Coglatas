@@ -7,6 +7,10 @@ on:
         description: Open pull request number
         required: true
         type: string
+      expected_head:
+        description: Exact approved 40-character PR head (required for apply)
+        required: false
+        type: string
       attention:
         description: Review evidence to reconcile
         required: true
@@ -61,7 +65,7 @@ jobs:
 
   apply:
     needs: plan
-    if: github.ref == 'refs/heads/main' && inputs.mode == 'apply' && needs.plan.outputs.status == 'planned' && vars.REVIEW_THREAD_CANARY_ENABLED == 'true' && github.run_attempt == 1 && vars.REVIEW_THREAD_CANARY_TARGET_NUMBER != '' && inputs.pr_number == vars.REVIEW_THREAD_CANARY_TARGET_NUMBER && vars.REVIEW_THREAD_CANARY_TARGET_KIND != '' && inputs.attention == vars.REVIEW_THREAD_CANARY_TARGET_KIND && inputs.pr_number != '1399' && inputs.pr_number != '2596'
+    if: github.ref == 'refs/heads/main' && inputs.mode == 'apply' && inputs.expected_head != '' && vars.REVIEW_THREAD_CANARY_TARGET_HEAD != '' && inputs.expected_head == vars.REVIEW_THREAD_CANARY_TARGET_HEAD && needs.plan.outputs.status == 'planned' && vars.REVIEW_THREAD_CANARY_ENABLED == 'true' && github.run_attempt == 1 && vars.REVIEW_THREAD_CANARY_TARGET_NUMBER != '' && inputs.pr_number == vars.REVIEW_THREAD_CANARY_TARGET_NUMBER && vars.REVIEW_THREAD_CANARY_TARGET_KIND != '' && inputs.attention == vars.REVIEW_THREAD_CANARY_TARGET_KIND && inputs.pr_number != '1399' && inputs.pr_number != '2596'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -79,9 +83,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ inputs.pr_number }}
           ATTENTION_KIND: ${{ inputs.attention }}
+          EXPECTED_HEAD: ${{ inputs.expected_head }}
         run: |
           set -euo pipefail
-          python3 -B scripts/review-lifecycle/review_durable_intent.py --number "$PR_NUMBER" --kind "$ATTENTION_KIND" --intent-file "$RUNNER_TEMP/review-intent.json"
+          [[ "$EXPECTED_HEAD" =~ ^[0-9a-f]{40}$ ]]
+          python3 -B scripts/review-lifecycle/review_durable_intent.py --number "$PR_NUMBER" --kind "$ATTENTION_KIND" --expected-head "$EXPECTED_HEAD" --intent-file "$RUNNER_TEMP/review-intent.json"
           printf 'sha256=%s\n' "$(sha256sum "$RUNNER_TEMP/review-intent.json" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - name: Retain write-ahead intent before mutation
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
@@ -100,11 +106,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ inputs.pr_number }}
           INTENT_SHA256: ${{ steps.intent.outputs.sha256 }}
+          ATTENTION_KIND: ${{ inputs.attention }}
+          EXPECTED_HEAD: ${{ inputs.expected_head }}
         run: |
           set -euo pipefail
           intent="$RUNNER_TEMP/retained-review-intent/review-intent.json"
           [[ "$(sha256sum "$intent" | cut -d' ' -f1)" == "$INTENT_SHA256" ]]
-          python3 -B scripts/review-lifecycle/review_durable_intent.py --number "$PR_NUMBER" --intent-file "$intent" --apply | tee "$RUNNER_TEMP/thread-receipt.jsonl"
+          [[ "$EXPECTED_HEAD" =~ ^[0-9a-f]{40}$ ]]
+          python3 -B scripts/review-lifecycle/review_durable_intent.py --number "$PR_NUMBER" --kind "$ATTENTION_KIND" --expected-head "$EXPECTED_HEAD" --intent-file "$intent" --apply | tee "$RUNNER_TEMP/thread-receipt.jsonl"
       - name: Retain canary receipt
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7

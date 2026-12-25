@@ -15,6 +15,11 @@ apply path; read-only plans remain available. A newly observed target and
 explicit scoped approval are required before configuring these variables. This restriction does not provide
 a durable fence against a separately started later run after an uncertain
 write; stop and investigate the prior outcome before any further apply.
+Apply requires the exact approved lowercase 40-character PR head as
+`expected_head`, matching the explicit `REVIEW_THREAD_CANARY_TARGET_HEAD`
+repository variable; plan mode does not. The retained intent must name that head,
+the selected kind and an additive action before retention and again before
+apply. A changed head or removal candidate stops the run.
 It also requires the registry to mark the exact attention label active
 with owner `review-thread-attention`, and requires matching live label metadata.
 Those registry and repository-label changes are separate approval and
