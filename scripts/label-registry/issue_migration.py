@@ -55,11 +55,11 @@ def validate_selection(pre, additions):
     existing = {name.casefold() for name in pre['labels']}
     if any(name.casefold() in existing for name in additions):
         raise ValueError('proposed addition already exists')
-    if 'review: required' in additions and any(name.startswith('review:') for name in existing):
+    if 'review: required' in additions and any(re.match(r'^review\s*:', name.strip()) for name in existing):
         raise ValueError('existing review state conflicts with proposed initial review')
-    if 'review-type: triage' in additions and any(name.startswith('review-type:') for name in existing):
+    if 'review-type: triage' in additions and any(re.match(r'^review\s*-\s*type\s*:', name.strip()) for name in existing):
         raise ValueError('existing review category conflicts with proposed triage category')
-    if 'status: needs-triage' in additions and any(name.startswith('status:') for name in existing):
+    if 'status: needs-triage' in additions and any(re.match(r'^status\s*:', name.strip()) for name in existing):
         raise ValueError('existing status conflicts with proposed triage status')
 
 

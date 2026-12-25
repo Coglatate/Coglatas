@@ -211,6 +211,32 @@ class IssueMigrationTests(unittest.TestCase):
             self.apply(plan=plan)
         self.assertEqual(self.api.writes, [])
 
+    def test_manual_namespace_variants_reject_planning_and_refingerprinted_execution(self):
+        examples = [
+            (' Review : approved ', 'review: required'),
+            ('REVIEW\t: approved', 'review: required'),
+            (' Review - Type : security ', 'review-type: triage'),
+            ('REVIEW-TYPE\t: security', 'review-type: triage'),
+            (' Status : in-progress ', 'status: needs-triage'),
+        ]
+        for existing, addition in examples:
+            with self.subTest(existing=existing):
+                row = item(3)
+                row['labels'].append({'name': existing})
+                with self.assertRaises(ValueError):
+                    build_plan(source([row]), [{'number': 3, 'add': [addition]}], REGISTRY, DISPOSITIONS)
+                forged = deepcopy(self.plan)
+                forged['items'] = forged['items'][:1]
+                forged['items'][0]['number'] = 3
+                forged['items'][0]['preState'] = prestate(row)
+                forged['items'][0]['add'] = [addition]
+                del forged['planSha256']
+                forged['planSha256'] = fingerprint(forged)
+                self.api = FakeGitHub([row])
+                with self.assertRaises(ValueError):
+                    self.apply(plan=forged)
+                self.assertEqual(self.api.writes, [])
+
     def test_invalid_cursor_budget_or_partial_source_fails_closed(self):
         for after, maximum in [(3, 1), (0, MAX_ITEMS + 1)]:
             with self.assertRaises(ValueError):
