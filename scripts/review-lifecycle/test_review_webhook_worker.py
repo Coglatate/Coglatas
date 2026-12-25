@@ -245,13 +245,11 @@ class LedgerTests(unittest.TestCase):
                  patch.dict(worker.os.environ, {**env, **dict.fromkeys(modes, 'true')}, clear=True), \
                  patch.object(worker, 'InstallationToken') as token, \
                  patch.object(worker, 'external_writer_gate', new_callable=Mock) as gate, \
-                 patch.object(worker, 'external_pr_actions_gate', new_callable=Mock) as pr_gate, \
                  patch.object(worker, 'Ledger'), \
                  patch.object(worker, 'serve') as serve:
                 calls = Mock()
                 calls.attach_mock(token.return_value.ensure, 'ensure')
                 calls.attach_mock(gate, 'gate')
-                calls.attach_mock(pr_gate, 'pr_gate')
                 calls.attach_mock(serve, 'serve')
                 worker.main()
                 token.assert_called_once_with(env['REVIEW_APP_JWT_FILE'], INSTALLATION,
@@ -259,8 +257,9 @@ class LedgerTests(unittest.TestCase):
                                               scheduled_read_only=scheduled_read_only)
                 self.assertEqual([call[0] for call in calls.mock_calls],
                                  ['ensure', 'serve'] if observe_only else
-                                 ['ensure', 'gate', 'pr_gate', 'serve'] if pr_apply in modes else
                                  ['ensure', 'gate', 'serve'])
+                if pr_apply in modes:
+                    gate.assert_called_once_with(include_initial_pr=True)
 
     def test_scheduler_mint_failure_stops_before_startup_gate(self):
         args = ['worker', '--ledger', str(self.path), '--pause-file', str(self.pause)]
