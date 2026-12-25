@@ -70,11 +70,15 @@ class HistoricalMigrationTests(unittest.TestCase):
         self.assertEqual({label['name'] for label in self.api.items[1]['labels']},
                          {'enhancement', 'manual', 'type: enhancement'})
 
-    def test_current_proposed_definitions_cannot_be_applied(self):
+    def test_proposed_definition_cannot_be_applied(self):
+        proposed = deepcopy(self.registry)
+        for entry in proposed['labels']:
+            if entry['name'] == 'type: enhancement':
+                entry['lifecycle'] = 'proposed'
         with self.assertRaises(ValueError):
-            policy(REGISTRY, {'type: enhancement'}, 'issue')
+            policy(proposed, {'type: enhancement'}, 'issue')
         with self.assertRaises(ValueError):
-            verify_plan(self.plan, REGISTRY, DISPOSITIONS, self.plan['planSha256'])
+            verify_plan(self.plan, proposed, DISPOSITIONS, self.plan['planSha256'])
         self.assertEqual(self.api.writes, [])
 
     def test_no_pending_review_status_or_unsupported_evidence(self):
