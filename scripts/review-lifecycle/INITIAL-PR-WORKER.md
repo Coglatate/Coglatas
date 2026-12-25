@@ -43,4 +43,3 @@ Repeated upgrades validate the projection schema and perform no further change.
 The lock is cooperative: aliases, different hosts, or external writers can evade
 it, so operations must separately ensure all writers are stopped. Backups,
 storage integrity and exclusive deployment remain operator responsibilities.
-
