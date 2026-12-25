@@ -74,6 +74,19 @@ def read_labels_bounded(api, number):
     return read_item(bounded, number)
 
 
+def no_existing_reviews(api, number):
+    """Prove the first review page is empty; any review makes initial status unknown.
+
+    A one-item page is enough: a nonempty first page proves history exists, while
+    an empty first page proves no entries at that instant. API errors or malformed
+    responses are never interpreted as an empty history.
+    """
+    reviews = api([f'repos/{REPOSITORY}/pulls/{number}/reviews?per_page=1&page=1'])
+    if not isinstance(reviews, list) or len(reviews) > 1:
+        raise ValueError('incomplete native review history')
+    return not reviews
+
+
 def snapshot(api, source):
     number = source['number']
     issue = read_labels_bounded(api, number)
@@ -92,13 +105,17 @@ def snapshot(api, source):
     return issue
 
 
-def run(api, registry, event, *, trusted_event=False, apply=False, now=None, audit=None):
+def run(api, registry, event, *, trusted_event=False, apply=False, now=None, audit=None, before_post=None,
+        clock=None):
     """Reconcile one event; caller must attest trusted provenance, persist audit and enforce policy revision."""
     if trusted_event is not True:
         raise ValueError('authenticated trusted event bridge required')
     if apply and not callable(audit):
         raise ValueError('write-ahead receipt required')
-    source = event_evidence(event, now or datetime.now(timezone.utc))
+    current_time = clock if clock is not None else lambda: now or datetime.now(timezone.utc)
+    if not callable(current_time):
+        raise ValueError('clock must be callable')
+    source = event_evidence(event, current_time())
     repository(api)
     registered_label(api, registry)
     before_item = snapshot(api, source)
@@ -108,6 +125,8 @@ def run(api, registry, event, *, trusted_event=False, apply=False, now=None, aud
         return {**result, 'status': 'skipped-draft'}
     if any(re.match(r'^review\s*:', name.strip(), re.IGNORECASE) for name in before['labels']):
         return {**result, 'status': 'skipped-existing-review'}
+    if not no_existing_reviews(api, source['number']):
+        return {**result, 'status': 'skipped-existing-native-review'}
     result['add'] = [LABEL]
     if not apply:
         return {**result, 'status': 'planned'}
@@ -120,17 +139,34 @@ def run(api, registry, event, *, trusted_event=False, apply=False, now=None, aud
     if not compare(before, fresh)['evidenceMatches']:
         return {**result, 'status': 'skipped-drift'}
     audit({'event': 'write-started', **result})
+    # Receipt persistence may take time. A newly submitted review must prevent
+    # assigning an initial-review state; GitHub offers no atomic review/label CAS.
+    if not no_existing_reviews(api, source['number']):
+        return {**result, 'status': 'skipped-existing-native-review'}
+    # The review lookup may block while the event expires or the PR changes.
+    # Repeat event, policy, identity and label checks after that lookup.
+    source = event_evidence(event, current_time())
+    repository(api)
+    registered_label(api, registry)
+    fresh = snapshot(api, source)
+    if not compare(before, fresh)['evidenceMatches']:
+        return {**result, 'status': 'skipped-drift'}
+    if before_post is not None:
+        before_post()
+    # Guard callbacks can themselves block long enough for the event to expire.
+    event_evidence(event, current_time())
     try:
         api(['--method', 'POST', f'repos/{REPOSITORY}/issues/{source["number"]}/labels', '-f', f'labels[]={LABEL}'])
         after_item = read_labels_bounded(api, source['number'])
         after = prestate(after_item)
         pr = api([f'repos/{REPOSITORY}/pulls/{source["number"]}'])
+        still_unreviewed = no_existing_reviews(api, source['number'])
     except (ValueError, KeyError, OSError, RuntimeError):
         return {**result, 'status': 'write-or-verification-unknown'}
     if (not after['evidenceComplete'] or after['nodeId'] != source['node_id'] or after['kind'] != 'pull-request'
             or after['state'] != 'open' or set(after['labels']) != set(before['labels']) | {LABEL}
             or not isinstance(pr, dict) or pr.get('node_id') != source['node_id'] or pr.get('state') != 'open'
             or pr.get('draft') is not False or not isinstance(pr.get('head'), dict)
-            or pr['head'].get('sha') != source['head']['sha']):
+            or pr['head'].get('sha') != source['head']['sha'] or not still_unreviewed):
         return {**result, 'after': after['labels'], 'status': 'postcondition-drift'}
     return {**result, 'after': after['labels'], 'status': 'applied-and-verified'}
