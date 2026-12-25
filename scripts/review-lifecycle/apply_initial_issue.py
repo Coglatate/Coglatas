@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+from copy import deepcopy
 import os
 import re
 import subprocess
@@ -62,6 +63,9 @@ def plan_digest(receipt, registry):
 
 
 def run(api, registry, event, apply=False, now=None, audit=None, expected_plan=None, expected_revision=None):
+    # A callback must not be able to alter the evidence bound to this run.
+    registry = deepcopy(registry)
+    event = deepcopy(event)
     if event.get('action') != 'opened' or not isinstance(event.get('issue'), dict):
         raise ValueError('only an issue opened event is supported')
     source = event['issue']
@@ -70,7 +74,7 @@ def run(api, registry, event, apply=False, now=None, audit=None, expected_plan=N
         raise ValueError('event identity is incomplete')
     try:
         created = datetime.strptime(source['created_at'], '%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=timezone.utc)
-        age = (now or datetime.now(timezone.utc)) - created
+        age = (now() if callable(now) else now or datetime.now(timezone.utc)) - created
         if age < timedelta(0) or age > timedelta(minutes=10):
             raise ValueError('opened event is stale or has a future timestamp')
     except (KeyError, TypeError):
@@ -110,8 +114,8 @@ def run(api, registry, event, apply=False, now=None, audit=None, expected_plan=N
     # Never overwrite or supplement them from a stale opened event.
     if any(re.match(r'^(review|review-type|status)\s*:', name.strip(), re.IGNORECASE) and name not in wanted for name in existing):
         return {'status': 'skipped-existing-classification', 'before': sorted(existing), 'add': []}
-    add = sorted(wanted - existing)
-    receipt = {'number': number, 'node_id': node, 'before': sorted(existing), 'add': add,
+    add = tuple(sorted(wanted - existing))
+    receipt = {'number': number, 'node_id': node, 'before': sorted(existing), 'add': list(add),
                'created_at': before_item['created_at'], 'updated_at': before['updatedAt'],
                'repository_id': REPO_ID, 'event_revision': expected_revision,
                'reason': projection.reason, 'status': 'planned' if add else 'unchanged'}
@@ -130,10 +134,28 @@ def run(api, registry, event, apply=False, now=None, audit=None, expected_plan=N
     if not callable(audit):
         raise ValueError('write-ahead audit is required before applying labels')
     audit({'event': 'write-started', 'number': number, 'node_id': node,
-           'before': sorted(existing), 'add': add, 'plan_sha256': digest})
+           'before': sorted(existing), 'add': list(add), 'plan_sha256': digest})
+    # The audit sink can block or yield to another writer. Revalidate the item
+    # after it returns rather than relying on the pre-intent observation.
+    verify_repository(api)
+    for name in sorted(wanted):
+        desired = registered[name]
+        label = api([f'repos/{REPO}/labels/{quote(name, safe="")}'])
+        color = registry['namespacePolicies'][desired['namespace']]['color']
+        if (not isinstance(label, dict) or label.get('name') != name
+                or not isinstance(label.get('color'), str) or label['color'].upper() != color.upper()
+                or label.get('description') != desired['description']):
+            raise ValueError('live label metadata changed before write')
+    fresh = read_item(api, number)
+    if not compare(before, fresh)['evidenceMatches']:
+        receipt['status'] = 'skipped-drift'
+        return receipt
     revision = api([f'repos/{REPO}/git/ref/heads/main'])
     if not isinstance(revision, dict) or not isinstance(revision.get('object'), dict) or revision['object'].get('sha') != expected_revision:
         raise ValueError('trusted main revision changed before write')
+    age = (now() if callable(now) else now or datetime.now(timezone.utc)) - created
+    if age < timedelta(0) or age > timedelta(minutes=10):
+        raise ValueError('opened event is stale or has a future timestamp')
     try:
         # POST is additive; no unrelated label is replaced or removed.
         api(['--method', 'POST', f'repos/{REPO}/issues/{number}/labels',
