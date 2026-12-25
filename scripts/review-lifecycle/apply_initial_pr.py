@@ -153,6 +153,8 @@ def run(api, registry, event, *, trusted_event=False, apply=False, now=None, aud
         return {**result, 'status': 'skipped-drift'}
     if before_post is not None:
         before_post()
+    # Guard callbacks can themselves block long enough for the event to expire.
+    event_evidence(event, current_time())
     try:
         api(['--method', 'POST', f'repos/{REPOSITORY}/issues/{source["number"]}/labels', '-f', f'labels[]={LABEL}'])
         after_item = read_labels_bounded(api, source['number'])

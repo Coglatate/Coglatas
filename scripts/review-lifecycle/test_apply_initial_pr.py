@@ -143,6 +143,15 @@ class InitialPRTests(unittest.TestCase):
             self.invoke(apply=True, audit=self.receipts.append, clock=lambda: state['now'])
         self.assertEqual(self.api.writes, 0)
 
+    def test_event_expiration_during_final_guard_prevents_post(self):
+        state = {'now': NOW}
+        def guard():
+            state['now'] = NOW + timedelta(minutes=11)
+        with self.assertRaises(ValueError):
+            self.invoke(apply=True, audit=self.receipts.append,
+                        clock=lambda: state['now'], before_post=guard)
+        self.assertEqual(self.api.writes, 0)
+
     def test_pr_and_label_drift_during_second_review_read_prevent_post(self):
         for drift in ('head', 'draft', 'labels'):
             with self.subTest(drift=drift):
