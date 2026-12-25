@@ -18,5 +18,6 @@ reviewed ownership and provenance, a durable uncertainty fence, and live tests.
 An observation-only worker requests Contents read for trusted revision checks
 and Pull requests read for review decisions. It rejects any other grants
 besides GitHub's Metadata read and verifies the single-repository scope before
-using the token. If the scheduler or any writer is enabled in the same worker,
-the existing shared token and external-writer gate apply.
+using the token. An observation worker with scheduled repair enabled uses the
+scheduled read permissions and must pass the external-writer gate. Enabling a
+writer adds the existing write permission and uses the same gate.
