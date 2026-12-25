@@ -1499,7 +1499,7 @@
       "name": "review-attention: overdue",
       "namespace": "review-attention",
       "description": "Evidence-supported review attention: overdue",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
