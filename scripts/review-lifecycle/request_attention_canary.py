@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 from urllib.parse import quote
 
-from thread_attention_canary import GitHub, REPO, REPO_ID, names
+from thread_attention_canary import GitHub, REPO, REPO_ID, names, remove_obsolete
 
 ROOT = Path(__file__).resolve().parents[2]
 LABEL = 'review-attention: outstanding-request'
@@ -98,7 +98,9 @@ def run(api, number, registry, apply, emit):
     before = names(api.labels(number))
     count = len(first['requests'])
     if not count:
-        return {'status': 'manual-removal-review' if LABEL in before else 'unchanged', 'number': number, 'requests': 0}
+        result = remove_obsolete(api, number, registry, LABEL, 'review-request-attention', first, before,
+                                 'requests', snapshot, api.request_definition, apply, emit)
+        return {**result, 'requests': 0}
     if LABEL in before:
         return {'status': 'unchanged', 'number': number, 'requests': count}
     if any(name.casefold() == LABEL.casefold() for name in before):
