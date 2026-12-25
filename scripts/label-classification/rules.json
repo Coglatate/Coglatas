@@ -3,6 +3,8 @@
   "rules": [
     {"prefix": ".github/workflows/", "labels": ["ci: pipeline", "tech: github-actions"]},
     {"prefix": "scripts/ci/", "labels": ["ci: workflow-maintenance"]},
+    {"prefix": "src/Coglatas.Application/Realtime/", "labels": ["component: realtime"]},
+    {"prefix": "src/Coglatas.Web/Realtime/", "labels": ["component: realtime"]},
     {"prefix": "frontend/", "labels": ["layer: frontend"]},
     {"prefix": "src/Coglatas.Domain/", "labels": ["layer: backend"]},
     {"prefix": "src/Coglatas.Application/", "labels": ["layer: backend"]},

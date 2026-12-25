@@ -118,6 +118,43 @@ class PRClassificationTests(unittest.TestCase):
             self.run_operation(apply=True)
         self.assertFalse(self.api.writes)
 
+    def test_component_requires_reviewed_active_ownership_and_matching_metadata(self):
+        self.api.files = [{'filename': 'src/Coglatas.Web/Realtime/AppHub.cs', 'status': 'modified'}]
+        live_read = self.api.read
+        def read(endpoint):
+            if endpoint.endswith('component%3A%20realtime'):
+                return {'name': 'component: realtime', 'color': '5319E7', 'description': 'Component: realtime'}
+            return live_read(endpoint)
+        self.api.read = read
+        self.registry['namespacePolicies']['component'] = {'protected': False, 'autoAssignable': True,
+            'appliesTo': ['pull-request'], 'color': '5319E7'}
+        self.registry['labels'].append({'name': 'component: realtime', 'namespace': 'component',
+            'description': 'Component: realtime', 'lifecycle': 'proposed', 'automationOwner': 'pr-path-classifier'})
+        with self.assertRaises(ValueError):
+            self.run_operation('component: realtime', apply=True)
+        self.assertFalse(self.api.writes)
+        self.registry['labels'][-1]['lifecycle'] = 'active'
+        self.registry['labels'][-1]['automationOwner'] = 'other'
+        with self.assertRaises(ValueError):
+            self.run_operation('component: realtime', apply=True)
+        self.assertFalse(self.api.writes)
+        self.registry['labels'][-1]['automationOwner'] = 'pr-path-classifier'
+        self.api.labels.append({'name': ' Component : audit-log'})
+        self.assertEqual(self.run_operation('component: realtime', apply=True)['status'], 'skipped-existing-classification')
+        self.assertFalse(self.api.writes)
+        self.api.labels.pop()
+        self.registry['namespacePolicies']['component']['autoAssignable'] = False
+        with self.assertRaises(ValueError):
+            self.run_operation('component: realtime', apply=True)
+        self.registry['namespacePolicies']['component']['autoAssignable'] = True
+        self.registry['labels'][-1]['description'] = 'Mismatched metadata'
+        with self.assertRaises(ValueError):
+            self.run_operation('component: realtime', apply=True)
+        self.assertFalse(self.api.writes)
+        self.registry['labels'][-1]['description'] = 'Component: realtime'
+        self.assertEqual(self.run_operation('component: realtime', apply=True)['status'], 'applied-and-verified')
+        self.assertEqual(self.api.writes, [(17, 'component: realtime')])
+
     def test_identity_pagination_and_budget_fail_closed(self):
         for field, value in [('node_id', 'other'), ('changed_files', 2), ('head', {'sha': 'd' * 40})]:
             with self.subTest(field=field):
