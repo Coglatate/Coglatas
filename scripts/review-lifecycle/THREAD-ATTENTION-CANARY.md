@@ -7,8 +7,15 @@ threads, inconsistent counts, stale PR identity or insufficient API budget.
 The plan mode is read-only. It does not inspect comment text or infer review
 approval, reviewer eligibility, or merge policy.
 
-The optional apply job is disabled unless `REVIEW_THREAD_CANARY_ENABLED` is
-`true`. It also requires the registry to mark the exact attention label active
+The optional apply job requires `REVIEW_THREAD_CANARY_ENABLED=true`, exact
+matching repository variables `REVIEW_THREAD_CANARY_TARGET_NUMBER` and
+`REVIEW_THREAD_CANARY_TARGET_KIND`, and the first run attempt. PRs 1399 and
+2596 are quarantined from writes regardless of these variables; read-only plans
+remain available. A newly observed target and explicit scoped approval are
+required before configuring these variables. This restriction does not provide
+a durable fence against a separately started later run after an uncertain
+write; stop and investigate the prior outcome before any further apply.
+It also requires the registry to mark the exact attention label active
 with owner `review-thread-attention`, and requires matching live label metadata.
 Those registry and repository-label changes are separate approval and
 provisioning work. Apply re-fetches evidence, uses one targeted label addition,
