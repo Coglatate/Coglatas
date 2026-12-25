@@ -3,6 +3,7 @@ import re
 import argparse
 import json
 import time
+from datetime import datetime, timezone
 from types import SimpleNamespace
 
 import apply_initial_pr as initial
@@ -16,7 +17,50 @@ WINDOW_SECONDS = 900
 ROTATION_BANDS = 256
 BAND_WIDTH = 32
 OBSERVATION_LIMIT = 3
-HISTORICAL_LIMIT = OBSERVATION_LIMIT - 1
+HISTORICAL_LIMIT = 1
+RECENT_LIMIT = 7
+RECENT_PAGE_SIZE = 100
+LOOKBACK_WINDOWS = 5
+MAX_CORE_CALLS_PER_PLAN = 3 + 2 * (1 + 5 + 1) + 2 * 5
+SCHEDULED_CORE_BUDGET = 3 + select_review_batch.MAX_PAGES + 1 + (
+    RECENT_LIMIT + HISTORICAL_LIMIT
+) * MAX_CORE_CALLS_PER_PLAN
+SCHEDULED_GRAPHQL_BUDGET = 100 + 2 + 2 * (RECENT_LIMIT + HISTORICAL_LIMIT)
+SCHEDULED_SECONDS = 150
+
+
+class ObservationDeadline(RuntimeError):
+    pass
+
+
+def recent_candidates(api, inventory, window):
+    lower = max(0, window - LOOKBACK_WINDOWS + 1) * WINDOW_SECONDS
+    upper = (window + 1) * WINDOW_SECONDS
+    rows = api([f'repos/{initial.REPOSITORY}/pulls?state=open&sort=created&direction=desc'
+                f'&per_page={RECENT_PAGE_SIZE}&page=1'])
+    if not isinstance(rows, list) or len(rows) > RECENT_PAGE_SIZE:
+        raise ValueError('invalid recent PR page')
+    known = set(inventory)
+    seen, candidates_in_window = set(), []
+    previous = float('inf')
+    for row in rows:
+        number = row.get('number') if isinstance(row, dict) else None
+        if (type(number) is not int or number <= 0 or number in seen or row.get('state') != 'open'
+                or type(row.get('draft')) is not bool or not isinstance(row.get('created_at'), str)):
+            raise ValueError('invalid recent PR identity')
+        created = datetime.strptime(row['created_at'], '%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=timezone.utc).timestamp()
+        if created > previous or number not in known or created >= upper:
+            raise ValueError('recent PR page disagrees with scheduled inventory or window')
+        seen.add(number)
+        previous = created
+        if created >= lower and not row['draft']:
+            candidates_in_window.append((created, number))
+    current = window * WINDOW_SECONDS
+    candidates_in_window.sort(key=lambda item: (item[0] < current, -item[0], item[1]))
+    numbers = [number for _, number in candidates_in_window]
+    return numbers, {'lookbackAfterInclusive': lower, 'lookbackBeforeExclusive': upper,
+                     'recentPageTruncated': len(rows) == RECENT_PAGE_SIZE and previous >= lower,
+                     'recentSlotsOverflow': max(0, len(numbers) - RECENT_LIMIT)}
 
 def candidates(api, limit=10):
     if type(limit) is not int or not 1 <= limit <= 10:
@@ -52,6 +96,8 @@ def observe(api, registry, main_sha, numbers, read_native):
     for number in numbers:
         try:
             result = plan(api, registry, number, main_sha, read_native)
+        except ObservationDeadline:
+            result = {'status': 'not-observed-deadline'}
         except (ValueError, RuntimeError, KeyError, OSError):
             result = {'status': 'eligibility-unverified'}
         observations.append({'number': number, 'result': result})
@@ -66,32 +112,45 @@ def observe_candidates(api, registry, main_sha, read_native=native.read_snapshot
             'observations': observe(api, registry, main_sha, numbers[:OBSERVATION_LIMIT], read_native)}
 
 
-def observe_window(api, registry, main_sha, window, read_native=native.read_snapshot):
+def observe_window(api, registry, main_sha, window, read_native=native.read_snapshot, clock=time.monotonic):
     """Use fixed issue-number bounds unaffected by additions or removals in earlier bands."""
     if type(window) is not int or window < 0:
         raise ValueError('invalid scheduled observation window')
     lower = (window % ROTATION_BANDS) * BAND_WIDTH
     upper = lower + BAND_WIDTH
     evidence = {'window': window, 'afterExclusive': lower, 'throughInclusive': upper}
-    if not sufficient_budget(api, 200, 120):
-        return {'status': 'deferred-api-budget', **evidence}
-    inventory = select_review_batch.collect(SimpleNamespace(request=api))
-    known = set(inventory)
-    recent = next((number for number in candidates(api) if number in known), None)
+    deadline = clock() + SCHEDULED_SECONDS
+
+    def within_budget(function):
+        def checked(value):
+            if clock() >= deadline:
+                raise ObservationDeadline('scheduled observation deadline reached')
+            return function(value)
+        return checked
+
+    bounded_api = within_budget(api)
+    try:
+        if not sufficient_budget(bounded_api, SCHEDULED_CORE_BUDGET, SCHEDULED_GRAPHQL_BUDGET):
+            return {'status': 'deferred-api-budget', **evidence}
+        inventory = select_review_batch.collect(SimpleNamespace(request=bounded_api))
+        recent, lookback = recent_candidates(bounded_api, inventory, window)
+    except ObservationDeadline:
+        return {'status': 'deferred-observation-deadline', **evidence}
+    recent = recent[:RECENT_LIMIT]
     in_band = [number for number in inventory if lower < number <= upper]
     # Step through the immutable number space, even when neighboring PRs close.
     cycle = window // ROTATION_BANDS
     after = lower + cycle * HISTORICAL_LIMIT % BAND_WIDTH
     ordered = [number for number in in_band if number > after]
     ordered.extend(number for number in in_band if number <= after)
-    historical = [number for number in ordered if number != recent][:HISTORICAL_LIMIT]
-    selected = ([recent] if recent is not None else []) + historical
-    return {**evidence, 'status': 'observed', 'numbers': selected, 'recentNumber': recent,
+    historical = [number for number in ordered if number not in recent][:HISTORICAL_LIMIT]
+    selected = recent + historical
+    return {**evidence, **lookback, 'status': 'observed', 'numbers': selected, 'recentNumbers': recent,
             'historicalNumbers': historical, 'historicalAfterExclusive': after,
             'inventorySha256': digest(inventory), 'openPRsObserved': len(inventory),
             'aboveRotationLimit': sum(number > ROTATION_BANDS * BAND_WIDTH for number in inventory),
             'remainingInBand': len(set(in_band) - set(selected)),
-            'observations': observe(api, registry, main_sha, selected, read_native)}
+            'observations': observe(bounded_api, registry, main_sha, selected, within_budget(read_native))}
 
 
 def plan(api, registry, number, main_sha, read_native=native.read_snapshot):
