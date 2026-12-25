@@ -154,6 +154,25 @@ test('retains only bounded archive focus observations on cross-tenant failures',
   assert.equal(browserFailureSummary('cross-tenant', r).failures[0].checkpoint, undefined);
 });
 
+test('retains only fixed Group restore focus observations', () => {
+  const r = report('cross-tenant');
+  const item = r.suites[0].specs[0];
+  item.tests[0].status = 'unexpected';
+  const observation = { type: 'aq-journey-checkpoint', description: '', extra: 'PRIVATE' };
+  item.tests[0].results[0] = { status: 'failed', retry: 0, annotations: [observation] };
+  for (const state of ["missing","ambiguous","disabled","focused","archive-summary","dialog","document","other","unavailable"]) {
+    const checkpoint = 'group-survey-restore-focus-' + state;
+    observation.description = checkpoint;
+    const summary = browserFailureSummary('cross-tenant', r);
+    assert.deepEqual(summary.failures, [{ title: item.title, project: projects[0], status: 'failed', checkpoint }]);
+    assert.deepEqual(validatedBrowserFailureSummary(summary, 'cross-tenant'), summary);
+    summary.failures[0].checkpoint += '-PRIVATE';
+    assert.equal(validatedBrowserFailureSummary(summary, 'cross-tenant'), null);
+  }
+  observation.description = 'group-survey-restore-focus-PRIVATE';
+  assert.equal(browserFailureSummary('cross-tenant', r).failures[0].checkpoint, undefined);
+});
+
 test('reports only fixed Group archive dialog phases on cross-tenant failures', () => {
   const r = report('cross-tenant');
   const item = r.suites[0].specs[0];

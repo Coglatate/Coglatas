@@ -721,7 +721,24 @@ test('authors and publishes a generic survey and Event common survey through the
     .getByRole('button', { name: restoreName, exact: true });
   await expect(groupRestore).toBeEnabled();
   await groupRestore.focus();
-  await expect(groupRestore).toBeFocused();
+  try {
+    await expect(groupRestore).toBeFocused();
+  } catch (cause) {
+    const state = await groupRestore.evaluateAll(buttons => {
+      if (buttons.length === 0) return 'missing';
+      if (buttons.length !== 1) return 'ambiguous';
+      const [button] = buttons;
+      const { activeElement, body, documentElement } = button.ownerDocument;
+      if (activeElement === button) return 'focused';
+      if (button.matches(':disabled')) return 'disabled';
+      if (activeElement === button.closest('details')?.querySelector(':scope > summary')) return 'archive-summary';
+      if (activeElement?.closest('dialog[open]')) return 'dialog';
+      if (!activeElement || activeElement === body || activeElement === documentElement) return 'document';
+      return 'other';
+    }).catch(() => 'unavailable');
+    checkpoint('group-survey-restore-focus-' + state);
+    throw cause;
+  }
   await page.keyboard.press('Enter');
   const groupRestoreReview = lifecycle.getByRole('dialog', { name: restoreName + ' · ' + groupTitle, exact: true });
   await expect(groupRestoreReview).toBeVisible();

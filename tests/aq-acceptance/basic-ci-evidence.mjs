@@ -138,6 +138,7 @@ const crossTenantCheckpoints = Object.freeze([
   'group-survey-archive-focus-missing', 'group-survey-archive-focus-ambiguous',
   'group-survey-archive-focus-disabled', 'group-survey-archive-focus-focused',
   'group-survey-archive-focus-unfocused', 'group-survey-archive-focus-unavailable',
+  ...["missing","ambiguous","disabled","focused","archive-summary","dialog","document","other","unavailable"].map(state => 'group-survey-restore-focus-' + state),
 ]);
 
 const eventFirstUseCheckpoints = Object.freeze([
