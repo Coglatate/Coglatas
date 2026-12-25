@@ -4,11 +4,11 @@ from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
-from apply_issue_type import REPO, REPO_ID, execute, gh, plan, snapshot
+from apply_issue_type import REPO, REPO_ID, definition_allowed, execute, gh, plan, snapshot
 
 NOW = datetime(2026, 12, 25, tzinfo=timezone.utc)
 SHA = 'a' * 40
-REGISTRY = {'status': 'active', 'namespacePolicies': {'type': {'color': '1D76DB', 'autoAssignable': True,
+REGISTRY = {'status': 'active', 'namespacePolicies': {'type': {'color': '1D76DB', 'autoAssignable': False,
             'protected': False, 'appliesTo': ['issue', 'pull-request']}}, 'labels': [
                 {'name': 'type: bug', 'namespace': 'type', 'description': 'Work type: bug',
                  'lifecycle': 'active', 'automationOwner': 'issue-type-classifier'}]}
@@ -47,6 +47,17 @@ class FakeGitHub:
 
 
 class IssueTypeApplyTests(unittest.TestCase):
+    def test_capability_is_exact_label_and_not_namespace_wide(self):
+        registry = deepcopy(REGISTRY)
+        extra = deepcopy(registry['labels'][0])
+        extra['name'] = 'type: dependency'
+        registry['labels'].append(extra)
+        with self.assertRaises(ValueError):
+            definition_allowed(registry, 'type: dependency')
+        registry['namespacePolicies']['type']['autoAssignable'] = True
+        with self.assertRaises(ValueError):
+            definition_allowed(registry, 'type: bug')
+
     def setUp(self):
         self.api, self.events = FakeGitHub(), []
 
@@ -88,7 +99,7 @@ class IssueTypeApplyTests(unittest.TestCase):
 
     def test_namespace_policy_and_mismatched_metadata_prevent_write(self):
         registry = deepcopy(REGISTRY)
-        registry['namespacePolicies']['type']['autoAssignable'] = False
+        registry['namespacePolicies']['type']['autoAssignable'] = True
         with self.assertRaises(ValueError):
             plan(self.api, registry, 123, SHA, NOW)
         proposal = self.planned()

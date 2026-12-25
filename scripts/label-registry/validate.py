@@ -45,10 +45,14 @@ def validate(registry, dispositions, registry_schema, dispositions_schema, obser
                        'review-type: triage': 'initial-issue-triage',
                        'status: needs-triage': 'initial-issue-triage',
                        'review-attention: outstanding-request': 'review-request-attention',
-                       'review-attention: unresolved-conversations': 'review-thread-attention'}
+                       'review-attention: unresolved-conversations': 'review-thread-attention',
+                       'type: bug': 'issue-type-classifier',
+                       'type: feature': 'issue-type-classifier'}
             if (allowed.get(label['name']) != label['automationOwner']
                     or label['lifecycle'] != 'active' or registry['status'] != 'active'
-                    or namespaces.get(namespace, {}).get('protected') is not False):
+                    or namespaces.get(namespace, {}).get('protected') is not False
+                    or (label['automationOwner'] == 'issue-type-classifier'
+                        and namespaces.get(namespace, {}).get('autoAssignable') is not False)):
                 errors.append(f'invalid automated label ownership: {name}')
         if 'automationOwners' in label:
             if (name != 'review: required' or label.get('automationOwner') != 'initial-issue-triage'

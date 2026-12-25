@@ -27,6 +27,20 @@ class RegistryValidationTests(unittest.TestCase):
         self.assertEqual(owned, {'review: required', 'review-type: triage', 'status: needs-triage',
                                  'review-attention: outstanding-request', 'review-attention: unresolved-conversations'})
         registry = copy.deepcopy(self.registry)
+        for name in ('type: bug', 'type: feature'):
+            entry = next(item for item in registry['labels'] if item['name'] == name)
+            entry['lifecycle'] = 'active'
+            entry['automationOwner'] = 'issue-type-classifier'
+        self.assertEqual(self.check(registry), [])
+        bad = copy.deepcopy(registry)
+        bad['namespacePolicies']['type']['autoAssignable'] = True
+        self.assertTrue(any('invalid automated label ownership' in error for error in self.check(bad)))
+        bad = copy.deepcopy(registry)
+        extra = next(item for item in bad['labels'] if item['name'] == 'type: dependency')
+        extra['lifecycle'] = 'active'
+        extra['automationOwner'] = 'issue-type-classifier'
+        self.assertTrue(any('invalid automated label ownership' in error for error in self.check(bad)))
+        registry = copy.deepcopy(self.registry)
         next(item for item in registry['labels'] if item['name'] == 'review: required')['lifecycle'] = 'proposed'
         self.assertTrue(any('invalid automated label ownership' in error for error in self.check(registry)))
         registry = copy.deepcopy(self.registry)
