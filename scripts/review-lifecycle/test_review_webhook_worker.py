@@ -10,7 +10,7 @@ import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 from http.server import HTTPServer
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from types import SimpleNamespace
 
 import review_webhook_worker as worker
@@ -206,6 +206,25 @@ class LedgerTests(unittest.TestCase):
             worker.process_one(self.ledger, self.pause, True, now=NOW)
         self.assertEqual(self.status(), 'pending')
 
+    def test_main_requests_read_only_token_only_for_standalone_observation(self):
+        args = ['worker', '--ledger', str(self.path), '--pause-file', str(self.pause)]
+        env = {'NATIVE_REVIEW_WEBHOOK_OBSERVE': 'true', 'REVIEW_WEBHOOK_SECRET': 'x' * 32,
+               'REVIEW_WEBHOOK_INSTALLATION_ID': str(INSTALLATION),
+               'REVIEW_APP_JWT_FILE': str(self.root / 'jwt'),
+               'REVIEW_EXTERNAL_WRITERS_DISABLED': 'true'}
+        for other_mode in (None, 'REVIEW_WEBHOOK_APPLY', 'REVIEW_WEBHOOK_SCHEDULE_ENABLED',
+                           'INITIAL_PR_WEBHOOK_APPLY'):
+            with self.subTest(other_mode=other_mode), patch.object(sys, 'argv', args), \
+                 patch.dict(worker.os.environ, dict(env, **({other_mode: 'true'} if other_mode else {})),
+                            clear=True), patch.object(worker, 'InstallationToken') as token, \
+                 patch.object(worker, 'external_writer_gate') as gate, patch.object(worker, 'Ledger'), \
+                 patch.object(worker, 'serve'):
+                worker.main()
+                token.assert_called_once_with(env['REVIEW_APP_JWT_FILE'], INSTALLATION,
+                                              observation_only=other_mode is None)
+                token.return_value.ensure.assert_called_once_with()
+                self.assertEqual(gate.call_count, int(other_mode is not None))
+
     def test_installation_token_is_minted_with_fixed_id_scope_and_verified(self):
         jwt_file = self.root / 'jwt'
         jwt_file.write_text('header.payload.signature', encoding='utf-8')
@@ -225,6 +244,32 @@ class LedgerTests(unittest.TestCase):
         self.assertEqual(json.loads(calls[0][1]['input'])['repository_ids'], [worker.REPO_ID])
         self.assertEqual(calls[0][1]['env']['GH_TOKEN'], 'header.payload.signature')
         self.assertEqual(calls[1][1]['env']['GH_TOKEN'], 'ghs_explicit')
+
+    def test_observation_token_requires_exact_read_permissions(self):
+        jwt_file = self.root / 'jwt'
+        jwt_file.write_text('header.payload.signature', encoding='utf-8')
+        expiration = datetime.fromtimestamp(NOW + 3600, timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+        requested = {'contents': 'read', 'pull_requests': 'read'}
+        allowed = {**requested, 'metadata': 'read'}
+        repositories = {'total_count': 1, 'repositories': [{'id': worker.REPO_ID, 'full_name': worker.REPO}]}
+        for granted in (allowed, {**allowed, 'issues': 'write'}, {**allowed, 'pull_requests': 'write'},
+                        {**allowed, 'actions': 'read'}, {'contents': 'read'}):
+            with self.subTest(granted=granted), patch.dict(worker.os.environ, {'GH_TOKEN': 'ambient'}):
+                issued = {'token': 'ghs_explicit', 'expires_at': expiration, 'permissions': granted}
+                run = Mock(side_effect=[SimpleNamespace(stdout=json.dumps(value))
+                                        for value in (issued, repositories)])
+                provider = worker.InstallationToken(jwt_file, INSTALLATION, run, observation_only=True)
+                if granted == allowed:
+                    provider.ensure(NOW)
+                    self.assertEqual(worker.os.environ['GH_TOKEN'], 'ghs_explicit')
+                    self.assertEqual(run.call_count, 2)
+                else:
+                    with self.assertRaisesRegex(ValueError, 'permission scope mismatch'):
+                        provider.ensure(NOW)
+                    self.assertEqual(worker.os.environ['GH_TOKEN'], 'ambient')
+                    self.assertEqual(run.call_count, 1)
+                payload = json.loads(run.call_args_list[0].kwargs['input'])
+                self.assertEqual(payload, {'repository_ids': [worker.REPO_ID], 'permissions': requested})
 
     def test_token_mint_rejects_excess_permissions_or_wrong_repository(self):
         jwt_file = self.root / 'jwt'

@@ -15,5 +15,8 @@ SQLite ledger and file lock do not exclude external writers. Before enabling,
 qualify App permissions, TLS, private durable storage, event delivery, recovery,
 and the worker's existing attention switches. Lifecycle writes separately need
 reviewed ownership and provenance, a durable uncertainty fence, and live tests.
-The worker's token currently requests write permissions for its other adapters;
-observation-only least-privilege token separation remains future work.
+An observation-only worker requests Contents read for trusted revision checks
+and Pull requests read for review decisions. It rejects any other grants
+besides GitHub's Metadata read and verifies the single-repository scope before
+using the token. If the scheduler or any writer is enabled in the same worker,
+the existing shared token and external-writer gate apply.
