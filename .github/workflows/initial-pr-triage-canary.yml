@@ -3,7 +3,7 @@ name: Initial PR Triage Canary
 on:
   workflow_dispatch:
     inputs:
-      pull_request:
+      target_pr:
         description: 'Exact pull request number'
         type: string
         required: true
@@ -48,7 +48,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_HOST: github.com
           GH_PROMPT_DISABLED: '1'
-          TARGET_PR: ${{ inputs.pull_request }}
+          TARGET_PR: ${{ inputs.target_pr }}
         run: |
           set -euo pipefail
           [[ "$TARGET_PR" =~ ^[1-9][0-9]{0,9}$ ]]
@@ -96,7 +96,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_HOST: github.com
           GH_PROMPT_DISABLED: '1'
-          TARGET_PR: ${{ inputs.pull_request }}
+          TARGET_PR: ${{ inputs.target_pr }}
           PLAN_FILE_SHA256: ${{ needs.plan.outputs.plan_file_sha256 }}
           PR_CANARY_APPLY_ENABLED: ${{ vars.INITIAL_PR_CANARY_APPLY_ENABLED }}
           PR_CANARY_REGISTER_SHA: ${{ secrets.PR_CANARY_REGISTER_SHA }}
