@@ -1,5 +1,6 @@
 import unittest
 from copy import deepcopy
+from datetime import timedelta
 
 from apply_issue_type import REPO, REPO_ID
 from apply_issue_type_event import WORKFLOW, apply, prepare
@@ -32,7 +33,7 @@ class EventOperationTests(unittest.TestCase):
 
     def apply(self, intent, event=EVENT, env=ENV, policy=ACTIVE):
         return apply(self.api, deepcopy(REGISTRY), deepcopy(policy), deepcopy(event), deepcopy(env), SHA,
-                     intent, NOW, self.events.append)
+                     intent, NOW, self.events.append, clock=lambda: NOW)
 
     def test_default_policy_denies_all_writes(self):
         self.assertEqual(self.prepare(policy=EXPECTED), {'status': 'disabled'})
@@ -96,6 +97,25 @@ class EventOperationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.prepare(env={**ENV, 'GITHUB_RUN_ATTEMPT': '2'})
         self.assertEqual(self.api.writes, 1)
+
+    def test_intent_sink_drift_or_expiry_prevents_write(self):
+        for change in ('labels', 'main', 'expiry'):
+            with self.subTest(change=change):
+                self.api = EventAPI()
+                intent = self.prepare()
+                instant = [NOW]
+                def emit(record):
+                    if record['event'] == 'write-started':
+                        if change == 'labels':
+                            self.api.labels.append('type: feature')
+                        elif change == 'main':
+                            self.api.main_revision = lambda: 'f' * 40
+                        else:
+                            instant[0] = NOW + timedelta(minutes=11)
+                with self.assertRaises(ValueError):
+                    apply(self.api, deepcopy(REGISTRY), deepcopy(ACTIVE), deepcopy(EVENT), deepcopy(ENV),
+                          SHA, intent, NOW, emit, clock=lambda: instant[0])
+                self.assertEqual(self.api.writes, 0)
 
 
 if __name__ == '__main__':

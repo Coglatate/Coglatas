@@ -11,6 +11,7 @@ import os
 import re
 import subprocess
 import sys
+from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -20,6 +21,12 @@ from issue_type_event_policy import authorizes
 
 WORKFLOW = '.github/workflows/issue-type-event.yml'
 POLICY = Path(__file__).with_name('issue_type_event_policy.json')
+
+
+def event_age(updated, now):
+    age = now - datetime.strptime(updated, '%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=timezone.utc)
+    if age < timedelta(0) or age > timedelta(minutes=10):
+        raise ValueError('stale or future event')
 
 
 class EventGitHub(GitHub):
@@ -50,9 +57,7 @@ def context(api, event, env, revision, now):
                 or not isinstance(node, str) or not node or issue['state'] != 'open'
                 or 'pull_request' in issue):
             raise ValueError('invalid event identity')
-        age = now - datetime.strptime(updated, '%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=timezone.utc)
-        if age < timedelta(0) or age > timedelta(minutes=10):
-            raise ValueError('stale or future event')
+        event_age(updated, now)
         run, workflow = api.run(env['GITHUB_RUN_ID']), api.workflow()
         if (type(workflow['id']) is not int or run['id'] != int(env['GITHUB_RUN_ID'])
                 or run['workflow_id'] != workflow['id'] or workflow['path'] != WORKFLOW
@@ -92,22 +97,31 @@ def prepare(api, registry, policy, event, env, revision, now):
             'candidate': candidate, 'registrySha256': digest(registry), 'policySha256': digest(policy)}
 
 
-def apply(api, registry, policy, event, env, revision, intent, now, emit):
+def apply(api, registry, policy, event, env, revision, intent, now, emit, *, clock=None):
     if not callable(emit):
         raise ValueError('result receipt sink required')
+    if clock is None:
+        clock = lambda: datetime.now(timezone.utc)
     current = prepare(api, registry, policy, event, env, revision, now)
     if current.get('status') != 'planned' or current != intent:
         raise ValueError('durable intent no longer matches current evidence')
     entry, namespace = definition_allowed(registry, intent['candidate'])
-    label = api.definition(intent['candidate'])
+    label = deepcopy(api.definition(intent['candidate']))
     if (not isinstance(label, dict) or label.get('name') != intent['candidate']
             or not isinstance(label.get('color'), str) or label['color'].upper() != namespace['color'].upper()
             or label.get('description') != entry['description']):
         raise ValueError('live label metadata differs from registry')
     if snapshot(api, intent['event']['number']) != intent['before'] or api.main_revision() != revision:
         raise ValueError('issue or revision changed after durable intent')
-    emit({'event': 'write-started', 'intentSha256': digest(intent), 'before': intent['before'],
+    emit({'event': 'write-started', 'intentSha256': digest(intent), 'before': deepcopy(intent['before']),
           'add': [intent['candidate']]})
+    # The sink can block, and evidence may change while retaining the intent.
+    # Revalidate before POST; GitHub does not provide an atomic compare-and-add.
+    context(api, event, env, revision, clock())
+    if (snapshot(api, intent['event']['number']) != intent['before'] or api.main_revision() != revision
+            or api.definition(intent['candidate']) != label):
+        raise ValueError('issue, revision, or label changed after write intent')
+    event_age(intent['event']['updatedAt'], clock())
     try:
         api.add(intent['event']['number'], intent['candidate'])
         after = snapshot(api, intent['event']['number'])
