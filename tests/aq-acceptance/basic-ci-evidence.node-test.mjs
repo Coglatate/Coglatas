@@ -180,6 +180,8 @@ test('accepts only fixed Workspace lifecycle and Event first-use diagnostics', (
     ...['request-export', 'generate-export', 'issue-export-grant', 'receive-export-content', 'save-export-download']
       .map(checkpoint => ['workspace-survey', 'workspace-survey', checkpoint, 'workspace-survey.spec.ts']),
     ...['workspace-metadata-settings-activate', 'workspace-metadata-settings-route', 'workspace-metadata-editor-open',
+      'workspace-metadata-settings-route-expected-after-failure', 'workspace-metadata-settings-route-editor-default',
+      'workspace-metadata-settings-route-editor-other-view', 'workspace-metadata-settings-route-other-page',
       'workspace-metadata-command', 'workspace-metadata-confirm', 'workspace-archive-summary',
       'workspace-archive-dialog', 'workspace-restore-command', 'workspace-restore-confirm']
       .map(checkpoint => ['workspace-survey', 'workspace-survey', checkpoint, 'workspace-survey.spec.ts']),
