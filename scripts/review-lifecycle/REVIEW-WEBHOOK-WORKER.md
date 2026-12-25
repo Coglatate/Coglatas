@@ -126,3 +126,11 @@ not an atomic cross-system lock: an external writer or setting can change after
 the check. Deployment still requires single-writer operational control, monitoring,
 and a reviewed recovery procedure. No Actions workflow or production setting is
 changed by this code.
+
+**Production coverage blocker:** Page numbers are recomputed from each current
+shard inventory. Under repeated membership changes across page boundaries, a
+persistent open PR can be skipped indefinitely even if every scheduled tick
+succeeds. The rotating-page selector therefore does not guarantee coverage.
+Do not enable this scheduler for production until a durable keyset or round-robin
+cursor is implemented and qualified against sustained churn, or an alternative
+coverage guarantee is independently established.
