@@ -19,7 +19,10 @@ REGISTRY = Path(__file__).resolve().parents[2] / '.github/labels/registry.json'
 
 
 def gh(args):
-    result = subprocess.run(['gh', 'api', *args], capture_output=True, text=True, check=False)
+    try:
+        result = subprocess.run(['gh', 'api', *args], capture_output=True, text=True, check=False, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise RuntimeError('GitHub API request failed; write outcome may be unknown') from error
     if result.returncode:
         raise RuntimeError('GitHub API request failed; write outcome may be unknown')
     return json.loads(result.stdout)
@@ -43,7 +46,7 @@ def read_item(api, number):
     return item
 
 
-def run(api, registry, event, apply=False, now=None):
+def run(api, registry, event, apply=False, now=None, audit=None):
     if event.get('action') != 'opened' or not isinstance(event.get('issue'), dict):
         raise ValueError('only an issue opened event is supported')
     source = event['issue']
@@ -98,6 +101,9 @@ def run(api, registry, event, apply=False, now=None):
     if not compare(before, fresh)['evidenceMatches']:
         receipt['status'] = 'skipped-drift'
         return receipt
+    if audit is not None:
+        audit({'event': 'write-started', 'number': number, 'node_id': node,
+               'before': sorted(existing), 'add': add})
     try:
         # POST is additive; no unrelated label is replaced or removed.
         api(['--method', 'POST', f'repos/{REPO}/issues/{number}/labels',
@@ -122,9 +128,15 @@ def main():
     try:
         registry = json.loads(REGISTRY.read_text(encoding='utf-8'))
         event = json.loads(args.event.read_text(encoding='utf-8'))
-        result = run(gh, registry, event, args.apply)
-        result['registry_sha256'] = hashlib.sha256(json.dumps(
+        registry_sha256 = hashlib.sha256(json.dumps(
             registry, sort_keys=True, separators=(',', ':'), ensure_ascii=False).encode()).hexdigest()
+        def audit(entry):
+            print(json.dumps({'recordedAtUtc': datetime.now(timezone.utc).isoformat(),
+                              'run_id': os.environ.get('GITHUB_RUN_ID'),
+                              'registry_sha256': registry_sha256, **entry}, sort_keys=True),
+                  file=sys.stderr, flush=True)
+        result = run(gh, registry, event, args.apply, audit=audit)
+        result['registry_sha256'] = registry_sha256
         result['mode'] = 'apply' if args.apply else 'dry-run'
         result['run_id'] = os.environ.get('GITHUB_RUN_ID')
         print(json.dumps(result, indent=2, sort_keys=True))

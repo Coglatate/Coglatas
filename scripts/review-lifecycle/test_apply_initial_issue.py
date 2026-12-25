@@ -1,9 +1,11 @@
 import unittest
+import subprocess
 from copy import deepcopy
 from datetime import datetime, timezone
 from urllib.parse import unquote
+from unittest.mock import patch
 
-from apply_initial_issue import run
+from apply_initial_issue import gh, run
 
 NOW = datetime(2026, 12, 24, 12, 0, tzinfo=timezone.utc)
 EVENT = {'action': 'opened', 'repository': {'full_name': 'Coglatate/Coglatas'},
@@ -73,6 +75,33 @@ class InitialIssueTests(unittest.TestCase):
         registry['labels'][0]['automationOwner'] = 'other'
         with self.assertRaises(ValueError):
             self.execute(FakeApi(), registry=registry)
+
+    def test_write_start_is_recorded_before_uncertain_write(self):
+        api = FakeApi()
+        api.fail_write = True
+        events = []
+        def audit(entry):
+            self.assertEqual(api.writes, 0)
+            events.append(entry)
+        result = run(api, REGISTRY, EVENT, True, now=NOW, audit=audit)
+        self.assertEqual(result['status'], 'write-or-verification-unknown')
+        self.assertEqual(events, [{'event': 'write-started', 'number': 42, 'node_id': 'I_42',
+                                   'before': ['ci'], 'add': sorted(NAMES)}])
+
+    def test_audit_failure_prevents_write(self):
+        api = FakeApi()
+        def fail(_entry):
+            raise OSError('audit output unavailable')
+        with self.assertRaises(OSError):
+            run(api, REGISTRY, EVENT, True, now=NOW, audit=fail)
+        self.assertEqual(api.writes, 0)
+
+    def test_api_timeout_is_reported_without_retry(self):
+        with patch('apply_initial_issue.subprocess.run', side_effect=subprocess.TimeoutExpired('gh', 30)) as mocked:
+            with self.assertRaisesRegex(RuntimeError, 'outcome may be unknown'):
+                gh(['--method', 'POST', 'repos/example/issues/1/labels'])
+        self.assertEqual(mocked.call_count, 1)
+        self.assertEqual(mocked.call_args.kwargs['timeout'], 30)
 
     def test_metadata_mismatch_and_stale_item_fail_closed(self):
         api = FakeApi()
