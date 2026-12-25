@@ -51,6 +51,14 @@ After the canary, set the reopened switch to `false` and verify it before cleari
 the selector. Inspect any admitted first attempts and their receipts because a
 variable change does not stop work that has already started.
 
+For an approved edited-issue canary, set and read back
+`EDITED_ISSUE_TRIAGE_CANARY_NUMBER` using the same decimal format before enabling
+`EDITED_ISSUE_TRIAGE_ENABLED`. An empty or unset selector admits all edited
+issues when the edited switch is enabled. The edited selector has no effect
+on opened or reopened events. After the canary, set the edited switch to
+`false` and verify it before clearing the selector. Inspect admitted first
+attempts and their receipts.
+
 The workflow checks out the trusted event commit, separates read-only planning
 from the write job and re-reads the item immediately before adding labels. It
 checks the event and live immutable repository ID and fails the write job if
