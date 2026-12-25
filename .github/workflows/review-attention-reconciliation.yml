@@ -101,7 +101,9 @@ jobs:
 
   apply:
     needs: select
-    if: needs.select.outputs.count != '0' && needs.select.outputs.active != '0' && vars.REVIEW_RECONCILIATION_ENABLED == 'true' && (github.event_name == 'schedule' || inputs.mode == 'apply')
+    # Unattended writes remain disabled until prior uncertain outcomes can be
+    # fenced across runs. Scheduled selection and observation still run.
+    if: needs.select.outputs.count != '0' && needs.select.outputs.active != '0' && vars.REVIEW_RECONCILIATION_ENABLED == 'true' && github.event_name == 'workflow_dispatch' && inputs.mode == 'apply'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

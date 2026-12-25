@@ -2,6 +2,7 @@ import unittest
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
+from pathlib import Path
 
 from review_durable_intent import apply, plan
 from test_thread_attention_canary import FakeGitHub as ThreadAPI, approved_registry as thread_registry
@@ -20,6 +21,12 @@ def registry():
 
 
 class DurableAttentionIntentTests(unittest.TestCase):
+    def test_scheduled_reconciliation_cannot_enter_apply_even_if_enabled(self):
+        workflow = (Path(__file__).resolve().parents[2] / '.github/workflows/review-attention-reconciliation.yml').read_text(encoding='utf-8')
+        apply_job = workflow.split('\n  apply:\n', 1)[1]
+        condition = next(line.strip() for line in apply_job.splitlines() if line.strip().startswith('if:'))
+        self.assertEqual(condition, "if: needs.select.outputs.count != '0' && needs.select.outputs.active != '0' && vars.REVIEW_RECONCILIATION_ENABLED == 'true' && github.event_name == 'workflow_dispatch' && inputs.mode == 'apply'")
+
     def setUp(self):
         self.thread_api, self.request_api = ThreadAPI(), RequestAPI()
         self.reg = registry()

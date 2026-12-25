@@ -27,8 +27,9 @@ scheduled or manually dispatched run if recovery is appropriate. This avoids
 automatically replaying a write whose previous outcome was uncertain.
 This check does not prevent a new scheduled run from following an earlier
 uncertain write: artifacts are per run and are not a shared per-PR journal.
-Do not enable unattended scheduled writes until a durable cross-run uncertainty
-gate is implemented and verified. A fresh label read cannot prove that an
+The scheduled apply job is disabled even when its repository switch is enabled;
+scheduled read-only observation continues. Do not re-enable unattended writes
+until a durable cross-run uncertainty gate is implemented and verified. A fresh label read cannot prove that an
 earlier in-flight request will not complete later.
 GitHub does not
 provide an atomic compare-and-swap for label writes: a concurrent change can
