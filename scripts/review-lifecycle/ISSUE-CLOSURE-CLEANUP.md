@@ -52,6 +52,9 @@ acknowledgements are interface contracts, not proof that an implementation is
 durable, authenticated or exclusive. No production implementation of those
 interfaces is supplied. The prototype checks a complete closed-issue snapshot
 again after durable intent, removes exactly one eligible label, verifies the
-result and retains the fence on uncertain outcomes. Reopen or external-label
+result and requires a completion acknowledgement bound to both the plan and
+observed poststate. Acquisition errors are treated as uncertain because a
+fence may have been persisted. The host must actually preserve that fence;
+an acknowledgement alone does not prove durable retention. Reopen or external-label
 races after the last check cannot be prevented by GitHub's API; enforcing the
 requirements above remains a deployment blocker.

@@ -2,6 +2,7 @@
 import hashlib
 import json
 import re
+from copy import deepcopy
 
 REPOSITORY_ID = 1261244608
 
@@ -17,6 +18,7 @@ def cleanup(number, label, policy, api, verifier, ledger, revision_guard, enable
         raise ValueError('invalid gate')
     if not enabled:
         return {'status': 'disabled'}
+    policy = deepcopy(policy)
     if (not isinstance(policy, dict) or policy.get('enabled') is not True
             or policy.get('repositoryId') != REPOSITORY_ID
             or policy.get('exclusiveOwnership') is not True
@@ -25,7 +27,7 @@ def cleanup(number, label, policy, api, verifier, ledger, revision_guard, enable
         raise ValueError('unapproved cleanup policy')
     policy_hash = digest(policy)
     revision_guard(policy['mainSha'], policy_hash)
-    before = api.snapshot(number)
+    before = deepcopy(api.snapshot(number))
     if (not isinstance(before, dict) or before.get('repositoryId') != REPOSITORY_ID
             or before.get('number') != number or before.get('kind') != 'issue'
             or not isinstance(before.get('nodeId'), str) or not before['nodeId']
@@ -40,20 +42,21 @@ def cleanup(number, label, policy, api, verifier, ledger, revision_guard, enable
     plan_hash = digest(plan)
     # The future verifier must atomically establish per-instance exclusive
     # provenance/adoption and acquire the same durable fence as all writers.
-    if verifier.acquire(plan, plan_hash) != {'status': 'durable-fenced-and-attributed', 'planSha256': plan_hash}:
-        raise RuntimeError('ownership and fence not established')
     try:
-        if ledger.intent(plan, plan_hash) != {'status': 'durable', 'planSha256': plan_hash}:
+        if verifier.acquire(deepcopy(plan), plan_hash) != {'status': 'durable-fenced-and-attributed', 'planSha256': plan_hash}:
+            raise RuntimeError('ownership and fence not established')
+        if ledger.intent(deepcopy(plan), plan_hash) != {'status': 'durable', 'planSha256': plan_hash}:
             raise RuntimeError('intent not retained')
         revision_guard(policy['mainSha'], policy_hash)
         if digest(policy) != policy_hash or api.snapshot(number) != before:
             raise ValueError('evidence changed after intent')
         api.remove(number, label)
-        after = api.snapshot(number)
+        after = deepcopy(api.snapshot(number))
         expected = dict(before, labels=[x for x in before['labels'] if x != label])
         if after != expected:
             raise RuntimeError('postcondition uncertain')
-        if ledger.complete(plan_hash, after) != {'status': 'durable-complete', 'planSha256': plan_hash}:
+        after_hash = digest(after)
+        if ledger.complete(plan_hash, deepcopy(after)) != {'status': 'durable-complete', 'planSha256': plan_hash, 'afterSha256': after_hash}:
             raise RuntimeError('outcome not retained')
         if verifier.release(plan_hash) != {'status': 'released', 'planSha256': plan_hash}:
             raise RuntimeError('fence release uncertain')

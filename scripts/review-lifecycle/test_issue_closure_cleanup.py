@@ -1,5 +1,5 @@
 import unittest
-from issue_closure_cleanup import cleanup, REPOSITORY_ID
+from issue_closure_cleanup import cleanup, digest, REPOSITORY_ID
 
 
 class Fake:
@@ -23,7 +23,7 @@ class Fake:
         if self.fail: raise RuntimeError('unknown outcome')
         self.item['labels'].remove(label)
     def complete(self, sha, after):
-        return {'status': 'durable-complete', 'planSha256': sha}
+        return {'status': 'durable-complete', 'planSha256': sha, 'afterSha256': digest(after)}
     def release(self, sha):
         self.events.append('released')
         return {'status': 'released', 'planSha256': sha}
@@ -59,3 +59,33 @@ class CleanupTests(unittest.TestCase):
         self.f.item['complete'] = False
         with self.assertRaises(ValueError): self.run_cleanup()
         self.assertFalse(self.f.deleted)
+
+    def test_shared_snapshot_identity_drift_cannot_change_baseline(self):
+        self.f.snapshot = lambda _: self.f.item
+        def acquire(plan, sha):
+            self.f.item['nodeId'] = 'different'
+            return {'status': 'durable-fenced-and-attributed', 'planSha256': sha}
+        self.f.acquire = acquire
+        with self.assertRaises(ValueError): self.run_cleanup()
+        self.assertFalse(self.f.deleted)
+        self.assertIn('uncertain', self.f.events)
+
+    def test_acquire_exception_marks_uncertain(self):
+        def acquire(*_): raise RuntimeError('fence may have persisted')
+        self.f.acquire = acquire
+        with self.assertRaises(RuntimeError): self.run_cleanup()
+        self.assertEqual(self.f.events, ['uncertain'])
+        self.assertFalse(self.f.deleted)
+
+    def test_callback_plan_and_outcome_mutation_cannot_forge_receipt(self):
+        def intent(plan, sha):
+            plan['snapshot']['nodeId'] = 'forged'
+            return {'status': 'durable', 'planSha256': sha}
+        self.f.intent = intent
+        def complete(sha, after):
+            after['labels'].append('forged')
+            return {'status': 'durable-complete', 'planSha256': sha, 'afterSha256': digest(after)}
+        self.f.complete = complete
+        with self.assertRaises(RuntimeError): self.run_cleanup()
+        self.assertIn('uncertain', self.f.events)
+        self.assertNotIn('released', self.f.events)
