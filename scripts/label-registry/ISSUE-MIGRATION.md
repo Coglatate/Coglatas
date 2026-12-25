@@ -46,14 +46,19 @@ label metadata are rechecked before writing. The executor stops when core API
 rate budget is low, after at most ten repository-label pages or five label
 pages per issue. A stale item is skipped and
 reported. A new, exclusive receipt file is flushed before each targeted
-additive write. Partial batches return a nonzero status. Continue only from a
+additive write. After recording intent, the executor rechecks repository,
+label metadata, issue state, the stop switch, and that main has not changed
+since the batch began. Drift or a stop after intent interrupts the batch without
+an automatic resume receipt. The main check does not attest the local code
+revision; run the tool from an independently reviewed trusted revision.
+Partial batches return a nonzero status. Continue only from a
 fully completed partial-batch receipt, using the same plan and approval. A
 rate-budget pause or operator stop before a write produces such a receipt.
 
 For an operator-controlled pause, supply `--stop-file /private/path/stop` when
 applying. Create that path to request a stop; the executor checks it before
-each item and again after revalidation, immediately before the write-ahead
-receipt. A missing parent directory or a switch read error interrupts the run.
+each item, before the write-ahead receipt, and again after that receipt. A
+missing parent directory or a switch read error interrupts the run.
 Remove the switch only after reviewing the receipt and deciding to resume. The
 check is not atomic with the GitHub write: a stop created after the final check
 may not prevent the current request, and it cannot cancel an in-flight request.
