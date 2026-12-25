@@ -639,14 +639,14 @@
       "name": "component: export",
       "namespace": "component",
       "description": "Component: export",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "component: realtime",
       "namespace": "component",
       "description": "Component: realtime",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
