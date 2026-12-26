@@ -92,14 +92,40 @@ ci_parallel_start() {
     stream_dir="$(mktemp -d "$root/${name}.stream.XXXXXXXX")"
     output="$stream_dir/output.fifo"
     mkfifo "$output"
-    python3 -u -c 'import sys
+    python3 -u -c 'import os
+import select
+import sys
+import time
 lane, path = sys.argv[1:]
-sys.stdin.reconfigure(errors="replace")
+interval = int(os.environ.get("CI_PARALLEL_HEARTBEAT_SECONDS", "30"))
+if interval < 1:
+    raise SystemExit("CI_PARALLEL_HEARTBEAT_SECONDS must be positive")
+started = time.monotonic()
+next_heartbeat = started + interval
+pending = b""
+print(f"[{lane}] started", flush=True)
 with open(path, "w", encoding="utf-8") as log:
-    for line in sys.stdin:
-        log.write(line)
-        log.flush()
-        print(f"[{lane}] {line}", end="", flush=True)
+    while True:
+        ready, _, _ = select.select([sys.stdin.buffer], [], [], max(0, next_heartbeat - time.monotonic()))
+        if ready:
+            chunk = os.read(sys.stdin.fileno(), 65536)
+            if not chunk:
+                if pending:
+                    line = pending.decode("utf-8", errors="replace")
+                    log.write(line)
+                    print(f"[{lane}] {line}", flush=True)
+                break
+            pending += chunk
+            lines = pending.split(b"\n")
+            pending = lines.pop()
+            for raw_line in lines:
+                line = raw_line.decode("utf-8", errors="replace")
+                log.write(line + "\n")
+                print(f"[{lane}] {line}", flush=True)
+            log.flush()
+        if time.monotonic() >= next_heartbeat:
+            print(f"[{lane}] running (elapsed {int(time.monotonic() - started)}s)", flush=True)
+            next_heartbeat = time.monotonic() + interval
 ' "$name" "$log" <"$output" &
     stream_pid="$!"
   fi
