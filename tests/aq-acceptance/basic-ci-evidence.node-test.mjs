@@ -301,6 +301,18 @@ test('retains only bounded Event activation observations at the matching failure
   const command = { commandObserved: true, commandButtonReplaced: true, commandFormReplaced: false,
     submit: false, invalid: true, titlePresent: true, titleValid: true, descriptionValid: false };
   const withCommand = { ...activation, connected: false, ...command };
+  const observedSubmit = { ...withCommand, submit: true, invalid: false, submitPrevented: true };
+  observation.description = JSON.stringify(observedSubmit);
+  const submitSummary = browserFailureSummary('cross-tenant', r);
+  assert.deepEqual(submitSummary.failures[0].activation, observedSubmit);
+  assert.deepEqual(validatedBrowserFailureSummary(submitSummary, 'cross-tenant'), submitSummary);
+  for (const invalid of [{ ...observedSubmit, submit: false }, { ...observedSubmit, submitPrevented: 'PRIVATE' }]) {
+    observation.description = JSON.stringify(invalid);
+    assert.equal(browserFailureSummary('cross-tenant', r).failures[0].activation, undefined);
+    submitSummary.failures[0].activation = invalid;
+    assert.equal(validatedBrowserFailureSummary(submitSummary, 'cross-tenant'), null);
+  }
+
   observation.description = JSON.stringify(withCommand);
   const commandSummary = browserFailureSummary('cross-tenant', r);
   assert.deepEqual(commandSummary.failures[0].activation, withCommand);
