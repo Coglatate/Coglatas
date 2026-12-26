@@ -53,7 +53,7 @@ class RequiredFunctionalFastGateTests(unittest.TestCase):
 
     def invoke(
         self, required: str, reason: str, runtime: str, functional: str,
-        route: str = "success",
+        route: str = "success", *, aq_required: str = "false", aq_result: str = "skipped",
     ) -> tuple[int, str]:
         with tempfile.TemporaryDirectory() as td:
             summary = Path(td) / "summary.md"
@@ -64,6 +64,8 @@ class RequiredFunctionalFastGateTests(unittest.TestCase):
                 "ROUTING_REASON": reason,
                 "RUNTIME_RESULT": runtime,
                 "FUNCTIONAL_RESULT": functional,
+                "AQ_REQUIRED": aq_required,
+                "AQ_RESULT": aq_result,
                 "PR_HEAD_SHA": "a" * 40,
                 "GITHUB_SHA": "b" * 40,
                 "GITHUB_STEP_SUMMARY": str(summary),
@@ -77,7 +79,8 @@ class RequiredFunctionalFastGateTests(unittest.TestCase):
     def test_genuine_functional_execution_requires_both_successful_owners(self) -> None:
         rc, summary = self.invoke("true", "runtime-or-unclassified-change", "success", "success")
         self.assertEqual(0, rc)
-        self.assertNotIn("NOT_APPLICABLE", summary)
+        self.assertNotIn("NOT_APPLICABLE: validated", summary)
+        self.assertIn("AQ browser regression: NOT_APPLICABLE (validated routing)", summary)
 
     def test_documentation_only_exemption_preserves_original_contract(self) -> None:
         rc, summary = self.invoke("false", "validated-documentation-only", "skipped", "skipped")
@@ -88,6 +91,15 @@ class RequiredFunctionalFastGateTests(unittest.TestCase):
         rc, summary = self.invoke("false", "validated-ci-tooling-only", "skipped", "skipped")
         self.assertEqual(0, rc)
         self.assertIn("NOT_APPLICABLE: validated static CI-tooling-only change", summary)
+
+    def test_selected_aq_browser_profiles_require_success(self) -> None:
+        for result in ("success", "failure", "skipped", ""):
+            with self.subTest(result=result):
+                rc, _ = self.invoke(
+                    "true", "runtime-or-unclassified-change", "success", "success",
+                    aq_required="true", aq_result=result,
+                )
+                self.assertEqual(result == "success", rc == 0)
 
     def test_bad_exemption_reason_or_missing_route_rejected(self) -> None:
         for reason in (
