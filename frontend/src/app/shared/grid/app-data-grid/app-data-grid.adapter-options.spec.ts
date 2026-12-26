@@ -12,6 +12,29 @@ interface TestRow {
 describe('AppDataGrid adapter options', () => {
   afterEach(() => TestBed.resetTestingModule());
 
+  it('keeps the Community column and row inputs stable until their source inputs change', () => {
+    TestBed.configureTestingModule({
+      providers: [{ provide: FrontendFeatureFlagsService, useValue: { syncfusionGridEnabled: () => false } }],
+    });
+    const component = TestBed.runInInjectionContext(() => new AppDataGridComponent<TestRow>());
+    const row = { id: 'file-row', label: 'Unicode notes' };
+    component.columns = [{ headerName: 'File', actions: () => [{ id: 'preview', label: 'Preview', row }] }];
+    component.rows = [row];
+
+    const columns = component.columnDefs;
+    const rows = component.rowData;
+    expect(component.columnDefs).toBe(columns);
+    expect(component.rowData).toBe(rows);
+
+    component.columns = [{ headerName: 'ファイル', field: 'label' }];
+    const currentRow = { ...row, label: 'Updated notes' };
+    component.rows = [currentRow];
+    expect(component.columnDefs).not.toBe(columns);
+    expect(component.columnDefs[0].headerName).toBe('ファイル');
+    expect(component.rowData).not.toBe(rows);
+    expect(component.rowData).toEqual([currentRow]);
+  });
+
   it.each(['Enter', ' '])('activates an enabled fallback action once with %s without grid interception', (key) => {
     TestBed.configureTestingModule({
       providers: [{ provide: FrontendFeatureFlagsService, useValue: { syncfusionGridEnabled: () => false } }],
