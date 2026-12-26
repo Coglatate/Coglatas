@@ -28,7 +28,10 @@ Aikido Security has PR read access.
 Subscriptions and permissions establish capability. Vendor-side settings,
 including consumer behavior and overlapping writers for the exact names, still
 need separate evidence. Earlier operator batches have separate approvals and
-require writer exclusion. Use their existing execution fences.
+require writer exclusion. Their existing execution fence now checks this workflow.
+Set the repository write switch explicitly to `false` and drain its active runs
+before an overlapping operator batch. Drain active operator batches before enabling
+Canary or normal mode.
 
 The initial reviewed allowlist is empty. Record integration evidence for exact
 names in a reviewed policy change. Reverify checked-in workflow and vendor
@@ -53,7 +56,7 @@ in the reviewed canary policy and validate the live label definition.
    apply receipt and subsequent read-only proposals for idempotency and coverage.
 4. For immediate shutdown disable the workflow in Actions or with
    `gh workflow disable ordinary-pr-labels.yml -R Coglatate/Coglatas`, cancel any
-   active write run, and delete or clear the write variable. The apply job checks
+   active write run, and set the repository write variable to `false`. The apply job checks
    workflow state and the current main revision before a POST. Cancellation and
    the live check can race with a POST already in flight.
 5. After a failed or cancelled run, audit the streamed intent, native labels and
