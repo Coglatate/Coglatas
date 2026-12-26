@@ -2,16 +2,19 @@ import { A11yModule } from '@angular/cdk/a11y';
 import {
   ChangeDetectionStrategy,
   Component,
+  ElementRef,
   EventEmitter,
   HostListener,
   Input,
   OnChanges,
   Output,
   SimpleChanges,
-  inject
+  inject,
+  viewChild
 } from '@angular/core';
 
 import { I18nService } from '../../../core/i18n/i18n.service';
+import { consumeModalEscape } from '../../dialog/modal-escape';
 
 @Component({
   selector: 'app-coglatas-dialog',
@@ -22,6 +25,7 @@ import { I18nService } from '../../../core/i18n/i18n.service';
     @if (open) {
       <div class="coglatas-dialog__backdrop" (mousedown)="handleBackdrop($event)">
         <section
+          #dialogPanel
           class="coglatas-dialog"
           [class.coglatas-dialog--wide]="size === 'wide'"
           role="dialog"
@@ -32,6 +36,7 @@ import { I18nService } from '../../../core/i18n/i18n.service';
           tabindex="-1"
           [cdkTrapFocus]="open"
           [cdkTrapFocusAutoCapture]="open"
+          (keydown.escape)="handleEscape($event)"
           (mousedown)="$event.stopPropagation()"
         >
           <header class="coglatas-dialog__header">
@@ -90,6 +95,7 @@ export class CoglatasDialogComponent implements OnChanges {
 
   protected readonly i18n = inject(I18nService);
   private readonly instanceId = CoglatasDialogComponent.nextInstanceId++;
+  private readonly dialogPanel = viewChild<ElementRef<HTMLElement>>('dialogPanel');
   private invocationFocus: HTMLElement | null = null;
   private focusTransition = 0;
 
@@ -144,12 +150,9 @@ export class CoglatasDialogComponent implements OnChanges {
 
   @HostListener('document:keydown.escape', ['$event'])
   handleEscape(event: KeyboardEvent): void {
-    if (!this.open || event.isComposing || event.keyCode === 229) {
-      return;
+    if (this.open && consumeModalEscape(event, this.dialogPanel()?.nativeElement)) {
+      this.requestCancel();
     }
-
-    event.preventDefault();
-    this.requestCancel();
   }
 
   handleBackdrop(event: MouseEvent): void {

@@ -12,6 +12,8 @@ import {
   Output,
   ViewChild, inject } from '@angular/core';
 
+import { consumeModalEscape } from '../modal-escape';
+
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-confirm-dialog',
@@ -30,6 +32,7 @@ import {
           tabindex="-1"
           [cdkTrapFocus]="open"
           [cdkTrapFocusAutoCapture]="open"
+          (keydown.escape)="onEscape($event)"
         >
           <h2 [id]="titleId">{{ title || i18n.translate('shared.confirmTitle') }}</h2>
           <p [id]="descriptionId">{{ message || i18n.translate('shared.confirmMessage') }}</p>
@@ -127,12 +130,9 @@ export class AppConfirmDialogComponent implements AfterViewChecked, OnChanges {
 
   @HostListener('document:keydown.escape', ['$event'])
   onEscape(event: KeyboardEvent): void {
-    if (!this.open || !this.closeOnEscape) {
-      return;
+    if (this.open && consumeModalEscape(event, this.dialogPanel?.nativeElement, this.closeOnEscape)) {
+      this.close(false);
     }
-
-    event.preventDefault();
-    this.close(false);
   }
 
   ngOnChanges(): void {
