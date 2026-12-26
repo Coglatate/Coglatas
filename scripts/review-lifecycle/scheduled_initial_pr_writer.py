@@ -48,7 +48,7 @@ def apply_scheduled(api, journal, registry, run_id, artifact_id, archive, number
     limits = grant['limits'].copy()
     admission = reserve(journal, retained['planSha256'], policy_sha, number, now, limits)
     attempted = False
-    event_baseline = None
+    event_baseline = capture(api, number, LABEL)
     post_started = None
 
     def guard():
@@ -57,10 +57,9 @@ def apply_scheduled(api, journal, registry, run_id, artifact_id, archive, number
             raise ValueError('standing policy or journal admission changed before POST')
 
     def post_once(actual_number, name):
-        nonlocal attempted, event_baseline, post_started
+        nonlocal attempted, post_started
         if attempted or actual_number != number or name != LABEL:
             raise ValueError('POST differs from the single retained admission')
-        event_baseline = capture(api, number, LABEL)
         guard()
         post_started = int(clock())
         attempted = True
@@ -80,6 +79,7 @@ def apply_scheduled(api, journal, registry, run_id, artifact_id, archive, number
         if retain_receipt(receipt) is not True:
             raise ValueError('independent label receipt was not retained')
         finish(journal, admission, retained['planSha256'], 'verified')
+        result = {**result, 'receiptSha256': digest(receipt)}
     elif result['status'] == 'skipped-drift' and not attempted:
         finish(journal, admission, retained['planSha256'], 'cancelled-before-post')
     # An exception, unsuccessful POST or uncertain postcondition leaves pending
