@@ -8,6 +8,7 @@ namespace Coglatas.Web.Testing;
 internal static class BrowserSmokeNotificationFixtureSeed
 {
     private const string RevocationGroupSlug = "browser-smoke-pr04-queue";
+    private static readonly string[] PlanningProjectSlugs = ["browser-smoke-pr05-kanban", "browser-smoke-pr06-gantt"];
 
     public static async Task EnsureRevocableProjectAccessAsync(
         AppDbContext dbContext,
@@ -66,6 +67,17 @@ internal static class BrowserSmokeNotificationFixtureSeed
         // canonical: an Activated Project must have ProjectGeneral and participant
         // state before production membership mutation can be exercised.
         await EnsureCanonicalProjectGeneralAsync(dbContext, project, cancellationToken);
+        foreach (var slug in PlanningProjectSlugs)
+        {
+            var planningProject = await dbContext.Projects.SingleAsync(candidate =>
+                candidate.TenantId == tenantId &&
+                candidate.WorkspaceId == project.WorkspaceId &&
+                candidate.Slug == slug &&
+                candidate.Status == ProjectStatus.Active &&
+                candidate.DeletedAt == null,
+                cancellationToken);
+            await EnsureCanonicalProjectGeneralAsync(dbContext, planningProject, cancellationToken);
+        }
 
         // Ungrouped Projects intentionally inherit Workspace visibility. The
         // PR07-D revocation scenario must therefore be group-scoped so deleting
