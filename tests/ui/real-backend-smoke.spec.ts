@@ -26,6 +26,7 @@ const smokeRecipientName = 'Browser Smoke Recipient';
 const smokeTaskLabelName = 'Browser smoke label';
 const smokeTaskFileName = 'browser-smoke-task.txt';
 const redactedTaskFileName = '[redacted:file]';
+const redactedProjectMemberEmail = '[redacted:email]';
 const pr05ManagerEmail = 'browser-smoke-pr05-manager@example.test';
 const pr06ViewerEmail = 'browser-smoke-recipient@example.test';
 const groupNewcomerEmail = 'browser-smoke-group-newcomer@example.test';
@@ -1868,19 +1869,17 @@ test.describe('MVP0 real backend browser smoke', () => {
       expect(project.workspaceId, 'Project belongs to the expected synthetic Workspace').toBe(evidence.workspaceId);
       expect(evidence.projectId, 'synthetic Project id').toMatch(/^[0-9a-f-]{36}$/i);
 
-      const projectMembers = await recordFetchJson(
+      await recordFetchJson(
         page,
         evidence,
         'pr05-project-members',
         `/api/projects/${evidence.projectId}/members`,
         {
-          validate: (body) => Array.isArray(body) &&
-            body.some((member: unknown) => hasStringValue(member, 'email', pr05ManagerEmail)) &&
-            body.some((member: unknown) => hasStringValue(member, 'displayName', smokeRecipientName))
+          validate: (body) => isRedactedProjectMemberRoster(body) &&
+            body.some(({ userId }) => userId === evidence.userId) &&
+            body.some(({ displayName }) => displayName === smokeRecipientName)
         }
-      ) as Record<string, any>[];
-      const managerMember = projectMembers.find((member) => member.email === pr05ManagerEmail)!;
-      expect(String(managerMember.userId), 'logged-in Manager has the seeded Project membership').toBe(evidence.userId);
+      );
 
       const initialSnapshotResponse = waitForApiResponse(page, 'GET', `/api/projects/${evidence.projectId}/kanban`);
       await page.goto(`/app/projects/${evidence.projectId}`);
@@ -1931,7 +1930,9 @@ test.describe('MVP0 real backend browser smoke', () => {
 
       await expect(page).toHaveURL(new RegExp(`/app/projects/${evidence.projectId}$`));
       await expect(page.getByTestId('project-detail-page')).toBeVisible();
-      await expect(page.getByRole('tab', { name: 'Tasks', exact: true })).toHaveAttribute('aria-selected', 'true');
+      const tasksTab = page.getByRole('tab', { name: 'Tasks', exact: true });
+      await tasksTab.click();
+      await expect(tasksTab).toHaveAttribute('aria-selected', 'true');
       await expect(page.getByTestId('coglatas-kanban-board')).toBeVisible();
       await expect(page.getByRole('heading', { name: pr05ProjectTitle })).toBeVisible();
       await expect(page.getByText('Warning: WIP limit 4 exceeded.', { exact: true })).toBeVisible();
@@ -1982,6 +1983,7 @@ test.describe('MVP0 real backend browser smoke', () => {
         'pr05-reorder-after-reload',
         isPr05KanbanSnapshot
       ) as Pr05KanbanSnapshotDto;
+      await tasksTab.click();
       await expectPr05StageOrder(page, snapshot, 'Todo');
       evidence.reorderPersistence = {
         taskId: reorderCard.taskId,
@@ -2027,6 +2029,7 @@ test.describe('MVP0 real backend browser smoke', () => {
       ) as Pr05KanbanSnapshotDto;
       moveCard = pr05Card(snapshot, pr05TaskTitles.move);
       expect(moveCard.workflowStageId).toBe(done.workflowStageId);
+      await tasksTab.click();
       await expect(pr05ColumnLocator(page, 'Done').locator(`[data-kanban-card-id="${moveCard.taskId}"]`)).toBeVisible();
       evidence.movePersistence = {
         taskId: moveCard.taskId,
@@ -2090,6 +2093,7 @@ test.describe('MVP0 real backend browser smoke', () => {
       ) as Pr05KanbanSnapshotDto;
       cancellationCard = pr05Card(snapshot, pr05TaskTitles.cancellation);
       expect(cancellationCard.workflowStageId).toBe(cancelled.workflowStageId);
+      await tasksTab.click();
       await expect(pr05ColumnLocator(page, 'Cancelled').locator(`[data-kanban-card-id="${cancellationCard.taskId}"]`)).toBeVisible();
       await expectPr05StageOrder(page, snapshot, 'Cancelled');
       evidence.reasonRequired = {
@@ -2295,11 +2299,13 @@ test.describe('MVP0 real backend browser smoke', () => {
         timeout: 10_000
       }).toMatchObject({ state: 'waiting', statusCode: 200 });
 
-      const deniedRefreshResponse = page.waitForResponse((response) =>
-        response.request().method() === 'GET' &&
-        new URL(response.url()).pathname === gatedKanbanPath &&
-        response.status() === 404
-      );
+      let childRevalidationRequests = 0;
+      const observeChildRead = (request: PlaywrightRequest) => {
+        if (request.method() === 'GET' && new URL(request.url()).pathname === gatedKanbanPath) {
+          childRevalidationRequests += 1;
+        }
+      };
+      page.on('request', observeChildRead);
       const projectDetailPath = `/api/projects/${evidence.projectId}`;
       const deniedProjectDetailResponse = page.waitForResponse((response) =>
         response.request().method() === 'GET' &&
@@ -2307,7 +2313,7 @@ test.describe('MVP0 real backend browser smoke', () => {
       );
       const firstRevocationObservationPromise = Promise.race([
         protectedDataClear,
-        deniedRefreshResponse.then(() => 'denial-response' as const)
+        deniedProjectDetailResponse.then(() => 'denial-response' as const)
       ]);
       const revoke = await requestWithCsrf(
         ownerPage,
@@ -2320,16 +2326,6 @@ test.describe('MVP0 real backend browser smoke', () => {
       const firstRevocationObservation = await firstRevocationObservationPromise;
       expect(firstRevocationObservation, 'protected board DOM is cleared before the denial response arrives')
         .toBe('protected-data-cleared');
-      const deniedResponse = await deniedRefreshResponse;
-      const deniedText = await deniedResponse.text();
-      evidence.steps.push({
-        name: 'pr05-authorization-state-safe-kanban-denial',
-        method: 'GET',
-        path: new URL(deniedResponse.url()).pathname,
-        status: deniedResponse.status(),
-        bodyPreview: preview(deniedText)
-      });
-      expectCanonicalKanbanDenial(deniedText, 'KANBAN_NOT_FOUND');
       const deniedProjectResponse = await deniedProjectDetailResponse;
       const deniedProjectText = await deniedProjectResponse.text();
       const expectedProjectDetailDenial: SmokeFailedApiResponse = {
@@ -2349,7 +2345,7 @@ test.describe('MVP0 real backend browser smoke', () => {
         ...Object.values(pr05TaskTitles)
       ]);
       expect(deniedProjectResponse.status(), 'revoked Project detail uses the established safe denial contract')
-        .toBe(400);
+        .toBe(404);
       expect(evidence.failedApiResponses).toContainEqual(expectedProjectDetailDenial);
       await expect(page.getByRole('status', {
         name: 'Project access was denied during reconnect. Protected Project data was cleared.',
@@ -2414,6 +2410,8 @@ test.describe('MVP0 real backend browser smoke', () => {
         'the stale authorized 200 must not repopulate protected board DOM'
       ).toBe(false);
       await expect(page.locator('[data-kanban-card-id]')).toHaveCount(0);
+      page.off('request', observeChildRead);
+      expect(childRevalidationRequests, 'revoked Project does not revalidate its board').toBe(0);
 
       const subsequentDenial = await fetchFromPage(page, `/api/projects/${evidence.projectId}/kanban`);
       evidence.steps.push({
@@ -2436,8 +2434,8 @@ test.describe('MVP0 real backend browser smoke', () => {
         projectDetailDenialCode: String(deniedProjectBody.code),
         staleAuthorizedResponseUrl: staleAuthorizedResponse.url(),
         responseGateStatusCode: 200,
-        denialUrl: deniedResponse.url(),
-        denialStatus: deniedResponse.status(),
+        denialUrl: new URL(gatedKanbanPath, page.url()).href,
+        denialStatus: subsequentDenial.status,
         subsequentDenialStatus: subsequentDenial.status,
         protectedDataClearedBeforeRevalidation: firstRevocationObservation === 'protected-data-cleared',
         protectedDataRestoredByStaleResponse
@@ -2512,18 +2510,10 @@ test.describe('MVP0 real backend browser smoke', () => {
         'pr06-project-members',
         `/api/projects/${evidence.projectId}/members`,
         {
-          validate: (body) => Array.isArray(body) &&
-            body.some((member: unknown) => hasStringValue(member, 'email', pr05ManagerEmail)) &&
-            body.some((member: unknown) => hasStringValue(member, 'email', pr06ViewerEmail)) &&
-            body.some((member: unknown) => hasStringValue(member, 'email', smokeEmail))
+          validate: (body) => isRedactedProjectMemberRoster(body) &&
+            body.some(({ userId }) => userId === evidence.userId)
         }
-      ) as Record<string, any>[];
-      const managerMember = members.find((member) => member.email === pr05ManagerEmail)!;
-      const viewerMember = members.find((member) => member.email === pr06ViewerEmail)!;
-      const ownerMember = members.find((member) => member.email === smokeEmail)!;
-      expect(String(managerMember.userId)).toBe(evidence.userId);
-      expect(String(viewerMember.userId)).not.toBe(evidence.userId);
-      expect(String(ownerMember.userId)).not.toBe(evidence.userId);
+      ) as ProjectRosterEntry[];
 
       const ganttPath = `/api/projects/${evidence.projectId}/gantt`;
       const initialSnapshotResponse = waitForApiResponse(page, 'GET', ganttPath);
@@ -2597,7 +2587,8 @@ test.describe('MVP0 real backend browser smoke', () => {
         viewerEvidence,
         { email: pr06ViewerEmail, password: `${smokePassword}:recipient` }
       );
-      expect(viewerEvidence.userId).toBe(String(viewerMember.userId));
+      expect(viewerEvidence.userId).not.toBe(evidence.userId);
+      expect(members.map(({ userId }) => userId)).toContain(viewerEvidence.userId);
       const viewerSnapshotPromise = waitForApiResponse(viewerPage, 'GET', ganttPath);
       await viewerPage.goto(`/app/projects/${evidence.projectId}`);
       const viewerSnapshotResponse = await viewerSnapshotPromise;
@@ -2722,7 +2713,7 @@ test.describe('MVP0 real backend browser smoke', () => {
         plannedStartDate: predecessorAfterSchedule.plannedStartDate,
         plannedEndDate: predecessorAfterSchedule.plannedEndDate
       }, 'manual schedule edits do not cascade to dependency neighbors').toEqual(predecessorDatesBefore);
-      await expect(pr06GanttItemLocator(page, scheduleTask.taskId)).toContainText('2031-03-01 to 2031-03-05');
+      await expect(pr06GanttItemLocator(page, scheduleTask.taskId)).toContainText('Mar 1, 2031 to Mar 5, 2031');
       await expectLogicalPr06GanttFocus(pr06GanttItemLocator(page, scheduleTask.taskId));
 
       const scheduleDetailAfter = await recordFetchJson(
@@ -3047,9 +3038,10 @@ test.describe('MVP0 real backend browser smoke', () => {
       await page.evaluate((taskId) => {
         const state = { transitions: [] as string[], observer: null as MutationObserver | null };
         const record = () => {
-          const text = document.querySelector(`[data-gantt-item-id="${taskId}"]`)?.textContent ?? '';
-          const dates = /(\d{4}-\d{2}-\d{2}) to (\d{4}-\d{2}-\d{2})/.exec(text);
-          const value = dates ? `${dates[1]} to ${dates[2]}` : '';
+          const item = document.querySelector(`[data-gantt-item-id="${taskId}"]`);
+          const datesLabel = [...(item?.querySelectorAll('dt') ?? [])]
+            .find((label) => label.textContent.trim() === 'Dates');
+          const value = datesLabel?.nextElementSibling?.textContent.trim() ?? '';
           if (value && state.transitions.at(-1) !== value) {state.transitions.push(value);}
         };
         record();
@@ -3094,11 +3086,11 @@ test.describe('MVP0 real backend browser smoke', () => {
         state?.observer?.disconnect();
         return state?.transitions ?? [];
       });
-      const optimisticIndex = optimisticDateTransitions.indexOf('2031-05-01 to 2031-05-02');
-      expect(optimisticIndex, 'the stale command renders the optimistic dates before the backend responds').toBeGreaterThan(-1);
+      const optimisticIndex = optimisticDateTransitions.indexOf('May 1, 2031 to May 2, 2031');
+      expect(optimisticIndex, 'the stale command renders the optimistic dates').toBeGreaterThan(-1);
       expect(optimisticDateTransitions.slice(optimisticIndex + 1),
         'the real 409 rolls the schedule back to the authoritative concurrent dates')
-        .toContain('2031-04-01 to 2031-04-02');
+        .toContain('Apr 1, 2031 to Apr 2, 2031');
       evidence.staleConflict = {
         taskId: conflictBefore.taskId,
         staleVersion: conflictBefore.version,
@@ -3115,10 +3107,29 @@ test.describe('MVP0 real backend browser smoke', () => {
         focusRestored: true
       };
 
-      const reloadSnapshotResponse = waitForSuccessfulApiResponse(page, 'GET', ganttPath);
-      await page.reload();
+      ownerContext = await browser.newContext({ baseURL: evidence.baseURL });
+      const ownerPage = await ownerContext.newPage();
+      const ownerEvidence: SmokeEvidence = {
+        baseURL: evidence.baseURL,
+        email: smokeEmail,
+        steps: [],
+        pageErrors: [],
+        consoleErrors: [],
+        failedApiResponses: []
+      };
+      ownerPage.on('pageerror', (error) => ownerEvidence.pageErrors.push(error.message));
+      ownerPage.on('console', (message) => {
+        if (message.type() === 'error') {ownerEvidence.consoleErrors.push(message.text());}
+      });
+      ownerPage.on('response', (response) => recordFailedApiResponse(response, ownerEvidence));
+
+      const [reloadSnapshotResponse] = await Promise.all([
+        waitForSuccessfulApiResponse(page, 'GET', ganttPath),
+        page.reload(),
+        loginAndVerifySession(ownerPage, ownerEvidence)
+      ]);
       snapshot = await recordOkJson(
-        await reloadSnapshotResponse,
+        reloadSnapshotResponse,
         evidence,
         'pr06-reload-persistence',
         isPr06GanttSnapshot
@@ -3139,43 +3150,10 @@ test.describe('MVP0 real backend browser smoke', () => {
         removedDependencyAbsent: true
       };
 
-      const protectedDataClear = page.evaluate((protectedTitles) =>
-        new Promise<'protected-data-cleared'>((resolve) => {
-          const isClear = () => {
-            const text = document.body.innerText;
-            return document.querySelectorAll('[data-gantt-item-id]').length === 0 &&
-              protectedTitles.every((title) => !text.includes(title));
-          };
-          if (isClear()) {
-            resolve('protected-data-cleared');
-            return;
-          }
-          const observer = new MutationObserver(() => {
-            if (!isClear()) {return;}
-            observer.disconnect();
-            resolve('protected-data-cleared');
-          });
-          observer.observe(document.body, { childList: true, subtree: true, characterData: true });
-        }), [...Object.values(pr06TaskTitles), pr06MilestoneTitle]);
-
-      ownerContext = await browser.newContext({ baseURL: evidence.baseURL });
-      const ownerPage = await ownerContext.newPage();
-      const ownerEvidence: SmokeEvidence = {
-        baseURL: evidence.baseURL,
-        email: smokeEmail,
-        steps: [],
-        pageErrors: [],
-        consoleErrors: [],
-        failedApiResponses: []
-      };
-      ownerPage.on('pageerror', (error) => ownerEvidence.pageErrors.push(error.message));
-      ownerPage.on('console', (message) => {
-        if (message.type() === 'error') {ownerEvidence.consoleErrors.push(message.text());}
-      });
-      ownerPage.on('response', (response) => recordFailedApiResponse(response, ownerEvidence));
-      await loginAndVerifySession(ownerPage, ownerEvidence);
       expect(ownerEvidence.userId, 'the revoking Owner is a distinct authenticated user').not.toBe(evidence.userId);
-      expect(ownerEvidence.userId).toBe(String(ownerMember.userId));
+      expect(ownerEvidence.userId).not.toBe(viewerEvidence.userId);
+      expect(members.map(({ userId }) => userId)).toContain(ownerEvidence.userId);
+      await expect(page.getByTestId('realtime-connection-state')).toContainText('Realtime updates connected.', { timeout: 30_000 });
 
       const responseGateId = randomUUID().replaceAll('-', '');
       const gateArm = await requestWithCsrf(
@@ -3210,19 +3188,43 @@ test.describe('MVP0 real backend browser smoke', () => {
         timeout: 10_000
       }).toMatchObject({ state: 'waiting', statusCode: 200 });
 
-      const deniedRefreshResponse = page.waitForResponse((response) =>
-        response.request().method() === 'GET' &&
-        new URL(response.url()).pathname === ganttPath &&
-        response.status() === 404
-      );
+      await expect(pr06GanttItemLocator(page, conflictAfter.taskId)).toBeVisible();
+      await page.evaluate((protectedTitles) => {
+        const isClear = () => {
+          const text = document.body.innerText;
+          return !document.querySelector('[data-gantt-item-id], [data-gantt-dependency-id]') &&
+            protectedTitles.every((title) => !text.includes(title));
+        };
+        if (isClear()) { throw new Error('Protected schedule cleared before the membership change'); }
+
+        const cleared = new Promise<'protected-data-cleared'>((resolve) => {
+          const observer = new MutationObserver(() => {
+            if (!isClear()) { return; }
+            observer.disconnect();
+            resolve('protected-data-cleared');
+          });
+          observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+        });
+        (window as Window & { __pr06ProtectedClear?: typeof cleared }).__pr06ProtectedClear = cleared;
+      }, [...Object.values(pr06TaskTitles), pr06MilestoneTitle]);
+
+      let childRevalidationRequests = 0;
+      const observeChildRead = (request: PlaywrightRequest) => {
+        if (request.method() === 'GET' && new URL(request.url()).pathname === ganttPath) {
+          childRevalidationRequests += 1;
+        }
+      };
+      page.on('request', observeChildRead);
       const projectDetailPath = `/api/projects/${evidence.projectId}`;
       const deniedProjectDetailResponse = page.waitForResponse((response) =>
         response.request().method() === 'GET' &&
         new URL(response.url()).pathname === projectDetailPath
       );
       const firstRevocationObservationPromise = Promise.race([
-        protectedDataClear,
-        deniedRefreshResponse.then(() => 'denial-response' as const)
+        page.evaluate(() => (window as Window & {
+          __pr06ProtectedClear?: Promise<'protected-data-cleared'>;
+        }).__pr06ProtectedClear),
+        deniedProjectDetailResponse.then(() => 'denial-response' as const)
       ]);
       const revoke = await requestWithCsrf(
         ownerPage,
@@ -3235,16 +3237,6 @@ test.describe('MVP0 real backend browser smoke', () => {
       expect(firstRevocationObservation,
         'protected schedule DOM is cleared before the authoritative denial response is delivered')
         .toBe('protected-data-cleared');
-      const deniedResponse = await deniedRefreshResponse;
-      const deniedText = await deniedResponse.text();
-      evidence.steps.push({
-        name: 'pr06-authorization-state-safe-gantt-denial',
-        method: 'GET',
-        path: new URL(deniedResponse.url()).pathname,
-        status: deniedResponse.status(),
-        bodyPreview: preview(deniedText)
-      });
-      expectCanonicalGanttDenial(deniedText, 'GANTT_PROJECT_NOT_FOUND');
       const deniedProjectResponse = await deniedProjectDetailResponse;
       const deniedProjectText = await deniedProjectResponse.text();
       const expectedProjectDetailDenial: SmokeFailedApiResponse = {
@@ -3264,7 +3256,7 @@ test.describe('MVP0 real backend browser smoke', () => {
         ...Object.values(pr06TaskTitles), pr06MilestoneTitle
       ]);
       expect(deniedProjectResponse.status(), 'revoked Project detail uses the established safe denial contract')
-        .toBe(400);
+        .toBe(404);
       expect(evidence.failedApiResponses).toContainEqual(expectedProjectDetailDenial);
       await expect(page.locator('[data-gantt-item-id]')).toHaveCount(0);
       await expect(page.locator('[data-gantt-dependency-id]')).toHaveCount(0);
@@ -3317,6 +3309,8 @@ test.describe('MVP0 real backend browser smoke', () => {
       expect(protectedDataRestoredByStaleResponse,
         'the held authorized Gantt 200 must not restore protected schedule data').toBe(false);
       await expect(page.locator('[data-gantt-item-id]')).toHaveCount(0);
+      page.off('request', observeChildRead);
+      expect(childRevalidationRequests, 'revoked Project does not revalidate its schedule').toBe(0);
 
       const subsequentDenial = await fetchFromPage(page, ganttPath);
       evidence.steps.push({
@@ -3338,7 +3332,7 @@ test.describe('MVP0 real backend browser smoke', () => {
         overlappingRefreshStatus: staleAuthorizedResponse.status(),
         projectDetailDenialStatus: deniedProjectResponse.status(),
         projectDetailDenialCode: String(deniedProjectBody.code),
-        denialStatus: deniedResponse.status(),
+        denialStatus: subsequentDenial.status,
         subsequentDenialStatus: subsequentDenial.status,
         protectedDataClearedBeforeRevalidation: firstRevocationObservation === 'protected-data-cleared',
         protectedDataRestoredByStaleResponse,
@@ -5563,6 +5557,19 @@ async function recordFailureJson(
   return body;
 }
 
+interface ProjectRosterEntry {
+  userId: string;
+  displayName: string;
+  email: string;
+}
+
+function isRedactedProjectMemberRoster(body: unknown): body is ProjectRosterEntry[] {
+  return Array.isArray(body) && body.every((member: unknown) =>
+    hasString(member, 'userId') &&
+    hasString(member, 'displayName') &&
+    hasStringValue(member, 'email', redactedProjectMemberEmail));
+}
+
 async function recordFetchJson(
   page: Page,
   evidence: SmokeEvidence,
@@ -5698,13 +5705,21 @@ function expectSafeProjectDetailDenial(
   text: string,
   protectedValues: readonly string[]
 ): Record<string, unknown> {
-  const body = parseJson(text) as Record<string, unknown>;
-  expect(body).toMatchObject({ code: 'BadRequest', message: 'Project not found.' });
+  const body = parseJson(text) as { requestId?: string; traceId?: string; status?: number; error: Record<string, unknown> };
+  expect(body.status).toBe(404);
+  expect(body.error).toMatchObject({
+    code: 'NotFound',
+    message: 'The request could not be completed.',
+    target: null,
+    details: [],
+    redactionApplied: true
+  });
+  expect(typeof body.requestId, 'safe Project denial requestId').toBe('string');
   expect(typeof body.traceId, 'safe Project denial traceId').toBe('string');
   for (const protectedValue of protectedValues) {
     expect(text, 'safe Project denial must not expose protected Project data').not.toContain(protectedValue);
   }
-  return body;
+  return body.error;
 }
 
 function expectOnlyExpectedSyntheticHubConsoleErrors(
