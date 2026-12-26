@@ -1,0 +1,107 @@
+name: Files desktop matched control
+
+on:
+  push:
+    branches: [ui/verification/files-desktop-control]
+    paths: [.github/workflows/files-desktop-control.yml]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  desktop:
+    name: Files desktop on ${{ matrix.browser }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [webkit, firefox]
+    env:
+      CURRENT_HEAD: f1598d0af36a3e7444b18c9a093f0e91c0e772e0
+      PREVIOUS_HEAD: dd00a321ae3610eea265cd00013693a3204b0fc6
+      CURRENT_MERGE: 1dd023a70353903d10b83f842f2831a6651eadfa
+      PREVIOUS_MERGE: 3f026ca87b2b58c6eeaed5ffe5e889434c23c585
+      CURRENT_TREE: af2255012096006f83e176aec316db371d9d498f
+      PREVIOUS_TREE: 4420fcc3d577d93a499676a5b3e97b07d6fadd1a
+      COGLATAS_COMPAT_CRITICAL: '1'
+      PLAYWRIGHT_SKIP_BUILD: '1'
+      PLAYWRIGHT_PORT: '45602'
+      BROWSER: ${{ matrix.browser }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ env.CURRENT_HEAD }}
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: '26.15.1'
+      - name: Verify and install the maintained test sources
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$CURRENT_HEAD"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$CURRENT_TREE"
+          git fetch --depth=1 --no-tags origin "$PREVIOUS_HEAD"
+          test "$(git rev-parse "$PREVIOUS_HEAD^{tree}")" = "$PREVIOUS_TREE"
+          git diff --exit-code "$PREVIOUS_HEAD" "$CURRENT_HEAD" -- \
+            playwright.config.ts package.json package-lock.json \
+            tests/ui/a11y.ts tests/ui/student-council-files.spec.ts tests/ui/serve-static.mjs
+          npm ci --prefer-offline --ignore-scripts --no-audit --no-fund
+          node node_modules/@playwright/test/cli.js install --with-deps "$BROWSER"
+      - name: Download the previous frontend producer
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: frontend-build-artifacts
+          github-token: ${{ github.token }}
+          run-id: '52002834992'
+          path: ${{ runner.temp }}/files-control-previous
+      - name: Download the current frontend producer
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: frontend-build-artifacts
+          github-token: ${{ github.token }}
+          run-id: '52010622667'
+          path: ${{ runner.temp }}/files-control-current
+      - name: Verify the hosted artifacts and exact source trees
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir desktop-evidence
+          verify_artifact() {
+            local arm=$1 head=$2 merge=$3 tree=$4
+            local directory="$RUNNER_TEMP/files-control-$arm"
+            local archive="$directory/frontend-build-artifacts.tar"
+            test "$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$merge" --jq .tree.sha)" = "$tree"
+            test "$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$merge" --jq '.parents[1].sha')" = "$head"
+            tar -tf "$archive" > "$directory/paths"
+            if grep -Eq '(^[/\\]|^[A-Za-z]:|(^|[/\\])\.\.([/\\]|$))' "$directory/paths"; then exit 1; fi
+            tar -tvf "$archive" > "$directory/file-types"
+            if grep -Eq '^[lh]' "$directory/file-types"; then exit 1; fi
+            tar -xf "$archive" -C "$directory" artifacts/ci/frontend-build-sha frontend/dist/coglatas-web
+            test "$(cat "$directory/artifacts/ci/frontend-build-sha")" = "$merge"
+            printf '%s %s %s\n' "$head" "$merge" "$tree" > "desktop-evidence/$arm-source.txt"
+            sha256sum "$directory/frontend/dist/coglatas-web/index.html" >> "desktop-evidence/$arm-source.txt"
+          }
+          verify_artifact previous "$PREVIOUS_HEAD" "$PREVIOUS_MERGE" "$PREVIOUS_TREE"
+          verify_artifact current "$CURRENT_HEAD" "$CURRENT_MERGE" "$CURRENT_TREE"
+      - name: Run both exact artifacts with recording and zero retries
+        shell: bash
+        run: |
+          result=0
+          for arm in previous current; do
+            PLAYWRIGHT_STATIC_ROOT="$RUNNER_TEMP/files-control-$arm/frontend/dist/coglatas-web" \
+            PLAYWRIGHT_JSON_OUTPUT_FILE="$PWD/desktop-evidence/$arm.json" \
+              node node_modules/@playwright/test/cli.js test tests/ui/student-council-files.spec.ts \
+                --project="$BROWSER-desktop" --grep '1536px|1366px' \
+                --workers=1 --retries=0 --reporter=list,json --output="desktop-evidence/$arm" || result=1
+          done
+          exit "$result"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        if: always()
+        with:
+          name: files-desktop-${{ matrix.browser }}
+          path: desktop-evidence/
+          if-no-files-found: error
+          retention-days: 7
