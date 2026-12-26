@@ -73,7 +73,7 @@ and a narrowly scoped workflow permission exception is reviewed.
 ### Local admission adapter
 
 `initial_pr_canary_admission.verify` reads an operator-pinned commit on
-`refs/heads/initial-pr-canary-authorization`. That independently protected
+`refs/heads/initial-pr-canary-pr-write-authorization`. That independently protected
 ref must carry `governance/initial-pr-canary-authorizations.json` with
 `schemaVersion: 1` and exactly one entry in `reservations`. The reservation
 binds `repositoryId`, `runId`, `attempt`, `number`, `headSha`, `mainSha`,
@@ -81,7 +81,11 @@ and `planSha256`, with state `consumed`. An operator records `consumed`
 before releasing approval, even if the workflow never issues a POST. The single
 consumed entry quarantines its target across runner loss. Freeze the protected
 ref at the consumed commit and keep its environment pin fixed for this pilot.
-A replacement register entry requires separate reviewed rollout work.
+A replacement register entry requires separate reviewed rollout work. The
+original `refs/heads/initial-pr-canary-authorization` remains frozen with the
+consumed reservation from the Issues-write attempt. Leave its ref and existing
+environment pin untouched. The PR-scoped experiment has its own protected,
+one-shot ref. Both experiments require their own exact live authorization.
 The adapter cannot prove ref protection or recover an uncertain operation.
 
 The caller must obtain the expected register SHA from independent operator
@@ -101,9 +105,10 @@ must be off for the owner to approve an owner-initiated run. The owner still
 must obtain separate exact user approval before releasing apply.
 
 While the apply job is waiting, inspect the retained plan, obtain explicit
-approval of the repository, run, first attempt, PR, head, main revision and
-plan digest, then record the reservation as consumed on the separate protected
-ref. Pin that commit with the environment secret PR_CANARY_REGISTER_SHA,
+approval of the repository, run, first attempt, fresh PR, head, main revision
+and plan digest, then record the reservation as consumed on the separate
+protected ref. Pin that commit with the environment secret
+`PR_CANARY_PR_WRITE_REGISTER_SHA`,
 freeze the ref, and leave the record in place even if the run never issues a
 POST. The environment supplies PR_CANARY_ENVIRONMENT_ID, PR_CANARY_OWNER_ID
 and the advanced writer exclusion acknowledgement. Keep these settings scoped
@@ -117,8 +122,16 @@ Actions read permission at the start of guarded apply and again before its
 single POST. It also checks the exact approval, pinned reservation, and current
 main at both guards. A main advance invalidates the dispatch.
 
+The original attempt on #3680 received HTTP 403 with an explicit Issues-write
+grant. This version qualifies the alternative Pull-requests-write grant in the
+same protected manual job and on the same label endpoint. The apply job
+requests Actions read, Contents read and Pull requests write. A fresh run
+must verify its effective token grants and the actual POST and postcondition
+evidence. This permission change does not establish that the write will work.
+
 If interrupted, leave the PR quarantined even if the runner never uploads an
-outcome. The consumed record remains authoritative across new runs. The write
-permission exception still requires review and the built-in token's read
-endpoints need qualification before enabling apply. Keep apply disabled until
-these prerequisites are verified.
+outcome. The consumed record remains authoritative across new runs. This
+experiment rejects the original target #3680 and quarantined attention
+targets #1399, #2596 and #3647. The write permission exception still requires
+review and the built-in token's read endpoints need qualification before
+enabling apply. Keep apply disabled until these prerequisites are verified.

@@ -1,6 +1,7 @@
 import base64
 import json
 import unittest
+from unittest.mock import Mock
 
 import initial_pr_canary_admission as admission
 from lifecycle_additive_ledger import digest
@@ -23,7 +24,7 @@ class AdmissionTests(unittest.TestCase):
         path, = args
         if path == f'repos/{admission.REPOSITORY}':
             return {'id': admission.REPOSITORY_ID, 'full_name': admission.REPOSITORY}
-        if path == f'repos/{admission.REPOSITORY}/git/ref/heads/initial-pr-canary-authorization':
+        if path == f'repos/{admission.REPOSITORY}/git/ref/heads/initial-pr-canary-pr-write-authorization':
             return {'ref': admission.REGISTER_REF, 'object': {'type': 'commit', 'sha': next(self.refs)}}
         if path == f'repos/{admission.REPOSITORY}/contents/{admission.REGISTER_PATH}?ref={self.register}':
             raw = json.dumps({'schemaVersion': 1, 'reservations': self.entries}).encode()
@@ -38,6 +39,27 @@ class AdmissionTests(unittest.TestCase):
 
     def test_matches_exact_consumed_record(self):
         self.verify()
+
+    def test_never_reads_the_original_reservation_branch(self):
+        api = Mock(wraps=self.api)
+        admission.verify(api, self.intent, register_sha=self.register, run_id=123,
+                         attempt=1, main_sha=self.main, event_name='workflow_dispatch',
+                         ref='refs/heads/main')
+        original = f'repos/{admission.REPOSITORY}/git/ref/heads/initial-pr-canary-authorization'
+        self.assertNotIn(original, [call.args[0][0] for call in api.call_args_list])
+
+    def test_rejects_all_quarantined_prs_before_reading_a_reservation(self):
+        for number in (1399, 2596, 3647, 3680):
+            with self.subTest(number=number):
+                intent = {**self.intent, 'number': number}
+                intent.pop('planSha256')
+                intent['planSha256'] = digest(intent)
+                api = Mock()
+                with self.assertRaisesRegex(ValueError, 'quarantined'):
+                    admission.verify(api, intent, register_sha=self.register, run_id=123,
+                                     attempt=1, main_sha=self.main, event_name='workflow_dispatch',
+                                     ref='refs/heads/main')
+                api.assert_not_called()
 
     def test_rejects_other_run_or_attempt(self):
         with self.assertRaisesRegex(ValueError, 'no pre-consumed reservation'):

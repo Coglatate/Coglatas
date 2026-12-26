@@ -75,8 +75,7 @@ jobs:
     permissions:
       actions: read
       contents: read
-      issues: write
-      pull-requests: read
+      pull-requests: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -99,7 +98,7 @@ jobs:
           TARGET_PR: ${{ inputs.target_pr }}
           PLAN_FILE_SHA256: ${{ needs.plan.outputs.plan_file_sha256 }}
           PR_CANARY_APPLY_ENABLED: ${{ vars.INITIAL_PR_CANARY_APPLY_ENABLED }}
-          PR_CANARY_REGISTER_SHA: ${{ secrets.PR_CANARY_REGISTER_SHA }}
+          PR_CANARY_PR_WRITE_REGISTER_SHA: ${{ secrets.PR_CANARY_PR_WRITE_REGISTER_SHA }}
           PR_CANARY_ENVIRONMENT_ID: ${{ secrets.PR_CANARY_ENVIRONMENT_ID }}
           PR_CANARY_OWNER_ID: ${{ secrets.PR_CANARY_OWNER_ID }}
           REVIEW_EXTERNAL_WRITERS_DISABLED: ${{ secrets.PR_CANARY_EXTERNAL_WRITERS_DISABLED }}
