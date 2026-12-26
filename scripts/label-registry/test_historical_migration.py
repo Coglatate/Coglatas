@@ -1,7 +1,8 @@
 import unittest
 from copy import deepcopy
 
-from historical_migration import ACTIVE_ENHANCEMENT_MODE, ALLOWED, active_item_matches, build_plan, policy, verify_plan
+from historical_migration import (ACTIVE_ENHANCEMENT_MODE, ALLOWED, CLOSED_JAVASCRIPT_MODE, active_item_matches,
+                                  build_plan, javascript_matches, policy, verify_plan)
 from issue_migration import execute, resume_cursor
 from preflight_item import prestate
 from provision_minimum import REPOSITORY, REPOSITORY_ID, fingerprint
@@ -209,6 +210,61 @@ class HistoricalMigrationTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     build_plan(proposal(self.registry, [item], kind), self.choices[:1], self.registry,
                                DISPOSITIONS, kind, active_enhancement=True)
+
+    def test_closed_javascript_requires_matching_native_paths_before_write(self):
+        item = closed(4, 'pull-request')
+        item['labels'] = [{'name': 'javascript'}, {'name': 'ci'}, {'name': 'type: enhancement'}]
+        report = proposal(self.registry, [item], 'pull-request')
+        report['itemProposal']['items'][0]['addCandidates'] = [
+            {'name': 'tech: javascript', 'evidenceLegacyLabels': ['javascript']}]
+        report['proposalSha256'] = fingerprint({k: v for k, v in report.items() if k != 'proposalSha256'})
+        snapshot = {'id': item['node_id'], 'number': 4, 'state': 'closed', 'head': '1' * 40,
+                    'base': '2' * 40, 'updatedAt': item['updated_at'],
+                    'labels': ['ci', 'javascript', 'type: enhancement'],
+                    'paths': ['frontend/package.json']}
+        selected = [{'number': 4, 'add': ['tech: javascript']}]
+        plan = build_plan(report, selected, self.registry, DISPOSITIONS, 'pull-request',
+                          observe_js=lambda _: snapshot)
+        verify_plan(plan, self.registry, DISPOSITIONS, plan['planSha256'])
+        self.assertEqual(plan['mode'], CLOSED_JAVASCRIPT_MODE)
+        self.assertTrue(javascript_matches(plan['items'][0], {**item, '_javascript': snapshot}))
+        for changed in ({'head': '3' * 40}, {'base': '4' * 40}, {'paths': ['frontend/changed.js']}):
+            self.assertFalse(javascript_matches(plan['items'][0], {**item, '_javascript': {**snapshot, **changed}}))
+        with self.assertRaises(ValueError):
+            build_plan(report, selected, self.registry, DISPOSITIONS, 'pull-request',
+                       observe_js=lambda _: {**snapshot, 'paths': ['app.py']})
+
+        class JavascriptAPI(FakeGitHub):
+            def labels(self):
+                return [{'name': 'tech: javascript', 'color': definition['color'],
+                         'description': definition['description']}]
+
+            def issue(self, number):
+                current = super().issue(number)
+                current['_javascript'] = {**snapshot, 'labels': sorted(label['name'] for label in current['labels']),
+                                          'head': self.head, 'updatedAt': current['updated_at']}
+                return current
+
+        definition = {**next(label for label in self.registry['labels'] if label['name'] == 'tech: javascript'),
+                      'color': self.registry['namespacePolicies']['tech']['color']}
+        for drift in (False, True):
+            api = JavascriptAPI([item])
+            api.head = snapshot['head']
+
+            def emit(entry):
+                if drift and entry['event'] == 'write-started':
+                    api.head = '7' * 40
+
+            result = execute(plan, self.registry, DISPOSITIONS, api, plan['planSha256'], 0, 1, emit,
+                             verifier=verify_plan, allowed_labels={'tech: javascript'}, kind='pull-request',
+                             state='closed', item_matches=javascript_matches,
+                             post_matches=lambda unit, current: javascript_matches(unit, current, post=True))
+            self.assertEqual(result['status'], 'interrupted' if drift else 'complete')
+            self.assertEqual(api.writes, [] if drift else [4])
+            expected_labels = set(snapshot['labels'])
+            if not drift:
+                expected_labels.add('tech: javascript')
+            self.assertEqual({label['name'] for label in api.items[4]['labels']}, expected_labels)
 
 
 if __name__ == '__main__':

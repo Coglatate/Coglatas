@@ -60,7 +60,7 @@ def _rate_and_repository(api):
         raise ValueError('repository identity or API rate evidence incomplete') from error
 
 
-def _pr(api, number):
+def _pr(api, number, state='open'):
     pr = api.read(f'repos/{REPO}/pulls/{number}')
     try:
         user, head, base = pr['user'], pr['head'], pr['base']
@@ -70,7 +70,7 @@ def _pr(api, number):
                   'authorType': user['type'], 'fileCount': pr['changed_files']}
         if (type(values['number']) is not int or values['number'] != number
                 or not isinstance(values['id'], str) or not values['id']
-                or values['state'] != 'open' or type(values['draft']) is not bool
+                or values['state'] != state or type(values['draft']) is not bool
                 or not isinstance(values['updatedAt'], str) or not values['updatedAt']
                 or any(not isinstance(values[key], str) or not re.fullmatch(r'[0-9a-f]{40}', values[key])
                        for key in ('head', 'base'))
@@ -97,14 +97,16 @@ def _pages(api, endpoint, max_pages):
     raise ValueError('pagination limit reached before completion')
 
 
-def snapshot(api, number):
+def snapshot(api, number, *, state='open'):
+    if state not in ('open', 'closed'):
+        raise ValueError('invalid requested PR state')
     if type(number) is not int or not 1 <= number <= 999999999:
         raise ValueError('invalid PR number')
     _rate_and_repository(api)
-    before = _pr(api, number)
+    before = _pr(api, number, state)
     files = _pages(api, f'repos/{REPO}/pulls/{number}/files', MAX_FILE_PAGES)
     labels = _pages(api, f'repos/{REPO}/issues/{number}/labels', MAX_LABEL_PAGES)
-    after = _pr(api, number)
+    after = _pr(api, number, state)
     if before != after or len(files) != before['fileCount']:
         raise ValueError('PR changed or file pagination is incomplete')
     try:

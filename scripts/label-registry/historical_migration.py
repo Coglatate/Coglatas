@@ -17,32 +17,73 @@ from validate import LABEL_DIR, read_json, validate
 ALLOWED = frozenset({'type: enhancement', 'type: dependency'})
 HISTORICAL_MODE = 'human-selected-historical-additions'
 ACTIVE_ENHANCEMENT_MODE = 'human-selected-open-issue-enhancement-additions'
+CLOSED_JAVASCRIPT_MODE = 'human-selected-closed-pr-javascript-additions'
+JAVASCRIPT = 'tech: javascript'
+
+
+def native_pr_snapshot(number):
+    classification_path = str(Path(__file__).resolve().parents[1] / 'label-classification')
+    if classification_path not in sys.path:
+        sys.path.insert(0, classification_path)
+    from apply_pr_classification import GitHub as ClassificationGitHub, snapshot
+
+    return snapshot(ClassificationGitHub(), number, state='closed')
+
+
+def javascript_evidence(snapshot):
+    paths = snapshot['paths']
+    relevant = [path for path in paths if path.rsplit('/', 1)[-1] in ('package.json', 'package-lock.json', 'npm-shrinkwrap.json')
+                or path.endswith(('.js', '.jsx', '.mjs', '.cjs'))]
+    if not relevant:
+        raise ValueError('no corroborating JavaScript paths')
+    return {'headSha': snapshot['head'], 'baseSha': snapshot['base'], 'pathsSha256': fingerprint(paths),
+            'paths': relevant}
+
+
+class HistoricalJavascriptGitHub(GitHub):
+    def issue(self, number):
+        issue = super().issue(number)
+        issue['_javascript'] = native_pr_snapshot(number)
+        return issue
+
+
+def javascript_matches(item, current, *, post=False):
+    expected = item['preState']
+    snapshot = current['_javascript']
+    labels = sorted(set(expected['labels']) | (set(item['add']) if post else set()))
+    return (snapshot['id'] == expected['nodeId'] and snapshot['number'] == item['number']
+            and snapshot['state'] == 'closed' and snapshot['labels'] == labels
+            and snapshot['updatedAt'] == current['updated_at']
+            and javascript_evidence(snapshot) == item['javascriptEvidence']
+            and (post or compare(expected, current)['evidenceMatches']))
 
 
 def active_item_matches(item, current):
     return 'type' in current and current['type'] is None and compare(item['preState'], current)['evidenceMatches']
 
 
-def policy(registry, labels, kind, *, active_enhancement=False):
+def policy(registry, labels, kind, *, active_enhancement=False, javascript=False):
     if registry.get('status') != 'active' or kind not in ('issue', 'pull-request'):
         raise ValueError('historical migration policy is unavailable')
-    if not labels or not labels <= ALLOWED:
+    if not labels or not labels <= ({JAVASCRIPT} if javascript else ALLOWED):
         raise ValueError('historical label selection is outside the fixed allowlist')
     entries = [entry for entry in registry['labels'] if entry['name'] in labels]
     if len(entries) != len(labels) or {entry['name'] for entry in entries} != labels:
         raise ValueError('missing or duplicate historical definitions')
     for entry in entries:
         namespace = registry['namespacePolicies'][entry['namespace']]
-        if (entry['namespace'] != 'type' or entry.get('lifecycle') != 'active'
+        if (entry['namespace'] != ('tech' if javascript else 'type') or entry.get('lifecycle') != 'active'
                 or namespace.get('protected') is not False or namespace.get('manualAssignable') is not True
-                or (active_enhancement and namespace.get('derived') is not False)
+                or ((active_enhancement or javascript) and namespace.get('derived') is not False)
                 or kind not in namespace.get('appliesTo', [])):
             raise ValueError('historical definition is not active and manually assignable')
 
 
-def validate_item(item, kind, dispositions, *, active_enhancement=False):
+def validate_item(item, kind, dispositions, *, active_enhancement=False, javascript=False):
     state = 'open' if active_enhancement else 'closed'
     keys = {'number', 'preState', 'add', 'evidence', 'investigationReasons', 'cardinalityConflicts'}
+    if javascript:
+        keys.add('javascriptEvidence')
     if not isinstance(item, dict) or set(item) != keys:
         raise ValueError('invalid historical item')
     try:
@@ -58,8 +99,9 @@ def validate_item(item, kind, dispositions, *, active_enhancement=False):
         raise ValueError('invalid historical pre-state') from error
     additions = item['add']
     if (type(item['number']) is not int or not isinstance(additions, list) or not additions
-            or additions != sorted(set(additions)) or not set(additions) <= ALLOWED
-            or any(re.match(r'^type\s*:', label.strip(), re.IGNORECASE) for label in before['labels'])
+            or additions != sorted(set(additions)) or not set(additions) <= ({JAVASCRIPT} if javascript else ALLOWED)
+            or (not javascript and any(re.match(r'^type\s*:', label.strip(), re.IGNORECASE)
+                                       for label in before['labels']))
             or not isinstance(item['evidence'], dict) or set(item['evidence']) != set(additions)
             or not isinstance(item['investigationReasons'], list)
             or any(not isinstance(flag, str) or not flag for flag in item['investigationReasons'])
@@ -67,6 +109,17 @@ def validate_item(item, kind, dispositions, *, active_enhancement=False):
         raise ValueError('invalid or conflicting historical selection')
     entries = {entry['name'].casefold(): entry for entry in dispositions['entries']}
     existing = {label.casefold() for label in before['labels']}
+    if javascript:
+        proof = item['javascriptEvidence']
+        if (kind != 'pull-request' or 'javascript' not in before['labels'] or JAVASCRIPT in existing
+                or item['evidence'] != {JAVASCRIPT: ['javascript']} or not isinstance(proof, dict)
+                or set(proof) != {'headSha', 'baseSha', 'pathsSha256', 'paths'}
+                or any(not isinstance(proof[key], str) or not re.fullmatch(pattern, proof[key])
+                       for key, pattern in (('headSha', r'[0-9a-f]{40}'), ('baseSha', r'[0-9a-f]{40}'),
+                                            ('pathsSha256', r'[0-9a-f]{64}')))
+                or not isinstance(proof['paths'], list) or not proof['paths']
+                or any(not isinstance(path, str) or not path for path in proof['paths'])):
+            raise ValueError('historical JavaScript requires exact legacy and native path evidence')
     if active_enhancement and (kind != 'issue' or additions != ['type: enhancement']
                                or item['evidence'] != {'type: enhancement': ['enhancement']}
                                or 'enhancement' not in before['labels']
@@ -84,11 +137,15 @@ def validate_item(item, kind, dispositions, *, active_enhancement=False):
                 raise ValueError('historical evidence does not support selected label')
 
 
-def build_plan(proposal, selections, registry, dispositions, kind, *, active_enhancement=False):
+def build_plan(proposal, selections, registry, dispositions, kind, *, active_enhancement=False,
+               observe_js=None):
+    javascript = observe_js is not None
     if not isinstance(proposal, dict) or not isinstance(selections, list) or not selections:
         raise ValueError('invalid historical proposal or selection')
     if active_enhancement and (kind != 'issue' or len(selections) > MAX_ITEMS):
         raise ValueError('active enhancement plan requires a bounded open-issue selection')
+    if javascript and (kind != 'pull-request' or active_enhancement or len(selections) > 100):
+        raise ValueError('historical JavaScript requires a bounded closed PR selection')
     state = 'open' if active_enhancement else 'closed'
     digest = proposal.get('proposalSha256')
     if (proposal.get('mode') != 'proposal-only' or proposal.get('executable') is not False
@@ -124,17 +181,28 @@ def build_plan(proposal, selections, registry, dispositions, kind, *, active_enh
         item = {'number': choice['number'], 'preState': row['preState'], 'add': sorted(choice['add']),
                 'evidence': {name: mapped[name] for name in sorted(choice['add'])},
                 'investigationReasons': row['investigationReasons'], 'cardinalityConflicts': row['cardinalityConflicts']}
-        validate_item(item, kind, dispositions, active_enhancement=active_enhancement)
+        if javascript:
+            observed = observe_js(choice['number'])
+            item['javascriptEvidence'] = javascript_evidence(observed)
+            if (observed['id'] != item['preState']['nodeId'] or observed['number'] != item['number']
+                    or observed['state'] != 'closed' or observed['updatedAt'] != item['preState']['updatedAt']
+                    or observed['labels'] != item['preState']['labels']):
+                raise ValueError('historical JavaScript capture differs from fresh native evidence')
+        validate_item(item, kind, dispositions, active_enhancement=active_enhancement, javascript=javascript)
         items.append(item)
     items.sort(key=lambda item: item['number'])
     if len({item['number'] for item in items}) != len(items):
         raise ValueError('duplicate historical selection')
     labels = {label for item in items for label in item['add']}
-    policy(registry, labels, kind, active_enhancement=active_enhancement)
+    policy(registry, labels, kind, active_enhancement=active_enhancement, javascript=javascript)
     first_limit = ('Each active enhancement mapping requires human review, exact-plan approval, '
                    'and fresh native Issue Type evidence with no assigned type.'
                    if active_enhancement else 'Each historical mapping requires human review and exact-plan approval.')
-    plan = {'mode': ACTIVE_ENHANCEMENT_MODE if active_enhancement else HISTORICAL_MODE,
+    mode = ACTIVE_ENHANCEMENT_MODE if active_enhancement else HISTORICAL_MODE
+    if javascript:
+        mode = CLOSED_JAVASCRIPT_MODE
+        first_limit = 'Each JavaScript mapping requires explicit approval and matching native changed-file evidence.'
+    plan = {'mode': mode,
             'repository': REPOSITORY, 'repositoryId': REPOSITORY_ID,
             'kind': kind, 'registrySha256': fingerprint(registry), 'dispositionsSha256': fingerprint(dispositions),
             'sourceProposalSha256': digest, 'items': items,
@@ -148,7 +216,8 @@ def build_plan(proposal, selections, registry, dispositions, kind, *, active_enh
 def verify_plan(plan, registry, dispositions, approved_hash):
     keys = {'mode', 'repository', 'repositoryId', 'kind', 'registrySha256', 'dispositionsSha256',
             'sourceProposalSha256', 'items', 'limitations', 'planSha256'}
-    if (not isinstance(plan, dict) or set(plan) != keys or plan['mode'] not in (HISTORICAL_MODE, ACTIVE_ENHANCEMENT_MODE)
+    if (not isinstance(plan, dict) or set(plan) != keys
+            or plan['mode'] not in (HISTORICAL_MODE, ACTIVE_ENHANCEMENT_MODE, CLOSED_JAVASCRIPT_MODE)
             or plan['repository'] != REPOSITORY or plan['repositoryId'] != REPOSITORY_ID
             or plan['registrySha256'] != fingerprint(registry) or plan['dispositionsSha256'] != fingerprint(dispositions)
             or not isinstance(plan['sourceProposalSha256'], str) or not re.fullmatch(r'[0-9a-f]{64}', plan['sourceProposalSha256'])
@@ -157,16 +226,19 @@ def verify_plan(plan, registry, dispositions, approved_hash):
             or plan['planSha256'] != approved_hash or fingerprint({k: v for k, v in plan.items() if k != 'planSha256'}) != approved_hash):
         raise ValueError('historical plan or exact approval is invalid')
     active_enhancement = plan['mode'] == ACTIVE_ENHANCEMENT_MODE
+    javascript = plan['mode'] == CLOSED_JAVASCRIPT_MODE
     if active_enhancement and (plan['kind'] != 'issue' or len(plan['items']) > MAX_ITEMS):
         raise ValueError('active enhancement plan requires a bounded open-issue selection')
+    if javascript and (plan['kind'] != 'pull-request' or len(plan['items']) > 100):
+        raise ValueError('historical JavaScript requires a bounded closed PR selection')
     last, labels = 0, set()
     for item in plan['items']:
-        validate_item(item, plan['kind'], dispositions, active_enhancement=active_enhancement)
+        validate_item(item, plan['kind'], dispositions, active_enhancement=active_enhancement, javascript=javascript)
         if item['number'] <= last:
             raise ValueError('duplicate or unordered historical item')
         last = item['number']
         labels.update(item['add'])
-    policy(registry, labels, plan['kind'], active_enhancement=active_enhancement)
+    policy(registry, labels, plan['kind'], active_enhancement=active_enhancement, javascript=javascript)
 
 
 def main():
@@ -177,8 +249,11 @@ def main():
     for flag in ('proposal-file', 'selection-file', 'plan-file', 'receipt-file', 'resume-from', 'stop-file'):
         parser.add_argument('--' + flag, type=Path)
     parser.add_argument('--kind', choices=['issue', 'pull-request'])
-    parser.add_argument('--active-enhancement', action='store_true',
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument('--active-enhancement', action='store_true',
                         help='build a plan to add type: enhancement to explicitly selected open issues')
+    scope.add_argument('--historical-javascript', action='store_true',
+                       help='build a plan for corroborated JavaScript labels on explicitly selected closed PRs')
     parser.add_argument('--approve-plan')
     parser.add_argument('--max-items', type=int, default=1)
     args = parser.parse_args()
@@ -188,8 +263,11 @@ def main():
             raise ValueError('registry validation failed')
         if args.build_plan and args.kind and args.proposal_file and args.selection_file and not any((args.plan_file, args.receipt_file, args.approve_plan, args.resume_from, args.stop_file)):
             result = build_plan(read_json(args.proposal_file), read_json(args.selection_file), registry,
-                                dispositions, args.kind, active_enhancement=args.active_enhancement)
-        elif args.apply and not args.kind and not args.active_enhancement and args.plan_file and args.receipt_file and args.approve_plan and not any((args.proposal_file, args.selection_file)):
+                                dispositions, args.kind, active_enhancement=args.active_enhancement,
+                                observe_js=native_pr_snapshot if args.historical_javascript else None)
+        elif (args.apply and not any((args.kind, args.active_enhancement, args.historical_javascript,
+                                     args.proposal_file, args.selection_file))
+              and args.plan_file and args.receipt_file and args.approve_plan):
             plan = read_json(args.plan_file)
             verify_plan(plan, registry, dispositions, args.approve_plan)
             after = resume_cursor([json.loads(line) for line in args.resume_from.read_text(encoding='utf-8').splitlines() if line.strip()], plan, args.approve_plan) if args.resume_from else 0
@@ -213,12 +291,17 @@ def main():
                         return False
                 labels = {label for item in plan['items'] for label in item['add']}
                 active_enhancement = plan['mode'] == ACTIVE_ENHANCEMENT_MODE
-                result = execute(plan, registry, dispositions, GitHub(), args.approve_plan, after, args.max_items, emit,
+                javascript = plan['mode'] == CLOSED_JAVASCRIPT_MODE
+                api = HistoricalJavascriptGitHub() if javascript else GitHub()
+                item_matches = active_item_matches if active_enhancement else None
+                post_matches = (lambda _, current: 'type' in current and current['type'] is None) if active_enhancement else None
+                if javascript:
+                    item_matches = javascript_matches
+                    post_matches = lambda item, current: javascript_matches(item, current, post=True)
+                result = execute(plan, registry, dispositions, api, args.approve_plan, after, args.max_items, emit,
                                  stop_requested, verifier=verify_plan, allowed_labels=labels, kind=plan['kind'],
                                  state='open' if active_enhancement else 'closed',
-                                 item_matches=active_item_matches if active_enhancement else None,
-                                 post_matches=(lambda _, current: 'type' in current and current['type'] is None)
-                                 if active_enhancement else None)
+                                 item_matches=item_matches, post_matches=post_matches)
         else:
             raise ValueError('specify build-plan or apply inputs')
         print(json.dumps(result, indent=2, sort_keys=True))
