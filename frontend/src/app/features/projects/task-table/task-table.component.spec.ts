@@ -97,6 +97,39 @@ describe('TaskTableComponent', () => {
       ]);
   });
 
+  it.each(['Enter', ' '])('activates an enabled desktop task action exactly once with %s', (key) => {
+    const instance = TestBed.createComponent(TaskTableComponent).componentInstance;
+    const actions = instance.columns.find((column) => column.colId === 'rowActions')!;
+    const render = actions.cellRenderer as (params: { data: TaskGridRow }) => HTMLElement;
+    const task = row({
+      rowActions: [
+        { id: 'openDetail', label: 'Open', disabled: false },
+        { id: 'edit', label: 'Edit', disabled: true },
+      ],
+    });
+    const container = render({ data: task });
+    const [open, disabled] = container.querySelectorAll('button');
+    const invoked: unknown[] = [];
+    const bubbled: Event[] = [];
+    instance.actionInvoked.subscribe((event) => invoked.push(event));
+    container.addEventListener('keydown', (event) => bubbled.push(event));
+    const press = (button: HTMLButtonElement, options: KeyboardEventInit = {}) => {
+      const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...options });
+      button.dispatchEvent(event);
+      return event;
+    };
+
+    expect(press(open).defaultPrevented).toBe(true);
+    press(open, { repeat: true });
+    press(open, { isComposing: true });
+    press(open, { keyCode: 229 });
+    press(disabled);
+    expect(invoked).toEqual([{ actionId: 'openDetail', row: task, trigger: open }]);
+    expect(bubbled).toEqual([]);
+    expect(press(open, { key: 'Tab' }).defaultPrevented).toBe(false);
+    expect(bubbled).toHaveLength(1);
+  });
+
   it('keeps unsafe desktop titles as plain text and distinguishes missing data from denied actions', () => {
     const instance = TestBed.createComponent(TaskTableComponent).componentInstance;
     const render = (columnId: string, data?: TaskGridRow): HTMLElement | string => {
@@ -228,9 +261,9 @@ describe('TaskTableComponent', () => {
     expect(button?.disabled).toBe(true);
     expect(button?.title).toBe('Permission denied');
     button?.click();
-    fixture.componentInstance.invokeCardAction(task, disabled, new Event('click'));
+    fixture.componentInstance.invokeAction(task, disabled, new Event('click'));
     expect(emitted).not.toHaveBeenCalled();
-    fixture.componentInstance.invokeCardAction(task, { id: 'openDetail', label: 'Open', disabled: false }, new Event('click'));
+    fixture.componentInstance.invokeAction(task, { id: 'openDetail', label: 'Open', disabled: false }, new Event('click'));
     expect(emitted).toHaveBeenCalledWith(expect.objectContaining({ actionId: 'openDetail', row: task }));
   });
 
