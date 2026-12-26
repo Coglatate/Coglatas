@@ -11,6 +11,7 @@ import {
   AppDataGridRowActivationEvent,
 } from '../../../shared/grid/app-data-grid/app-data-grid.types';
 import { AppDataGridComponent } from '../../../shared/grid/app-data-grid/app-data-grid.component';
+import { bindGridActionKeyboard } from '../../../shared/grid/app-data-grid/app-data-grid-action-keyboard';
 import { AppEmptyStateComponent } from '../../../shared/empty-state/app-empty-state/app-empty-state.component';
 import { AppSkeletonComponent } from '../../../shared/loading/app-skeleton/app-skeleton.component';
 import { AppPermissionDeniedComponent } from '../../../shared/permission/app-permission-denied/app-permission-denied.component';
@@ -658,6 +659,7 @@ export class AuditLogPageComponent {
     button.dataset['gridAction'] = 'openAuditDetail';
     if (row) {
       button.dataset['gridRowId'] = row.id;
+      bindGridActionKeyboard(button, () => this.openAuditDetail(row.id, button));
     }
     button.textContent = row?.summary ?? 'Open detail';
     return button;
