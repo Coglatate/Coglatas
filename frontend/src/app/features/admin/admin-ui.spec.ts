@@ -1,11 +1,12 @@
 import { Component, EnvironmentProviders, EventEmitter, Input, Output, Provider } from '@angular/core';
-import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
 import { BehaviorSubject } from 'rxjs';
 
 import { COGLATAS_AUTH_SESSION_MOCK, DEFAULT_AUTH_SESSION } from '../../core/auth/auth-session.facade';
+import { authSessionInterceptor } from '../../core/auth/auth-session.interceptor';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
 import {
   AppDataGridActionEvent,
@@ -701,6 +702,61 @@ describe('Admin audit and export mock UI', () => {
     expect(detail.status).toBe('ready');
     expect(detail.row?.redactedDetails).toEqual([]);
     httpMock.verify();
+  });
+
+  describe('Audit HTTP statuses after the application interceptor', () => {
+    let facade: AdminFacade;
+    let httpMock: HttpTestingController;
+
+    beforeEach(() => {
+      TestBed.configureTestingModule({
+        providers: [provideHttpClient(withInterceptors([authSessionInterceptor])), provideHttpClientTesting()],
+      });
+      facade = TestBed.inject(AdminFacade);
+      httpMock = TestBed.inject(HttpTestingController);
+    });
+
+    afterEach(() => httpMock.verify());
+
+    it('offers retry on a transient list error and clears it on forbidden', () => {
+      httpMock.expectOne('/api/admin/audit-grid').flush({}, { status: 503, statusText: 'Unavailable' });
+      expect(facade.getAuditLog()).toMatchObject({ status: 'error', canRetry: true });
+
+      facade.reloadAuditLog();
+      httpMock.expectOne('/api/admin/audit-grid').flush({}, { status: 403, statusText: 'Forbidden' });
+      expect(facade.getAuditLog()).toMatchObject({ status: 'permissionDenied', canRetry: false, rows: [] });
+      facade.reloadAuditLog();
+      httpMock.expectNone('/api/admin/audit-grid');
+    });
+
+    it('classifies a missing exact event without exposing error response data', () => {
+      httpMock.expectOne('/api/admin/audit-grid').flush({ items: [] });
+      facade.selectAuditDetail('audit-unavailable');
+      httpMock.expectOne('/api/audit/capabilities').flush({ canViewSensitiveMetadata: false });
+      httpMock.expectOne('/api/admin/audit-grid/audit-unavailable').flush(
+        { message: 'Untrusted upstream detail' }, { status: 404, statusText: 'Not Found' },
+      );
+
+      expect(facade.getAuditDetail()).toMatchObject({
+        status: 'notFound', row: null, message: 'The selected audit event is unavailable.',
+      });
+    });
+
+    it('clears exact-event sensitive metadata when disclosure is forbidden', () => {
+      httpMock.expectOne('/api/admin/audit-grid').flush({ items: [] });
+      facade.selectAuditDetail('audit-metadata-denied');
+      httpMock.expectOne('/api/audit/capabilities').flush({ canViewSensitiveMetadata: true });
+      httpMock.expectOne('/api/admin/audit-grid/audit-metadata-denied').flush({ id: 'audit-metadata-denied' });
+
+      facade.revealAuditSensitiveMetadata('audit-metadata-denied');
+      httpMock.expectOne('/api/admin/audit-grid/audit-metadata-denied/sensitive-metadata').flush(
+        { message: 'Untrusted upstream detail' }, { status: 403, statusText: 'Forbidden' },
+      );
+
+      expect(facade.getAuditSensitiveMetadata()).toMatchObject({
+        status: 'permissionDenied', formattedJson: '', message: 'Sensitive audit metadata access is unavailable.',
+      });
+    });
   });
 
   it('progressively discloses exact-event metadata only after capability and user action', async () => {
