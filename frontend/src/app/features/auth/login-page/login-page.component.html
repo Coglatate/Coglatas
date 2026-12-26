@@ -14,28 +14,43 @@
       </header>
 
       <form class="login-page__form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
-        <label class="login-page__field">
-          <span>{{ i18n.translate('login.email') }}</span>
+        @let emailInvalid = form.controls.email.invalid && form.controls.email.touched;
+        @let passwordInvalid = form.controls.password.invalid && form.controls.password.touched;
+        <div class="login-page__field">
+          <label for="login-email">{{ i18n.translate('login.email') }}</label>
           <input
+            id="login-email"
             type="email"
             formControlName="email"
             autocomplete="username"
             inputmode="email"
             data-testid="login-email"
-            [attr.aria-invalid]="form.controls.email.invalid && form.controls.email.touched"
+            aria-required="true"
+            [attr.aria-invalid]="emailInvalid"
+            [attr.aria-describedby]="emailInvalid ? 'login-email-error' : null"
           />
-        </label>
+          @if (emailInvalid) {
+            <app-field-error [id]="'login-email-error'"
+              [messages]="[i18n.translate(form.controls.email.hasError('required') ? 'login.emailRequired' : 'login.emailInvalid')]" />
+          }
+        </div>
 
-        <label class="login-page__field">
-          <span>{{ i18n.translate('login.password') }}</span>
+        <div class="login-page__field">
+          <label for="login-password">{{ i18n.translate('login.password') }}</label>
           <input
+            id="login-password"
             type="password"
             formControlName="password"
             autocomplete="current-password"
             data-testid="login-password"
-            [attr.aria-invalid]="form.controls.password.invalid && form.controls.password.touched"
+            aria-required="true"
+            [attr.aria-invalid]="passwordInvalid"
+            [attr.aria-describedby]="passwordInvalid ? 'login-password-error' : null"
           />
-        </label>
+          @if (passwordInvalid) {
+            <app-field-error [id]="'login-password-error'" [messages]="[i18n.translate('login.passwordRequired')]" />
+          }
+        </div>
 
         @if (errorMessage()) {
           <p class="login-page__error" role="alert" data-testid="login-error">{{ errorMessage() }}</p>

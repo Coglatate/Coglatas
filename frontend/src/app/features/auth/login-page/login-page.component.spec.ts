@@ -42,6 +42,8 @@ describe('LoginPageComponent', () => {
     setInput(fixture, '[data-testid="login-email"]', ' user@example.invalid ');
     setInput(fixture, '[data-testid="login-password"]', '  Password123  ');
     click(fixture, '[data-testid="login-submit"]');
+    const submit = (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('[data-testid="login-submit"]')!;
+    expect(submit.disabled).toBe(true);
 
     const httpMock = TestBed.inject(HttpTestingController);
     httpMock.expectOne('/api/security/csrf-token').flush({
@@ -79,6 +81,8 @@ describe('LoginPageComponent', () => {
     });
 
     await fixture.whenStable();
+    fixture.detectChanges();
+    expect(submit.disabled).toBe(false);
     expect(navigateSpy).toHaveBeenCalledWith('/workspaces');
   });
 
@@ -103,6 +107,75 @@ describe('LoginPageComponent', () => {
     expect(element.querySelectorAll('button').length).toBe(1);
     TestBed.inject(HttpTestingController).expectNone('/api/security/csrf-token');
     TestBed.inject(HttpTestingController).expectNone('/api/auth/login');
+  });
+
+  it('links localized field feedback after native email composition and blur', () => {
+    const fixture = renderPage();
+    const i18n = TestBed.inject(I18nService);
+    i18n.setLocale('en');
+    fixture.detectChanges();
+    const element = fixture.nativeElement as HTMLElement;
+    const email = element.querySelector<HTMLInputElement>('[data-testid="login-email"]')!;
+    const control = fixture.componentInstance.form.controls.email;
+    const invalidAddress = 'invalid-address';
+
+    email.dispatchEvent(new CompositionEvent('compositionstart'));
+    setInput(fixture, '[data-testid="login-email"]', invalidAddress);
+    expect(control.value).toBe('');
+    expect(control.pristine).toBe(true);
+    email.dispatchEvent(new CompositionEvent('compositionend', { data: invalidAddress }));
+    fixture.detectChanges();
+    expect(control.value).toBe(invalidAddress);
+    expect(control.dirty).toBe(true);
+    expect(control.touched).toBe(false);
+    expect(email.hasAttribute('aria-describedby')).toBe(false);
+
+    email.dispatchEvent(new FocusEvent('blur'));
+    fixture.detectChanges();
+    expect(control.touched).toBe(true);
+    expect(email.getAttribute('aria-invalid')).toBe('true');
+    expect(email.getAttribute('aria-describedby')).toBe('login-email-error');
+    expect(element.querySelectorAll('#login-email-error')).toHaveLength(1);
+    const emailError = element.querySelector('#login-email-error li');
+    expect(emailError?.textContent).toContain('Enter a valid email address.');
+    expect(email.labels?.[0].textContent?.trim()).toBe('Email address');
+
+    i18n.setLocale('ja');
+    fixture.detectChanges();
+    expect(element.querySelector('[data-testid="login-email"]')).toBe(email);
+    expect(email.value).toBe(invalidAddress);
+    expect(element.querySelector('#login-email-error li')).toBe(emailError);
+    expect(emailError?.textContent).toContain('有効なメールアドレスを入力してください。');
+    TestBed.inject(HttpTestingController).expectNone('/api/auth/login');
+  });
+
+  it('shows required field errors on an invalid submit and clears them on correction without a request', () => {
+    const fixture = renderPage();
+    TestBed.inject(I18nService).setLocale('en');
+    fixture.detectChanges();
+    const element = fixture.nativeElement as HTMLElement;
+    const email = element.querySelector<HTMLInputElement>('[data-testid="login-email"]')!;
+    const password = element.querySelector<HTMLInputElement>('[data-testid="login-password"]')!;
+    expect(email.getAttribute('aria-required')).toBe('true');
+    expect(password.getAttribute('aria-required')).toBe('true');
+
+    click(fixture, '[data-testid="login-submit"]');
+
+    expect(email.getAttribute('aria-describedby')).toBe('login-email-error');
+    expect(password.getAttribute('aria-describedby')).toBe('login-password-error');
+    expect(element.querySelector('#login-email-error')?.textContent).toContain('Enter your email address.');
+    expect(element.querySelector('#login-password-error')?.textContent).toContain('Enter your password.');
+    expect(element.querySelector('[data-testid="login-error"]')).toBeNull();
+
+    setInput(fixture, '[data-testid="login-email"]', 'user@example.invalid');
+    setInput(fixture, '[data-testid="login-password"]', '  draft password  ');
+    expect(email.hasAttribute('aria-describedby')).toBe(false);
+    expect(password.hasAttribute('aria-describedby')).toBe(false);
+    expect(element.querySelector('#login-email-error, #login-password-error')).toBeNull();
+    expect(password.value).toBe('  draft password  ');
+    const http = TestBed.inject(HttpTestingController);
+    http.expectNone('/api/security/csrf-token');
+    http.expectNone('/api/auth/login');
   });
 
   it('shows a generic error when login is rejected', async () => {
