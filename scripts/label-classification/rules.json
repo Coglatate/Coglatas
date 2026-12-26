@@ -16,6 +16,27 @@
     {"prefix": "src/Coglatas.Domain/ProjectIde/", "labels": ["area: project-ide"]},
     {"prefix": "src/Coglatas.Application/ProjectIde/", "labels": ["area: project-ide"]},
     {"prefix": "src/Coglatas.Application/Forms/", "labels": ["area: forms"]},
-    {"prefix": "src/Coglatas.Infrastructure/Files/", "labels": ["area: files"]}
+    {"prefix": "src/Coglatas.Infrastructure/Files/", "labels": ["area: files"]},
+    {"prefix": "src/Coglatas.Application/Files/", "labels": ["area: files"]},
+    {"prefix": "frontend/src/app/features/files/", "labels": ["area: files"]},
+    {"prefix": "src/Coglatas.Application/Admin/", "labels": ["area: administration"]},
+    {"prefix": "src/Coglatas.Application/TenantAdministration/", "labels": ["area: administration"]},
+    {"prefix": "frontend/src/app/features/admin/", "labels": ["area: administration"]},
+    {"prefix": "src/Coglatas.Application/Auth/", "labels": ["area: iam"]},
+    {"prefix": "frontend/src/app/features/auth/", "labels": ["area: iam"]},
+    {"prefix": "src/Coglatas.Application/Integrations/", "labels": ["area: integration"]},
+    {"prefix": "src/Coglatas.Application/Messaging/", "labels": ["area: conversation"]},
+    {"prefix": "frontend/src/app/features/messaging/", "labels": ["area: conversation"]},
+    {"prefix": "src/Coglatas.Application/Notifications/", "labels": ["area: notification"]},
+    {"prefix": "frontend/src/app/features/projects/projects-overview-page/", "labels": ["area: project"]},
+    {"prefix": "frontend/src/app/features/projects/project-detail-page/", "labels": ["area: project"]},
+    {"prefix": "frontend/src/app/features/projects/project-create-dialog/", "labels": ["area: project"]},
+    {"prefix": "frontend/src/app/features/projects/my-tasks-page/", "labels": ["area: task"]},
+    {"prefix": "frontend/src/app/features/projects/task-create-page/", "labels": ["area: task"]},
+    {"prefix": "frontend/src/app/features/projects/task-brief-fields/", "labels": ["area: task"]},
+    {"prefix": "src/Coglatas.Application/Search/", "labels": ["area: search"]},
+    {"prefix": "src/Coglatas.Application/Tenancy/", "labels": ["area: tenant"]},
+    {"prefix": "src/Coglatas.Application/Workspaces/", "labels": ["area: workspace"]},
+    {"prefix": "frontend/src/app/features/workspaces/", "labels": ["area: workspace"]}
   ]
 }

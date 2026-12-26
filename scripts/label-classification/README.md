@@ -19,12 +19,17 @@ Example input shape:
 {"paths":[".github/workflows/ci.yml"],"filesComplete":true,"author":{"metadata_verified":true,"type":"User","login":"example"}}
 ```
 
-Each path-derived candidate carries the specific evidence paths. The rules are
-incomplete: issue forms, live Issue Type retrieval, Projects, PR links, dependency changes,
-historical processing, manual-label reconciliation, review state, and GitHub
-integration remain unimplemented. Nothing infers priority, severity, risk,
-approval, exemptions, or protected operational controls from untrusted text.
-The PR classifier's output is not executable or authorized for live assignment.
+Each path-derived candidate carries the specific evidence paths. The product
+area rules use dedicated module directories in the application and Angular
+source. The shared Angular projects directory has separate project and task
+subdirectories, so a task-page change does not gain a project-area candidate
+from its parent path. Shared code without a reviewed module boundary does not
+produce an area candidate.
+
+Path evidence cannot establish priority, severity, risk, approval, exemptions,
+or protected operational controls. The classifier proposes labels only.
+Live assignment still requires the guarded caller, active registry ownership,
+and the applicable policy.
 
 ## Offline native issue type projection
 
