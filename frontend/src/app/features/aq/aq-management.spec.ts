@@ -129,6 +129,31 @@ describe('AqManagement workspace navigation', () => {
     expect(read).toHaveBeenCalledWith('forms', { eventId: 'event' });
   });
 
+  it('keeps the authorized create form mounted and submits during a same-scope catalogue refresh', async () => {
+    read.mockImplementation(readDefault);
+    eventScope.mockReturnValue(of({ id: 'event', projectId: 'project', relatedScope: { workspaceId: 'workspace' } }));
+    command.mockReturnValue(new Subject());
+    const harness = await RouterTestingHarness.create('/manage/event/evaluation-forms');
+    const root = harness.routeNativeElement!;
+    const form = root.querySelector<HTMLSelectElement>('[data-testid="aq-standard-template"]')!.closest('form')!;
+    const title = form.querySelector<HTMLInputElement>('input[type="text"]')!;
+    title.value = 'Event research';
+    title.dispatchEvent(new Event('input'));
+    const pending = new Subject<{ items: []; createOwners: [] }>();
+    read.mockImplementation(path => path === 'forms' ? pending : readDefault(path));
+    durableEvents$.next({ aggregateType: 'Workspace', aggregateId: 'workspace', eventType: 'Forms.SurveyCatalogueInvalidated.v1' });
+    harness.detectChanges();
+    expect(root.querySelector('[data-testid="aq-standard-template"]')!.closest('form')).toBe(form);
+    form.requestSubmit();
+    expect(command).toHaveBeenCalledWith('POST', 'forms', {
+      owner: { scopeType: 'project', scopeId: 'project' }, purpose: 'survey', title: 'Event research',
+    });
+    clearSelectedQr('authorization');
+    pending.next({ items: [], createOwners: [] });
+    harness.detectChanges();
+    expect(root.querySelector('[data-testid="aq-standard-template"]')).toBeNull();
+  });
+
   it('creates an Event Survey with the selected authorized Group owner', async () => {
     read.mockImplementation(path => path === 'forms' ? of({
       items: [],
