@@ -11,8 +11,9 @@ external-writer gate is required for classification and is checked at
 admission and again after intent. It only observes known Actions writers and
 does not atomically exclude independent integrations.
 
-Only the first lexicographically ordered, supported candidate with an active,
-unprotected, auto-assignable approved owner is considered per delivery. The
+Only one supported candidate with an active, unprotected, auto-assignable
+approved owner is considered per delivery. The worker considers non-area
+candidates first and orders candidates lexicographically within each group. The
 existing classifier independently re-fetches all native file/label evidence,
 checks the live definition and owner, and repeats the evidence after intent.
 Existing classifications in a target namespace are preserved. No title or
