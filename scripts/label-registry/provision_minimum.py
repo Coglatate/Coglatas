@@ -24,6 +24,10 @@ MINIMUM = frozenset({'review: required', 'review-type: triage', 'status: needs-t
 REVIEW_ATTENTION = frozenset({'review-attention: outstanding-request',
                               'review-attention: unresolved-conversations'})
 WORK_TYPES = frozenset({'type: enhancement', 'type: dependency'})
+MANUAL_CONTROLS = frozenset({'control: do-not-merge', 'control: manual-review',
+                             'control: security-review'})
+GROUPS = {'minimum': MINIMUM, 'review-attention': REVIEW_ATTENTION, 'work-types': WORK_TYPES,
+          'manual-controls': MANUAL_CONTROLS}
 MAX_SELECTED = 50
 MAX_SELECTION_BYTES = 16 * 1024
 
@@ -53,7 +57,7 @@ def select(registry, names=MINIMUM, explicit=False):
         raise ValueError('invalid provisioning group')
     if explicit:
         selected_names(list(names))
-    elif names not in (MINIMUM, REVIEW_ATTENTION, WORK_TYPES):
+    elif names not in GROUPS.values():
         raise ValueError('unknown provisioning group')
     labels = [item for item in registry['labels'] if item['name'] in names]
     if {item['name'] for item in labels} != names or len(labels) != len(names):
@@ -61,7 +65,14 @@ def select(registry, names=MINIMUM, explicit=False):
     if explicit and any(not re.fullmatch(r'[a-z]+(?:-[a-z]+)*: [a-z0-9]+(?:-[a-z0-9]+)*', item['name'])
                         or not item['name'].startswith(item['namespace'] + ': ') for item in labels):
         raise ValueError('selection contains a noncanonical label')
-    if any(registry['namespacePolicies'].get(item['namespace'], {}).get('protected') is not False for item in labels):
+    if not explicit and names == MANUAL_CONTROLS:
+        control = registry['namespacePolicies'].get('control', {})
+        if (control.get('protected') is not True or control.get('manualAssignable') is not True
+                or control.get('autoAssignable') is not False
+                or any(item['namespace'] != 'control' or 'automationOwner' in item
+                       or 'automationOwners' in item for item in labels)):
+            raise ValueError('manual controls require exact protected, manual-only definitions')
+    elif any(registry['namespacePolicies'].get(item['namespace'], {}).get('protected') is not False for item in labels):
         raise ValueError('selected namespace is protected or unknown')
     return {**registry, 'labels': labels}
 
@@ -89,6 +100,12 @@ def verify_repository(run):
         raise ValueError('repository identity could not be verified')
 
 
+def trusted_revision():
+    from issue_migration import GitHub
+
+    return GitHub().revision()
+
+
 def prepare(registry, dispositions, run, names=MINIMUM, explicit=False):
     selected = select(registry, names, explicit)
     verify_repository(run)
@@ -102,6 +119,9 @@ def prepare(registry, dispositions, run, names=MINIMUM, explicit=False):
         plan['selected_labels'] = sorted(names)
     if explicit:
         plan['selection_mode'] = 'explicit-canonical-labels'
+    elif names == MANUAL_CONTROLS:
+        plan['selection_mode'] = 'manual-controls'
+        plan['main_sha'] = trusted_revision()
     plan['plan_sha256'] = fingerprint(plan)
     return plan
 
@@ -132,6 +152,8 @@ def execute(registry, dispositions, run, approved_plan, approved_hash, max_creat
             if label['name'] in fresh['unchanged']:
                 receipt['result'] = 'already-present'
             else:
+                if 'main_sha' in plan and trusted_revision() != plan['main_sha']:
+                    raise ValueError('trusted main changed before control creation')
                 emit({'event': 'write-started', 'name': label['name'], 'plan_sha256': approved_hash})
                 write_started = True
                 run(['gh', 'api', '--method', 'POST', f'repos/{REPOSITORY}/labels',
@@ -186,7 +208,7 @@ def main():
     parser.add_argument('--approve-plan')
     parser.add_argument('--max-create', type=int, default=1)
     parser.add_argument('--receipt-file', type=Path)
-    parser.add_argument('--group', choices=['minimum', 'review-attention', 'work-types', 'selected'], default='minimum')
+    parser.add_argument('--group', choices=[*GROUPS, 'selected'], default='minimum')
     parser.add_argument('--selection-file', type=Path, help='JSON array of canonical names for the selected group')
     args = parser.parse_args()
     try:
@@ -197,7 +219,7 @@ def main():
         else:
             if args.selection_file:
                 raise ValueError('selection file requires the selected group')
-            names = {'minimum': MINIMUM, 'review-attention': REVIEW_ATTENTION, 'work-types': WORK_TYPES}[args.group]
+            names = GROUPS[args.group]
         explicit = args.group == 'selected'
         registry = read_json(LABEL_DIR / 'registry.json')
         dispositions = read_json(LABEL_DIR / 'legacy-dispositions.json')

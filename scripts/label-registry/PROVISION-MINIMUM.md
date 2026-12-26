@@ -29,6 +29,17 @@ requirements below apply equally to this group. Selection does not authorize
 assignment, metadata updates, protected labels, deletion or namespace policy
 changes.
 
+Use `--group manual-controls` to prepare the exact protected group
+`control: do-not-merge`, `control: manual-review` and
+`control: security-review` from clean, current main. This group requires
+manual-only definitions and binds the proposal to main and the registry.
+Before activation, record which repository, organization and integration
+consumers enforce the existing selectors. Keep those selectors and their
+behavior in place. Creation requires reviewed registry activation, a fresh
+exact plan and explicit approval of its fingerprint. The operator tool only
+creates definitions. Applying a control to an item or changing merge
+enforcement requires separate authorized work.
+
 Run `python3 scripts/label-registry/provision_minimum.py > plan.json` for a live
 inventory comparison. It emits the exact definitions, repository identity,
 registry digest, and a reproducible plan fingerprint. A case collision or
