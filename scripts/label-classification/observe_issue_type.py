@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read a single issue's native type and labels and produce a non-executable proposal."""
+"""Read a single issue's native type, closure reason, and labels for review."""
 import argparse
 import json
 import re
@@ -10,10 +10,26 @@ from classify_issue_type import classify_issue_type
 
 QUERY = '''query($owner:String!, $repo:String!, $number:Int!) {
   repository(owner:$owner,name:$repo) { issue(number:$number) {
-    number updatedAt issueType { name }
+    number updatedAt state stateReason issueType { name }
     labels(first:100) { totalCount nodes { name } pageInfo { hasNextPage } }
   } }
 }'''
+
+
+def project_resolution(state, reason, labels_complete, names):
+    if not labels_complete:
+        return {'candidate': None, 'attention': True, 'reason': 'current labels incomplete'}
+    if state != 'CLOSED' or reason != 'DUPLICATE':
+        return {'candidate': None, 'attention': False, 'reason': 'no mapped native closure reason'}
+    candidate = 'resolution: duplicate'
+    existing = {name.strip().casefold() for name in names
+                if re.match(r'^resolution\s*:', name.strip(), re.IGNORECASE)
+                or name.strip().casefold() in {'duplicate', 'invalid', 'wontfix', 'superseded'}}
+    if existing - {candidate}:
+        return {'candidate': None, 'attention': True, 'reason': 'existing resolution requires review'}
+    if candidate in existing:
+        return {'candidate': None, 'attention': False, 'reason': 'resolution already present'}
+    return {'candidate': candidate, 'attention': False, 'reason': 'native duplicate closure'}
 
 
 def project(response, number):
@@ -36,11 +52,16 @@ def project(response, number):
             raise ValueError('invalid issue type')
         native_name = native['name'] if native else None
         complete = not page['hasNextPage'] and len(names) == labels['totalCount']
+        state, state_reason = issue['state'], issue['stateReason']
+        if state not in ('OPEN', 'CLOSED') or (state_reason is not None and not isinstance(state_reason, str)):
+            raise ValueError('invalid native issue state')
         proposal = classify_issue_type(native_name, verified=native_name is not None,
                                        labels_complete=complete, current_labels=names)
         return {'issue': number, 'issueUpdatedAt': issue['updatedAt'],
                 'nativeType': native_name, 'labelsComplete': complete,
-                'proposal': proposal, 'mode': 'observation-only', 'executable': False,
+                'proposal': proposal, 'resolutionProposal': project_resolution(state, state_reason, complete, names),
+                'issueState': state, 'issueStateReason': state_reason,
+                'mode': 'observation-only', 'executable': False,
                 'limitations': ['A null type is unknown or unset; it does not establish organization visibility.',
                                 'The observation can become stale and does not authorize mutations.']}
     except (KeyError, TypeError, AttributeError) as exc:
