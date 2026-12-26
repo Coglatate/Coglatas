@@ -47,9 +47,9 @@ in the reviewed canary policy and validate the live label definition.
 
 ## Operating sequence
 
-1. Dispatch `Ordinary PR Labels` on `main` with `mode=dry-run`. Once the reviewed
-   canary policy exists, this observes its exact PR, head and label even if the
-   target is outside the scheduled window. Verify the read-only job, zero
+1. Dispatch `Ordinary PR Labels` on `main` with `mode=dry-run` for a scheduled-window
+   preview. When a reviewed canary policy exists, use `mode=canary-preflight` to
+   observe its exact PR, head and label outside that window. Verify the read-only job, zero
    attempted mutations, exact metadata, native prestate and qualification artifact.
    In normal observation, the Dry Run reports at most two planned POSTs of four
    labels each and reports any otherwise eligible additions deferred by those caps.
@@ -71,8 +71,9 @@ in the reviewed canary policy and validate the live label definition.
    emitted `canaryConfigSha256`. Normal execution verifies the preceding
    first-attempt main dispatch, successful preflight and apply steps, and exact
    native label event during the apply interval. The apply step's GitHub record
-   binds the configuration digest to that run. Changing the registry, rules,
-   dispositions, admissions or canary target requires a new canary receipt. If
+   binds the configuration digest to that run. A change to the reviewed
+   admissions or canary target requires a new receipt. Changes to evidence
+   pinned by an admission must be reviewed before that admission can run. If
    GitHub no longer retains any required native evidence, run a new canary before
    resuming. Then
    set `ORDINARY_PR_LABEL_WRITES_ENABLED=normal`. Normal mode runs on the

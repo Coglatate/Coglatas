@@ -10,6 +10,7 @@ on:
         type: choice
         options:
           - dry-run
+          - canary-preflight
           - canary
         default: dry-run
 
@@ -42,10 +43,15 @@ jobs:
           gh api --paginate --slurp 'repos/Coglatate/Coglatas/labels?per_page=100' > "$RUNNER_TEMP/ordinary-label-inventory.json"
           python3 -B scripts/label-classification/tier1_qualification.py "$RUNNER_TEMP/ordinary-label-inventory.json" > "$RUNNER_TEMP/ordinary-label-matrix.json"
       - name: Dry Run against current PRs
-        if: github.event_name != 'workflow_dispatch' || inputs.mode != 'canary'
+        if: github.event_name != 'workflow_dispatch' || inputs.mode == 'dry-run'
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 -B scripts/label-classification/ordinary_pr_labels.py dry-run
+      - name: Inspect the exact Canary without apply
+        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'canary-preflight'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B scripts/label-classification/ordinary_pr_labels.py dry-run --canary-preflight
       - name: Dry Run the exact reviewed Canary
         id: canary-preflight
         if: github.event_name == 'workflow_dispatch' && inputs.mode == 'canary'

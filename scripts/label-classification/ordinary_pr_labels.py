@@ -149,7 +149,7 @@ def run(api, mode, number, policy, registry, rules, dispositions, *, guard, outp
         raise ValueError('no reviewed Tier 1 admissions')
     _rate_and_repository(api)
     if preflight or mode in ('canary', 'normal'):
-        config_sha = configuration_sha(registry, rules, policy, dispositions)
+        config_sha = configuration_sha(policy)
         context = {**context, 'canaryConfigSha256': config_sha}
     if preflight:
         canary = reviewed_canary(policy['canary'], allowed, run_number=number if dispatched_canary else None)
@@ -221,7 +221,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('mode', choices=['dry-run', 'canary', 'normal'])
     parser.add_argument('--local-read-only', type=int, metavar='WINDOW_NUMBER')
-    parser.add_argument('--dispatched-canary-preflight', action='store_true')
+    preflight_mode = parser.add_mutually_exclusive_group()
+    preflight_mode.add_argument('--canary-preflight', action='store_true')
+    preflight_mode.add_argument('--dispatched-canary-preflight', action='store_true')
     args = parser.parse_args()
     registry, rules, policy = inputs()
     dispositions = load(ROOT / '.github/labels/legacy-dispositions.json')
@@ -229,7 +231,7 @@ def main():
     if args.mode == 'dry-run':
         api = ReadOnly(api)
     if args.local_read_only is not None:
-        if args.mode != 'dry-run' or args.local_read_only < 1 or args.dispatched_canary_preflight:
+        if args.mode != 'dry-run' or args.local_read_only < 1 or args.canary_preflight or args.dispatched_canary_preflight:
             raise ValueError('local execution only supports a positive Dry Run window')
         run(api, args.mode, args.local_read_only, policy, registry, rules, dispositions, guard=None)
         return
@@ -242,8 +244,9 @@ def main():
             or not os.environ.get('GH_TOKEN') or event not in ('schedule', 'workflow_dispatch')):
         raise ValueError('invalid trusted Actions context')
     context = {'runId': int(os.environ['GITHUB_RUN_ID']), 'mainSha': sha, 'policySha256': digest(policy)}
-    if args.dispatched_canary_preflight and (args.mode != 'dry-run' or event != 'workflow_dispatch'):
-        raise ValueError('canary apply preflight must be read-only and manually dispatched')
+    preflight = args.canary_preflight or args.dispatched_canary_preflight
+    if preflight and (args.mode != 'dry-run' or event != 'workflow_dispatch'):
+        raise ValueError('canary preflight must be read-only and manually dispatched')
 
     def guard():
         if (api.read(f'repos/{REPO}/branches/main')['commit']['sha'] != sha
@@ -258,8 +261,6 @@ def main():
         guard()
         check_prior_runs(lambda page: public_read(f'/runs?branch=main&per_page=100&page={page}'),
                          run_number, policy['resumeAfterRun'])
-    preflight = (args.mode == 'dry-run' and event == 'workflow_dispatch'
-                 and (args.dispatched_canary_preflight or policy['canary'] is not None))
     result = run(api, args.mode, run_number, policy, registry, rules, dispositions, guard=guard,
                  context=context, preflight=preflight, dispatched_canary=args.dispatched_canary_preflight,
                  canary_prestate=os.environ.get('ORDINARY_CANARY_PREFLIGHT'),

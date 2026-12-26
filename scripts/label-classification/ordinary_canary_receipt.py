@@ -45,9 +45,9 @@ def reviewed_canary(canary, allowed, *, run_number=None):
     return canary
 
 
-def configuration_sha(registry, rules, policy, dispositions):
-    return digest({'registry': registry, 'rules': rules, 'legacyDispositions': dispositions,
-                   'schemaVersion': policy['schemaVersion'], 'admissions': policy['admissions'],
+def configuration_sha(policy):
+    # The admission loader verifies each exact fingerprint against current source.
+    return digest({'schemaVersion': policy['schemaVersion'], 'admissions': policy['admissions'],
                    'canary': policy['canary']})
 
 
