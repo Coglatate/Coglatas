@@ -148,3 +148,6 @@ def verify_plan(plan, registry, dispositions, approved_hash, *, rules):
         if item != expected or item['number'] <= last:
             raise ValueError('technical migration evidence or item ordering differs')
         last = item['number']
+    names = {name for item in plan['items'] for name in item['add']}
+    if registry_scope_digest(registry, names) != plan['registrySha256']:
+        raise ValueError('approved technical label registry scope drifted')

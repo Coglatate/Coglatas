@@ -32,6 +32,11 @@ class TechnicalMigrationTests(unittest.TestCase):
         changed['items'][0]['native']['head'] = 'e' * 40
         with self.assertRaises(ValueError):
             verify_plan(changed, self.registry, self.dispositions, plan['planSha256'], rules=self.rules)
+        drifted_registry = deepcopy(self.registry)
+        definition = next(row for row in drifted_registry['labels'] if row['name'] == self.add[0])
+        definition['description'] = 'Changed canonical metadata'
+        with self.assertRaisesRegex(ValueError, 'registry scope drifted'):
+            verify_plan(plan, drifted_registry, self.dispositions, plan['planSha256'], rules=self.rules)
         live[0]['color'] = 'ffffff'
         with self.assertRaisesRegex(ValueError, 'live definitions'):
             build_plan([{'number': 81, 'add': self.add, 'native': self.native}], 'open', 'c' * 40,
