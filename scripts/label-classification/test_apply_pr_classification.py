@@ -4,7 +4,7 @@ from copy import deepcopy
 from pathlib import Path
 from urllib.parse import quote
 
-from apply_pr_classification import DEPENDABOT_ID, REPO, REPO_ID, digest, reconcile, snapshot
+from apply_pr_classification import DEPENDABOT_ID, REPO, REPO_ID, digest, reconcile, reconcile_batch, snapshot
 
 RULES = json.loads(Path(__file__).with_name('rules.json').read_text(encoding='utf-8'))
 MAIN = 'a' * 40
@@ -97,6 +97,77 @@ class PRClassificationTests(unittest.TestCase):
                 'record_intent': intent or self.intents.append, 'apply': apply}
         args.update(kwargs)
         return reconcile(self.api, self.registry, self.rules, SUBJECT, label, **args)
+
+    def batch_fixture(self):
+        self.api, self.registry, self.rules, target, peer = multiple_classification_fixture('component')
+        self.api.labels = [{'name': 'manual'}]
+        return (target, 'layer: frontend'), peer
+
+    def run_batch(self, additions, admission, **overrides):
+        controls = {'expected_main': MAIN, 'expected_registry': digest(self.registry),
+                    'expected_rules': digest(self.rules), 'revision_is_current': lambda value: value == MAIN,
+                    'paused': lambda: False, 'apply': True, 'max_labels': 2,
+                    'permitted_labels': frozenset(additions), 'admit_operation': admission}
+        return reconcile_batch(self.api, self.registry, self.rules, SUBJECT, additions,
+                               **(controls | overrides))
+
+    def test_batch_posts_once_and_preserves_manual_labels(self):
+        additions, _ = self.batch_fixture()
+        posts = []
+
+        def post(number, labels):
+            posts.append((number, labels.copy()))
+            self.api.labels.extend({'name': label} for label in labels)
+
+        def admit(entry):
+            self.intents.append(deepcopy(entry))
+            entry['additions'].clear()
+            return True
+
+        self.api.add_many = post
+        result = self.run_batch(additions, admit)
+        self.assertEqual(posts, [(17, list(additions))])
+        self.assertEqual(self.intents[0]['additions'], list(additions))
+        self.assertEqual(result['status'], 'applied-and-verified')
+        self.assertEqual(set(result['afterLabels']), {'manual', *additions})
+        self.assertEqual(self.run_batch(additions, admit)['status'], 'unchanged')
+        self.assertEqual(len(self.intents), 1)
+
+    def test_batch_rejects_unauthorized_or_unadmitted_set_before_post(self):
+        additions, _ = self.batch_fixture()
+        with self.assertRaisesRegex(ValueError, 'unauthorized'):
+            self.run_batch(additions, self.fail, permitted_labels=frozenset(additions[:1]))
+        with self.assertRaisesRegex(ValueError, 'admission denied'):
+            self.run_batch(additions, lambda _: False)
+
+    def test_batch_rejects_namespace_conflict_without_partial_write(self):
+        additions, _ = self.batch_fixture()
+        self.api.labels.append({'name': 'layer: backend'})
+        result = self.run_batch(additions, self.fail)
+        self.assertEqual(result['status'], 'skipped-existing-classification')
+
+    def test_batch_rechecks_every_definition_after_admission(self):
+        additions, _ = self.batch_fixture()
+
+        def admit(_):
+            self.api.definitions[f'repos/{REPO}/labels/layer%3A%20frontend'] = {}
+            return True
+
+        with self.assertRaisesRegex(ValueError, 'live label definition'):
+            self.run_batch(additions, admit)
+
+    def test_batch_partial_post_is_drift_and_is_not_retried(self):
+        additions, _ = self.batch_fixture()
+        posts = []
+
+        def post(number, labels):
+            posts.append(number)
+            self.api.labels.append({'name': labels[0]})
+
+        self.api.add_many = post
+        self.assertEqual(self.run_batch(additions, lambda _: True)['status'], 'postcondition-drift')
+        self.assertEqual(self.run_batch(additions, self.fail)['status'], 'skipped-partially-present-batch')
+        self.assertEqual(posts, [17])
 
     def test_additive_write_and_idempotency(self):
         self.assertEqual(self.run_operation()['status'], 'planned')
