@@ -23,23 +23,16 @@ public sealed partial class GroupServiceUpdateValidationTests
     private static async Task AssertGroupListingWorkspaceDeletionAsync(string? connection)
     {
         await using var fixture = await Fixture.CreateAsync(connection);
-        async Task AssertHiddenAsync(Guid workspaceId)
-        {
-            var denied = await fixture.Service.ListByWorkspaceAsync(workspaceId);
-            Assert.False(denied.IsSuccess);
-            Assert.Null(denied.Value);
-            Assert.Equal("Workspace not found.", denied.Error);
-        }
 
         fixture.Workspace.Status = WorkspaceStatus.Archived;
         await fixture.Context.SaveChangesAsync();
-        await AssertHiddenAsync(fixture.Workspace.Id);
+        await AssertWorkspaceGroupsHiddenAsync(fixture.Service, fixture.Workspace.Id);
 
         fixture.Actor.SystemRole = SystemRole.SystemAdmin;
         fixture.User.SystemRole = SystemRole.SystemAdmin;
         await fixture.Context.SaveChangesAsync();
-        await AssertHiddenAsync(Guid.NewGuid());
-        await AssertHiddenAsync(fixture.Workspace.Id);
+        await AssertWorkspaceGroupsHiddenAsync(fixture.Service, Guid.NewGuid());
+        await AssertWorkspaceGroupsHiddenAsync(fixture.Service, fixture.Workspace.Id);
 
         fixture.Workspace.Status = WorkspaceStatus.Active;
         await fixture.Context.SaveChangesAsync();
@@ -80,7 +73,7 @@ public sealed partial class GroupServiceUpdateValidationTests
 
         fixture.Workspace.Status = WorkspaceStatus.Deleted;
         await fixture.Context.SaveChangesAsync();
-        await AssertHiddenAsync(fixture.Workspace.Id);
+        await AssertWorkspaceGroupsHiddenAsync(fixture.Service, fixture.Workspace.Id);
 
         fixture.Actor.SystemRole = SystemRole.User;
         fixture.User.SystemRole = SystemRole.User;
@@ -91,12 +84,17 @@ public sealed partial class GroupServiceUpdateValidationTests
         Assert.Equal(GroupStatus.Active, (await fixture.Context.Groups.AsNoTracking()
             .SingleAsync(group => group.Id == fixture.Subject.Id)).Status);
 
-        var deleted = await fixture.Service.ListByWorkspaceAsync(fixture.Workspace.Id);
-        Assert.False(deleted.IsSuccess);
-        Assert.Null(deleted.Value);
-        Assert.Equal("Workspace not found.", deleted.Error);
+        await AssertWorkspaceGroupsHiddenAsync(fixture.Service, fixture.Workspace.Id);
         Assert.Equal(0, fixture.Unit.SaveCalls);
         Assert.Empty(fixture.Audit.Entries);
+    }
+
+    private static async Task AssertWorkspaceGroupsHiddenAsync(IGroupService service, Guid workspaceId)
+    {
+        var denied = await service.ListByWorkspaceAsync(workspaceId);
+        Assert.False(denied.IsSuccess);
+        Assert.Null(denied.Value);
+        Assert.Equal("Workspace not found.", denied.Error);
     }
 
     [Fact]
