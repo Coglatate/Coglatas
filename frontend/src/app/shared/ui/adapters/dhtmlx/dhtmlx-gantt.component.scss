@@ -1,10 +1,10 @@
-.dhtmlx-schedule-fixture {
+.dhtmlx-gantt {
   height: 468px;
   min-width: 0;
   width: 100%;
 }
 
-:host ::ng-deep .dhtmlx-schedule-fixture {
+:host ::ng-deep .dhtmlx-gantt {
   .gantt_tree_icon:is(.gantt_open, .gantt_close),
   .gantt_grid_head_cell .gantt_sort:is(.gantt_asc, .gantt_desc) {
     display: grid;

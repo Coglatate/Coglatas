@@ -78,7 +78,7 @@ function projectChart(contract: CoglatasGanttContract<object>) {
 }
 
 @Component({
-  selector: 'coglatas-dhtmlx-schedule-fixture',
+  selector: 'coglatas-dhtmlx-gantt',
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
     '(pointerdown)': 'beginPointer($event)',
@@ -89,10 +89,10 @@ function projectChart(contract: CoglatasGanttContract<object>) {
     '(window:resize)': 'cancelPointer()',
     '(document:keydown.escape)': 'cancelPointer()'
   },
-  template: '<div #timeline class="dhtmlx-schedule-fixture" data-testid="dhtmlx-schedule-renderer" data-pointer-active="false" aria-hidden="true"></div>',
-  styleUrl: './dhtmlx-schedule-fixture.scss'
+  template: '<div #timeline class="dhtmlx-gantt" data-testid="dhtmlx-schedule-renderer" data-pointer-active="false" aria-hidden="true"></div>',
+  styleUrl: './dhtmlx-gantt.component.scss'
 })
-export class DhtmlxScheduleFixtureComponent {
+export class DhtmlxGanttComponent {
   readonly contract = input.required<CoglatasGanttContract<object>>();
   readonly editRequested = output<CoglatasGanttEditIntent>();
   readonly interactionActiveChange = output<boolean>();
@@ -312,6 +312,3 @@ function pointerAction(target: HTMLElement, bar: HTMLElement, clientX: number): 
   if (clientX >= box.right - edge) {return 'end';}
   return 'move';
 }
-
-// The build-only selection substitutes the existing Schedule shell's lazy adapter.
-export { DhtmlxScheduleFixtureComponent as SyncfusionGanttComponent };

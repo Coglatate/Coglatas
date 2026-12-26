@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { Gantt } from 'dhtmlx-gantt';
 
 import type { CoglatasGanttContract, CoglatasGanttItem } from '../../contracts/coglatas-complex-adapter.contracts';
-import { DhtmlxScheduleFixtureComponent } from './dhtmlx-schedule-fixture';
+import { DhtmlxGanttComponent } from './dhtmlx-gantt.component';
 
 vi.mock('dhtmlx-gantt', () => ({ Gantt: { getGanttInstance: vi.fn() }, escapeHTML: (title: string) => title }));
 
@@ -20,7 +20,7 @@ const contract: CoglatasGanttContract<object> = {
 
 describe('DHTMLX runtime failure boundary', () => {
   it.each(['instance', 'init', 'parse'] as const)('latches a %s failure and releases the partial chart', async (failure) => {
-    const fixture = TestBed.createComponent(DhtmlxScheduleFixtureComponent);
+    const fixture = TestBed.createComponent(DhtmlxGanttComponent);
     const failed = vi.fn();
     const edit = vi.fn();
     fixture.componentInstance.vendorFailed.subscribe(failed);

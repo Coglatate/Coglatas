@@ -8,8 +8,8 @@ import { parseArgs } from 'node:util';
 const repository = fileURLToPath(new URL('../../', import.meta.url));
 const maxBuffer = 16 * 1024 * 1024;
 const permissiveLicenses = new Set(['MIT', 'ISC', 'BSD-2-Clause', 'BSD-3-Clause', 'Apache-2.0', '0BSD', 'Zlib']);
-const vendorReferences = 'syncfusion|ag-grid-enterprise|ag-grid-angular|ag-grid-community';
-const vendorNames = /^(?:@syncfusion\/|ag-grid-|@ag-grid-)/u;
+const vendorReferences = 'syncfusion|ag-grid-enterprise|ag-grid-angular|ag-grid-community|dhtmlx';
+const vendorNames = /^(?:@syncfusion\/|ag-grid-|@ag-grid-|dhtmlx-gantt$)/u;
 
 function git(...args) {
   return execFileSync('git', ['-C', repository, ...args], { maxBuffer });
@@ -63,13 +63,15 @@ function angularAssets(path, bytes) {
   const config = JSON.parse(bytes);
   return Object.entries(config.projects ?? {}).flatMap(([project, definition]) =>
     Object.entries(definition.architect ?? definition.targets ?? {}).flatMap(([target, settings]) =>
-      Object.entries({ defaults: settings.options, ...settings.configurations }).flatMap(([configuration, options]) =>
-        options?.assets?.map((asset) => {
+      Object.entries({ defaults: settings.options, ...settings.configurations }).flatMap(([configuration, options]) => [
+        ...(options?.assets ?? []).map((asset) => {
           const descriptor = typeof asset === 'string' ? { input: asset } : asset;
           const { input, glob, output } = descriptor;
           return { path, project, target, configuration, input, glob, output };
-        }) ?? [],
-      ),
+        }),
+        ...(options?.styles ?? []).filter((style) => typeof style === 'object' && style.inject === false)
+          .map(({ input, bundleName, inject }) => ({ path, project, target, configuration, input, bundleName, inject }))
+      ]),
     ),
   );
 }
@@ -120,7 +122,7 @@ function readOutputFiles(root, directory = '') {
       file.css = summarizeStylesheet(contents.toString('utf8'));
     } else if (/\.[cm]?js$/u.test(path)) {
       const source = contents.toString('utf8');
-      file.vendorMarkers = ['ag-grid-angular', 'AG Grid:', 'ejs-grid', 'ejs-gantt', '@syncfusion/']
+      file.vendorMarkers = ['ag-grid-angular', 'AG Grid:', 'ejs-grid', 'ejs-gantt', '@syncfusion/', 'dhtmlx-schedule-renderer']
         .filter((marker) => source.includes(marker));
     }
     return [file];
@@ -146,7 +148,9 @@ export function collectInventory(ref, artifactRoot) {
   const angularConfigs = paths.filter((path) => /(^|\/)angular\.json$/u.test(path));
   const sourceAssets = angularConfigs.flatMap((path) => {
     const workspace = path.slice(0, -'angular.json'.length);
-    return paths.filter((entry) => entry.startsWith(workspace + 'public/') || entry.startsWith(workspace + '.storybook/') || entry.startsWith(workspace + 'src/assets/') || entry.startsWith(workspace + 'src/stories/assets/'))
+    return paths.filter((entry) => entry.startsWith(workspace + 'public/') || entry.startsWith(workspace + '.storybook/') ||
+      entry.startsWith(workspace + 'src/assets/') || entry.startsWith(workspace + 'src/stories/assets/') ||
+      entry.startsWith(workspace + 'src/third-party/'))
       .map((entry) => ({ path: entry, sha256: sha256(readAtRevision(entry)) }));
   });
   return {

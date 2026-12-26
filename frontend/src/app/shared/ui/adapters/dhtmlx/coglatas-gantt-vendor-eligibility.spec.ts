@@ -5,20 +5,10 @@ import {
   CoglatasGanttContract,
   CoglatasGanttItem
 } from '../../contracts/coglatas-complex-adapter.contracts';
-import { CoglatasGanttComponent } from './coglatas-adapter-shells.components';
-import { SyncfusionGanttComponent } from './syncfusion-gantt.component';
+import { CoglatasGanttComponent } from '../syncfusion/coglatas-adapter-shells.components';
+import { DhtmlxGanttComponent } from './dhtmlx-gantt.component';
 
-vi.mock('@syncfusion/ej2-angular-gantt', async () => {
-  const { Injectable, NgModule } = await import('@angular/core');
-  class GanttModule {}
-  class GanttComponent {}
-  class EditService {}
-  class SelectionService {}
-  NgModule({})(GanttModule);
-  Injectable()(EditService);
-  Injectable()(SelectionService);
-  return { EditService, GanttComponent, GanttModule, SelectionService };
-});
+vi.mock('dhtmlx-gantt', () => ({ Gantt: { getGanttInstance: vi.fn() }, escapeHTML: (title: string) => title }));
 
 describe('CoglatasGanttComponent vendor eligibility', () => {
   beforeEach(async () => {
@@ -57,16 +47,7 @@ describe('CoglatasGanttComponent vendor eligibility', () => {
     expect(fixture.componentInstance.vendorEligible).toBe(false);
   });
 
-  it('keeps a synchronous vendor failure on fallback across contract updates and retries after leaving desktop', async () => {
-    const mounted = new Set<SyncfusionGanttComponent>();
-    vi.spyOn(SyncfusionGanttComponent.prototype, 'dataSource', 'get').mockImplementation(function (this: SyncfusionGanttComponent) {
-      const firstMount = mounted.size === 0;
-      mounted.add(this);
-      if (firstMount) {this.handleFailure();}
-      return [];
-    });
-    TestBed.overrideComponent(SyncfusionGanttComponent, { set: { template: '{{ dataSource.length }}' } });
-
+  it('keeps a failed visual stylesheet on fallback across contract updates and retries after leaving desktop', async () => {
     const task = unscheduledTask();
     const permissions = { ...task.scheduleEditPermissions, canEditSchedule: true };
     const item = { ...task, scheduleEditPermissions: permissions };
@@ -80,6 +61,12 @@ describe('CoglatasGanttComponent vendor eligibility', () => {
     fixture.componentInstance.vendorFailed.subscribe(failed);
     fixture.detectChanges();
 
+    const firstStyle = await vi.waitFor(() => {
+      const link = document.head.querySelector('link[href$="dhtmlx-chart.css"]');
+      expect(link).not.toBeNull();
+      return link!;
+    });
+    firstStyle.dispatchEvent(new Event('error'));
     await vi.waitFor(() => expect(failed).toHaveBeenCalledTimes(1));
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('[data-testid="coglatas-gantt-vendor-error"]')).not.toBeNull();
@@ -90,7 +77,8 @@ describe('CoglatasGanttComponent vendor eligibility', () => {
     fixture.detectChanges();
     await fixture.whenStable();
     expect(fixture.nativeElement.querySelector('[role="dialog"] form')).not.toBeNull();
-    expect(mounted.size).toBe(1);
+    expect(firstStyle.isConnected).toBe(false);
+    expect(document.head.querySelector('link[href$="dhtmlx-chart.css"]')).toBeNull();
     expect(failed).toHaveBeenCalledTimes(1);
 
     fixture.componentInstance.cancelEditor();
@@ -99,13 +87,17 @@ describe('CoglatasGanttComponent vendor eligibility', () => {
     expect(fixture.nativeElement.querySelector('[data-testid="coglatas-gantt-vendor-error"]')).toBeNull();
     fixture.componentRef.setInput('presentation', 'desktop');
     fixture.detectChanges();
-    await vi.waitFor(() => expect(mounted.size).toBe(2));
+    await vi.waitFor(() => {
+      const link = document.head.querySelector('link[href$="dhtmlx-chart.css"]');
+      expect(link).not.toBeNull();
+      expect(link).not.toBe(firstStyle);
+    });
     expect(failed).toHaveBeenCalledTimes(1);
-    expect(fixture.debugElement.query(By.directive(SyncfusionGanttComponent))).not.toBeNull();
+    expect(fixture.debugElement.query(By.directive(DhtmlxGanttComponent))).not.toBeNull();
   });
 
   it.each([false, true])('ends the pointer edit when narrowing with native editor open=%s', async (nativeEditorOpen) => {
-    TestBed.overrideComponent(SyncfusionGanttComponent, { set: { template: '' } });
+    TestBed.overrideComponent(DhtmlxGanttComponent, { set: { template: '' } });
     const fixture = TestBed.createComponent(CoglatasGanttComponent);
     const baseContract = ganttContract();
     const task = unscheduledTask();
@@ -132,14 +124,11 @@ describe('CoglatasGanttComponent vendor eligibility', () => {
     fixture.detectChanges();
 
     const vendor = await vi.waitFor(() => {
-      const element = fixture.debugElement.query(By.directive(SyncfusionGanttComponent));
+      const element = fixture.debugElement.query(By.directive(DhtmlxGanttComponent));
       expect(element).not.toBeNull();
-      return element.componentInstance as SyncfusionGanttComponent;
+      return element.componentInstance as DhtmlxGanttComponent;
     });
-    vendor.handleTaskbarEditing({
-      data: { taskData: { taskId: item.taskId } },
-      taskBarEditAction: 'RightResizing'
-    });
+    vendor.interactionActiveChange.emit(true);
     if (nativeEditorOpen) {fixture.componentInstance.openSchedule(item, new Event('click'));}
     expect(interactions).toEqual([true]);
 
@@ -147,7 +136,7 @@ describe('CoglatasGanttComponent vendor eligibility', () => {
     fixture.detectChanges();
     await Promise.resolve();
 
-    expect(fixture.debugElement.query(By.directive(SyncfusionGanttComponent))).toBeNull();
+    expect(fixture.debugElement.query(By.directive(DhtmlxGanttComponent))).toBeNull();
     if (nativeEditorOpen) {
       expect(fixture.componentInstance.activeEditor).toBe('schedule');
       expect(interactions).toEqual([true]);

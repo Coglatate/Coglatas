@@ -2727,7 +2727,7 @@ test.describe('MVP-A P0 Angular frontend smoke', () => {
       await expectNoDocumentHorizontalOverflow(page);
     } else {
       await expect(page.getByRole('heading', { name: 'Timeline chart', exact: true })).toBeVisible();
-      await expect(page.getByTestId('coglatas-syncfusion-gantt')).toBeVisible();
+      await expect(page.getByTestId('dhtmlx-schedule-renderer').locator('.gantt_task_line[task_id]').first()).toBeVisible();
       await expect(page.getByTestId('coglatas-gantt-vendor-error')).not.toBeVisible();
     }
 

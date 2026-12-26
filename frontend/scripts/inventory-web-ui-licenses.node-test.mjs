@@ -8,6 +8,7 @@ import { classifyLicense, collectInventory, summarizeStylesheet } from './invent
 
 test('reports package metadata without treating vendor or expression metadata as admission', () => {
   assert.equal(classifyLicense('ag-grid-community', 'MIT'), 'permissive-metadata');
+  assert.equal(classifyLicense('dhtmlx-gantt', 'MIT'), 'permissive-metadata');
   assert.equal(classifyLicense('ag-grid-enterprise', 'MIT'), 'prohibited-commercial-edition');
   assert.equal(classifyLicense('@ag-grid-enterprise/example', null), 'prohibited-commercial-edition');
   assert.equal(classifyLicense('@syncfusion/example', 'SEE LICENSE IN license'), 'conditional-vendor');

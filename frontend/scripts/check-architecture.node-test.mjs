@@ -3,10 +3,19 @@ import test from 'node:test';
 
 import {
   findAgGridEnterpriseImports,
+  findDisallowedDhtmlxImports,
   findDisallowedSignalrImports,
   findDisallowedSyncfusionImports,
   findLegacyThemeTokens
 } from './check-architecture.mjs';
+
+test('keeps DHTMLX imports inside the visual adapter', () => {
+  assert.deepEqual(findDisallowedDhtmlxImports([
+    { path: '/repo/frontend/src/app/features/projects/page.ts', source: "const gantt = import('dhtmlx-gantt');" },
+    { path: '/repo/frontend/src/app/shared/ui/adapters/dhtmlx/dhtmlx-gantt.component.ts',
+      source: "import { Gantt } from 'dhtmlx-gantt';" }
+  ]), ['/repo/frontend/src/app/features/projects/page.ts']);
+});
 
 test('rejects direct Syncfusion imports from a feature path', () => {
   const offenders = findDisallowedSyncfusionImports([

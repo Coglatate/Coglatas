@@ -64,7 +64,12 @@
               }
             ],
             "styles": [
-              "src/styles.scss"
+              "src/styles.scss",
+              {
+                "input": ".angular/dhtmlx-gantt/dhtmlx-chart.css",
+                "bundleName": "dhtmlx-chart",
+                "inject": false
+              }
             ]
           },
           "configurations": {
@@ -92,30 +97,26 @@
               ],
               "outputHashing": "all"
             },
-            "dhtmlx-adoption-fixture": {
+            "syncfusion-gantt-control": {
               "outputPath": {
-                "base": "dist/dhtmlx-adoption-fixture",
+                "base": "dist/syncfusion-gantt-control",
                 "browser": ""
               },
               "fileReplacements": [
                 {
-                  "replace": "src/app/shared/ui/adapters/syncfusion/syncfusion-gantt.component.ts",
-                  "with": "src/app/shared/ui/adapters/dhtmlx/dhtmlx-schedule-fixture.ts"
+                  "replace": "src/app/shared/ui/adapters/dhtmlx/dhtmlx-gantt.component.ts",
+                  "with": "src/testing/syncfusion-gantt-control.ts"
                 }
               ],
-              "styles": [
-                "src/styles.scss",
-                {
-                  "input": ".angular/dhtmlx-fixture/dhtmlx-chart.css",
-                  "bundleName": "dhtmlx-chart",
-                  "inject": false
-                }
-              ]
+              "styles": ["src/styles.scss"]
             },
             "development": {
               "optimization": false,
               "extractLicenses": false,
               "sourceMap": true
+            },
+            "unit-test": {
+              "styles": ["src/styles.scss"]
             }
           },
           "defaultConfiguration": "production"
@@ -135,6 +136,7 @@
         "test": {
           "builder": "@angular/build:unit-test",
           "options": {
+            "buildTarget": "frontend:build:development,unit-test",
             "runnerConfig": "vitest.config.ts"
           }
         },
@@ -152,6 +154,16 @@
               {
                 "glob": "**/*",
                 "input": "public"
+              },
+              {
+                "glob": "dhtmlx-chart.css",
+                "input": ".angular/dhtmlx-gantt",
+                "output": "."
+              },
+              {
+                "glob": "dhtmlx-gantt.MIT.txt",
+                "input": ".angular/dhtmlx-gantt",
+                "output": "licenses"
               },
               {
                 "glob": "material3.css",

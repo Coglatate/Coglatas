@@ -468,7 +468,7 @@ describe('Coglatas complex adapter shells', () => {
     expect(leaf.textContent).toContain('In progress');
     expect(leaf.textContent).toContain('DEPENDENCY_VIOLATION');
     expect(itemElement(host, 'milestone-1').textContent).not.toContain('Open details');
-    expect(host.querySelector('coglatas-syncfusion-gantt')).toBeNull();
+    expect(host.querySelector('[data-testid="dhtmlx-schedule-renderer"]')).toBeNull();
     findButton(leaf, 'Open details').click();
     expect(opened?.taskId).toBe('task-leaf');
   });

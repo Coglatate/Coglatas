@@ -1,17 +1,20 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'postcss';
 
 const frontend = fileURLToPath(new URL('../', import.meta.url));
 const vendor = join(frontend, 'node_modules/dhtmlx-gantt/codebase/dhtmlxgantt.css');
-const output = join(frontend, '.angular/dhtmlx-fixture/dhtmlx-chart.css');
+const output = join(frontend, '.angular/dhtmlx-gantt/dhtmlx-chart.css');
+const noticeName = 'dhtmlx-gantt.MIT.txt';
+const notice = join(frontend, 'src/third-party', noticeName);
 const vendorSha256 = 'a65e43bb5bf06c6543ffffa9788ee58056c2b87997fd19e3fa9ff12a5b92b800';
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const source = readFileSync(vendor);
 assert.equal(sha256(source), vendorSha256, 'Qualify DHTMLX CSS before changing the pinned distribution.');
+assert.equal(sha256(readFileSync(notice)), '2227d175570548d6b0ea3c286878dd11225b0eaec6f6eb5e125f6b0465fdb717');
 const stylesheet = parse(source.toString('utf8'), { from: vendor });
 
 const removedFaces = { Inter: 0, 'dhx-gantt-icons': 0 };
@@ -53,10 +56,11 @@ assert.equal(removedGlyphs, 59);
 assert.equal(localFontTokens, 5);
 
 const css = stylesheet.toString();
-// This fixture's stylesheet must be complete without any resource lookup.
+// The lazy chart stylesheet must be complete without any resource lookup.
 assert.doesNotMatch(css, /@import\b|@font-face\b|url\s*\(|[\uE000-\uF8FF]|dhx-gantt-icons/iu);
 mkdirSync(dirname(output), { recursive: true });
 writeFileSync(output, css);
+copyFileSync(notice, join(dirname(output), noticeName));
 console.log(JSON.stringify({
   vendorSha256, stylesheetSha256: sha256(css), removedFaces, removedImages: 2,
   removedIconRules, removedGlyphs, localFontTokens

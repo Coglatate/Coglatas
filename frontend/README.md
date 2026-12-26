@@ -56,6 +56,14 @@ runbook describes the supported local, CI, and Docker flows:
 The build includes `angular-app.marker`, which ASP.NET Core requires before it
 will serve `index.html` as the Angular fallback.
 
+The desktop Schedule loads the DHTMLX chart and its prepared local stylesheet
+only when the chart is needed. The normal, hosted, and Storybook build commands
+prepare that stylesheet and include the DHTMLX MIT notice in distributed output.
+Before invoking the Angular CLI directly for an application or Storybook build,
+run `npm run prepare:dhtmlx`. For the isolated Syncfusion comparison, run
+`npm run build:syncfusion-gantt:control`; its separate output is
+`dist/syncfusion-gantt-control`.
+
 To run ASP.NET Core with the built Angular app from the repository root:
 
 ```bash
