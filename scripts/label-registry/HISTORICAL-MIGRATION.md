@@ -72,3 +72,22 @@ showing a JavaScript source path or npm manifest. The plan pins the PR head,
 base, and full changed-path digest. Both approval and fresh matching evidence
 are required at apply time. Missing pages, a changed head, or a conflict
 stops the affected write. Existing labels are preserved.
+
+## Closed duplicate issues
+
+Use the same verified capture, with explicit
+`{"number": 123, "add": ["resolution: duplicate"]}` selections and
+`--build-plan --kind issue --historical-duplicate`. This mode plans up to 100
+items and supports only the active, manually assignable duplicate resolution.
+A native `DUPLICATE` closure and REST duplicate reason must agree. The APIs
+must also agree on the repository and issue identity, closed state, last
+update and complete label set. An existing canonical or conflicting legacy
+resolution requires human review. PRs and other closure reasons are outside
+this mode.
+
+Obtain exact fingerprint approval after reviewing the selected issues and
+apply using the same receipt, stop and continuation options. The executor
+repeats the native evidence checks before writing and verifies the duplicate
+closure and exact resulting labels afterward. Keep the capture, plan and
+receipts outside the trusted checkout. Merging the executor does not authorize
+a live migration.
