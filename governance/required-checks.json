@@ -107,8 +107,11 @@
         "migration_issue": null
       },
       "prerequisites": [
-        "dotnet-build"
-      ]
+        "security-execution"
+      ],
+      "conditional_prerequisites": {
+        "security-execution": "${{ !cancelled() }}"
+      }
     },
     {
       "gate_id": "GOV-GATE-PUBLICATION-001",
