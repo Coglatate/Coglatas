@@ -25,6 +25,7 @@ public sealed class AuthService(
     private const string GenericLoginError = "Invalid email or password.";
     private const string GenericInviteError = "Invite is invalid or expired.";
     private static readonly TimeSpan SessionLifetime = TimeSpan.FromHours(8);
+    private static volatile string? _placeholderPasswordHash;
 
     public async Task<Result<LoginResponse>> LoginAsync(LoginRequest request, CancellationToken cancellationToken = default)
     {
@@ -37,6 +38,20 @@ public sealed class AuthService(
 
         return await unitOfWork.ExecuteInTransactionAsync(
             token => LoginAccountAsync(request, token), cancellationToken);
+    }
+
+    // Performs one password verification against a placeholder hash so that login attempts for missing,
+    // inactive, deleted, or locked accounts incur the same key-derivation cost as attempts for usable accounts.
+    private static void EqualizePasswordVerificationCost(IPasswordHasher passwordHasher, string password)
+    {
+        var placeholderHash = _placeholderPasswordHash;
+        if (placeholderHash is null)
+        {
+            placeholderHash = passwordHasher.HashPassword(Convert.ToBase64String(Guid.NewGuid().ToByteArray()));
+            _placeholderPasswordHash = placeholderHash;
+        }
+
+        _ = passwordHasher.VerifyPassword(placeholderHash, password);
     }
 
     private async Task<Result<LoginResponse>> LoginAccountAsync(LoginRequest request, CancellationToken cancellationToken)
@@ -55,6 +70,7 @@ public sealed class AuthService(
             NormalizeExpiredLockout(user);
             if (IsLockedOut(user))
             {
+                EqualizePasswordVerificationCost(passwordHasher, request.Password);
                 await auditLogger.LogSecurityAsync(
                     "LoginLockout",
                     "Login attempt rejected because the account is locked.",
@@ -68,6 +84,7 @@ public sealed class AuthService(
 
         if (user is null || !CanUserLogin(user))
         {
+            EqualizePasswordVerificationCost(passwordHasher, request.Password);
             await auditLogger.LogSecurityAsync("LoginFailure", "Invalid login attempt.", LoginSecurityMetadata(user, request.Email), SecurityEventSeverity.Warning, cancellationToken);
             await LogAndSaveAsync(user?.Id, "LoginFailure", "User", user?.Id, "Invalid login attempt.", cancellationToken);
             return Result<LoginResponse>.Failure(GenericLoginError);
@@ -75,19 +92,11 @@ public sealed class AuthService(
 
         if (!passwordHasher.VerifyPassword(user.PasswordHash, request.Password))
         {
-            ApplyFailedLogin(user);
+            // Unauthenticated password failures must not lock the target account:
+            // any remote party who knows an email address could otherwise deny
+            // the legitimate user access. Repeated failures are throttled per
+            // source and account by the web layer (LoginSourceThrottle) instead.
             await auditLogger.LogSecurityAsync("LoginFailure", "Invalid login attempt.", LoginSecurityMetadata(user, request.Email), SecurityEventSeverity.Warning, cancellationToken);
-            if (IsLockedOut(user))
-            {
-                await auditLogger.LogSecurityAsync(
-                    "LoginLockout",
-                    "Account locked after repeated failed login attempts.",
-                    LoginSecurityMetadata(user, request.Email),
-                    SecurityEventSeverity.Warning,
-                    cancellationToken);
-                await auditLogger.LogAsync(new AuditLogEntry(user.Id, "LoginLockout", "User", user.Id, "Account locked after repeated failed login attempts."), cancellationToken);
-            }
-
             await LogAndSaveAsync(user.Id, "LoginFailure", "User", user.Id, "Invalid login attempt.", cancellationToken);
             return Result<LoginResponse>.Failure(GenericLoginError);
         }

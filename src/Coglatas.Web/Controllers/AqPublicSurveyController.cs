@@ -34,6 +34,10 @@ public sealed class AqPublicSurveyController(
         string code,
         [FromQuery] string? cursor,
         [FromQuery(Name = "pageSize")] string? rawPageSize,
+        [FromQuery] string? search,
+        [FromQuery] string? venue,
+        [FromQuery] string? from,
+        [FromQuery] string? until,
         CancellationToken cancellationToken)
     {
         if (!IsEnabled())
@@ -54,9 +58,25 @@ public sealed class AqPublicSurveyController(
             return Fail("ValidationFailed");
         }
 
+        search = string.IsNullOrWhiteSpace(search) ? null : search.Trim();
+        venue = string.IsNullOrWhiteSpace(venue) ? null : venue.Trim();
+        if (HasRepeatedQueryValue(nameof(search)) || HasRepeatedQueryValue(nameof(venue)) ||
+            HasRepeatedQueryValue(nameof(from)) || HasRepeatedQueryValue(nameof(until)) ||
+            (ModelState.ContainsKey(nameof(from)) && from is null) ||
+            (ModelState.ContainsKey(nameof(until)) && until is null) ||
+            search?.Length > AqProgramFilters.MaximumTextLength || venue?.Length > AqProgramFilters.MaximumTextLength ||
+            search?.Contains('\0') == true || venue?.Contains('\0') == true ||
+            !TryReadProgramTime(from, out var fromUtc) || !TryReadProgramTime(until, out var untilUtc) ||
+            fromUtc >= untilUtc)
+        {
+            return Fail("ValidationFailed");
+        }
+
+        var filters = search is null && venue is null && fromUtc is null && untilUtc is null
+            ? null : new AqProgramFilters(search, venue, fromUtc, untilUtc);
         try
         {
-            var program = await surveys.ReadProgramAsync(code, cursor, pageSize, cancellationToken);
+            var program = await surveys.ReadProgramAsync(code, cursor, pageSize, cancellationToken, filters);
             return program is null ? Fail("NotFound") : Ok(ApiEnvelope.Success(HttpContext, program));
         }
         catch (AqInvalidProgramCursorException)
@@ -65,18 +85,36 @@ public sealed class AqPublicSurveyController(
         }
     }
 
+    // Scalar query binding uses the first value and records all supplied values in model state.
+    private bool HasRepeatedQueryValue(string name) => ModelState[name]?.RawValue is string[] { Length: > 1 };
+
+    private static bool TryReadProgramTime(string? value, out DateTimeOffset? utc)
+    {
+        utc = null;
+        if (value is null)
+            return true;
+
+        // Accept only UTC ISO instants so the filter is independent of the server time zone.
+        if (!DateTimeOffset.TryParseExact(value, ["yyyy-MM-dd'T'HH:mm:ss'Z'", "yyyy-MM-dd'T'HH:mm:ss.FFFFFFF'Z'"],
+                CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var instant))
+            return false;
+
+        utc = instant;
+        return true;
+    }
+
     [HttpGet("surveys/{code}")]
     [EnableRateLimiting(HttpSecurityPolicy.AqPublicReadRateLimitPolicy)]
     [ProducesResponseType<ApiSuccessEnvelope<AqPublicForm>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> GetForm(string code, CancellationToken cancellationToken)
+    public async Task<IActionResult> GetForm(string code, CancellationToken cancellationToken, [FromQuery] string? attemptProtocol = null)
     {
         if (!IsEnabled())
         {
             return Fail("NotFound");
         }
 
-        var form = await surveys.ReadFormAsync(code, cancellationToken);
+        var form = await surveys.ReadFormAsync(code, cancellationToken, requestAttempt: attemptProtocol == "1");
         return form is null ? Fail("NotFound") : Ok(ApiEnvelope.Success(HttpContext, form));
     }
 
@@ -127,7 +165,8 @@ public sealed class AqPublicSurveyController(
                 new JsonDocumentOptions { AllowDuplicateProperties = false },
                 cancellationToken);
             if (document.RootElement.ValueKind != JsonValueKind.Object ||
-                document.RootElement.TryGetProperty("name", out var name) && name.ValueKind == JsonValueKind.Null)
+                document.RootElement.TryGetProperty("name", out var name) && name.ValueKind == JsonValueKind.Null ||
+                document.RootElement.TryGetProperty("attemptReference", out var attempt) && attempt.ValueKind == JsonValueKind.Null)
             {
                 return Fail("ValidationFailed");
             }
@@ -147,12 +186,12 @@ public sealed class AqPublicSurveyController(
         return result.Receipt is { } receipt
             ? StatusCode(StatusCodes.Status201Created,
                 new ApiSuccessEnvelope<AqPublicAcceptance>(receipt.RequestId, new AqPublicAcceptance(true), []))
-            : Fail(result.ErrorCode!);
+            : Fail(result.ErrorCode!, result.Reason);
     }
 
     private bool IsEnabled() => configuration.GetValue<bool>("AQ:EnablePublicSurveys");
 
-    private IActionResult Fail(string code)
+    private IActionResult Fail(string code, string? reason = null)
     {
         var (status, message) = code switch
         {
@@ -165,11 +204,13 @@ public sealed class AqPublicSurveyController(
             "UnsupportedMediaType" => (415, "The request Content-Type is not supported."),
             "IdempotencyConflict" => (409, "The key has already been used for a different submission."),
             "ConcurrentModification" => (409, "A matching request is in progress. Retry with the same key."),
+            "InvalidStateTransition" when reason == AqPublicSurveyService.ResponseCapacityExhausted =>
+                (409, "The form has reached its response limit."),
             "InvalidStateTransition" => (409, "The form has changed or is closed for submission."),
             "ValidationFailed" => (400, "The public survey request is invalid."),
             _ => throw new InvalidOperationException("Unknown public survey result.")
         };
-        return StatusCode(status, ApiEnvelope.Error(HttpContext, status, code, message));
+        return StatusCode(status, ApiEnvelope.Error(HttpContext, status, code, message, target: reason));
     }
 }
 
