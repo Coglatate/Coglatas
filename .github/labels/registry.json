@@ -25,7 +25,7 @@
       ],
       "cardinality": "multiple",
       "derived": false,
-      "autoAssignable": false,
+      "autoAssignable": true,
       "manualAssignable": true,
       "protected": false,
       "owner": "repository-maintainers",
@@ -411,6 +411,7 @@
       "namespace": "area",
       "description": "Product area: tenant",
       "lifecycle": "active",
+      "automationOwner": "pr-path-classifier",
       "aliases": []
     },
     {
@@ -418,6 +419,7 @@
       "namespace": "area",
       "description": "Product area: workspace",
       "lifecycle": "active",
+      "automationOwner": "pr-path-classifier",
       "aliases": []
     },
     {
@@ -425,6 +427,7 @@
       "namespace": "area",
       "description": "Product area: project",
       "lifecycle": "active",
+      "automationOwner": "pr-path-classifier",
       "aliases": []
     },
     {
@@ -432,6 +435,7 @@
       "namespace": "area",
       "description": "Product area: project ide",
       "lifecycle": "active",
+      "automationOwner": "pr-path-classifier",
       "aliases": []
     },
     {
@@ -439,6 +443,7 @@
       "namespace": "area",
       "description": "Product area: task",
       "lifecycle": "active",
+      "automationOwner": "pr-path-classifier",
       "aliases": []
     },
     {
@@ -446,6 +451,7 @@
       "namespace": "area",
       "description": "Product area: forms",
       "lifecycle": "active",
+      "automationOwner": "pr-path-classifier",
       "aliases": []
     },
     {
@@ -453,6 +459,7 @@
       "namespace": "area",
       "description": "Product area: iam",
       "lifecycle": "active",
+      "automationOwner": "pr-path-classifier",
       "aliases": []
     },
     {
@@ -460,6 +467,7 @@
       "namespace": "area",
       "description": "Product area: conversation",
       "lifecycle": "active",
+      "automationOwner": "pr-path-classifier",
       "aliases": []
     },
     {
@@ -467,6 +475,7 @@
       "namespace": "area",
       "description": "Product area: files",
       "lifecycle": "active",
+      "automationOwner": "pr-path-classifier",
       "aliases": []
     },
     {
@@ -474,6 +483,7 @@
       "namespace": "area",
       "description": "Product area: notification",
       "lifecycle": "active",
+      "automationOwner": "pr-path-classifier",
       "aliases": []
     },
     {
@@ -488,6 +498,7 @@
       "namespace": "area",
       "description": "Product area: search",
       "lifecycle": "active",
+      "automationOwner": "pr-path-classifier",
       "aliases": []
     },
     {
@@ -502,6 +513,7 @@
       "namespace": "area",
       "description": "Product area: integration",
       "lifecycle": "active",
+      "automationOwner": "pr-path-classifier",
       "aliases": []
     },
     {
@@ -509,6 +521,7 @@
       "namespace": "area",
       "description": "Product area: administration",
       "lifecycle": "active",
+      "automationOwner": "pr-path-classifier",
       "aliases": []
     },
     {
