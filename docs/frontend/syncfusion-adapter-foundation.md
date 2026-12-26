@@ -1,5 +1,7 @@
 # Syncfusion adapter foundation (v0.4 PR02)
 
+This record documents the former Web adapter rollout. The current Web source uses Community Grid and standalone DHTMLX Gantt. For the licensed obligations of historical releases, use that revision's runbook and artifacts. [Current frontend build](../../frontend/README.md) [Web retirement #3738](https://github.com/Coglatate/Coglatas/issues/3738)
+
 This page records the original v0.4 foundation. The active Files feature now
 uses the native uploader with no vendor rollout key. Grid and Gantt still have
 vendor paths tracked by the [Web UI modernization epic](https://github.com/Coglatate/Coglatas/issues/3718).

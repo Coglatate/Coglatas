@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { access, readFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
 const angularJson = JSON.parse(await readFile(new URL('../angular.json', import.meta.url), 'utf8')),
@@ -11,7 +11,6 @@ const angularJson = JSON.parse(await readFile(new URL('../angular.json', import.
     '@lucide/angular': qualifiedLucideVersions[0],
     // This major update is explicitly part of the coordinated .NET 11 migration PR.
     '@microsoft/signalr': '11.0.0',
-    '@syncfusion/ej2-angular-gantt': '34.2.8',
     'ag-grid-angular': '37.0.0',
     'ag-grid-community': '37.0.0',
     'dhtmlx-gantt': '10.1.2',
@@ -157,59 +156,15 @@ void test('retains one explicitly qualified jsdom version across both Angular wo
   assert.equal(coglatasPackageLock.packages[''].devDependencies.jsdom, siblingRange);
 });
 
-void test('denies unreviewed nested Syncfusion installers with a package-wide fallback', () => {
-  assert.equal(Object.hasOwn(packageJson.allowScripts, '@syncfusion/ej2-angular-base@36.1.28'), false);
-  const retainedBase = frontendPackageLock.packages['node_modules/@syncfusion/ej2-angular-base'];
-  assert.equal(retainedBase?.version, '34.2.8', 'Gantt must retain its reviewed base version');
-  assert.equal(retainedBase?.hasInstallScript, true, 'the retained base script must remain observable');
-  assert.ok(Object.entries(frontendPackageLock.packages).every(([path, entry]) =>
-    !path.endsWith('/@syncfusion/ej2-angular-base') || entry.version !== '36.1.28'),
-  'the standalone Angular Grid base installer must be absent');
-  assert.equal(Object.hasOwn(packageJson.allowScripts, '@syncfusion/ej2-angular-base@35.2.15'), false,
-    'the approved component patch must not independently authorize a base installer');
-  assert.equal(packageJson.allowScripts['@syncfusion/ej2-angular-base'], false,
-    'unreviewed Syncfusion base lifecycle scripts must not execute');
-  assert.equal(packageJson.allowScripts['@syncfusion/ej2-angular-base@34.2.8'], true,
-    'the existing reviewed v34 script must remain explicitly version-approved');
-  assert.equal(Object.hasOwn(packageJson.allowScripts, '@syncfusion/ej2-angular-base@35.2.12'), false,
-    'updated v35 version must not gain independent exact-version approval');
-  assert.equal(Object.hasOwn(packageJson.allowScripts, '@syncfusion/ej2-angular-base@35.1.41'), false,
-    'previous v35 version must not stay explicitly approved');
-  assert.equal(Object.hasOwn(packageJson.allowScripts, '@syncfusion/ej2-angular-base@35.1.37'), false,
-    'stale base version must not stay approved');
-  assert.equal(Object.hasOwn(packageJson.allowScripts, '@syncfusion/ej2-angular-base@35.1.39'), false,
-    'stale base version must not stay classified');
-});
-
-test('keeps the standalone Angular Grid out of the manifests and locks', () => {
-  const retired = '@syncfusion/ej2-angular-grids';
-  const sections = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'];
-  for (const [manifest, lockfile] of [[packageJson, frontendPackageLock], [coglatasPackageJson, coglatasPackageLock]]) {
-    for (const section of sections) {
-      assert.equal(manifest[section]?.[retired], undefined, `${retired} manifest ${section}`);
-    }
-    for (const [path, entry] of Object.entries(lockfile.packages)) {
-      assert.ok(!path.endsWith(`/node_modules/${retired}`) && path !== `node_modules/${retired}`,
-        `${retired} package restored at ${path}`);
-      for (const section of sections) {
-        assert.equal(entry[section]?.[retired], undefined, `${retired} lockfile ${section} of ${path || 'root'}`);
-      }
-    }
+test('keeps the retired vendor out of frontend package graphs and build configuration', () => {
+  const marker = /syncfusion/iu;
+  for (const [label, document] of [
+    ['frontend manifest', packageJson], ['frontend lock', frontendPackageLock],
+    ['sibling manifest', coglatasPackageJson], ['sibling lock', coglatasPackageLock],
+    ['Angular configuration', angularJson],
+  ]) {
+    assert.doesNotMatch(JSON.stringify(document), marker, label);
   }
-});
-
-test('retains the embedded Grid and TreeGrid used by the licensed Gantt', () => {
-  const packages = frontendPackageLock.packages;
-  const gantt = packages['node_modules/@syncfusion/ej2-gantt'];
-  assert.equal(gantt?.version, '34.2.8');
-  for (const [name, version] of [['ej2-grids', '34.2.9'], ['ej2-treegrid', '34.2.8']]) {
-    const packageName = `@syncfusion/${name}`;
-    assert.equal(gantt?.dependencies?.[packageName], '~34.2.8');
-    assert.equal(packages[`node_modules/${packageName}`]?.version, version);
-    assert.match(packages[`node_modules/${packageName}`]?.integrity ?? '', /^sha512-/u);
-  }
-  assert.ok(Object.keys(packages).every((path) => !path.endsWith('/@syncfusion/ej2-querybuilder')),
-    'the standalone Grid QueryBuilder edge must be absent');
 });
 
 void test('pins the qualified Angular 22 CDK and sibling CLI/DevKit package integrity', () => {
@@ -233,15 +188,6 @@ void test('pins the qualified Angular 22 CDK and sibling CLI/DevKit package inte
   }
 });
 
-void test('keeps retired Angular Inputs and Popups wrappers out of the lock', () => {
-  for (const name of ['@syncfusion/ej2-angular-inputs', '@syncfusion/ej2-angular-popups']) {
-    assert.equal(packageJson.dependencies[name], undefined, `${name} manifest dependency`);
-    assert.equal(frontendPackageLock.packages[''].dependencies[name], undefined, `${name} lockfile dependency`);
-    assert.ok(Object.keys(frontendPackageLock.packages).every((path) => !path.endsWith(`/node_modules/${name}`) && path !== `node_modules/${name}`),
-      `${name} must not be restored through another dependency`);
-  }
-});
-
 test('keeps the sibling Storybook documentation workspace on Compodoc 2.x', () => {
   assert.equal(coglatasPackageJson.devDependencies['@compodoc/compodoc'], '^2.0.0');
   assert.equal(coglatasPackageLock.packages['node_modules/@compodoc/compodoc'].version, '2.0.0');
@@ -259,31 +205,6 @@ test('retains the Angular Storybook browser builder and zone.js runtime', () => 
   assert.equal(buildStorybookTarget.options.browserTarget, 'frontend:storybook-browser');
   assert.equal(storybookTarget.options.compodoc, false);
   assert.equal(buildStorybookTarget.options.compodoc, false);
-});
-
-test('retains Syncfusion license and theme sanitation gates', async () => {
-  assert.match(packageJson.scripts['syncfusion:activate'], /require-syncfusion-license\.mjs/u);
-  assert.match(packageJson.scripts['build-storybook'], /sanitize-syncfusion-theme-css\.mjs/u);
-
-  const { assets } = angularJson.projects.frontend.architect.build.options,
-    assetInputs = assets.map((asset) => typeof asset === 'string' ? asset : asset.input),
-    requiredInputs = [
-    'node_modules/@syncfusion/ej2-base/styles',
-    'node_modules/@syncfusion/ej2-grids/styles',
-    'node_modules/@syncfusion/ej2-treegrid/styles',
-    'node_modules/@syncfusion/ej2-layouts/styles',
-    'node_modules/@syncfusion/ej2-popups/styles',
-    'node_modules/@syncfusion/ej2-gantt/styles',
-  ];
-  for (const requiredInput of requiredInputs) {
-    assert.equal(assetInputs.includes(requiredInput), true, `${requiredInput} is missing from the production asset contract`);
-  }
-  await Promise.all(requiredInputs.map((requiredInput) =>
-    assert.doesNotReject(
-      access(new URL(`../${requiredInput}/material3.css`, import.meta.url)),
-      `${requiredInput}/material3.css is missing from the installed Syncfusion package`,
-    )
-  ));
 });
 
 test('keeps the Angular 22 Vitest runner contract on the reviewed jsdom toolchain', () => {

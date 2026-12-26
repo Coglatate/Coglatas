@@ -211,11 +211,8 @@ def update_errors(config)
     stylelint['matchPackageNames'] == ['stylelint', 'stylelint-config-standard-scss'] && stylelint['allowedVersions'] == '/^17\./' &&
     !stylelint.key?('enabled')
 
-  gantt = find_rule.call('Hold Gantt major migrations until install-script review')
-  errors << 'Gantt v35 must not drop the reviewed v34 install-script approval via Renovate' unless
-    gantt.is_a?(Hash) && gantt['matchManagers'] == ['npm'] &&
-    gantt['matchPackageNames'] == ['@syncfusion/ej2-angular-gantt'] &&
-    gantt['allowedVersions'] == '/^34\./'
+  errors << 'Renovate rules must not reference the retired Web UI vendor' if
+    config.to_json.match?(/syncfusion/i)
 
   # Renovate publishes these legacy labels. Any eventual migration needs a
   # separately reviewed compatibility change.
@@ -352,12 +349,9 @@ abort('Duplicate root Renovate config must not shadow the audited config') if
   (ROOT / 'renovate.json').exist? || (ROOT / 'renovate.json5').exist?
 abort('Legacy Dependabot version-update config must be removed') if (ROOT / '.github/dependabot.yml').exist?
 config = JSON.parse(config_path.read)
-syncfusion_allow_scripts = JSON.parse((ROOT / 'frontend/package.json').read).fetch('allowScripts', {})
-abort('Current reviewed Syncfusion v34 install script must remain exact-version approved') unless
-  syncfusion_allow_scripts['@syncfusion/ej2-angular-base@34.2.8'] == true
-abort('Future Syncfusion base install scripts must remain denied unless separately approved') unless
-  syncfusion_allow_scripts['@syncfusion/ej2-angular-base'] == false &&
-  syncfusion_allow_scripts.keys.none? { |key| key.start_with?('@syncfusion/ej2-angular-base@35.') }
+frontend_manifest = JSON.parse((ROOT / 'frontend/package.json').read)
+abort('The retired Web UI vendor must have no install-script allowance') if
+  frontend_manifest.fetch('allowScripts', {}).keys.any? { |key| key.start_with?('@syncfusion/') }
 
 global_json = JSON.parse((ROOT / 'global.json').read)
 sdk = global_json.fetch('sdk', {})
@@ -400,7 +394,7 @@ mutations = {
   'renovate config manager can update npm constraint' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Keep coordinated npm CLI updates out of routine dependency PRs' }['matchManagers'] = ['npm'] },
   'allow incompatible Stylelint 18' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Hold Stylelint 18 and SCSS preset 18 until coordinated migration' }['allowedVersions'] = '>=17' },
   'disable Stylelint patch updates' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Hold Stylelint 18 and SCSS preset 18 until coordinated migration' }['enabled'] = false },
-  'unreviewed Gantt major proposal' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Hold Gantt major migrations until install-script review' }['allowedVersions'] = '/^35\\./' },
+  'retired UI vendor proposal' => ->(x) { x['packageRules'] << { 'matchManagers' => ['npm'], 'matchPackageNames' => ['@syncfusion/ej2-angular-gantt'] } },
   'allow bot-only protected Action bump' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Keep protected GitHub Actions on reviewed SHA allowlist' }['enabled'] = true },
   'omit one protected Action from manual-review inventory' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Keep protected GitHub Actions on reviewed SHA allowlist' }['matchPackageNames'].pop },
   'unqualified Ubuntu runner major' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Hold Ubuntu hosted-runner major migration pending execution qualification' }['allowedVersions'] = '26.04' },

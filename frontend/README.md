@@ -44,14 +44,6 @@ npm run build
 npm run test -- --watch=false
 ```
 
-For an artifact that includes approved Syncfusion components, first configure
-`SYNCFUSION_LICENSE` outside source control, then use `npm run build:licensed`.
-This invokes the Syncfusion License CLI before the normal production build and
-fails closed when the variable is missing. Do not add a key to Angular
-environments, browser bootstrap code, or JSON configuration. The repository
-runbook describes the supported local, CI, and Docker flows:
-[`docs/SYNCFUSION_LICENSE_RUNBOOK.md`](../docs/SYNCFUSION_LICENSE_RUNBOOK.md).
-
 `npm run build` writes browser artifacts to `frontend/dist/coglatas-web`.
 The build includes `angular-app.marker`, which ASP.NET Core requires before it
 will serve `index.html` as the Angular fallback.
@@ -60,9 +52,9 @@ The desktop Schedule loads the DHTMLX chart and its prepared local stylesheet
 only when the chart is needed. The normal, hosted, and Storybook build commands
 prepare that stylesheet and include the DHTMLX MIT notice in distributed output.
 Before invoking the Angular CLI directly for an application or Storybook build,
-run `npm run prepare:dhtmlx`. For the isolated Syncfusion comparison, run
-`npm run build:syncfusion-gantt:control`; its separate output is
-`dist/syncfusion-gantt-control`.
+run `npm run prepare:dhtmlx`. After a production build, `npm run analyze:bundle`
+checks the emitted files for retired vendor content, lazy chart loading, and
+the original DHTMLX MIT notice.
 
 To run ASP.NET Core with the built Angular app from the repository root:
 

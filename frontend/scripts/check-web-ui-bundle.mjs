@@ -22,7 +22,34 @@ async function* files(root, relativeDirectory = '') {
   }
 }
 
-export async function verifyWebUiBundle(outputRoot) {
+export async function verifyWebUiBundle(outputRoot, { storybook = false } = {}) {
+  const initialScripts = storybook ? new Set() : await verifyInitialScripts(outputRoot);
+  let lazyChart;
+  let checkedFiles = 0;
+  for await (const path of files(outputRoot)) {
+    checkedFiles += 1;
+    if (retiredVendor.test(path)) { throw new Error(`Retired UI vendor asset: ${path}`); }
+    if (!inspectable.test(path)) { continue; }
+    const contents = await readFile(join(outputRoot, path), 'utf8');
+    if (retiredVendor.test(contents)) { throw new Error(`Retired UI vendor marker: ${path}`); }
+    if (path.endsWith('.js') && !initialScripts.has(path) && contents.includes(dhtmlxMarker) && contents.includes('gantt_task_line')) {
+      lazyChart = path;
+    }
+  }
+  if (!storybook && !lazyChart) { throw new Error('Bundle analysis could not identify the lazy DHTMLX renderer.'); }
+
+  const css = await readFile(join(outputRoot, chartStylesheet), 'utf8');
+  if (/@import\b|@font-face\b|url\s*\(|[\uE000-\uF8FF]|dhx-gantt-icons/iu.test(css) || !css.includes('--coglatas-font-family')) {
+    throw new Error('DHTMLX chart CSS must use product fonts and no external or embedded resources.');
+  }
+  const notice = await readFile(join(outputRoot, 'licenses/dhtmlx-gantt.MIT.txt'));
+  if (createHash('sha256').update(notice).digest('hex') !== noticeHash) {
+    throw new Error('The emitted DHTMLX MIT notice differs from the verified package notice.');
+  }
+  return { initialScripts: initialScripts.size, checkedFiles, lazyChart };
+}
+
+async function verifyInitialScripts(outputRoot) {
   const index = await readFile(join(outputRoot, 'index.html'), 'utf8');
   if (index.includes(chartStylesheet)) { throw new Error('DHTMLX chart CSS is present in the initial index.'); }
 
@@ -39,34 +66,14 @@ export async function verifyWebUiBundle(outputRoot) {
     }
   }
 
-  let lazyChart;
-  let checkedFiles = 0;
-  for await (const path of files(outputRoot)) {
-    checkedFiles += 1;
-    if (retiredVendor.test(path)) { throw new Error(`Retired UI vendor asset: ${path}`); }
-    if (!inspectable.test(path)) { continue; }
-    const contents = await readFile(join(outputRoot, path), 'utf8');
-    if (retiredVendor.test(contents)) { throw new Error(`Retired UI vendor marker: ${path}`); }
-    if (path.endsWith('.js') && !initialScripts.has(path) && contents.includes(dhtmlxMarker) && contents.includes('gantt_task_line')) {
-      lazyChart = path;
-    }
-  }
-  if (!lazyChart) { throw new Error('Bundle analysis could not identify the lazy DHTMLX renderer.'); }
-
-  const css = await readFile(join(outputRoot, chartStylesheet), 'utf8');
-  if (/@import\b|@font-face\b|url\s*\(|[\uE000-\uF8FF]|dhx-gantt-icons/iu.test(css) || !css.includes('--coglatas-font-family')) {
-    throw new Error('DHTMLX chart CSS must use product fonts and no external or embedded resources.');
-  }
-  const notice = await readFile(join(outputRoot, 'licenses/dhtmlx-gantt.MIT.txt'));
-  if (createHash('sha256').update(notice).digest('hex') !== noticeHash) {
-    throw new Error('The emitted DHTMLX MIT notice differs from the verified package notice.');
-  }
-
-  return { initialScripts: initialScripts.size, checkedFiles, lazyChart };
+  return initialScripts;
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
-  const outputRoot = fileURLToPath(new URL('../dist/coglatas-web/', import.meta.url));
-  const result = await verifyWebUiBundle(outputRoot);
-  console.log(`Verified ${result.initialScripts} initial chunks and ${result.checkedFiles} output files. Lazy DHTMLX renderer: ${result.lazyChart}.`);
+  const storybook = process.argv[2] === '--storybook';
+  if (process.argv.length !== (storybook ? 3 : 2)) { throw new Error('Expected the production build or --storybook.'); }
+  const outputDirectory = storybook ? '../storybook-static/' : '../dist/coglatas-web/';
+  const result = await verifyWebUiBundle(fileURLToPath(new URL(outputDirectory, import.meta.url)), { storybook });
+  console.log(storybook ? `Verified ${result.checkedFiles} Storybook files.` :
+    `Verified ${result.initialScripts} initial chunks and ${result.checkedFiles} output files. Lazy DHTMLX renderer: ${result.lazyChart}.`);
 }

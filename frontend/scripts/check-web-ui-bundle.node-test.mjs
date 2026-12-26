@@ -42,6 +42,15 @@ test('rejects retired vendor markers in lazy JavaScript and source maps', async 
   }
 });
 
+test('checks Storybook for retired vendor markers without requiring the application entry point', async () => {
+  await withBundle(async (output) => {
+    await writeFile(join(output, 'index.html'), '<iframe src="iframe.html"></iframe>');
+    assert.equal((await verifyWebUiBundle(output, { storybook: true })).checkedFiles, 5);
+    await writeFile(join(output, 'iframe.html'), '<ejs-gantt></ejs-gantt>');
+    await assert.rejects(verifyWebUiBundle(output, { storybook: true }), /Retired UI vendor marker/u);
+  });
+});
+
 test('rejects eager DHTMLX code or non-local chart resources', async () => {
   await withBundle(async (output) => {
     await writeFile(join(output, 'main.js'), 'const chart = "dhtmlx-schedule-renderer";');
