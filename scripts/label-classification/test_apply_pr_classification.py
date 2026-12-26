@@ -148,6 +148,38 @@ class PRClassificationTests(unittest.TestCase):
         result = self.run_batch(additions, self.fail)
         self.assertEqual(result['status'], 'skipped-existing-classification')
 
+    def test_new_technical_owner_requires_explicit_batch_contract(self):
+        additions, _ = self.batch_fixture()
+        entry = next(label for label in self.registry['labels'] if label['name'] == 'layer: frontend')
+        entry['automationOwner'] = 'pr-technical-classifier'
+        with self.assertRaisesRegex(ValueError, 'ownership or scope'):
+            self.run_operation('layer: frontend', apply=True)
+        result = self.run_batch(additions, self.fail, apply=False)
+        self.assertEqual(result['status'], 'planned')
+        self.assertEqual(result['additions'], list(additions))
+        only_technical = ('layer: frontend',)
+        with self.assertRaisesRegex(ValueError, 'admission denied'):
+            self.run_batch(only_technical, lambda _: False)
+        single = self.run_batch(only_technical, self.fail, apply=False)
+        self.assertEqual(single['additions'], list(only_technical))
+
+    def test_scoped_batch_accepts_multiple_corroborated_layers(self):
+        self.batch_fixture()
+        self.registry['namespacePolicies']['layer']['cardinality'] = 'multiple'
+        self.registry['labels'].append({
+            'name': 'layer: backend', 'namespace': 'layer', 'description': 'Backend layer',
+            'lifecycle': 'active', 'automationOwner': 'pr-technical-classifier',
+        })
+        self.api.definitions[f'repos/{REPO}/labels/layer%3A%20backend'] = {
+            'name': 'layer: backend', 'color': '006B75', 'description': 'Backend layer',
+        }
+        additions = ('layer: backend', 'layer: frontend')
+        result = self.run_batch(additions, self.fail, apply=False)
+        self.assertEqual(result['status'], 'planned')
+        self.api.labels.append({'name': 'layer: database'})
+        result = self.run_batch(additions, self.fail, apply=True)
+        self.assertEqual(result['status'], 'skipped-existing-classification')
+
     def test_batch_rechecks_every_definition_after_admission(self):
         additions, _ = self.batch_fixture()
 

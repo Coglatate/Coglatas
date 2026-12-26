@@ -22,7 +22,7 @@ DEPENDABOT_ID = 49699333
 MAX_FILE_PAGES = 30  # GitHub's endpoint returns at most 3,000 files.
 MAX_LABEL_PAGES = 5
 MIN_REMAINING = 80
-ALLOWED_NAMESPACES = frozenset({'type', 'area', 'layer', 'component', 'tech', 'ci', 'automation'})
+ALLOWED_NAMESPACES = frozenset({'type', 'area', 'layer', 'component', 'tech', 'ci', 'test', 'automation'})
 
 
 def digest(value):
@@ -131,7 +131,7 @@ def snapshot(api, number, *, state='open'):
     return {**before, 'paths': sorted(set(paths)), 'labels': sorted(names)}
 
 
-def definition_allowed(api, registry, name):
+def definition_allowed(api, registry, name, *, batch=False):
     entries = [entry for entry in registry['labels'] if entry.get('name') == name]
     if registry.get('status') != 'active' or len(entries) != 1:
         raise ValueError('canonical classification is not active')
@@ -142,6 +142,8 @@ def definition_allowed(api, registry, name):
             or (namespace == 'automation' and name != 'automation: dependabot')):
         raise ValueError('classification is outside the safe namespaces')
     owner = 'verified-dependency-automation' if name == 'automation: dependabot' else 'pr-path-classifier'
+    if batch and namespace in ('tech', 'layer', 'test', 'ci') and entry.get('automationOwner') == 'pr-technical-classifier':
+        owner = 'pr-technical-classifier'
     if (entry.get('lifecycle') != 'active' or entry.get('automationOwner') != owner
             or policy.get('protected') is not False or policy.get('autoAssignable') is not True
             or 'pull-request' not in policy.get('appliesTo', [])):
@@ -153,14 +155,18 @@ def definition_allowed(api, registry, name):
     return namespace
 
 
-def classification_conflicts(registry, namespace, label, existing, path_candidates):
+def path_multi_allowed(registry, namespace, batch):
+    supported = ('component', 'tech', 'layer', 'test', 'ci') if batch else ('component', 'tech')
+    return namespace in supported and registry['namespacePolicies'][namespace].get('cardinality') == 'multiple'
+
+
+def classification_conflicts(registry, namespace, label, existing, path_candidates, *, batch=False):
     peers = {name for name in existing
              if re.match(r'^' + re.escape(namespace) + r'\s*:', name.strip(), re.IGNORECASE)
              and name.casefold() != label.casefold()}
     if not peers:
         return False
-    policy = registry['namespacePolicies'][namespace]
-    if namespace not in ('component', 'tech') or policy.get('cardinality') != 'multiple':
+    if not path_multi_allowed(registry, namespace, batch):
         return True
     canonical = {entry['name'] for entry in registry['labels']
                  if entry.get('namespace') == namespace and entry.get('lifecycle') == 'active'
@@ -186,17 +192,16 @@ def reconcile_batch(api, registry, rules, subject, additions, *, permitted_label
     quarantine. A successful admission is charged even if the outcome is unclear.
     """
     if (not isinstance(permitted_labels, frozenset) or type(max_labels) is not int
-            or not isinstance(additions, tuple) or not 2 <= len(additions) <= max_labels <= 8
+            or not isinstance(additions, tuple) or not 1 <= len(additions) <= max_labels <= 8
             or any(not isinstance(name, str) or name not in permitted_labels for name in additions)
             or tuple(sorted(set(additions))) != additions or (apply and not callable(admit_operation))):
         raise ValueError('invalid or unauthorized classification batch')
     return _reconcile(api, registry, rules, subject, list(additions), apply=apply,
-                      record_intent=admit_operation, **controls)
+                      record_intent=admit_operation, batch=True, **controls)
 
 
 def _reconcile(api, registry, rules, subject, additions, *, expected_main, expected_registry, expected_rules,
-               revision_is_current, paused, record_intent=None, apply=False, expected_draft=None):
-    batch = len(additions) > 1
+               revision_is_current, paused, record_intent=None, apply=False, expected_draft=None, batch=False):
     if (not isinstance(subject, dict) or set(subject) != {'number', 'id', 'head'}
             or type(subject.get('number')) is not int or not isinstance(subject.get('id'), str)
             or not subject['id'] or not isinstance(subject.get('head'), str)
@@ -234,13 +239,12 @@ def _reconcile(api, registry, rules, subject, additions, *, expected_main, expec
                          else label in path_candidates and not label.startswith('automation:'))
             if not supported:
                 raise ValueError('classification is not supported by complete current evidence')
-            namespace = definition_allowed(api, registry, label)
+            namespace = definition_allowed(api, registry, label, batch=batch)
             namespaces.setdefault(namespace, []).append(label)
         for namespace, labels in namespaces.items():
-            if len(labels) > 1 and (namespace not in ('component', 'tech')
-                                   or registry['namespacePolicies'][namespace].get('cardinality') != 'multiple'):
+            if len(labels) > 1 and not path_multi_allowed(registry, namespace, batch):
                 raise ValueError('classification batch conflicts within namespace')
-            if any(classification_conflicts(registry, namespace, label, current['labels'], path_candidates)
+            if any(classification_conflicts(registry, namespace, label, current['labels'], path_candidates, batch=batch)
                    for label in labels):
                 return current, proposal, 'skipped-existing-classification'
         for label in additions:
