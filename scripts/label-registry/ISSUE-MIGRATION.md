@@ -50,11 +50,17 @@ additive write. After recording intent, the executor rechecks repository,
 label metadata, issue state, the stop switch, and that main has not changed
 since the batch began. Apply requires a clean checkout of current remote main
 at batch start and again immediately before each write. Keep generated plans,
-receipts, and stop files outside that checkout. Drift or a stop after intent
-interrupts the batch without an automatic resume receipt.
+receipts, and stop files outside that checkout. If the final trusted-revision
+check changes or cannot establish current main, the executor records
+`write-not-attempted` and closes a partial batch before the POST. The
+checkpoint leaves that item pending. Other drift or a stop after intent
+interrupts the batch for manual review.
 Partial batches return a nonzero status. Continue only from a
-fully completed partial-batch receipt, using the same plan and approval. A
-rate-budget pause or operator stop before a write produces such a receipt.
+fully completed partial-batch receipt, using the same plan and approval. For
+the trusted-revision pause, continuation validates the exact intent and
+nonattempt pair for the next approved item. Start from a clean, reviewed
+current-main checkout and use a new receipt file. All normal repository,
+policy, metadata and item checks run again.
 
 For an operator-controlled pause, supply `--stop-file /private/path/stop` when
 applying. Create that path to request a stop; the executor checks it before
