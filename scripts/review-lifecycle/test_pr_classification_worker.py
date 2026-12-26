@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts/label-classification'))
 import review_webhook_worker as worker
 import pr_classification_event as bridge
-from test_apply_pr_classification import FakeGitHub, registry, REPO, REPO_ID, HEAD, RULES
+from test_apply_pr_classification import DEPENDABOT_ID, FakeGitHub, registry, REPO, REPO_ID, HEAD, RULES
 
 NOW = datetime(2026, 12, 25, 3, 0, tzinfo=timezone.utc)
 
@@ -86,6 +86,34 @@ class ClassificationWorkerTests(unittest.TestCase):
             rows = [json.loads(x[0]) for x in db.execute('SELECT entry FROM journal ORDER BY id')]
         self.assertEqual(sum(x.get('event') == 'write-started' for x in rows), 1)
         self.assertEqual(rows[0]['deliverySha256'], 'a' * 64)
+
+    def test_mixed_candidates_keep_non_area_precedence_and_lexical_order(self):
+        policy = registry()
+        for namespace, name in [('area', 'area: files'), ('component', 'component: realtime')]:
+            policy['namespacePolicies'][namespace] = {
+                'protected': False, 'autoAssignable': True, 'appliesTo': ['pull-request']}
+            policy['labels'].append({'name': name, 'namespace': namespace,
+                                     'lifecycle': 'active', 'automationOwner': 'pr-path-classifier'})
+        self.api.files = [
+            {'filename': 'src/Coglatas.Application/Files/FileActivityService.cs', 'status': 'modified'},
+            {'filename': 'src/Coglatas.Application/Realtime/RealtimeContracts.cs', 'status': 'modified'},
+        ]
+        self.api.pr['changed_files'] = len(self.api.files)
+        for verified_bot, labels, expected in (
+            (True, [], 'automation: dependabot'),
+            (False, [], 'component: realtime'),
+            (False, [{'name': 'component: export'}], 'area: files'),
+        ):
+            with self.subTest(candidate=expected), patch.object(bridge, 'reconcile') as apply:
+                self.api.pr['user'] = ({'id': DEPENDABOT_ID, 'login': 'dependabot[bot]', 'type': 'Bot'}
+                                       if verified_bot else {'id': 123, 'login': 'human', 'type': 'User'})
+                self.api.labels = labels
+                bridge.reconcile_projection(
+                    self.api, policy, RULES, event(), event_evidence=worker.pr_webhook_adapter.event_evidence,
+                    expected_main='a' * 40, revision_is_current=lambda _: True, paused=lambda: False,
+                    record_intent=lambda _: None, apply=True, now=NOW)
+                self.assertEqual(apply.call_args.args[4], expected)
+                self.assertEqual(apply.call_count, 1)
 
     def test_uncertain_write_fences_next_delivery(self):
         self.api.fail_write = True

@@ -66,7 +66,8 @@ def reconcile_projection(api, registry, rules, projection, *, event_evidence,
         if paused() is not False or current_revision(expected_main) is not True:
             raise ValueError('worker paused or trusted revision changed')
         return {'status': 'no-eligible-candidate', 'number': subject['number']}
-    label = sorted(set(eligible))[0]
+    # Preserve existing component and provenance precedence for mixed changes.
+    label = min(eligible, key=lambda name: (name.startswith('area: '), name))
     return reconcile(api, registry, rules, subject, label, expected_main=expected_main,
                      expected_registry=registry_sha, expected_rules=rules_sha,
                      revision_is_current=current_revision, paused=paused,

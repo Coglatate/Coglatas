@@ -47,6 +47,8 @@ class FakeGitHub:
             return deepcopy(self.labels)
         if endpoint.endswith('layer%3A%20frontend'):
             return {'name': 'layer: frontend', 'color': '006B75', 'description': 'Frontend layer'}
+        if endpoint.endswith('area%3A%20files'):
+            return {'name': 'area: files', 'color': '0E8A16', 'description': 'Product area: files'}
         if endpoint.endswith('automation%3A%20dependabot'):
             return {'name': 'automation: dependabot', 'color': 'C2E0C6', 'description': 'Dependabot'}
         raise AssertionError(endpoint)
@@ -82,6 +84,17 @@ class PRClassificationTests(unittest.TestCase):
         self.api.labels += [{'name': 'layer: backend'}]
         self.assertEqual(self.run_operation(apply=True)['status'], 'skipped-existing-classification')
         self.assertEqual(self.api.writes, [])
+
+    def test_reviewed_area_requires_path_and_preserves_manual_area(self):
+        self.registry = json.loads(
+            (Path(__file__).resolve().parents[2] / '.github/labels/registry.json').read_text(encoding='utf-8'))
+        self.api.files[0]['filename'] = 'src/Coglatas.Application/Files/FileActivityService.cs'
+        self.api.labels.append({'name': ' Area : Workspace '})
+        self.assertEqual(self.run_operation('area: files', apply=True)['status'], 'skipped-existing-classification')
+        self.assertEqual(self.api.writes, [])
+        self.api.labels.pop()
+        self.assertEqual(self.run_operation('area: files', apply=True)['status'], 'applied-and-verified')
+        self.assertEqual(self.api.writes, [(17, 'area: files')])
 
     def test_manual_namespace_whitespace_and_case_variants_are_preserved(self):
         for manual in ('layer : backend', ' LAYER: backend ', 'LaYeR\t: frontend'):
