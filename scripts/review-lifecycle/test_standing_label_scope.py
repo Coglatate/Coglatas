@@ -29,8 +29,17 @@ class StandingScopeTests(unittest.TestCase):
     def test_technical_scope_can_bind_two_owned_components(self):
         policy, operation = sample('technical-pr')
         policy['maxLabels'] = 2
-        operation['additions'] = policy['labels'].copy()
+        operation['additions'] = ['component: export', 'component: realtime']
         self.assertEqual(self.verify(policy, operation)[900], 1)
+
+    def test_reviewed_technical_owner_can_cover_draft_evidence(self):
+        policy, operation = sample('technical-pr')
+        self.assertIn('tech: angular', policy['labels'])
+        operation.update(additions=['tech: angular'], draft=True)
+        self.assertEqual(self.verify(policy, operation)[900], 1)
+        policy['maxLabels'] = 9
+        with self.assertRaisesRegex(ValueError, 'cardinality'):
+            self.verify(policy, operation)
 
     def test_unrecognized_or_sensitive_labels_are_rejected(self):
         policy, operation = sample('technical-pr')

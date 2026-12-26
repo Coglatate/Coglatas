@@ -9,11 +9,12 @@ import json
 import re
 
 from initial_pr_canary_admission import QUARANTINED_PR_NUMBERS
+from validate import TECHNICAL_PR_LABELS
 
 REPOSITORY_ID = 1261244608
 FAMILIES = {
     'initial-pr': ('pull-request', 'open', frozenset({'review: required'})),
-    'technical-pr': ('pull-request', 'open', frozenset({'component: export', 'component: realtime'})),
+    'technical-pr': ('pull-request', 'open', (TECHNICAL_PR_LABELS | {'component: export', 'component: realtime'})),
     'native-issue-type': ('issue', 'open', frozenset({'type: bug', 'type: feature'})),
     'native-review-attention': ('pull-request', 'open', frozenset({
         'review-attention: outstanding-request', 'review-attention: unresolved-conversations',
@@ -54,7 +55,7 @@ def verify_scope(policy, expected_digest, *, writer, source_sha, registry_sha, o
     if (not isinstance(labels, list) or not labels
             or any(not isinstance(name, str) or name not in supported for name in labels)
             or labels != sorted(set(labels)) or type(limit) is not int
-            or not 1 <= limit <= (1 if family == 'native-issue-type' else len(labels))):
+            or not 1 <= limit <= (1 if family == 'native-issue-type' else min(8, len(labels)))):
         raise ValueError('standing policy labels or cardinality are outside family scope')
 
     starts, expires = policy['startsAt'], policy['expiresAt']
@@ -76,7 +77,8 @@ def verify_scope(policy, expected_digest, *, writer, source_sha, registry_sha, o
     if (not isinstance(operation, dict) or set(operation) != OPERATION_KEYS
             or type(operation['number']) is not int or operation['number'] < 1
             or operation['kind'] != item_kind or operation['state'] != item_state
-            or operation['draft'] is not False or operation['number'] in exclusions
+            or type(operation['draft']) is not bool or (family != 'technical-pr' and operation['draft'])
+            or operation['number'] in exclusions
             or (item_kind == 'pull-request' and operation['number'] in QUARANTINED_PR_NUMBERS | {3690})):
         raise ValueError('item is outside standing policy scope')
     additions = operation['additions']
