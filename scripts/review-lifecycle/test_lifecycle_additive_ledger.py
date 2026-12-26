@@ -1,4 +1,5 @@
 import os
+import sqlite3
 import tempfile
 import threading
 import unittest
@@ -34,6 +35,29 @@ class DurableAdditiveTests(unittest.TestCase):
         self.assertTrue(AdditiveLedger(self.path).has_unresolved(17))
         with self.assertRaises(Exception):
             restarted.prepare(item)
+
+    def test_relative_path_stays_bound_when_working_directory_changes(self):
+        original = Path.cwd()
+        other = Path(self.tmp.name) / 'other'
+        other.mkdir()
+        AdditiveLedger(other / 'ledger.sqlite')
+        try:
+            os.chdir(self.tmp.name)
+            ledger = AdditiveLedger('ledger.sqlite')
+            ledger.prepare(intent())
+            os.chdir(other)
+            self.assertTrue(ledger.has_unresolved(17))
+            with self.assertRaises(sqlite3.IntegrityError):
+                ledger.prepare(intent())
+        finally:
+            os.chdir(original)
+
+    def test_missing_database_is_not_recreated_during_operation(self):
+        self.ledger.prepare(intent())
+        Path(self.path).rename(self.path + '.offline')
+        with self.assertRaises(sqlite3.OperationalError):
+            self.ledger.has_unresolved(17)
+        self.assertFalse(Path(self.path).exists())
 
     def test_uncertain_cannot_be_completed_or_retried(self):
         item = intent()
