@@ -7,6 +7,8 @@ import { vi } from 'vitest';
 
 import { COGLATAS_AUTH_SESSION_MOCK, DEFAULT_AUTH_SESSION } from '../../../core/auth/auth-session.facade';
 import { authSessionInterceptor } from '../../../core/auth/auth-session.interceptor';
+import { FrontendFeatureFlagsService } from '../../../core/feature-flags/frontend-feature-flags.service';
+import { AppDataGridComponent } from '../../../shared/grid/app-data-grid/app-data-grid.component';
 import { InviteAdminPageComponent } from './invite-admin-page.component';
 import { InviteRosterImportComponent } from './invite-roster-import.component';
 
@@ -37,6 +39,20 @@ describe('InviteAdminPageComponent', () => {
 
   afterEach(() => {
     httpMock.verify();
+  });
+
+  it('uses the Community grid for the scoped invite list even when the legacy switch is enabled', () => {
+    vi.spyOn(TestBed.inject(FrontendFeatureFlagsService), 'syncfusionGridEnabled').mockReturnValue(true);
+    component.load();
+    httpMock.expectOne('/api/workspaces').flush([{ id: 'workspace-a', name: 'Workspace A' }]);
+    httpMock.expectOne('/api/admin/invites').flush({
+      items: [{ id: 'invite-a', workspaceId: 'workspace-a', email: 'pending@example.invalid', role: 3 }],
+    });
+    fixture.detectChanges();
+
+    const grid = fixture.debugElement.query(By.directive(AppDataGridComponent));
+    expect(grid.componentInstance.syncfusionRequested()).toBe(false);
+    expect(grid.nativeElement.querySelector('ag-grid-angular')).not.toBeNull();
   });
 
   it('posts backend enum role values with CSRF header and auth cookies enabled', () => {
