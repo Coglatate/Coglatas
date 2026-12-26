@@ -9,6 +9,95 @@ namespace Coglatas.Tests.Groups;
 public sealed partial class GroupServiceUpdateValidationTests
 {
     [Fact]
+    public async Task GroupListingDeniesDeletedWorkspaceWithActiveMembership()
+        => await AssertGroupListingWorkspaceDeletionAsync(null);
+
+    [PostgreSqlFact]
+    [Trait("Category", "PostgreSQLIntegration")]
+    public async Task PostgreSqlGroupListingDeniesDeletedWorkspaceWithActiveMembership()
+    {
+        await PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(
+            PostgreSqlTestEnvironment.RequireConnectionString(), AssertGroupListingWorkspaceDeletionAsync);
+    }
+
+    private static async Task AssertGroupListingWorkspaceDeletionAsync(string? connection)
+    {
+        await using var fixture = await Fixture.CreateAsync(connection);
+
+        fixture.Workspace.Status = WorkspaceStatus.Archived;
+        await fixture.Context.SaveChangesAsync();
+        await AssertWorkspaceGroupsHiddenAsync(fixture.Service, fixture.Workspace.Id);
+
+        fixture.Actor.SystemRole = SystemRole.SystemAdmin;
+        fixture.User.SystemRole = SystemRole.SystemAdmin;
+        await fixture.Context.SaveChangesAsync();
+        await AssertWorkspaceGroupsHiddenAsync(fixture.Service, Guid.NewGuid());
+        await AssertWorkspaceGroupsHiddenAsync(fixture.Service, fixture.Workspace.Id);
+
+        fixture.Workspace.Status = WorkspaceStatus.Active;
+        await fixture.Context.SaveChangesAsync();
+        var admin = await fixture.Service.ListByWorkspaceAsync(fixture.Workspace.Id);
+        Assert.True(admin.IsSuccess);
+        Assert.NotNull(admin.Value);
+        Assert.Contains(admin.Value, group => group.Id == fixture.Subject.Id);
+
+        fixture.Actor.SystemRole = SystemRole.User;
+        fixture.User.SystemRole = SystemRole.User;
+        fixture.Context.WorkspaceMembers.Add(new WorkspaceMember
+        {
+            WorkspaceId = fixture.Workspace.Id, UserId = fixture.User.Id,
+            Role = WorkspaceRole.Member, Status = MembershipStatus.Active
+        });
+        await fixture.Context.SaveChangesAsync();
+
+        var active = await fixture.Service.ListByWorkspaceAsync(fixture.Workspace.Id);
+        Assert.True(active.IsSuccess);
+        Assert.NotNull(active.Value);
+        Assert.Contains(active.Value, group => group.Id == fixture.Subject.Id);
+        Assert.DoesNotContain(active.Value, group => group.Id == fixture.ForeignParent.Id);
+
+        fixture.Workspace.Status = WorkspaceStatus.Archived;
+        await fixture.Context.SaveChangesAsync();
+        var archived = await fixture.Service.ListByWorkspaceAsync(fixture.Workspace.Id);
+        Assert.True(archived.IsSuccess);
+        Assert.NotNull(archived.Value);
+        Assert.Contains(archived.Value, group => group.Id == fixture.Subject.Id);
+
+        fixture.Actor.SystemRole = SystemRole.SystemAdmin;
+        fixture.User.SystemRole = SystemRole.SystemAdmin;
+        await fixture.Context.SaveChangesAsync();
+        var archivedAdmin = await fixture.Service.ListByWorkspaceAsync(fixture.Workspace.Id);
+        Assert.True(archivedAdmin.IsSuccess);
+        Assert.NotNull(archivedAdmin.Value);
+        Assert.Contains(archivedAdmin.Value, group => group.Id == fixture.Subject.Id);
+
+        fixture.Workspace.Status = WorkspaceStatus.Deleted;
+        await fixture.Context.SaveChangesAsync();
+        await AssertWorkspaceGroupsHiddenAsync(fixture.Service, fixture.Workspace.Id);
+
+        fixture.Actor.SystemRole = SystemRole.User;
+        fixture.User.SystemRole = SystemRole.User;
+        await fixture.Context.SaveChangesAsync();
+        var membership = await fixture.Context.WorkspaceMembers.AsNoTracking().SingleAsync(member =>
+            member.WorkspaceId == fixture.Workspace.Id && member.UserId == fixture.User.Id);
+        Assert.Equal(MembershipStatus.Active, membership.Status);
+        Assert.Equal(GroupStatus.Active, (await fixture.Context.Groups.AsNoTracking()
+            .SingleAsync(group => group.Id == fixture.Subject.Id)).Status);
+
+        await AssertWorkspaceGroupsHiddenAsync(fixture.Service, fixture.Workspace.Id);
+        Assert.Equal(0, fixture.Unit.SaveCalls);
+        Assert.Empty(fixture.Audit.Entries);
+    }
+
+    private static async Task AssertWorkspaceGroupsHiddenAsync(IGroupService service, Guid workspaceId)
+    {
+        var denied = await service.ListByWorkspaceAsync(workspaceId);
+        Assert.False(denied.IsSuccess);
+        Assert.Null(denied.Value);
+        Assert.Equal("Workspace not found.", denied.Error);
+    }
+
+    [Fact]
     public async Task CreatedGroupLifecyclePreservesMembershipHistoryAndCallerTransaction()
         => await AssertCreatedGroupLifecycleAsync(null);
 

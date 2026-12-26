@@ -212,7 +212,7 @@ public sealed class OrganizationAuthorizationTests
             WorkspaceAuthorization = new WorkspaceAuthorizationService(Users, Workspaces);
             GroupAuthorization = new GroupAuthorizationService(Groups, Workspaces, WorkspaceAuthorization);
             ChannelAuthorization = new ChannelAuthorizationService(Channels, Groups, GroupAuthorization);
-            GroupService = new GroupService(Groups, Workspaces, Users, GroupAuthorization, Current, Clock, Audit, UnitOfWork);
+            GroupService = new GroupService(Groups, Workspaces, Users, GroupAuthorization, WorkspaceAuthorization, Current, Clock, Audit, UnitOfWork);
         }
 
         private FakeUsers Users { get; } = new();
