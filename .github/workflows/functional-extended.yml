@@ -21,7 +21,7 @@ concurrency:
 jobs:
   candidate:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: ${{ github.event_name == 'schedule' && 35 || 5 }}
     outputs:
       sha: ${{ steps.candidate.outputs.sha }}
       run_id: ${{ steps.producer.outputs.run_id }}
@@ -44,6 +44,7 @@ jobs:
         id: producer
         env:
           TARGET_SHA: ${{ steps.candidate.outputs.sha }}
+          PRODUCER_WAIT_SECONDS: ${{ github.event_name == 'schedule' && 1800 || 300 }}
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           python3 - <<'PY'
@@ -52,8 +53,10 @@ jobs:
           base = os.environ['GITHUB_API_URL'] + '/repos/' + os.environ['GITHUB_REPOSITORY']
           request = urllib.request.Request(base + '/actions/runs?head_sha=' + os.environ['TARGET_SHA'] + '&event=push&per_page=100',
               headers={'Authorization': 'Bearer ' + os.environ['GITHUB_TOKEN'], 'Accept': 'application/vnd.github+json'})
-          # The unchanged five-minute job timeout also includes checkout and candidate validation.
-          deadline = time.monotonic() + 5 * 60
+          # The scheduled job reserves five minutes for checkout and runner cleanup.
+          wait_seconds = int(os.environ['PRODUCER_WAIT_SECONDS'])
+          poll_seconds = 15 if os.environ['GITHUB_EVENT_NAME'] == 'schedule' else 1
+          deadline = time.monotonic() + wait_seconds
           producer_id = None
           previous_status = None
           active_states = ('queued', 'in_progress', 'requested', 'waiting', 'pending')
@@ -89,7 +92,7 @@ jobs:
               # Poll only the observed active prerequisite, within the existing job budget.
               remaining = deadline - time.monotonic()
               assert remaining > 0, 'Exact-candidate producer prerequisite budget expired'
-              time.sleep(min(1, remaining))
+              time.sleep(min(poll_seconds, remaining))
           PY
   extended:
     needs: candidate
