@@ -110,6 +110,35 @@ describe('AppMentionInputComponent canonical mention boundaries', () => {
     expect(component.activeOptionId()).toBeNull();
   });
 
+  for (const key of ['Enter', 'ArrowDown', 'Escape']) {
+    it.each(['composing', 'legacy 229', 'already handled'] as const)(`ignores ${key} when the event state is %s`, async (owner) => {
+      const input = 'Hi @Al';
+      edit(input);
+      const request = await vi.waitFor(
+        () => http.expectOne('/api/tasks/' + taskId + '/mention-candidates?query=Al&limit=10'),
+        { timeout: 5000 }
+      );
+      request.flush([{ userId, displayName: 'Alex' }, { userId: anotherTaskId, displayName: 'Alma' }]);
+      fixture.detectChanges();
+      const textarea = editor();
+      const selected = textarea.getAttribute('aria-activedescendant');
+      expect(selected).toBe(component.optionId(0));
+      const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, isComposing: owner === 'composing' });
+      if (owner === 'legacy 229') Object.defineProperty(event, 'keyCode', { value: 229 });
+      if (owner === 'already handled') event.preventDefault();
+
+      textarea.dispatchEvent(event);
+      fixture.detectChanges();
+
+      expect(event.defaultPrevented).toBe(owner === 'already handled');
+      expect(textarea.value).toBe(input);
+      expect(textarea.selectionStart).toBe(input.length);
+      expect(textarea.selectionEnd).toBe(input.length);
+      expect(textarea.getAttribute('aria-expanded')).toBe('true');
+      expect(textarea.getAttribute('aria-activedescendant')).toBe(selected);
+    });
+  }
+
   it('uses a credentialed, scoped mention query and emits canonical tokens on selection', async () => {
     const emitted: string[] = [];
     component.valueChange.subscribe(value => emitted.push(value));
