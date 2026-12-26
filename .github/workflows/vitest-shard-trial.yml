@@ -1,0 +1,88 @@
+name: Vitest Shard Trial
+
+on:
+  pull_request:
+    types: [labeled]
+    paths:
+      - '.github/workflows/vitest-shard-trial.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  execute:
+    name: Angular unit trial (${{ matrix.lane }})
+    if: github.event_name == 'workflow_dispatch' || (github.event.label.name == 'ci' && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [control, first, second]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: '26'
+      - name: Install repository npm
+        run: npm install --global npm@11.17.0 --ignore-scripts --no-audit --no-fund
+      - name: Install Angular dependencies with reviewed lifecycle policy
+        run: bash scripts/ci/npm-ci-retry.sh frontend
+      - name: Run Angular unit tests through the normal builder
+        env:
+          TRIAL_LANE: ${{ matrix.lane }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          case "$TRIAL_LANE" in
+            control) unset COGLATAS_TRIAL_VITEST_SHARD ;;
+            first) export COGLATAS_TRIAL_VITEST_SHARD='1/2' ;;
+            second) export COGLATAS_TRIAL_VITEST_SHARD='2/2' ;;
+            *) exit 2 ;;
+          esac
+          npm --prefix frontend test -- --runner-config=vitest.shard-trial.config.mts \
+            --reporters=json --output-file="$RUNNER_TEMP/vitest-shard-report.json"
+      - name: Emit sanitized native receipt
+        env:
+          TRIAL_LANE: ${{ matrix.lane }}
+        run: |
+          node scripts/ci/reconcile-vitest-shard-trial.mjs emit \
+            "$RUNNER_TEMP/vitest-shard-report.json" "$GITHUB_WORKSPACE/frontend" "$TRIAL_LANE" \
+            > "$RUNNER_TEMP/vitest-shard-receipt.json"
+      - name: Upload hashed Vitest roster
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: vitest-shard-${{ matrix.lane }}
+          path: ${{ runner.temp }}/vitest-shard-receipt.json
+          if-no-files-found: error
+          retention-days: 1
+
+  compare:
+    name: Reconcile Angular unit trial outcomes
+    needs: execute
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: '26'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: vitest-shard-*
+          path: ${{ runner.temp }}/vitest-shard-trial
+      - name: Check native receipt controls and compare the complete roster
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          node --test scripts/ci/reconcile-vitest-shard-trial.node-test.mjs
+          root="$RUNNER_TEMP/vitest-shard-trial"
+          node scripts/ci/reconcile-vitest-shard-trial.mjs compare \
+            "$root/vitest-shard-control/vitest-shard-receipt.json" \
+            "$root/vitest-shard-first/vitest-shard-receipt.json" \
+            "$root/vitest-shard-second/vitest-shard-receipt.json"

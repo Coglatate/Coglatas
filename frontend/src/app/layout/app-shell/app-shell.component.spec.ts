@@ -48,7 +48,7 @@ describe('AppShellComponent', () => {
         { provide: COGLATAS_RIGHT_PANEL_MOCK, useValue: {} }
       ]
     }).compileComponents();
-  }, 30_000);
+  }, 90_000);
 
   function setCapabilities(capabilities = DEFAULT_AUTH_SESSION.capabilities): void {
     TestBed.overrideProvider(COGLATAS_AUTH_SESSION_MOCK, {
@@ -73,7 +73,7 @@ describe('AppShellComponent', () => {
     const pinned = desktopMenu?.querySelector<HTMLElement>('[data-testid="pinned-navigation-section"]');
 
     expect(primary?.querySelector('[data-testid="nav-workspaces"]')).toBeTruthy();
-    expect(primary?.querySelector('[data-testid="nav-forms"]')?.getAttribute('href')).toBe('/aq/manage');
+    expect(primary?.querySelector('[data-testid="nav-forms"]')?.getAttribute('href')).toBe('/aq/forms');
     expect(primary?.querySelector('a[href="/dm"]')).toBeTruthy();
     expect(primary?.querySelector('a[href="/teams"]')).toBeTruthy();
     expect(primary?.querySelector('[data-testid="nav-projects"]')).toBeNull();

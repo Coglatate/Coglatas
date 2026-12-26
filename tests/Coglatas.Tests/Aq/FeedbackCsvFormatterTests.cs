@@ -309,6 +309,46 @@ public sealed class FeedbackCsvFormatterTests
     }
 
     [Fact]
+    public void AggregateJsonSnapshotIgnoresSubmissionMetadataAndDetectsAChangedTotal()
+    {
+        var request = new FeedbackCsvRequest("aggregate", ["responseCount", "numericMean"]);
+        var original = Submission();
+        var replacement = original with
+        {
+            Id = Guid.NewGuid(),
+            SubmittedAtUtc = original.SubmittedAtUtc.AddDays(1)
+        };
+        const string expectedJson = """
+            {
+              "schemaVersion": 1,
+              "mode": "aggregate",
+              "timeZone": "UTC",
+              "columns": ["responseCount", "numericMean"],
+              "rows": [{"responseCount": 1, "numericMean": null}]
+            }
+            """;
+
+        using var expected = JsonDocument.Parse(expectedJson);
+        using var actual = RenderSnapshot([original]);
+        using var changedMetadata = RenderSnapshot([replacement]);
+        using var changedTotal = RenderSnapshot([original, replacement]);
+
+        Assert.True(JsonElement.DeepEquals(expected.RootElement, actual.RootElement), actual.RootElement.GetRawText());
+        Assert.True(JsonElement.DeepEquals(expected.RootElement, changedMetadata.RootElement),
+            changedMetadata.RootElement.GetRawText());
+        Assert.False(JsonElement.DeepEquals(expected.RootElement, changedTotal.RootElement));
+        var changedRow = Assert.Single(changedTotal.RootElement.GetProperty("rows").EnumerateArray());
+        Assert.Equal(2, changedRow.GetProperty("responseCount").GetInt32());
+
+        JsonDocument RenderSnapshot(IReadOnlyList<FeedbackCsvSubmission> submissions)
+        {
+            var result = Format(request, Snapshot(submissions, []), FeedbackExportFormat.Json);
+            Assert.True(result.IsSuccess);
+            return JsonDocument.Parse(result.Value!.Content);
+        }
+    }
+
+    [Fact]
     public void AggregateScalarStatisticsUseTheAuthorizedNumericProjectionAcrossFormats()
     {
         string[] values = ["1", "2", "3", "4", "500"];
@@ -590,6 +630,156 @@ public sealed class FeedbackCsvFormatterTests
         Assert.Equal("ExportTooLarge", oversized.ErrorDetail!.Code);
         Assert.Null(oversized.Value);
     }
+
+    [Fact]
+    public void DigestOnlyPreservesIndependentV1GoldenAndAllAttachmentFingerprints()
+    {
+        static Guid Id(int value) => Guid.Parse("00000000-0000-0000-0000-" + value.ToString("D12", CultureInfo.InvariantCulture));
+        var submission = new FeedbackCsvSubmission(Id(2), DateTimeOffset.UnixEpoch, 19);
+        var visible = new FeedbackCsvAnswer(Id(4), submission.Id, Id(5), "comment", "題名",
+            SurveyFieldType.Text, "[]", JsonSerializer.Serialize(" =\"例\""), 23, false, Id(6));
+        var hidden = visible with { Id = Id(7), IsHidden = true, VisibilityVersionNo = 29, CompatibilityRootFieldId = null };
+        var snapshot = new FeedbackCsvSnapshot(7, 11, 13,
+            [new FeedbackCsvTarget(Id(1), 17, false)], [submission], [visible, hidden]);
+        var request = new FeedbackCsvRequest("detail", ["questionKey", "questionLabel", "answerValue"]);
+        const string expectedDigest = "AA5F18D802F253957556F862EBBA781EB9ED7093368068976A6167E443A26293";
+        const string expectedCsv = "\uFEFF\"questionKey\",\"questionLabel\",\"answerValue\"\r\n\"comment\",\"題名\",\"' =\"\"例\"\"\"\r\n";
+
+        var digest = DigestOnly(request, snapshot);
+        Assert.True(digest.IsSuccess);
+        Assert.Equal(expectedDigest, digest.Value);
+        var csv = Format(request, snapshot);
+        Assert.True(csv.IsSuccess);
+        Assert.Equal(expectedCsv, Encoding.UTF8.GetString(csv.Value!.Content));
+        foreach (var format in Enum.GetValues<FeedbackExportFormat>())
+        {
+            var file = Format(request, snapshot, format);
+            Assert.True(file.IsSuccess);
+            Assert.Equal(expectedDigest, file.Value!.SourceDigest);
+        }
+
+        var changed = snapshot with { Answers = [visible, hidden with { VisibilityVersionNo = 30 }] };
+        Assert.NotEqual(expectedDigest, DigestOnly(request, changed).Value);
+    }
+
+    [Theory]
+    [InlineData("detail", "respondentName", "RestrictedFieldDenied")]
+    [InlineData("detail", "nonexistent", "ValidationFailed")]
+    public void DigestOnlyPreservesRequestDenial(string mode, string column, string code)
+    {
+        var request = new FeedbackCsvRequest(mode, [column]);
+        var snapshot = Snapshot([], []);
+        var digest = DigestOnly(request, snapshot);
+        var file = Format(request, snapshot);
+        Assert.False(digest.IsSuccess);
+        Assert.Null(digest.Value);
+        Assert.Equal(code, digest.ErrorDetail!.Code);
+        Assert.Equal(file.ErrorDetail, digest.ErrorDetail);
+    }
+
+    [Fact]
+    public void DigestOnlyEnforcesExactCanonicalByteLimitAndMetadataRowLimit()
+    {
+        var request = new FeedbackCsvRequest("detail", ["answerValue"]);
+        var submission = Submission();
+        const int limit = 2 * 1024 * 1024;
+        var overhead = Encoding.UTF8.GetByteCount("\uFEFF\"answerValue\"\r\n\"\"\r\n");
+        var answer = new FeedbackCsvAnswer(Guid.NewGuid(), submission.Id, Guid.NewGuid(), "comment", "Text",
+            SurveyFieldType.Text, "[]", JsonSerializer.Serialize(new string('x', limit - overhead)), 1, false);
+        var source = Snapshot([submission], [answer]);
+        var exact = Format(request, source);
+        Assert.True(exact.IsSuccess);
+        Assert.Equal(limit, exact.Value!.Content.Length);
+        Assert.Equal(exact.Value.SourceDigest, DigestOnly(request, source).Value);
+
+        var larger = source with
+        {
+            Answers = [answer with { ValueJson = JsonSerializer.Serialize(new string('x', limit - overhead + 1)) }]
+        };
+        var tooMany = source with { Submissions = Enumerable.Range(0, 5001).Select(_ => Submission()).ToArray() };
+        foreach (var rejected in new[] { larger, tooMany })
+        {
+            var result = DigestOnly(request, rejected);
+            Assert.False(result.IsSuccess);
+            Assert.Null(result.Value);
+            Assert.Equal("ExportTooLarge", result.ErrorDetail!.Code);
+            Assert.Equal(Format(request, rejected).ErrorDetail, result.ErrorDetail);
+        }
+    }
+
+    [Theory]
+    [InlineData(FeedbackExportFormat.Csv, false)]
+    [InlineData(FeedbackExportFormat.Json, false)]
+    [InlineData(FeedbackExportFormat.Xlsx, false)]
+    [InlineData(FeedbackExportFormat.Pdf, false)]
+    [InlineData(FeedbackExportFormat.Csv, true)]
+    public void ProjectionCancellationStopsBeforeTheNextRowAndReturnsNoPartialResult(
+        FeedbackExportFormat format, bool digestOnly)
+    {
+        var submission = Submission();
+        var answer = new FeedbackCsvAnswer(Guid.NewGuid(), submission.Id, Guid.NewGuid(), "text", "Text",
+            SurveyFieldType.Text, "[]", JsonSerializer.Serialize("synthetic answer"), 1, false);
+        var source = Snapshot([submission],
+            [answer, answer with { Id = Guid.NewGuid() }, answer with { Id = Guid.NewGuid() }]);
+        var request = new FeedbackCsvRequest("detail", ["answerValue"]);
+        var context = new AuthorizationContext(Guid.NewGuid(), Guid.NewGuid(), "SurveyFeedback",
+            RedactionPurpose.ExportBuild, "cancellation-test", RedactionAuthorizationState.Allowed,
+            FieldAccessPolicySnapshot.ThroughConfidential);
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        var before = new CancellingProjectionRedaction(cancelled);
+        var beforeError = Assert.Throws<OperationCanceledException>(() => Run(before, cancelled.Token));
+        Assert.Equal(cancelled.Token, beforeError.CancellationToken);
+        Assert.Equal(0, before.Calls);
+
+        using var during = new CancellationTokenSource();
+        var observer = new CancellingProjectionRedaction(during);
+        var duringError = Assert.Throws<OperationCanceledException>(() => Run(observer, during.Token));
+        Assert.Equal(during.Token, duringError.CancellationToken);
+        Assert.Equal(1, observer.Calls);
+
+        // No cancellation changes the existing canonical bytes or fingerprint.
+        var expected = Format(request, source, format);
+        using var live = new CancellationTokenSource();
+        var ordinary = new CanonicalRedactionService();
+        Assert.True(expected.IsSuccess);
+        if (digestOnly)
+            Assert.Equal(expected.Value!.SourceDigest,
+                FeedbackCsvFormatter.ComputeSourceDigest(request, source, ordinary, context, live.Token).Value);
+        else
+        {
+            var result = FeedbackCsvFormatter.Format(request, source, ordinary, context, format, live.Token);
+            Assert.True(result.IsSuccess);
+            Assert.Equal(expected.Value!.SourceDigest, result.Value!.SourceDigest);
+            Assert.Equal(expected.Value.Content, result.Value.Content);
+        }
+
+        void Run(IRedactionService redaction, CancellationToken token)
+        {
+            if (digestOnly)
+                _ = FeedbackCsvFormatter.ComputeSourceDigest(request, source, redaction, context, token);
+            else
+                _ = FeedbackCsvFormatter.Format(request, source, redaction, context, format, token);
+        }
+    }
+
+    private sealed class CancellingProjectionRedaction(CancellationTokenSource cancellation) : IRedactionService
+    {
+        private readonly CanonicalRedactionService _inner = new();
+        public int Calls { get; private set; }
+
+        public RedactionResult Redact(AuthorizationContext context, object source, RedactionProfile profile)
+        {
+            Calls++;
+            cancellation.Cancel();
+            return _inner.Redact(context, source, profile);
+        }
+    }
+
+    private static Result<string> DigestOnly(FeedbackCsvRequest request, FeedbackCsvSnapshot source) =>
+        FeedbackCsvFormatter.ComputeSourceDigest(request, source, new CanonicalRedactionService(),
+            new AuthorizationContext(Guid.NewGuid(), Guid.NewGuid(), "SurveyFeedback", RedactionPurpose.ExportBuild,
+                "request-test", RedactionAuthorizationState.Allowed, FieldAccessPolicySnapshot.ThroughConfidential));
 
     private static IEnumerable<string> PdfText(string document) =>
         Regex.Matches(document, "<([0-9A-F]*)> Tj")

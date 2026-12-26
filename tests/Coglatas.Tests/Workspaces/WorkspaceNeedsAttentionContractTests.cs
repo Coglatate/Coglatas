@@ -51,7 +51,8 @@ public sealed class WorkspaceNeedsAttentionContractTests
         var item = Assert.Single(root.GetProperty("needsAttentionItems").EnumerateArray());
         Assert.Equal("ResearchFailed", item.GetProperty("kind").GetString());
         Assert.Equal(attention.TargetRoute, item.GetProperty("targetRoute").GetString());
-        Assert.Equal(occurredAt, item.GetProperty("occurredAt").GetDateTimeOffset());
+        Assert.Equal(attention.Id, item.GetProperty("id").GetGuid());
+        Assert.Equal(attention.OccurredAt, item.GetProperty("occurredAt").GetDateTimeOffset());
         Assert.False(item.TryGetProperty("title", out _));
         Assert.False(item.TryGetProperty("body", out _));
         Assert.False(item.TryGetProperty("failureCode", out _));

@@ -70,7 +70,7 @@ export const DEFAULT_NAVIGATION_ITEMS: readonly NavigationItem[] = [
   {
     id: 'forms',
     label: 'Forms',
-    route: '/aq/manage',
+    route: '/aq/forms',
     requiredCapability: 'workspace:view'
   },
   {

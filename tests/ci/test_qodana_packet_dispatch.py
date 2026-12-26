@@ -107,7 +107,8 @@ elif "--results-directory" in sys.argv:
 
     def test_candidate_cannot_replace_policy_dispatcher_or_approved_selection(self):
         for path in (WORKFLOW, POLICY / 'selections/P02.json', POLICY / 'dispatch.py',
-                     POLICY / 'verify.py', POLICY / 'r2_verify.py', Path('scripts/ci/ci_safe_xml.py')):
+                     POLICY / 'verify.py', POLICY / 'r2_verify.py', Path('scripts/ci/ci_safe_xml.py'),
+                     Path('global.json')):
             with self.subTest(path=path):
                 original = (self.repo / path).read_bytes()
                 (self.repo / path).write_bytes(b'changed')

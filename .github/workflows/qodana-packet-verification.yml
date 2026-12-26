@@ -35,6 +35,7 @@ jobs:
     timeout-minutes: 120
     services:
       postgres:
+        # Both packet verifier families require PostgreSQL 18 for this proof.
         image: postgres:18-alpine
         env:
           POSTGRES_DB: coglatas_ci

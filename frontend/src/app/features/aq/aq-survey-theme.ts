@@ -19,6 +19,8 @@ export interface AqSurveyTheme extends AqThemePalette {
   spacing: keyof typeof aqThemeSpacing;
 }
 
+export type AqCustomTheme = AqSurveyTheme & { mode: 'light' | 'dark' };
+
 const standard = {
   background: '#FFFFFF', text: '#29374C', actionBackground: '#315BD8', actionText: '#F0F4FA',
   font: 'coglatas', radius: 'medium', spacing: 'comfortable',
@@ -30,6 +32,38 @@ export const aqBuiltInThemes = {
   business: { ...standard, actionBackground: '#29374C', radius: 'small' },
 } as const satisfies Record<string, AqSurveyTheme>;
 export type AqBuiltInTheme = keyof typeof aqBuiltInThemes;
+export type AqDraftAppearance =
+  | { publicThemePreset: AqBuiltInTheme | null }
+  | { publicThemePreset: 'custom'; customTheme: AqCustomTheme };
+
+export function resolveAqDraftTheme(appearance: AqDraftAppearance, inherited: AqCustomTheme): AqCustomTheme {
+  const preset = appearance.publicThemePreset;
+  return preset === 'custom' ? appearance.customTheme
+    : preset === null ? inherited : { ...aqBuiltInThemes[preset], mode: 'light' };
+}
+
+function contrast(first: string, second: string): number {
+  const a = luminance(first);
+  const b = luminance(second);
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+}
+
+function luminance(rgb: string): number {
+  return [0.2126, 0.7152, 0.0722].reduce((result, coefficient, channel) => {
+    const start = 1 + channel * 2;
+    const value = Number.parseInt(rgb.slice(start, start + 2), 16) / 255;
+    return result + coefficient * (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
+  }, 0);
+}
+
+export function aqThemeContrastFailures(palette: AqThemePalette) {
+  return ([
+    ['text', 'background', 4.5],
+    ['actionText', 'actionBackground', 4.5],
+    ['actionBackground', 'background', 3],
+  ] as const).map(([from, to, minimum]) => ({ from, to, minimum, ratio: contrast(palette[from], palette[to]) }))
+    .filter(issue => issue.ratio < issue.minimum);
+}
 
 @Directive({
   selector: '[aqSurveyTheme]',

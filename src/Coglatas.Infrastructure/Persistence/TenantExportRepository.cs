@@ -13,6 +13,9 @@ public sealed class TenantExportRepository(
     AppDbContext dbContext,
     IRedactionService redactionService) : ITenantExportRepository
 {
+    // The archive is assembled in memory, so its compressed size is bounded.
+    private const long MaxArchiveBytes = 128L * 1024 * 1024;
+
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
         WriteIndented = true
@@ -54,8 +57,11 @@ public sealed class TenantExportRepository(
                 "Tenant export authorization context does not match the requested Tenant export boundary.");
         }
 
+        using var stream = new MemoryStream();
+
         async Task AddRedactedJsonAsync<T>(
             ZipArchive archive,
+            Stream outputStream,
             string path,
             T value,
             CancellationToken token)
@@ -82,6 +88,14 @@ public sealed class TenantExportRepository(
             }
 
             await AddJsonAsync(archive, path, projection, token);
+
+            // Stop building the archive as soon as the in-memory budget is exceeded
+            // so that one oversized tenant cannot exhaust shared process memory.
+            if (outputStream.Length > MaxArchiveBytes)
+            {
+                throw new InvalidOperationException(
+                    "Tenant export exceeds the maximum supported archive size.");
+            }
         }
 
         object RedactRow(object source)
@@ -101,10 +115,9 @@ public sealed class TenantExportRepository(
             };
         }
 
-        using var stream = new MemoryStream();
         await using (var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
         {
-            await AddRedactedJsonAsync(archive, "manifest.json", new
+            await AddRedactedJsonAsync(archive, stream, "manifest.json", new
             {
                 exportVersion = 1,
                 exportType = "Metadata",
@@ -121,7 +134,7 @@ public sealed class TenantExportRepository(
                 }
             }, cancellationToken);
 
-            await AddRedactedJsonAsync(archive, "tenant.json", await dbContext.Tenants
+            await AddRedactedJsonAsync(archive, stream, "tenant.json", await dbContext.Tenants
                 .IgnoreQueryFilters()
                 .Where(tenant => tenant.Id == tenantId)
                 .Select(tenant => new
@@ -141,7 +154,7 @@ public sealed class TenantExportRepository(
                 })
                 .ToListAsync(cancellationToken), cancellationToken);
 
-            await AddRedactedJsonAsync(archive, "users.json", await dbContext.TenantUsers
+            await AddRedactedJsonAsync(archive, stream, "users.json", await dbContext.TenantUsers
                 .IgnoreQueryFilters()
                 .Where(membership => membership.TenantId == tenantId)
                 .Select(membership => new
@@ -167,7 +180,7 @@ public sealed class TenantExportRepository(
                 })
                 .ToListAsync(cancellationToken), cancellationToken);
 
-            await AddRedactedJsonAsync(archive, "workspaces.json", await dbContext.Workspaces
+            await AddRedactedJsonAsync(archive, stream, "workspaces.json", await dbContext.Workspaces
                 .IgnoreQueryFilters()
                 .Where(workspace => workspace.TenantId == tenantId)
                 .Select(workspace => new
@@ -188,7 +201,7 @@ public sealed class TenantExportRepository(
                 })
                 .ToListAsync(cancellationToken), cancellationToken);
 
-            await AddRedactedJsonAsync(archive, "groups.json", await dbContext.Groups
+            await AddRedactedJsonAsync(archive, stream, "groups.json", await dbContext.Groups
                 .IgnoreQueryFilters()
                 .Where(group => group.TenantId == tenantId)
                 .Select(group => new
@@ -211,7 +224,7 @@ public sealed class TenantExportRepository(
                 })
                 .ToListAsync(cancellationToken), cancellationToken);
 
-            await AddRedactedJsonAsync(archive, "projects.json", await dbContext.Projects
+            await AddRedactedJsonAsync(archive, stream, "projects.json", await dbContext.Projects
                 .IgnoreQueryFilters()
                 .Where(project => project.TenantId == tenantId)
                 .Select(project => new
@@ -236,7 +249,7 @@ public sealed class TenantExportRepository(
                 })
                 .ToListAsync(cancellationToken), cancellationToken);
 
-            await AddRedactedJsonAsync(archive, "tasks.json", await dbContext.TaskItems
+            await AddRedactedJsonAsync(archive, stream, "tasks.json", await dbContext.TaskItems
                 .IgnoreQueryFilters()
                 .Where(task => task.TenantId == tenantId)
                 .Select(task => new
@@ -262,7 +275,7 @@ public sealed class TenantExportRepository(
                 })
                 .ToListAsync(cancellationToken), cancellationToken);
 
-            await AddRedactedJsonAsync(archive, "events.json", await dbContext.ActivityEvents
+            await AddRedactedJsonAsync(archive, stream, "events.json", await dbContext.ActivityEvents
                 .IgnoreQueryFilters()
                 .Where(item => item.TenantId == tenantId)
                 .Select(item => new
@@ -276,7 +289,7 @@ public sealed class TenantExportRepository(
                 })
                 .ToListAsync(cancellationToken), cancellationToken);
 
-            await AddRedactedJsonAsync(archive, "attendance.json", await dbContext.EventAttendances
+            await AddRedactedJsonAsync(archive, stream, "attendance.json", await dbContext.EventAttendances
                 .IgnoreQueryFilters()
                 .Where(item => item.TenantId == tenantId)
                 .Select(item => new
@@ -286,7 +299,7 @@ public sealed class TenantExportRepository(
                 })
                 .ToListAsync(cancellationToken), cancellationToken);
 
-            await AddRedactedJsonAsync(archive, "comments.json", await dbContext.Comments
+            await AddRedactedJsonAsync(archive, stream, "comments.json", await dbContext.Comments
                 .IgnoreQueryFilters()
                 .Where(comment => comment.TenantId == tenantId)
                 .Select(comment => new
@@ -299,7 +312,7 @@ public sealed class TenantExportRepository(
                 })
                 .ToListAsync(cancellationToken), cancellationToken);
 
-            await AddRedactedJsonAsync(archive, "artifacts.json", await dbContext.Artifacts
+            await AddRedactedJsonAsync(archive, stream, "artifacts.json", await dbContext.Artifacts
                 .IgnoreQueryFilters()
                 .Where(artifact => artifact.TenantId == tenantId)
                 .Select(artifact => new
@@ -312,7 +325,7 @@ public sealed class TenantExportRepository(
                 })
                 .ToListAsync(cancellationToken), cancellationToken);
 
-            await AddRedactedJsonAsync(archive, "file_objects.json", await dbContext.FileObjects
+            await AddRedactedJsonAsync(archive, stream, "file_objects.json", await dbContext.FileObjects
                 .IgnoreQueryFilters()
                 .Where(file => file.TenantId == tenantId)
                 .Select(file => new
@@ -337,7 +350,7 @@ public sealed class TenantExportRepository(
                 })
                 .ToListAsync(cancellationToken), cancellationToken);
 
-            await AddRedactedJsonAsync(archive, "notifications.json", await dbContext.Notifications
+            await AddRedactedJsonAsync(archive, stream, "notifications.json", await dbContext.Notifications
                 .IgnoreQueryFilters()
                 .Where(notification => notification.TenantId == tenantId)
                 .Select(notification => new
@@ -368,7 +381,7 @@ public sealed class TenantExportRepository(
                 })
                 .ToListAsync(cancellationToken);
 
-            await AddRedactedJsonAsync(archive, "audit_logs.json", auditLogs
+            await AddRedactedJsonAsync(archive, stream, "audit_logs.json", auditLogs
                 .Select(log => log with
                 {
                     MetadataJson = includeAuditMetadata && !string.IsNullOrWhiteSpace(log.MetadataJson)
@@ -377,7 +390,7 @@ public sealed class TenantExportRepository(
                 })
                 .ToList(), cancellationToken);
 
-            await AddRedactedJsonAsync(archive, "tenant_settings.json", await dbContext.TenantSettings
+            await AddRedactedJsonAsync(archive, stream, "tenant_settings.json", await dbContext.TenantSettings
                 .IgnoreQueryFilters()
                 .Where(settings => settings.TenantId == tenantId)
                 .Select(settings => new
@@ -390,7 +403,7 @@ public sealed class TenantExportRepository(
                 })
                 .ToListAsync(cancellationToken), cancellationToken);
 
-            await AddRedactedJsonAsync(archive, "usage_records.json", await dbContext.UsageRecords
+            await AddRedactedJsonAsync(archive, stream, "usage_records.json", await dbContext.UsageRecords
                 .IgnoreQueryFilters()
                 .Where(record => record.TenantId == tenantId)
                 .Select(record => new

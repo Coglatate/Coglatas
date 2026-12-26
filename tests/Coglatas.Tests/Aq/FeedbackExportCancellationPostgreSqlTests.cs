@@ -52,6 +52,58 @@ public sealed partial class FeedbackExportExecutionStorePostgreSqlTests
         });
 
     [PostgreSqlFact]
+    public Task WorkspaceCancellationBindsPublicationVersionRequesterAndAuditScope() =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
+        {
+            var form = FormDefinition.Create(host.Tenant.Id, host.Actor.Id, host.Workspace.Id, null, null,
+                FormPurpose.Survey, "Synthetic Workspace cancellation");
+            var version = FormVersion.Publish(form, 1, [new SurveyField("feedback", "Feedback", SurveyFieldType.Text, true, [])], Now);
+            var publication = WorkspaceSurveyPublication.Publish(host.Workspace, form, version);
+            var request = SurveyFeedbackExportRequest.PrepareWorkspaceSurvey(Guid.NewGuid(), publication, version,
+                host.Actor.Id, "aggregate", "[\"questionLabel\"]", new string('a', 64), "workspace-cancel", Now.AddMinutes(5));
+            await using (var seed = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database))
+            {
+                seed.AddRange(form, version, publication, request);
+                await seed.SaveChangesAsync();
+            }
+
+            var key = new FeedbackExportExecutionKey(host.Tenant.Id, host.Actor.Id, request.Id);
+            var scope = new WorkspaceSurveyExportScope(key.TenantId, host.Workspace.Id, publication.Id, form.Id, version.Id);
+            var clock = new TestClock();
+            await using var db = CreateCancellationContext(database, key.TenantId, out var tenant);
+            var store = new EfFeedbackExportExecutionStore(db, clock);
+            var queued = Assert.IsType<SurveyFeedbackExportExecution>(await store.TryQueueAsync(key, CancellationToken.None));
+            var boundary = CreateCancellationBoundary(db, tenant, key.RequesterId, clock);
+
+            Assert.Null(await boundary.CancelAsync(key with { RequesterId = Guid.NewGuid() },
+                FeedbackExportScope.ForWorkspaceSurvey(scope), AllowCurrent, CancellationToken.None));
+            Assert.Null(await boundary.CancelAsync(key, FeedbackExportScope.ForWorkspaceSurvey(scope with { VersionId = Guid.NewGuid() }),
+                AllowCurrent, CancellationToken.None));
+            Assert.Null(await boundary.CancelAsync(key, FeedbackExportScope.ForWorkspaceSurvey(scope with { PublicationId = Guid.NewGuid() }),
+                AllowCurrent, CancellationToken.None));
+            Assert.Null(await boundary.CancelAsync(key, FeedbackExportScope.ForWorkspaceSurvey(scope with { FormId = Guid.NewGuid() }),
+                AllowCurrent, CancellationToken.None));
+            var presentation = new PresentationFeedbackScope(key.TenantId, Guid.NewGuid(), activity.Id, project.Id, project.WorkspaceId,
+                "Other source", activity.StartsAt, activity.EndsAt, null, false);
+            Assert.Null(await boundary.CancelAsync(key, presentation, AllowCurrent, CancellationToken.None));
+            var checks = 0;
+            Task<bool> RevokeBeforeCommit(string _, CancellationToken __) => Task.FromResult(++checks == 1);
+            Assert.Null(await boundary.CancelAsync(key, FeedbackExportScope.ForWorkspaceSurvey(scope),
+                RevokeBeforeCommit, CancellationToken.None));
+            Assert.Equal(queued, await store.ReadAsync(key, CancellationToken.None));
+            Assert.Empty(await CancellationAudits(db, key));
+
+            var expected = new FeedbackExportCancellationReceipt(request.Id, queued.VersionNo + 1, 0);
+            Assert.Equal(expected, await boundary.CancelAsync(key, FeedbackExportScope.ForWorkspaceSurvey(scope),
+                AllowCurrent, CancellationToken.None));
+            Assert.Equal(expected, await boundary.CancelAsync(key, FeedbackExportScope.ForWorkspaceSurvey(scope),
+                AllowCurrent, CancellationToken.None));
+            var audit = Assert.Single(await CancellationAudits(db, key));
+            Assert.Equal(host.Workspace.Id, audit.WorkspaceId);
+            Assert.Null(audit.ProjectId);
+        });
+
+    [PostgreSqlFact]
     public Task AuditedCancellationRollsBackOnAuditCommitFailureAndCanRetry() =>
         AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
         {
@@ -155,7 +207,7 @@ public sealed partial class FeedbackExportExecutionStorePostgreSqlTests
 
     private static PresentationFeedbackScope CancellationScope(SurveyFeedbackExportExecution execution,
         Project project, ActivityEvent activity) =>
-        new(execution.TenantId, execution.PresentationId, activity.Id, project.Id, project.WorkspaceId,
+        new(execution.TenantId, Assert.IsType<Guid>(execution.PresentationId), activity.Id, project.Id, project.WorkspaceId,
             "Synthetic export cancellation", activity.StartsAt, activity.EndsAt, null, false);
 
     private static AppDbContext CreateCancellationContext(string database, Guid tenantId, out CurrentTenantService tenant,

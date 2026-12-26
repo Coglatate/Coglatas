@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { closeSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
+import { setTimeout as delay } from 'node:timers/promises';
 import { request } from '@playwright/test';
 import { browserFailureSummary, suites, selectSyntheticProject, suitesForProfile, scopeForProfile, verifyPlaywrightReport, verifyBrowserReceipt } from './basic-ci-evidence.mjs';
 
@@ -138,6 +139,10 @@ async function seed() {
   phase = 'FIXTURE_PROJECT';
   const projects = rows(await api(actor.client, 'GET', '/api/projects?workspaceId=' + workspaceId, 200));
   const projectId = selectSyntheticProject(projects, workspaceId);
+  const surveyGroup = await api(actor.client, 'POST', `/api/workspaces/${workspaceId}/groups`, 200, {
+    name: 'Synthetic AQ Survey Group', groupType: 3,
+  });
+  const surveyGroupId = guid(surveyGroup.id);
 
   phase = 'FIXTURE_GRANTS';
   for (const capabilityKey of ['survey.manage', 'survey.questions.edit', 'presentation.assign',
@@ -185,6 +190,7 @@ async function seed() {
     COGLATAS_AQ_WORKSPACE_ID: workspaceId,
     COGLATAS_AQ_EVENT_ID: authoring.eventId,
     COGLATAS_AQ_EVENT_PROJECT_ID: projectId,
+    COGLATAS_AQ_SURVEY_GROUP_ID: surveyGroupId,
     COGLATAS_AQ_PROGRAM_CODE: programCode,
     COGLATAS_AQ_SURVEY_CODE: survey.code,
     COGLATAS_AQ_PRESENTATION_TITLE: title,
@@ -258,6 +264,26 @@ async function seedCrossTenant() {
   assert.equal(saved.fields[0].fieldKey, 'positive');
   phase = 'FIXTURE_EVENTS';
   const event = await createEvent(alpha.client, alpha.projectId, 'Synthetic AQ cross-Tenant authoring');
+  const group = await api(alpha.client, 'POST', `/api/workspaces/${alpha.workspaceId}/groups`, 200, {
+    name: 'Synthetic AQ Survey Group', groupType: 3,
+  });
+  const groupId = guid(group.id);
+  const groupProject = await api(alpha.client, 'POST', `/api/workspaces/${alpha.workspaceId}/projects`, 201, {
+    title: 'Synthetic AQ Group Project', groupId, visibility: 1,
+  }, randomUUID());
+  assert.equal(groupProject.groupId, groupId);
+  const groupEvent = await createEvent(alpha.client, guid(groupProject.id), 'Synthetic AQ Group Survey Event');
+  phase = 'FIXTURE_AUTHORIZATION_SETTLE';
+  const deadline = Date.now() + 25_000;
+  for (const actor of [alpha, beta]) {
+    let settled = false;
+    while (!settled && Date.now() < deadline) {
+      const snapshot = await api(actor.client, 'GET', '/internal/browser-smoke/authorization-outbox', 200);
+      settled = snapshot.isSettled === true;
+      if (!settled) await delay(200);
+    }
+    assert.ok(settled, 'Synthetic authorization changes did not settle');
+  }
   return {
     COGLATAS_AQ_SYNTHETIC_ORIGIN: origin,
     COGLATAS_AQ_SYNTHETIC_EMAIL: alphaEmail,
@@ -269,6 +295,8 @@ async function seedCrossTenant() {
     COGLATAS_AQ_WORKSPACE_ID: alpha.workspaceId,
     COGLATAS_AQ_EVENT_ID: event.eventId,
     COGLATAS_AQ_EVENT_PROJECT_ID: alpha.projectId,
+    COGLATAS_AQ_SURVEY_GROUP_ID: groupId,
+    COGLATAS_AQ_GROUP_EVENT_ID: groupEvent.eventId,
   };
 }
 
@@ -301,7 +329,9 @@ function runSuite(suite, fixture) {
 }
 try {
   assert.equal(process.env.COGLATAS_AQ_SYNTHETIC_ORIGIN, origin);
-  const fixture = profile === 'cross-tenant' ? await seedCrossTenant() : await seed();
+  let fixture = {};
+  if (profile === 'cross-tenant') fixture = await seedCrossTenant();
+  if (profile === 'basic') fixture = await seed();
   for (const suite of suitesForProfile(profile)) runSuite(suite, fixture);
   receipt.qualification = 'BOUNDED_PASS';
   verifyBrowserReceipt(receipt, profile);

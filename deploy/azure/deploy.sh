@@ -19,8 +19,10 @@ image_id="$(cat "$release/runtime-image-id")"
 compose=(docker compose --project-name coglatas-aq --env-file "$config" -f "$AQ_SOURCE_DIR/deploy/azure/compose.yml")
 "${compose[@]}" --profile migration config --quiet
 validated_config="$("${compose[@]}" --profile migration config --format json | \
-  python3 "$AQ_SOURCE_DIR/deploy/azure/validate-config.py")"
-read -r host tenant_slug <<<"$validated_config"
+  python3 "$AQ_SOURCE_DIR/deploy/azure/validate-config.py" --include-public-surveys)"
+read -r host tenant_slug expected_public_surveys <<<"$validated_config"
+[[ "$expected_public_surveys" == true || "$expected_public_surveys" == false ]]
+printf 'AQ public survey admission configured: %s\n' "$expected_public_surveys"
 docker load --input "$release/runtime-image.tar.gz"
 [[ "$(docker image inspect "$AQ_RUNTIME_IMAGE" --format '{{.Id}}')" == "$image_id" ]]
 [[ "$(docker image inspect "$AQ_RUNTIME_IMAGE" --format '{{.Architecture}}')" == amd64 ]]
@@ -61,6 +63,10 @@ fi
 "${compose[@]}" up -d --no-deps --no-build --wait --wait-timeout 240 app
 container_id="$("${compose[@]}" ps -q app)"
 [[ -n "$container_id" && "$(docker inspect "$container_id" --format '{{.Image}}')" == "$image_id" ]]
+# Verify actual container injection without logging its environment or secrets.
+actual_public_surveys="$("${compose[@]}" exec -T app printenv AQ__EnablePublicSurveys)"
+[[ "$actual_public_surveys" == "$expected_public_surveys" ]]
+printf '%s\n' "$actual_public_surveys" >"$release/public-surveys-setting"
 # Check the actual public tunnel, not just the in-container healthcheck.
 [[ "$(curl --proto '=https' --fail --silent --show-error --max-time 20 --retry 5 \
   -o /dev/null -w '%{http_code}' "https://$host/health/ready")" == 200 ]]

@@ -29,10 +29,15 @@ const MESSAGES = {
   optionalNameMode: ['名前の入力は任意', 'Name is optional'],
   requiredNameMode: ['名前の入力が必要', 'Name is required'],
   name: ['お名前', 'Your name'],
+  enterName: ['名前を入力してください。', 'Enter your name.'],
   consent: ['ログイン中のアカウントと回答を関連付けることに同意します。', 'I agree to link my answers to my signed-in account.'],
   anonymousNotice: [
     '回答は、閲覧権限のある発表者や審査員などに表示されます。自由記述には個人情報を書かないでください。',
     'Authorized presenters, judges, and others with access can see your answers. Keep personal information out of written responses.',
+  ],
+  workspaceAnonymousNotice: [
+    '回答は閲覧権限のある担当者に表示されます。自由記述には個人情報を書かないでください。',
+    'Authorized staff can see your answers. Keep personal information out of written responses.',
   ],
   namedNotice: [
     '回答は、閲覧権限のある発表者や審査員などに表示されます。入力した氏名や連携したアカウントの情報は、本人情報の閲覧権限を持つ担当者にのみ表示されます。自由記述には個人情報を書かないでください。',
@@ -56,6 +61,15 @@ const MESSAGES = {
   formChanged: ['アンケートが更新されました。新しい内容を確認してから回答してください。', 'This survey has changed. Review the updated form before answering.'],
   linkedAccount: ['ログイン中のアカウントと関連付ける', 'Link to signed-in account'],
   unavailableOption: ['選択肢を確認できません', 'Choice unavailable'],
+  minimumCharacters: ['最小文字数', 'Minimum characters'],
+  maximumCharacters: ['最大文字数', 'Maximum characters'],
+  minimumValue: ['最小値', 'Minimum value'],
+  maximumValue: ['最大値', 'Maximum value'],
+  valueIncrement: ['入力値の間隔', 'Allowed increment'],
+  earliestDate: ['最も早い日付', 'Earliest date'],
+  latestDate: ['最も遅い日付', 'Latest date'],
+  minimumChoices: ['最小選択数', 'Minimum selections'],
+  maximumChoices: ['最大選択数', 'Maximum selections'],
   invalid: ['必須項目や入力内容を確認してください。', 'Check the required fields and your answers.'],
   rejected: [
     '回答を受け付けられませんでした。受付状況や入力内容を確認してください。',
@@ -93,10 +107,11 @@ export const AQ_PUBLIC_COPY: Readonly<Record<AppLocale, AudienceCopy>> = {
   en: messagesFor('en'),
 };
 
-/** Translate the two legacy platform notices and retain any other published notice text. */
+/** Translate platform notices and retain other published notice text. */
 export function localizePublicNotice(notice: string, locale: AppLocale): string {
   const copy = AQ_PUBLIC_COPY[locale];
   if (notice === AQ_PUBLIC_COPY.ja.anonymousNotice) return copy.anonymousNotice;
   if (notice === AQ_PUBLIC_COPY.ja.namedNotice) return copy.namedNotice;
+  if (notice === AQ_PUBLIC_COPY.ja.workspaceAnonymousNotice) return copy.workspaceAnonymousNotice;
   return notice;
 }

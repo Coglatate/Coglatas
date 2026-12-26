@@ -341,6 +341,7 @@ public sealed class SurveyCampaign : AuditableEntity, ITenantEntity
     {
         if (activityEvent.IsDeleted || owningProject.IsDeleted || definition.IsDeleted
             || activityEvent.TenantId != owningProject.TenantId || activityEvent.TenantId != definition.TenantId
+            || definition.Status == FormStatus.Archived
             || activityEvent.ProjectId != owningProject.Id || activityEvent.WorkspaceId is not null
             || activityEvent.GroupId is not null || definition.Purpose != FormPurpose.Survey
             || (definition.ProjectId != owningProject.Id && definition.WorkspaceId != owningProject.WorkspaceId
@@ -477,8 +478,21 @@ public sealed class SurveyTarget : AuditableEntity, ITenantEntity
         if (schema.TenantId != TenantId || schema.SurveyTargetId != Id || schema.FormDefinitionId != FormDefinitionId)
             throw new ArgumentException("Only a schema published for this target can become current.", nameof(schema));
 
-        if (schema.BranchSnapshotJson is not null)
-            throw new InvalidOperationException("Executable branch metadata is not available on the current survey admission path.");
+        if (schema.BranchSnapshotJson is not null || schema.PublicBranchGraphVersionId is not null)
+            throw new InvalidOperationException("A reviewed branch requires explicit activation.");
+
+        PublishedSchemaId = schema.Id;
+        VersionNo = nextVersion;
+    }
+
+    public void PublishReviewedBranch(long expectedVersionNo, Guid previousSchemaId, PublishedSurveySchema schema)
+    {
+        var nextVersion = SurveyVersion.Next(VersionNo, expectedVersionNo);
+        if (PublishedSchemaId != previousSchemaId || schema.TenantId != TenantId || schema.SurveyTargetId != Id ||
+            schema.FormDefinitionId != FormDefinitionId || schema.Id == previousSchemaId ||
+            schema.BranchSnapshotJson is null || schema.PublicBranchGraphVersionId is null ||
+            !schema.MatchesReviewedActivation(previousSchemaId, expectedVersionNo))
+            throw new ArgumentException("Only a reviewed revision of this target's current publication can become current.", nameof(schema));
 
         PublishedSchemaId = schema.Id;
         VersionNo = nextVersion;
