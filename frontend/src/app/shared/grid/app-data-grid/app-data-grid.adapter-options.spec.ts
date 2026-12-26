@@ -1,5 +1,7 @@
 import { TestBed } from '@angular/core/testing';
-import type { CellClickedEvent } from 'ag-grid-community';
+import { By } from '@angular/platform-browser';
+import { AgGridAngular } from 'ag-grid-angular';
+import type { CellClickedEvent, FilterChangedEvent, SortChangedEvent } from 'ag-grid-community';
 
 import { FrontendFeatureFlagsService } from '../../../core/feature-flags/frontend-feature-flags.service';
 import { AppDataGridComponent } from './app-data-grid.component';
@@ -11,6 +13,47 @@ interface TestRow {
 
 describe('AppDataGrid adapter options', () => {
   afterEach(() => TestBed.resetTestingModule());
+
+  it('forwards Community user column events with stable IDs and explicit clears', async () => {
+    await TestBed.configureTestingModule({
+      imports: [AppDataGridComponent],
+      providers: [{ provide: FrontendFeatureFlagsService, useValue: { syncfusionGridEnabled: () => false } }],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(AppDataGridComponent<TestRow>);
+    fixture.componentRef.setInput('ariaLabel', 'Documents');
+    fixture.componentRef.setInput('columns', [{ field: 'label', colId: 'document-label', headerName: 'Document', filter: 'text' }]);
+    fixture.detectChanges();
+    const grid = fixture.debugElement.query(By.directive(AgGridAngular)).componentInstance as AgGridAngular<TestRow>;
+    const sort = vi.fn();
+    const filter = vi.fn();
+    fixture.componentInstance.sortChanged.subscribe(sort);
+    fixture.componentInstance.filterChanged.subscribe(filter);
+    const column = { getColId: () => 'document-label', getSort: () => 'asc' };
+
+    expect(fixture.componentInstance.columnDefs[0]).toMatchObject({
+      filter: 'agTextColumnFilter',
+      filterParams: { filterOptions: ['contains'], maxNumConditions: 1 },
+    });
+    grid.sortChanged.emit({ source: 'api', columns: [column] } as unknown as SortChangedEvent<TestRow>);
+    grid.sortChanged.emit({ source: 'uiColumnSorted', columns: [column] } as unknown as SortChangedEvent<TestRow>);
+    grid.sortChanged.emit({ source: 'uiColumnSorted', columns: [{ ...column, getSort: () => null }] } as unknown as SortChangedEvent<TestRow>);
+
+    const api = { getColumnFilterModel: vi.fn().mockReturnValue({ filterType: 'text', filter: 'draft' }) };
+    const filterEvent = { api, columns: [column] };
+    grid.filterChanged.emit({ ...filterEvent, source: 'api' } as unknown as FilterChangedEvent<TestRow>);
+    grid.filterChanged.emit({ ...filterEvent, source: 'columnFilter' } as unknown as FilterChangedEvent<TestRow>);
+    api.getColumnFilterModel.mockReturnValue(null);
+    grid.filterChanged.emit({ ...filterEvent, source: 'columnFilter' } as unknown as FilterChangedEvent<TestRow>);
+
+    expect(sort.mock.calls).toEqual([
+      [{ columnId: 'document-label', direction: 'ascending' }],
+      [{ columnId: 'document-label', direction: null }],
+    ]);
+    expect(filter.mock.calls).toEqual([
+      [{ columnId: 'document-label', value: 'draft' }],
+      [{ columnId: 'document-label', value: null }],
+    ]);
+  });
 
   it('keeps the Community column and row inputs stable until their source inputs change', () => {
     TestBed.configureTestingModule({

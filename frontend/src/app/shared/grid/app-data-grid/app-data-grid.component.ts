@@ -22,9 +22,12 @@ import {
   AllCommunityModule,
   CellClickedEvent,
   ColDef,
+  type FilterChangedEvent,
   GridOptions,
   Module,
-  ModuleRegistry
+  ModuleRegistry,
+  type SortChangedEvent,
+  type TextFilterModel,
 } from 'ag-grid-community';
 
 import { FrontendFeatureFlagsService } from '../../../core/feature-flags/frontend-feature-flags.service';
@@ -80,6 +83,10 @@ export class AppDataGridComponent<TData extends object> implements OnInit, After
     this.sourceColumns = columns;
     this.columnDefs = columns.map((column) => ({
       ...column,
+      ...(column.filter ? {
+        filter: 'agTextColumnFilter',
+        filterParams: { filterOptions: ['contains'], maxNumConditions: 1 },
+      } : {}),
       valueGetter: column.valueGetter
         ? (params) => column.valueGetter?.({ data: params.data })
         : undefined,
@@ -237,6 +244,26 @@ export class AppDataGridComponent<TData extends object> implements OnInit, After
       return;
     }
     this.selectionChanged.emit({ rows: event.api.getSelectedRows() });
+  }
+
+  handleSortChanged(event: SortChangedEvent<TData>): void {
+    if (event.source !== 'uiColumnSorted') { return; }
+    for (const column of event.columns ?? []) {
+      const sort = column.getSort();
+      this.sortChanged.emit({
+        columnId: column.getColId(),
+        direction: sort === 'asc' ? 'ascending' : sort === 'desc' ? 'descending' : null,
+      });
+    }
+  }
+
+  handleFilterChanged(event: FilterChangedEvent<TData>): void {
+    if (event.source !== 'columnFilter' || event.afterDataChange) { return; }
+    for (const column of event.columns) {
+      const columnId = column.getColId();
+      const model = event.api.getColumnFilterModel<TextFilterModel>(columnId);
+      this.filterChanged.emit({ columnId, value: model?.filter ?? null });
+    }
   }
 
   /** Adapter-neutral imperative reset for feature-owned contextual toolbars. */

@@ -30,6 +30,8 @@
       [rowSelection]="rowSelection"
       (cellClicked)="handleCellClicked($event)"
       (selectionChanged)="handleSelectionChanged($event)"
+      (sortChanged)="handleSortChanged($event)"
+      (filterChanged)="handleFilterChanged($event)"
     />
   }
   @if (showPageLimit) {
