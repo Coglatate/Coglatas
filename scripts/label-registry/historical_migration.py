@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bounded, explicitly approved additive classification for closed items."""
+"""Bounded, explicitly approved additive classification using legacy label evidence."""
 import argparse
 import json
 import os
@@ -9,15 +9,21 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from issue_migration import GitHub, execute, resume_cursor
-from preflight_item import prestate
+from issue_migration import GitHub, MAX_ITEMS, execute, resume_cursor
+from preflight_item import compare, prestate
 from provision_minimum import REPOSITORY, REPOSITORY_ID, fingerprint
 from validate import LABEL_DIR, read_json, validate
 
 ALLOWED = frozenset({'type: enhancement', 'type: dependency'})
+HISTORICAL_MODE = 'human-selected-historical-additions'
+ACTIVE_ENHANCEMENT_MODE = 'human-selected-open-issue-enhancement-additions'
 
 
-def policy(registry, labels, kind):
+def active_item_matches(item, current):
+    return 'type' in current and current['type'] is None and compare(item['preState'], current)['evidenceMatches']
+
+
+def policy(registry, labels, kind, *, active_enhancement=False):
     if registry.get('status') != 'active' or kind not in ('issue', 'pull-request'):
         raise ValueError('historical migration policy is unavailable')
     if not labels or not labels <= ALLOWED:
@@ -29,11 +35,13 @@ def policy(registry, labels, kind):
         namespace = registry['namespacePolicies'][entry['namespace']]
         if (entry['namespace'] != 'type' or entry.get('lifecycle') != 'active'
                 or namespace.get('protected') is not False or namespace.get('manualAssignable') is not True
+                or (active_enhancement and namespace.get('derived') is not False)
                 or kind not in namespace.get('appliesTo', [])):
             raise ValueError('historical definition is not active and manually assignable')
 
 
-def validate_item(item, kind, dispositions):
+def validate_item(item, kind, dispositions, *, active_enhancement=False):
+    state = 'open' if active_enhancement else 'closed'
     keys = {'number', 'preState', 'add', 'evidence', 'investigationReasons', 'cardinalityConflicts'}
     if not isinstance(item, dict) or set(item) != keys:
         raise ValueError('invalid historical item')
@@ -44,8 +52,8 @@ def validate_item(item, kind, dispositions):
         if kind == 'pull-request':
             source['pull_request'] = {}
         if (prestate(source) != before or not before['evidenceComplete'] or before['kind'] != kind
-                or before['state'] != 'closed' or before['number'] != item['number']):
-            raise ValueError('closed historical pre-state is incomplete')
+                or before['state'] != state or before['number'] != item['number']):
+            raise ValueError('legacy migration pre-state is incomplete')
     except (KeyError, TypeError) as error:
         raise ValueError('invalid historical pre-state') from error
     additions = item['add']
@@ -59,6 +67,13 @@ def validate_item(item, kind, dispositions):
         raise ValueError('invalid or conflicting historical selection')
     entries = {entry['name'].casefold(): entry for entry in dispositions['entries']}
     existing = {label.casefold() for label in before['labels']}
+    if active_enhancement and (kind != 'issue' or additions != ['type: enhancement']
+                               or item['evidence'] != {'type: enhancement': ['enhancement']}
+                               or 'enhancement' not in before['labels']
+                               or any(target.startswith('type: ')
+                                      for label in existing - {'enhancement'}
+                                      for target in entries.get(label, {}).get('suggestedTargets', []))):
+        raise ValueError('open issue requires exact, unambiguous legacy enhancement evidence')
     for target, evidence in item['evidence'].items():
         if (not isinstance(evidence, list) or not evidence or any(not isinstance(x, str) or not x for x in evidence)
                 or evidence != sorted(set(evidence))):
@@ -69,9 +84,12 @@ def validate_item(item, kind, dispositions):
                 raise ValueError('historical evidence does not support selected label')
 
 
-def build_plan(proposal, selections, registry, dispositions, kind):
+def build_plan(proposal, selections, registry, dispositions, kind, *, active_enhancement=False):
     if not isinstance(proposal, dict) or not isinstance(selections, list) or not selections:
         raise ValueError('invalid historical proposal or selection')
+    if active_enhancement and (kind != 'issue' or len(selections) > MAX_ITEMS):
+        raise ValueError('active enhancement plan requires a bounded open-issue selection')
+    state = 'open' if active_enhancement else 'closed'
     digest = proposal.get('proposalSha256')
     if (proposal.get('mode') != 'proposal-only' or proposal.get('executable') is not False
             or not isinstance(digest, str) or fingerprint({k: v for k, v in proposal.items() if k != 'proposalSha256'}) != digest
@@ -95,8 +113,8 @@ def build_plan(proposal, selections, registry, dispositions, kind):
                 or any(not isinstance(x, str) for x in choice['add']) or len(set(choice['add'])) != len(choice['add'])):
             raise ValueError('invalid historical selection')
         row = index[choice['number']]
-        if row.get('kind') != kind or row.get('state') != 'closed':
-            raise ValueError('selection is not a closed item of the selected kind')
+        if row.get('kind') != kind or row.get('state') != state:
+            raise ValueError('selection does not match the approved item kind or state')
         candidates = row['addCandidates']
         if not isinstance(candidates, list) or any(not isinstance(c, dict) or set(c) != {'name', 'evidenceLegacyLabels'} for c in candidates):
             raise ValueError('invalid historical candidate evidence')
@@ -106,17 +124,21 @@ def build_plan(proposal, selections, registry, dispositions, kind):
         item = {'number': choice['number'], 'preState': row['preState'], 'add': sorted(choice['add']),
                 'evidence': {name: mapped[name] for name in sorted(choice['add'])},
                 'investigationReasons': row['investigationReasons'], 'cardinalityConflicts': row['cardinalityConflicts']}
-        validate_item(item, kind, dispositions)
+        validate_item(item, kind, dispositions, active_enhancement=active_enhancement)
         items.append(item)
     items.sort(key=lambda item: item['number'])
     if len({item['number'] for item in items}) != len(items):
         raise ValueError('duplicate historical selection')
     labels = {label for item in items for label in item['add']}
-    policy(registry, labels, kind)
-    plan = {'mode': 'human-selected-historical-additions', 'repository': REPOSITORY, 'repositoryId': REPOSITORY_ID,
+    policy(registry, labels, kind, active_enhancement=active_enhancement)
+    first_limit = ('Each active enhancement mapping requires human review, exact-plan approval, '
+                   'and fresh native Issue Type evidence with no assigned type.'
+                   if active_enhancement else 'Each historical mapping requires human review and exact-plan approval.')
+    plan = {'mode': ACTIVE_ENHANCEMENT_MODE if active_enhancement else HISTORICAL_MODE,
+            'repository': REPOSITORY, 'repositoryId': REPOSITORY_ID,
             'kind': kind, 'registrySha256': fingerprint(registry), 'dispositionsSha256': fingerprint(dispositions),
             'sourceProposalSha256': digest, 'items': items,
-            'limitations': ['Each historical mapping requires human review and exact-plan approval.',
+            'limitations': [first_limit,
                             'No review outcomes or pending-review states are inferred.',
                             'Legacy labels are preserved; no rollback or deletion is performed.']}
     plan['planSha256'] = fingerprint(plan)
@@ -126,7 +148,7 @@ def build_plan(proposal, selections, registry, dispositions, kind):
 def verify_plan(plan, registry, dispositions, approved_hash):
     keys = {'mode', 'repository', 'repositoryId', 'kind', 'registrySha256', 'dispositionsSha256',
             'sourceProposalSha256', 'items', 'limitations', 'planSha256'}
-    if (not isinstance(plan, dict) or set(plan) != keys or plan['mode'] != 'human-selected-historical-additions'
+    if (not isinstance(plan, dict) or set(plan) != keys or plan['mode'] not in (HISTORICAL_MODE, ACTIVE_ENHANCEMENT_MODE)
             or plan['repository'] != REPOSITORY or plan['repositoryId'] != REPOSITORY_ID
             or plan['registrySha256'] != fingerprint(registry) or plan['dispositionsSha256'] != fingerprint(dispositions)
             or not isinstance(plan['sourceProposalSha256'], str) or not re.fullmatch(r'[0-9a-f]{64}', plan['sourceProposalSha256'])
@@ -134,14 +156,17 @@ def verify_plan(plan, registry, dispositions, approved_hash):
             or not isinstance(plan['items'], list) or not 1 <= len(plan['items']) <= 5000
             or plan['planSha256'] != approved_hash or fingerprint({k: v for k, v in plan.items() if k != 'planSha256'}) != approved_hash):
         raise ValueError('historical plan or exact approval is invalid')
+    active_enhancement = plan['mode'] == ACTIVE_ENHANCEMENT_MODE
+    if active_enhancement and (plan['kind'] != 'issue' or len(plan['items']) > MAX_ITEMS):
+        raise ValueError('active enhancement plan requires a bounded open-issue selection')
     last, labels = 0, set()
     for item in plan['items']:
-        validate_item(item, plan['kind'], dispositions)
+        validate_item(item, plan['kind'], dispositions, active_enhancement=active_enhancement)
         if item['number'] <= last:
             raise ValueError('duplicate or unordered historical item')
         last = item['number']
         labels.update(item['add'])
-    policy(registry, labels, plan['kind'])
+    policy(registry, labels, plan['kind'], active_enhancement=active_enhancement)
 
 
 def main():
@@ -152,6 +177,8 @@ def main():
     for flag in ('proposal-file', 'selection-file', 'plan-file', 'receipt-file', 'resume-from', 'stop-file'):
         parser.add_argument('--' + flag, type=Path)
     parser.add_argument('--kind', choices=['issue', 'pull-request'])
+    parser.add_argument('--active-enhancement', action='store_true',
+                        help='build a plan to add type: enhancement to explicitly selected open issues')
     parser.add_argument('--approve-plan')
     parser.add_argument('--max-items', type=int, default=1)
     args = parser.parse_args()
@@ -160,8 +187,9 @@ def main():
         if validate(registry, dispositions, read_json(LABEL_DIR / 'registry.schema.json'), read_json(LABEL_DIR / 'legacy-dispositions.schema.json')):
             raise ValueError('registry validation failed')
         if args.build_plan and args.kind and args.proposal_file and args.selection_file and not any((args.plan_file, args.receipt_file, args.approve_plan, args.resume_from, args.stop_file)):
-            result = build_plan(read_json(args.proposal_file), read_json(args.selection_file), registry, dispositions, args.kind)
-        elif args.apply and not args.kind and args.plan_file and args.receipt_file and args.approve_plan and not any((args.proposal_file, args.selection_file)):
+            result = build_plan(read_json(args.proposal_file), read_json(args.selection_file), registry,
+                                dispositions, args.kind, active_enhancement=args.active_enhancement)
+        elif args.apply and not args.kind and not args.active_enhancement and args.plan_file and args.receipt_file and args.approve_plan and not any((args.proposal_file, args.selection_file)):
             plan = read_json(args.plan_file)
             verify_plan(plan, registry, dispositions, args.approve_plan)
             after = resume_cursor([json.loads(line) for line in args.resume_from.read_text(encoding='utf-8').splitlines() if line.strip()], plan, args.approve_plan) if args.resume_from else 0
@@ -184,8 +212,13 @@ def main():
                     except FileNotFoundError:
                         return False
                 labels = {label for item in plan['items'] for label in item['add']}
+                active_enhancement = plan['mode'] == ACTIVE_ENHANCEMENT_MODE
                 result = execute(plan, registry, dispositions, GitHub(), args.approve_plan, after, args.max_items, emit,
-                                 stop_requested, verifier=verify_plan, allowed_labels=labels, kind=plan['kind'], state='closed')
+                                 stop_requested, verifier=verify_plan, allowed_labels=labels, kind=plan['kind'],
+                                 state='open' if active_enhancement else 'closed',
+                                 item_matches=active_item_matches if active_enhancement else None,
+                                 post_matches=(lambda _, current: 'type' in current and current['type'] is None)
+                                 if active_enhancement else None)
         else:
             raise ValueError('specify build-plan or apply inputs')
         print(json.dumps(result, indent=2, sort_keys=True))

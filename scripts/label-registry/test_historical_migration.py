@@ -1,7 +1,7 @@
 import unittest
 from copy import deepcopy
 
-from historical_migration import ALLOWED, build_plan, policy, verify_plan
+from historical_migration import ACTIVE_ENHANCEMENT_MODE, ALLOWED, active_item_matches, build_plan, policy, verify_plan
 from issue_migration import execute, resume_cursor
 from preflight_item import prestate
 from provision_minimum import REPOSITORY, REPOSITORY_ID, fingerprint
@@ -164,6 +164,51 @@ class HistoricalMigrationTests(unittest.TestCase):
         self.assertEqual(self.run_batch()['status'], 'interrupted')
         self.assertEqual(self.api.writes, [1])
         self.assertEqual(self.events[-1]['event'], 'write-outcome-uncertain')
+
+    def test_open_enhancement_preserves_manual_and_control_labels(self):
+        item = closed(1)
+        item['state'] = 'open'
+        item['type'] = None
+        item['labels'].append({'name': 'ci'})
+        plan = build_plan(proposal(self.registry, [item]), self.choices[:1], self.registry,
+                          DISPOSITIONS, 'issue', active_enhancement=True)
+        self.assertEqual(plan['mode'], ACTIVE_ENHANCEMENT_MODE)
+        for concurrent_change in (False, True):
+            with self.subTest(concurrent_change=concurrent_change):
+                api = HistoricalAPI([item], self.registry)
+
+                def emit(entry):
+                    if concurrent_change and entry['event'] == 'write-started':
+                        api.items[1]['labels'].append({'name': 'type : bug'})
+
+                result = execute(plan, self.registry, DISPOSITIONS, api, plan['planSha256'], 0, 1,
+                                 emit, verifier=verify_plan, allowed_labels={'type: enhancement'},
+                                 item_matches=active_item_matches)
+                if concurrent_change:
+                    self.assertEqual(result['status'], 'interrupted')
+                    self.assertEqual(api.writes, [])
+                else:
+                    self.assertEqual(result['status'], 'complete')
+                    self.assertEqual(api.writes, [1])
+                    self.assertEqual({label['name'] for label in api.items[1]['labels']},
+                                     {'ci', 'enhancement', 'manual', 'type: enhancement'})
+        self.assertFalse(active_item_matches(plan['items'][0], {**item, 'type': {'name': 'Bug'}}))
+        item.pop('type')
+        self.assertFalse(active_item_matches(plan['items'][0], item))
+
+    def test_active_scope_rejects_different_kind_state_or_ambiguous_classification(self):
+        for kind, state, labels in (
+                ('pull-request', 'open', ['enhancement']),
+                ('issue', 'closed', ['enhancement']),
+                ('issue', 'open', ['Enhancement']),
+                ('issue', 'open', ['enhancement', 'dependencies']),
+                ('issue', 'open', ['enhancement', 'type : bug'])):
+            with self.subTest(kind=kind, state=state, labels=labels):
+                item = closed(1, kind)
+                item.update(state=state, labels=[{'name': name} for name in labels])
+                with self.assertRaises(ValueError):
+                    build_plan(proposal(self.registry, [item], kind), self.choices[:1], self.registry,
+                               DISPOSITIONS, kind, active_enhancement=True)
 
 
 if __name__ == '__main__':

@@ -1,4 +1,4 @@
-# Closed-item additive migration
+# Legacy-label additive migration
 
 `historical_migration.py` applies human-selected, evidence-backed type labels
 to closed issues or closed/merged pull requests. A batch contains only one kind
@@ -11,9 +11,8 @@ Investigation flags are retained for individual human review, not ignored.
 
 Each selected canonical definition must already be active, manually
 assignable, provisioned with matching metadata and explicitly approved for the
-affected item plan. The current registry does not activate those definitions;
-this change does not grant that approval or create labels. No history is
-migrated merely by merging this implementation.
+affected item plan. This executor only applies labels that already exist. No
+history is migrated merely by merging the implementation.
 
 From a reviewed trusted revision, prepare a selection from a fresh verified
 `label-migration-proposal` capture. For example, the following is a shape only,
@@ -49,3 +48,17 @@ GitHub does not offer atomic label compare-and-swap, so a race can still occur.
 No automatic removal or rollback is implemented, and the existence of a receipt
 does not prove which actor added a label. Store plans and receipts in approved
 private storage and never delete a label solely from this receipt.
+## Open enhancement issues
+
+The same executor supports a separate, bounded add-only plan for up to ten open
+issues with exact legacy `enhancement` evidence. Select only
+`{"number": 123, "add": ["type: enhancement"]}` entries from a fresh verified
+proposal. Use `--build-plan --kind issue --active-enhancement` with the usual
+proposal and selection files. Existing type labels and competing legacy
+work-type mappings prevent selection. A live issue with an assigned native
+Issue Type or missing type evidence is ineligible. The plan preserves every existing label,
+including `enhancement` and protected controls. Historical plans remain closed-only.
+
+Apply using the normal exact-plan fingerprint, trusted checkout, and exclusive
+receipt requirements. If the issue closes or its identity, last update, or
+labels change before the write, the executor will not apply the stale selection.
