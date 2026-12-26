@@ -2,11 +2,14 @@ import { A11yModule, InteractivityChecker } from '@angular/cdk/a11y';
 import { Component, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 
+import { AppConfirmDialogComponent } from '../../dialog/app-confirm-dialog/app-confirm-dialog.component';
 import { CoglatasDialogComponent } from './coglatas-dialog.component';
+
+type NestedDialog = 'shared' | 'confirmation';
 
 @Component({
   standalone: true,
-  imports: [A11yModule, CoglatasDialogComponent],
+  imports: [A11yModule, CoglatasDialogComponent, AppConfirmDialogComponent],
   template: `
     @if (showTrigger()) {
       <button data-testid="dialog-trigger" type="button" (click)="open.set(true)">Open dialog</button>
@@ -29,6 +32,14 @@ import { CoglatasDialogComponent } from './coglatas-dialog.component';
         <label for="workspace-name">Workspace name</label>
         <input id="workspace-name" cdkFocusInitial required />
       </form>
+      <button data-testid="nested-dialog-trigger" type="button" (click)="nestedOpen.set(true)">Review changes</button>
+      @if (nestedDialog() === 'shared') {
+        <app-coglatas-dialog [open]="nestedOpen()" [busy]="nestedBusy()" title="Review changes"
+          (cancel)="cancelNested()" />
+      } @else {
+        <app-confirm-dialog [open]="nestedOpen()" [closeOnEscape]="nestedCloseOnEscape()"
+          title="Review changes" (cancel)="cancelNested()" />
+      }
     </app-coglatas-dialog>
   `
 })
@@ -39,10 +50,15 @@ class DialogHostComponent {
   readonly confirmDisabled = signal(false);
   readonly busy = signal(false);
   readonly showTrigger = signal(true);
+  readonly nestedDialog = signal<NestedDialog>('shared');
+  readonly nestedOpen = signal(false);
+  readonly nestedBusy = signal(false);
+  readonly nestedCloseOnEscape = signal(true);
   confirmCount = 0;
   cancelCount = 0;
   closedCount = 0;
   submitCount = 0;
+  nestedCancelCount = 0;
 
   handleCancel(): void {
     this.cancelCount += 1;
@@ -52,6 +68,11 @@ class DialogHostComponent {
   handleSubmit(event: Event): void {
     event.preventDefault();
     this.submitCount += 1;
+  }
+
+  cancelNested(): void {
+    this.nestedCancelCount += 1;
+    this.nestedOpen.set(false);
   }
 }
 
@@ -87,6 +108,27 @@ describe('CoglatasDialogComponent', () => {
     await fixture.whenStable();
 
     return fixture.nativeElement.querySelector('[role="dialog"]') as HTMLElement;
+  }
+
+  async function openNestedDialog(fixture: ComponentFixture<DialogHostComponent>, kind: NestedDialog): Promise<HTMLButtonElement> {
+    fixture.componentInstance.nestedDialog.set(kind);
+    const parent = await openDialog(fixture);
+    const trigger = parent.querySelector<HTMLButtonElement>('[data-testid="nested-dialog-trigger"]')!;
+    trigger.focus();
+    trigger.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const dialogs = parent.querySelectorAll('[role="dialog"]');
+    expect(dialogs).toHaveLength(1);
+    expect(dialogs[0].contains(document.activeElement)).toBe(true);
+    return trigger;
+  }
+
+  function pressEscape(options: KeyboardEventInit = {}): KeyboardEvent {
+    const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true, ...options });
+    document.activeElement!.dispatchEvent(event);
+    return event;
   }
 
   it('labels the dialog and auto-focuses projected cdkFocusInitial content', async () => {
@@ -129,6 +171,65 @@ describe('CoglatasDialogComponent', () => {
     await Promise.resolve();
 
     expect(document.activeElement).toBe(trigger);
+    fixture.destroy();
+  });
+
+  it.each(['shared', 'confirmation'] as const)('closes only the nested %s dialog and restores its trigger focus', async (kind) => {
+    const fixture = await createFixture();
+    const trigger = await openNestedDialog(fixture, kind);
+
+    const escape = pressEscape();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(escape.defaultPrevented).toBe(true);
+    expect(fixture.componentInstance.open()).toBe(true);
+    expect(fixture.componentInstance.cancelCount).toBe(0);
+    expect(fixture.componentInstance.nestedCancelCount).toBe(1);
+    expect(document.activeElement).toBe(trigger);
+    expect(fixture.nativeElement.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+
+    pressEscape();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(fixture.componentInstance.cancelCount).toBe(1);
+    expect(document.activeElement).toBe(fixture.nativeElement.querySelector('[data-testid="dialog-trigger"]'));
+    fixture.destroy();
+  });
+
+  it.each([{ isComposing: true, keyCode: 27 }, { isComposing: false, keyCode: 229 }])(
+    'keeps both dialogs open during nested confirmation IME Escape (%o)', async (composition) => {
+      const fixture = await createFixture();
+      await openNestedDialog(fixture, 'confirmation');
+      const focus = document.activeElement;
+
+      const escape = pressEscape(composition);
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      expect(escape.defaultPrevented).toBe(false);
+      expect(fixture.componentInstance.open()).toBe(true);
+      expect(fixture.componentInstance.nestedOpen()).toBe(true);
+      expect(fixture.componentInstance.cancelCount).toBe(0);
+      expect(fixture.componentInstance.nestedCancelCount).toBe(0);
+      expect(document.activeElement).toBe(focus);
+      fixture.destroy();
+    }
+  );
+
+  it.each(['shared', 'confirmation'] as const)('does not dismiss the parent when a nested %s dialog declines Escape', async (kind) => {
+    const fixture = await createFixture();
+    await openNestedDialog(fixture, kind);
+    fixture.componentInstance.nestedBusy.set(true);
+    fixture.componentInstance.nestedCloseOnEscape.set(false);
+    fixture.detectChanges();
+
+    pressEscape();
+    fixture.detectChanges();
+    expect(fixture.componentInstance.open()).toBe(true);
+    expect(fixture.componentInstance.nestedOpen()).toBe(true);
+    expect(fixture.componentInstance.cancelCount).toBe(0);
+    expect(fixture.componentInstance.nestedCancelCount).toBe(0);
     fixture.destroy();
   });
 
