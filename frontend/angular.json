@@ -92,6 +92,26 @@
               ],
               "outputHashing": "all"
             },
+            "dhtmlx-adoption-fixture": {
+              "outputPath": {
+                "base": "dist/dhtmlx-adoption-fixture",
+                "browser": ""
+              },
+              "fileReplacements": [
+                {
+                  "replace": "src/app/shared/ui/adapters/syncfusion/syncfusion-gantt.component.ts",
+                  "with": "src/app/shared/ui/adapters/dhtmlx/dhtmlx-schedule-fixture.ts"
+                }
+              ],
+              "styles": [
+                "src/styles.scss",
+                {
+                  "input": ".angular/dhtmlx-fixture/dhtmlx-chart.css",
+                  "bundleName": "dhtmlx-chart",
+                  "inject": false
+                }
+              ]
+            },
             "development": {
               "optimization": false,
               "extractLicenses": false,
