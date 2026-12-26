@@ -127,3 +127,6 @@ Any event-driven caller requires its own trusted event boundary, independent
 authorization and lifecycle reconciliation; it must not treat a passing CI run
 or issue title/body as authorization. Native Issue Type API access may be
 unavailable; errors leave labels unchanged.
+
+See [ordinary PR label automation](ORDINARY-PR-LABELS.md) for the scheduled
+qualification, additive writer, and operation and recovery steps.

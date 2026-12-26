@@ -715,8 +715,8 @@ def handler_for(ledger, secret, installation_id, capture_pr=False, capture_class
     return Handler
 
 
-def initial_pr_workflow_present(api):
-    """Inventory Actions workflows before extending the writer gate."""
+def pr_writer_workflows(api):
+    """Inventory known PR Actions writers before an overlapping operation."""
     paths, ids, total = set(), set(), None
     for page in range(1, 21):
         result = api.request([f'repos/{REPO}/actions/workflows?per_page=100&page={page}'])
@@ -738,12 +738,18 @@ def initial_pr_workflow_present(api):
         raise ValueError('workflow page budget exhausted')
     if len(ids) != total:
         raise ValueError('workflow pagination incomplete')
-    path = '.github/workflows/initial-pr-triage-canary.yml'
-    if path not in paths:
-        if (ROOT / path).exists():
-            raise ValueError('PR Actions canary missing from workflow inventory')
-        return False
-    return True
+    checked = {
+        'initial-pr-triage-canary.yml': 'INITIAL_PR_CANARY_APPLY_ENABLED',
+        'ordinary-pr-labels.yml': 'ORDINARY_PR_LABEL_WRITES_ENABLED',
+    }
+    installed = {}
+    for workflow, switch in checked.items():
+        path = f'.github/workflows/{workflow}'
+        if path in paths:
+            installed[workflow] = switch
+        elif (ROOT / path).exists():
+            raise ValueError(f'known PR Actions writer missing from workflow inventory: {workflow}')
+    return installed
 
 
 def external_writer_gate(api=None, *, include_initial_pr=False):
@@ -758,7 +764,7 @@ def external_writer_gate(api=None, *, include_initial_pr=False):
     if os.environ.get('REVIEW_EXTERNAL_WRITERS_DISABLED') != 'true':
         raise ValueError('external-writer acknowledgement missing')
     select_review_batch.count(api)  # Immutable repository identity and API budget.
-    has_pr_canary = initial_pr_workflow_present(api) if include_initial_pr else False
+    pr_workflows = pr_writer_workflows(api) if include_initial_pr else {}
     found, total = {}, None
     for page in range(1, 11):
         result = api.request([f'repos/{REPO}/actions/variables?per_page=100&page={page}'])
@@ -779,15 +785,13 @@ def external_writer_gate(api=None, *, include_initial_pr=False):
     if len(found) != total:
         raise ValueError('variable pagination incomplete')
     names = ['REVIEW_RECONCILIATION_ENABLED', 'REVIEW_THREAD_CANARY_ENABLED']
-    if has_pr_canary:
-        names.append('INITIAL_PR_CANARY_APPLY_ENABLED')
+    names.extend(pr_workflows.values())
     for name in names:
         # Explicit repository values override any organization-level variable.
         if found.get(name) != 'false':
             raise ValueError('known Actions writer is not explicitly disabled')
     workflows = ['review-attention-reconciliation.yml', 'review-thread-canary.yml']
-    if has_pr_canary:
-        workflows.append('initial-pr-triage-canary.yml')
+    workflows.extend(pr_workflows)
     for workflow in workflows:
         for status in ('queued', 'in_progress', 'waiting', 'requested', 'pending'):
             result = api.request([f'repos/{REPO}/actions/workflows/{workflow}/runs?status={status}&per_page=1'])

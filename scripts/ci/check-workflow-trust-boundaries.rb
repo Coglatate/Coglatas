@@ -116,8 +116,11 @@ class WorkflowTrustValidator
       writes = write_permissions(job['permissions'] || doc['permissions'])
       next if writes.empty?
 
-      unless path == '.github/workflows/review-attention-reconciliation.yml' && job_id == 'apply' &&
-             writes == Set['issues:write'] && event_names(doc['on']) <= Set['schedule', 'workflow_dispatch']
+      review_attention = path == '.github/workflows/review-attention-reconciliation.yml' && job_id == 'apply' &&
+                         writes == Set['issues:write'] && event_names(doc['on']) <= Set['schedule', 'workflow_dispatch']
+      ordinary_pr = path == '.github/workflows/ordinary-pr-labels.yml' && job_id == 'apply' &&
+                    ordinary_pr_scheduled_write?(doc, job)
+      unless review_attention || ordinary_pr
         add(CONTROL_TRUST, path, job.line, "scheduled write job #{job_id} is outside the bounded reconciliation exception")
       end
       effective_secret_nodes(path, job).each do |node|
@@ -132,6 +135,39 @@ class WorkflowTrustValidator
         end
       end
     end
+  end
+
+  def ordinary_pr_scheduled_write?(doc, job)
+    guard = <<~GUARD.split.join(' ')
+      github.repository == 'Coglatate/Coglatas' &&
+      github.ref == 'refs/heads/main' &&
+      github.run_attempt == '1' &&
+      ((github.event_name == 'schedule' && vars.ORDINARY_PR_LABEL_WRITES_ENABLED == 'normal') ||
+       (github.event_name == 'workflow_dispatch' && inputs.mode == 'canary' &&
+        vars.ORDINARY_PR_LABEL_WRITES_ENABLED == 'canary'))
+    GUARD
+    return false unless event_names(doc['on']) == Set['schedule', 'workflow_dispatch'] &&
+                        doc['permissions']&.to_data == {} &&
+                        doc['concurrency']&.to_data == {
+                          'group' => 'ordinary-pr-labels-main', 'cancel-in-progress' => 'false'
+                        } &&
+                        job['permissions']&.to_data == { 'contents' => 'read', 'pull-requests' => 'write' } &&
+                        job['needs']&.scalar == 'observe' &&
+                        job['if']&.scalar.to_s.split.join(' ') == guard
+
+    steps = job['steps']&.to_data
+    return false unless steps.is_a?(Array) && steps.length == 2 && steps.all? { |step| step.is_a?(Hash) }
+
+    checkout, apply = steps
+    checkout.keys.sort == %w[uses with] &&
+      checkout['uses'].to_s.match?(%r{\Aactions/checkout@[0-9a-f]{40}\z}) &&
+      checkout['with'] == { 'persist-credentials' => 'false', 'ref' => '${{ github.sha }}' } &&
+      apply.keys.sort == %w[env name run] &&
+      apply['env'] == {
+        'GH_TOKEN' => '${{ github.token }}',
+        'ORDINARY_PR_LABEL_WRITES_ENABLED' => '${{ vars.ORDINARY_PR_LABEL_WRITES_ENABLED }}'
+      } &&
+      apply['run'] == 'python3 -B scripts/label-classification/ordinary_pr_labels.py "$ORDINARY_PR_LABEL_WRITES_ENABLED"'
   end
 
   def validate_event_trust_classification(path, doc)
