@@ -149,6 +149,21 @@ def definition_allowed(api, registry, name):
     return namespace
 
 
+def classification_conflicts(registry, namespace, label, existing, path_candidates):
+    peers = {name for name in existing
+             if re.match(r'^' + re.escape(namespace) + r'\s*:', name.strip(), re.IGNORECASE)
+             and name.casefold() != label.casefold()}
+    if not peers:
+        return False
+    policy = registry['namespacePolicies'][namespace]
+    if namespace not in ('component', 'tech') or policy.get('cardinality') != 'multiple':
+        return True
+    canonical = {entry['name'] for entry in registry['labels']
+                 if entry.get('namespace') == namespace and entry.get('lifecycle') == 'active'
+                 and entry['name'].startswith(namespace + ': ')}
+    return not peers.issubset(canonical & path_candidates)
+
+
 def reconcile(api, registry, rules, subject, label, *, expected_main, expected_registry, expected_rules,
               revision_is_current, paused, record_intent=None, apply=False, expected_draft=None):
     """Reconcile one label from authenticated worker evidence, never remove labels.
@@ -192,9 +207,7 @@ def reconcile(api, registry, rules, subject, label, *, expected_main, expected_r
         if not supported:
             raise ValueError('classification is not supported by complete current evidence')
         namespace = definition_allowed(api, registry, label)
-        if any(re.match(r'^' + re.escape(namespace) + r'\s*:', name.strip(), re.IGNORECASE)
-               and name.casefold() != label.casefold()
-               for name in current['labels']):
+        if classification_conflicts(registry, namespace, label, current['labels'], path_candidates):
             return current, proposal, 'skipped-existing-classification'
         if any(name.casefold() == label.casefold() and name != label for name in current['labels']):
             raise ValueError('case-variant label conflict')

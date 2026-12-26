@@ -10,13 +10,15 @@ write-ahead callback. Callback return values are not event authentication or
 proof that a receipt is durable. No pull-request code or title/body is executed
 or used as classification evidence.
 
-The operation handles one targeted additive label per call, never removes or
-replaces existing labels, and conservatively skips an entire namespace if a
-different classification is already present there. It fails closed on an
+The operation handles one targeted additive label per call and preserves
+existing labels. A different existing value usually blocks the addition.
+When `component` or `tech` permits multiple values, an addition can coexist
+with peers only if every existing value is active, exactly matches a
+canonical registry name and has complete current path evidence. Case and
+spacing variants and unsupported values still block the addition. It fails closed on an
 incomplete file/label traversal, PR identity, head or base drift, low API budget,
 inactive registry ownership, protected namespaces, mismatched live definition,
-or policy revision change. The currently checked-in registry makes all these
-classification labels ineligible for automatic assignment. Verified Dependabot
+or policy revision change. Verified Dependabot
 provenance requires the native bot login, account type, and immutable account ID;
 other bot identities are not inferred from titles, bodies, or dependency files.
 
