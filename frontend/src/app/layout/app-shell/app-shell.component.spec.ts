@@ -194,17 +194,13 @@ describe('AppShellComponent', () => {
   it.each(['drawer', 'skip link'] as const)('releases mobile navigation when the viewport widens with focus on the %s', async (focusOwner) => {
     setCapabilities();
     const query = '(max-width: 860px)';
-    const viewport = new EventTarget();
-    const matchMedia = vi.fn(() => viewport);
-    const addListener = vi.spyOn(viewport, 'addEventListener');
-    const removeListener = vi.spyOn(viewport, 'removeEventListener');
+    let narrow = true;
+    const matchMedia = vi.fn(() => ({ matches: narrow }));
     vi.stubGlobal('matchMedia', matchMedia);
-    const changeViewport = (matches: boolean) => {
-      viewport.dispatchEvent(Object.assign(new Event('change'), { matches }));
-    };
     const fixture = TestBed.createComponent(AppShellComponent);
     fixture.detectChanges();
-    expect(addListener).not.toHaveBeenCalled();
+    window.dispatchEvent(new Event('resize'));
+    expect(matchMedia).not.toHaveBeenCalledWith(query);
     const shell = fixture.nativeElement as HTMLElement;
     document.body.appendChild(shell);
     const drawer = shell.querySelector<HTMLElement>('[data-testid="mobile-navigation"]')!;
@@ -224,8 +220,13 @@ describe('AppShellComponent', () => {
     focusedBeforeResize.focus();
     expect(document.activeElement).toBe(focusedBeforeResize);
 
+    window.dispatchEvent(new Event('resize'));
+    fixture.detectChanges();
+    expect(fixture.componentInstance.mobileDrawerOpen()).toBe(true);
+
     drawer.style.removeProperty('display');
-    changeViewport(false);
+    narrow = false;
+    window.dispatchEvent(new Event('resize'));
     fixture.detectChanges();
     await fixture.whenStable();
 
@@ -235,13 +236,14 @@ describe('AppShellComponent', () => {
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
     expect(document.activeElement).toBe(focusOwner === 'drawer' ? main : skipLink);
     expect(matchMedia).toHaveBeenCalledWith(query);
-    expect(addListener).toHaveBeenCalledExactlyOnceWith('change', expect.any(Function));
-    expect(removeListener).toHaveBeenCalledExactlyOnceWith('change', addListener.mock.calls[0][1]);
 
-    changeViewport(true);
+    matchMedia.mockClear();
+    narrow = true;
+    window.dispatchEvent(new Event('resize'));
     fixture.detectChanges();
     expect(fixture.componentInstance.mobileDrawerOpen()).toBe(false);
     expect(drawer.hasAttribute('inert')).toBe(true);
+    expect(matchMedia).not.toHaveBeenCalledWith(query);
   });
 
   it('shows the Workspace context and separate global actions without a fake search control', async () => {

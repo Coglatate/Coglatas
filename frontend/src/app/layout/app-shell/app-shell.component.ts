@@ -1,6 +1,5 @@
 import { A11yModule } from '@angular/cdk/a11y';
 import {
-  AfterViewChecked,
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
@@ -44,7 +43,7 @@ const NARROW_SHELL = '(max-width: 860px)';
   templateUrl: './app-shell.component.html',
   styleUrl: './app-shell.component.scss',
 })
-export class AppShellComponent implements AfterViewChecked {
+export class AppShellComponent {
   private readonly destroyRef = inject(DestroyRef);
   private readonly router = inject(Router);
   private readonly authSession = inject(AuthSessionFacade);
@@ -52,7 +51,6 @@ export class AppShellComponent implements AfterViewChecked {
   readonly realtime = inject(RealtimeFacade);
   readonly facade = inject(AppShellFacade);
   private readonly mobileDrawer = viewChild<ElementRef<HTMLElement>>('mobileDrawer');
-  private readonly mainContent = viewChild<ElementRef<HTMLElement>>('mainContent');
 
   readonly viewModel = this.facade.viewModel;
   readonly mobileDrawerOpen = signal(false);
@@ -79,13 +77,6 @@ export class AppShellComponent implements AfterViewChecked {
   readonly logoutError = computed(() => this.logoutFailed() ? this.i18n.translate('shell.logoutFailed') : '');
   readonly rightPanelReturnFocus = signal<HTMLElement | null>(null);
   private mobileDrawerReturnFocus: HTMLElement | null = null;
-  private mobileDrawerFocused = false;
-  private mobileDrawerViewport?: MediaQueryList;
-  private readonly onDrawerViewportChange = ({ matches }: MediaQueryListEvent) => {
-    if (!matches) {
-      this.closeMobileDrawerForDesktop();
-    }
-  };
 
   constructor() {
     this.router.events
@@ -96,8 +87,6 @@ export class AppShellComponent implements AfterViewChecked {
       .subscribe(() => {
         this.closeMobileDrawer(false);
       });
-
-    this.destroyRef.onDestroy(() => this.closeMobileDrawer(false));
   }
 
   selectWorkspace(workspaceId: string): void {
@@ -156,15 +145,9 @@ export class AppShellComponent implements AfterViewChecked {
   }
 
   openMobileDrawer(): void {
-    if (this.mobileDrawerOpen()) {
-      return;
-    }
     const activeElement = document.activeElement;
     this.mobileDrawerReturnFocus = activeElement instanceof HTMLElement ? activeElement : null;
-    this.mobileDrawerFocused = false;
     this.mobileDrawerOpen.set(true);
-    this.mobileDrawerViewport = window.matchMedia?.(NARROW_SHELL);
-    this.mobileDrawerViewport?.addEventListener('change', this.onDrawerViewportChange);
   }
 
   closeMobileDrawer(returnFocus = true): void {
@@ -173,9 +156,6 @@ export class AppShellComponent implements AfterViewChecked {
     }
 
     this.mobileDrawerOpen.set(false);
-    this.mobileDrawerFocused = false;
-    this.mobileDrawerViewport?.removeEventListener('change', this.onDrawerViewportChange);
-    this.mobileDrawerViewport = undefined;
 
     if (returnFocus) {
       const target = this.mobileDrawerReturnFocus;
@@ -185,7 +165,11 @@ export class AppShellComponent implements AfterViewChecked {
     this.mobileDrawerReturnFocus = null;
   }
 
-  private closeMobileDrawerForDesktop(): void {
+  @HostListener('window:resize')
+  closeMobileDrawerForDesktop(): void {
+    if (!this.mobileDrawerOpen() || this.isTabletOrMobile()) {
+      return;
+    }
     const focused = document.activeElement;
     // The browser may already have blurred a control hidden by the desktop layout.
     const needsFocusDestination = focused === document.body ||
@@ -193,7 +177,7 @@ export class AppShellComponent implements AfterViewChecked {
       this.mobileDrawer()?.nativeElement.contains(focused);
     this.closeMobileDrawer(false);
     if (needsFocusDestination) {
-      this.mainContent()?.nativeElement.focus({ preventScroll: true });
+      document.getElementById('app-shell-main-content')?.focus({ preventScroll: true });
     }
   }
 
@@ -206,19 +190,6 @@ export class AppShellComponent implements AfterViewChecked {
     }
 
     this.facade.toggleRightPanel();
-  }
-
-  ngAfterViewChecked(): void {
-    if (!this.mobileDrawerOpen() || this.mobileDrawerFocused) {
-      return;
-    }
-
-    const drawer = this.mobileDrawer()?.nativeElement;
-    const firstFocusable = drawer?.querySelector<HTMLElement>(
-      'a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])'
-    );
-    (firstFocusable ?? drawer)?.focus();
-    this.mobileDrawerFocused = true;
   }
 
   @HostListener('document:keydown.escape', ['$event'])
