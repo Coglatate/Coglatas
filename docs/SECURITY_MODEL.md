@@ -179,6 +179,10 @@ that is directly reachable from untrusted clients.
 
 Controllers provide coarse `[Authorize]` checks. Resource authorization is generally implemented in application services.
 
+Group listing uses the canonical Workspace view decision before loading groups.
+Missing and deleted Workspaces return the same not-found result for every actor.
+Archived history requires active membership even for a SystemAdmin.
+
 A Group Owner or Admin role grants management only while the actor can view the
 Group's stored parent Workspace. Workspace managers retain their existing
 authority, including the platform administrator exception on active Workspaces.
