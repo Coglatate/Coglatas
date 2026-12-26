@@ -28,7 +28,7 @@ public sealed class TaskSubresourceService(
         var relationships = await taskCommands.GetRelationshipsAsync(taskId, ct);
         var watch = await taskCommands.GetWatchStateAsync(taskId, ct);
         var checklist = await ListChecklistAsync(taskId, ct);
-        var labels = (await projects.ListWorkItemLabelsAsync(taskId, ct)).Where(x => x.Label is not null).Select(x => ToLabel(x.Label!)).OrderBy(x => x.SortKey).ThenBy(x => x.Name).ToList();
+        var labels = (await projects.ListWorkItemLabelsAsync(taskId, ct)).Where(x => x.Label is not null).Select(x => ToLabel(x.Label!)).OrderBy(x => x.SortKey).ThenBy(x => x.Name, StringComparer.CurrentCulture).ToList();
         var subtasks = await ListSubtasksAsync(taskId, 1, 50, ct);
         var comments = await ListCommentsAsync(taskId, 1, 20, ct);
         var filePage = await ListFilesAsync(taskId, 1, 20, ct);
