@@ -102,17 +102,22 @@ def observation(api, number, max_pages=20):
                 key = (reviewer['__typename'], reviewer['id'])
                 if key in latest and stamp <= latest[key][0]:
                     raise ValueError('request event order is ambiguous')
-                latest[key] = (stamp, event_type)
+                latest[key] = (stamp, event_type, event_id)
                 seen_events.add(event_id)
             if not page['hasNextPage']:
                 starts = []
-                for _, reviewer in current['requests']:
-                    event = latest.get(tuple(reviewer))
+                seen_reviewers = set()
+                for request_id, reviewer in current['requests']:
+                    key = tuple(reviewer)
+                    if key in seen_reviewers:
+                        raise ValueError('multiple current edges for one requested reviewer')
+                    seen_reviewers.add(key)
+                    event = latest.get(key)
                     if event is None or event[1] != 'ReviewRequestedEvent':
                         raise ValueError('current request lacks an unambiguous native start event')
                     if lifecycle and event[0] <= lifecycle:
                         raise ValueError('request predates a draft or closure transition')
-                    starts.append((tuple(reviewer), event[0].isoformat()))
+                    starts.append((request_id, key, event[2], event[0].isoformat()))
                 if requests.snapshot(api, number) != current:
                     raise ValueError('requests changed during deadline observation')
                 return {'number': number, 'id': state[0], 'head': state[4], 'updatedAt': state[5],
@@ -141,7 +146,7 @@ def run(api, number, registry, policy, apply, emit, verify_revision, now=None, *
     when = now or datetime.now(timezone.utc)
     results = [calculate(policy, kind='review-request', start=datetime.fromisoformat(stamp), now=when,
                          is_open=True, is_draft=first['isDraft'], is_deferred=False)
-               for _, stamp in first['starts']]
+               for _, _, _, stamp in first['starts']]
     if any(result.status == 'unknown' for result in results):
         raise ValueError('request deadline evidence is unknown')
     overdue = sum(result.status == 'overdue' for result in results)

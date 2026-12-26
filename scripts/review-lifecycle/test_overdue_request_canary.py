@@ -199,6 +199,24 @@ class OverdueRequestTests(unittest.TestCase):
         self.assertEqual(self.events[-1]['event'], 'write-aborted-drift')
         self.assertEqual(self.api.writes, 0)
 
+    def test_replaced_native_request_edge_after_receipt_stops_before_write(self):
+        self.policy["status"] = "active"
+
+        def replace_after_intent(entry):
+            self.events.append(entry)
+            if entry['event'] == 'before-write':
+                self.api.current_requests[0]['id'] = 'replacement-edge'
+
+        self.assertEqual(self.invoke(apply=True, emit=replace_after_intent)['status'], 'skipped-drift')
+        self.assertEqual(self.events[-1]['event'], 'write-aborted-drift')
+        self.assertEqual(self.api.writes, 0)
+
+    def test_duplicate_reviewer_edges_cannot_share_one_start(self):
+        duplicate = {**self.api.current_requests[0], 'id': 'second-edge'}
+        self.api.current_requests.append(duplicate)
+        with self.assertRaisesRegex(ValueError, 'multiple current edges'):
+            observation(self.api, 5)
+
     def test_new_head_after_receipt_stops_before_write(self):
         self.policy['status'] = 'active'
 
