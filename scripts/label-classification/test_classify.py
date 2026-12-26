@@ -37,6 +37,29 @@ class ClassificationTests(unittest.TestCase):
         self.assertNotIn('component: export', {entry['name'] for entry in
                          classify([adjacent], True, HUMAN, RULES)['candidates']})
 
+    def test_product_areas_report_only_the_matching_module_paths(self):
+        expected = {
+            'area: administration': ['frontend/src/app/features/admin/audit-log-page/audit-log-page.component.ts'],
+            'area: files': ['src/Coglatas.Application/Files/FileActivityService.cs',
+                            'frontend/src/app/features/files/file-preview.service.ts'],
+            'area: iam': ['src/Coglatas.Application/Auth/AuthService.cs'],
+            'area: integration': ['src/Coglatas.Application/Integrations/IntegrationService.cs'],
+            'area: conversation': ['src/Coglatas.Application/Messaging/ConversationService.cs'],
+            'area: notification': ['src/Coglatas.Application/Notifications/AqReceptionNotice.cs'],
+            'area: project': ['frontend/src/app/features/projects/projects-overview-page/projects-overview-page.component.ts'],
+            'area: task': ['frontend/src/app/features/projects/my-tasks-page/my-tasks-page.component.ts'],
+            'area: search': ['src/Coglatas.Application/Search/SearchDtos.cs'],
+            'area: tenant': ['src/Coglatas.Application/Tenancy/TenantService.cs'],
+            'area: workspace': ['frontend/src/app/features/workspaces/member-management.facade.ts'],
+        }
+        paths = [path for matches in expected.values() for path in matches]
+        paths.extend(['src/Coglatas.Application/TenantExports/TenantExportService.cs',
+                      'frontend/src/app/features/projects/project-related-shared.ts'])
+        result = classify(paths, True, HUMAN, RULES)
+        areas = {item['name']: item['evidencePaths'] for item in result['candidates']
+                 if item['name'].startswith('area: ')}
+        self.assertEqual(areas, {name: sorted(matches) for name, matches in expected.items()})
+
     def test_mixed_changes_do_not_get_documentation_only_type(self):
         result = classify(['docs/guide.md', 'frontend/src/app/a.ts'], True, HUMAN, RULES)
         self.assertNotIn('type: documentation', [x['name'] for x in result['candidates']])
