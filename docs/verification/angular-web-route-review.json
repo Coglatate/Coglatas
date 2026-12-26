@@ -1,0 +1,288 @@
+{
+  "schemaVersion": 1,
+  "comparisonProductRevision": "f338426750915aaba9a7153bc8dc4b3143cb2175",
+  "groups": [
+    {
+      "workstreamIssues": [
+        3748
+      ],
+      "referenceCoverage": "absent",
+      "paths": [
+        "/aq/events/:code",
+        "/aq/surveys/:code",
+        "/aq/forms",
+        "/aq/manage",
+        "/aq/manage/:eventId/presentations",
+        "/aq/manage/:eventId/presentations/:presentationId",
+        "/aq/manage/:eventId/general",
+        "/aq/manage/:eventId/schedule",
+        "/aq/manage/:eventId/reception",
+        "/aq/manage/:eventId/participants",
+        "/aq/manage/:eventId/evaluation-forms",
+        "/aq/manage/:eventId/publication",
+        "/aq/manage/:eventId/exports",
+        "/aq/manage/:eventId",
+        "/workspaces/:workspaceId/survey-templates",
+        "/workspaces/:workspaceId/scoped-surveys/:ownerType/:ownerId",
+        "/workspaces/:workspaceId/scoped-surveys",
+        "/workspaces/:workspaceId/survey-forms/new",
+        "/workspaces/:workspaceId/survey-forms/:formId/edit",
+        "/workspaces/:workspaceId/survey-forms"
+      ]
+    },
+    {
+      "workstreamIssues": [
+        3734
+      ],
+      "referenceCoverage": "unsupported",
+      "paths": [
+        "/signin",
+        "/",
+        "**"
+      ]
+    },
+    {
+      "workstreamIssues": [
+        3750
+      ],
+      "referenceCoverage": "partial",
+      "paths": [
+        "/login"
+      ]
+    },
+    {
+      "workstreamIssues": [
+        3750
+      ],
+      "referenceCoverage": "absent",
+      "paths": [
+        "/session-expired",
+        "/register/invite",
+        "/permission-denied"
+      ]
+    },
+    {
+      "workstreamIssues": [
+        3748,
+        3747
+      ],
+      "referenceCoverage": "partial",
+      "paths": [
+        "/aq/feedback",
+        "/aq/feedback/inbox",
+        "/aq/feedback/:presentationId",
+        "/aq/manage/:eventId/analytics",
+        "/aq/manage/:eventId/feedback"
+      ]
+    },
+    {
+      "workstreamIssues": [
+        3745
+      ],
+      "referenceCoverage": "partial",
+      "paths": [
+        "/home"
+      ]
+    },
+    {
+      "workstreamIssues": [
+        3743
+      ],
+      "referenceCoverage": "absent",
+      "paths": [
+        "/drafts",
+        "/messages/saved",
+        "/messages/settings"
+      ]
+    },
+    {
+      "workstreamIssues": [
+        3743
+      ],
+      "referenceCoverage": "partial",
+      "paths": [
+        "/dm",
+        "/teams/activity",
+        "/conversations/:conversationId",
+        "/workspaces/:workspaceId/channels/:conversationId",
+        "/dm/:conversationId"
+      ]
+    },
+    {
+      "workstreamIssues": [
+        3743,
+        3744
+      ],
+      "referenceCoverage": "partial",
+      "paths": [
+        "/teams",
+        "/messages"
+      ]
+    },
+    {
+      "workstreamIssues": [
+        3744,
+        3742
+      ],
+      "referenceCoverage": "absent",
+      "paths": [
+        "/workspaces/:workspaceId/research/new"
+      ]
+    },
+    {
+      "workstreamIssues": [
+        3742
+      ],
+      "referenceCoverage": "partial",
+      "paths": [
+        "/workspaces/:workspaceId/projects",
+        "/projects"
+      ]
+    },
+    {
+      "workstreamIssues": [
+        3746
+      ],
+      "referenceCoverage": "partial",
+      "paths": [
+        "/workspaces/:workspaceId/files",
+        "/files"
+      ]
+    },
+    {
+      "workstreamIssues": [
+        3744,
+        3750
+      ],
+      "referenceCoverage": "partial",
+      "paths": [
+        "/workspaces/:workspaceId/members"
+      ]
+    },
+    {
+      "workstreamIssues": [
+        3744
+      ],
+      "referenceCoverage": "partial",
+      "paths": [
+        "/workspaces"
+      ]
+    },
+    {
+      "workstreamIssues": [
+        3745,
+        3747
+      ],
+      "referenceCoverage": "partial",
+      "paths": [
+        "/announcements",
+        "/announcements/:announcementId"
+      ]
+    },
+    {
+      "workstreamIssues": [
+        3747
+      ],
+      "referenceCoverage": "partial",
+      "paths": [
+        "/app/projects/:projectId/tasks/:taskId/reports/:artifactVersionId",
+        "/app/projects/:projectId/reports/:artifactVersionId",
+        "/projects/:projectId/tasks/:taskId/reports/:artifactVersionId",
+        "/projects/:projectId/reports/:artifactVersionId"
+      ]
+    },
+    {
+      "workstreamIssues": [
+        3751
+      ],
+      "referenceCoverage": "partial",
+      "paths": [
+        "/projects/:projectId/tasks/new",
+        "/projects/:projectId/tasks/:taskId",
+        "/tasks"
+      ]
+    },
+    {
+      "workstreamIssues": [
+        3742,
+        3753,
+        3752
+      ],
+      "referenceCoverage": "partial",
+      "paths": [
+        "/projects/:projectId"
+      ]
+    },
+    {
+      "workstreamIssues": [
+        3746,
+        3747
+      ],
+      "referenceCoverage": "partial",
+      "paths": [
+        "/artifacts/:artifactId"
+      ]
+    },
+    {
+      "workstreamIssues": [
+        3745,
+        3750
+      ],
+      "referenceCoverage": "partial",
+      "paths": [
+        "/account"
+      ]
+    },
+    {
+      "workstreamIssues": [
+        3747,
+        3754
+      ],
+      "referenceCoverage": "absent",
+      "paths": [
+        "/admin/audit/findings",
+        "/admin/audit/claims-evidence",
+        "/admin/audit/package-export"
+      ]
+    },
+    {
+      "workstreamIssues": [
+        3747,
+        3754
+      ],
+      "referenceCoverage": "partial",
+      "paths": [
+        "/admin/audit"
+      ]
+    },
+    {
+      "workstreamIssues": [
+        3750,
+        3754
+      ],
+      "referenceCoverage": "absent",
+      "paths": [
+        "/admin/capability-grants"
+      ]
+    },
+    {
+      "workstreamIssues": [
+        3754,
+        3750
+      ],
+      "referenceCoverage": "partial",
+      "paths": [
+        "/admin/invites"
+      ]
+    },
+    {
+      "workstreamIssues": [
+        3754
+      ],
+      "referenceCoverage": "absent",
+      "paths": [
+        "/admin/export-diagnostics"
+      ]
+    }
+  ]
+}
