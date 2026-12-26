@@ -255,6 +255,15 @@ class Tier1Tests(unittest.TestCase):
         self.assertEqual(self.api.writes, [(82, [LABEL])])
         self.assertTrue(any(row['status'] == 'write-outcome-uncertain' for row in self.output))
 
+    def test_prewrite_drift_halts_later_targets(self):
+        self.prepare_native_receipt()
+        self.api.pr_numbers = [81, 82]
+        with patch.object(runner, 'write_batch', return_value='skipped-evidence-drift') as write:
+            with self.assertRaisesRegex(ValueError, 'skipped-evidence-drift'):
+                self.run_mode('normal', 2, read_actions=self.read_actions, read_workflow=self.read_workflow)
+        write.assert_called_once()
+        self.assertFalse(self.api.writes)
+
     def test_dry_run_has_no_write_method_and_exposes_unadmitted_candidates(self):
         runner.run(runner.ReadOnly(self.api), 'dry-run', 1, self.policy, self.registry, self.rules,
                    self.dispositions, guard=None, output=self.output.append)
