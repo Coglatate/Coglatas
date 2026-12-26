@@ -23,9 +23,11 @@ services:
     command: []
     volumes: !override
       - type: bind
-        source: ${COGLATAS_RECOVERY_PRIVATE:?set private runner directory}/tools
-        target: /recovery-tools
+        source: ${COGLATAS_RECOVERY_PRIVATE:?set private runner directory}/tools/migrate
+        target: /recovery-tools/migrate
         read_only: true
+        bind:
+          create_host_path: false
     environment:
       Tenancy__AppMode: SaaS
       Tenancy__SeedOnStartup: "false"

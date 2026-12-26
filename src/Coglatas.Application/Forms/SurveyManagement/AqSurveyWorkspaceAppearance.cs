@@ -73,6 +73,34 @@ public sealed partial class AqSurveyManagementService
     private Task<SurveyWorkspaceAppearance?> FindWorkspaceAppearanceAsync(Guid workspaceId, CancellationToken token) =>
         store.FindAsync<SurveyWorkspaceAppearance>(settings => settings.WorkspaceId == workspaceId, token);
 
+    private async Task<FormDesignLayer?> ReadWorkspaceFormAppearanceLayerAsync(Guid workspaceId, CancellationToken token)
+    {
+        var saved = await FindWorkspaceAppearanceAsync(workspaceId, token);
+        return TryReadAppearanceOverrides(saved?.TokensJson, out var overrides) &&
+            TryReadAppearanceLayer(overrides, out var layer, out _) ? layer : null;
+    }
+
+    private async Task<Result<WorkspaceFormAppearance?>> PinWorkspaceFormAppearanceAsync(
+        FormDefinition form, SurveyQuestionDraft? draft, CancellationToken token)
+    {
+        if (form.WorkspaceId is not { } workspaceId)
+            return Success<WorkspaceFormAppearance?>(null);
+
+        var preset = draft?.ReadPublicThemePreset();
+        var custom = draft?.ReadCustomTheme();
+        var selection = custom?.AsLayer() ?? (preset is { } chosen ? FormDesignSnapshot.Preset(chosen) : null);
+        var inherited = selection is null ? await ReadWorkspaceFormAppearanceLayerAsync(workspaceId, token) : null;
+        if (selection is null && inherited is null)
+            return Conflict<WorkspaceFormAppearance?>("The inherited Workspace appearance could not be read.");
+
+        var preview = FormDesignSnapshot.Preview(null, inherited, null, selection);
+        if (preview.ContrastIssues.Count != 0)
+            return Failure<WorkspaceFormAppearance?>(new("ValidationFailed",
+                "Choose an appearance with sufficient contrast before publishing.", Target: "appearance"));
+
+        return Success<WorkspaceFormAppearance?>(new WorkspaceFormAppearance(preview.Theme, preset, custom is not null));
+    }
+
     private static AqWorkspaceAppearance WorkspaceAppearance(long revision, IReadOnlyDictionary<string, string> overrides, FormDesignLayer layer)
     {
         var preview = FormDesignSnapshot.Preview(null, layer, null, null);

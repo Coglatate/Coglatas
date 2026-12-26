@@ -33,6 +33,8 @@ internal static partial class SecurityArchitectureRlsRowFixtures
         typeof(SurveyBranchReviewSnapshot),
         typeof(SurveyCampaign),
         typeof(SurveyCommonBranchGraphVersion),
+        typeof(SurveyCreationIntent),
+        typeof(SurveyDefaultTemplatePolicy),
         typeof(SurveyEventAppearance),
         typeof(SurveyEventReceptionNoticeSequence),
         typeof(SurveyFeedbackExportArtifactReservation),
@@ -41,6 +43,7 @@ internal static partial class SecurityArchitectureRlsRowFixtures
         typeof(SurveyFeedbackExportRequest),
         typeof(SurveyProgramEntry),
         typeof(SurveyPublicCode),
+        typeof(SurveyPublishedHeader),
         typeof(SurveyQuestionDraft),
         typeof(SurveyReceptionNoticeSubscription),
         typeof(SurveyReceptionStopNoticeIntent),
@@ -52,7 +55,8 @@ internal static partial class SecurityArchitectureRlsRowFixtures
         typeof(SurveyTemplateInstantiation),
         typeof(SurveyTemplateVersion),
         typeof(TargetQuestionSetVersion),
-        typeof(TeacherPrivateNote)
+        typeof(TeacherPrivateNote),
+        typeof(WorkspaceSurveyPublication)
     ];
 
     private sealed record SurveySourceRows(
@@ -60,7 +64,7 @@ internal static partial class SecurityArchitectureRlsRowFixtures
 
     private static SurveySourceRows CreateSurveySourceRows(
         Dictionary<string, object> rows, Guid tenant, bool hasQuestionDrafts, bool hasArtifactReservations,
-        bool hasStoredGrants)
+        bool hasStoredGrants, bool hasDefaultTemplatePolicies)
     {
         var project = (Project)rows["projects"];
         var user = (User)rows["users"];
@@ -128,6 +132,14 @@ internal static partial class SecurityArchitectureRlsRowFixtures
         var sourceRows = new List<Entity>(entities);
         if (hasQuestionDrafts)
             sourceRows.Add(draft);
+        if (hasDefaultTemplatePolicies)
+        {
+            var workspace = (Workspace)rows["workspaces"];
+            var policy = SurveyDefaultTemplatePolicy.Create(tenant, workspace.Id);
+            policy.Update(0, SurveyDefaultTemplateMode.Disabled, null);
+            sourceRows.Add(policy);
+            sourceRows.Add(SurveyCreationIntent.Record(definition, Guid.NewGuid(), SurveyDigest(tenant, "creation")));
+        }
         if (hasArtifactReservations)
         {
             // One canonical relation probe, not a complete package. The export

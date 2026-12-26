@@ -50,6 +50,7 @@ public sealed class AppDbContext(
     public DbSet<User> Users => Set<User>();
     public DbSet<Session> Sessions => Set<Session>();
     public DbSet<Invite> Invites => Set<Invite>();
+    public DbSet<SharedRegistrationLink> SharedRegistrationLinks => Set<SharedRegistrationLink>();
     public DbSet<Workspace> Workspaces => Set<Workspace>();
     public DbSet<IdempotencyRecord> IdempotencyRecords => Set<IdempotencyRecord>();
     public DbSet<WorkspaceMember> WorkspaceMembers => Set<WorkspaceMember>();
@@ -89,6 +90,7 @@ public sealed class AppDbContext(
     public DbSet<EventFeedbackSettings> EventFeedbackSettings => Set<EventFeedbackSettings>();
     public DbSet<PresentationFeedbackSettings> PresentationFeedbackSettings => Set<PresentationFeedbackSettings>();
     public DbSet<SurveyCampaign> SurveyCampaigns => Set<SurveyCampaign>();
+    public DbSet<WorkspaceSurveyPublication> WorkspaceSurveyPublications => Set<WorkspaceSurveyPublication>();
     public DbSet<SurveyTarget> SurveyTargets => Set<SurveyTarget>();
     public DbSet<SurveyProgramEntry> SurveyProgramEntries => Set<SurveyProgramEntry>();
     public DbSet<TargetQuestionSetVersion> TargetQuestionSetVersions => Set<TargetQuestionSetVersion>();

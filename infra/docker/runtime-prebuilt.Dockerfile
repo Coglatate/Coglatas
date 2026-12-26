@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.29@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 
-FROM mcr.microsoft.com/dotnet/aspnet:11.0.1@sha256:ec42ae2b180bd5ac1bb71d9aa746edacde13428a75ebc4d859917742a63edc30 AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:11.0.1@sha256:7307feb1b08419ff3d001b9f0280fbc090f5ec31f8de3caddac5b460e9e284a9 AS runtime
 WORKDIR /app
 ARG PR_FUNCTIONAL_APT_FALLBACK=0
 
@@ -25,16 +25,28 @@ RUN set -eu; \
       cp "$sources" /tmp/ubuntu-canonical.sources; \
       for host in archive security; do \
         list="/etc/apt/ubuntu-${host}.mirrors"; \
-        printf 'https://mirrors.mit.edu/ubuntu/\tpriority:1 type:deb\nhttps://%s.ubuntu.com/ubuntu/\tpriority:2\nhttps://mirrors.mit.edu/ubuntu/\tpriority:3\n' "$host" > "$list"; \
+        if [ "$host" = security ]; then \
+          printf 'https://security.ubuntu.com/ubuntu/\tpriority:1\nhttps://mirrors.mit.edu/ubuntu/\tpriority:2\n' > "$list"; \
+        else \
+          printf 'https://mirrors.mit.edu/ubuntu/\tpriority:1 type:deb\nhttps://%s.ubuntu.com/ubuntu/\tpriority:2\nhttps://mirrors.mit.edu/ubuntu/\tpriority:3\n' "$host" > "$list"; \
+        fi; \
         sed -i "s|https://${host}\\.ubuntu\\.com/ubuntu/|mirror+file:${list}|g" "$sources"; \
       done; \
       printf 'Acquire::https::Timeout "15";\n' > /etc/apt/apt.conf.d/99pr-functional-timeout; \
     fi; \
     apt-get -o Acquire::Retries=3 --error-on=any update \
     && apt-get -o Acquire::Retries=3 install -y --no-install-recommends --only-upgrade \
-        apt libapt-pkg7.0 \
+        apt libapt-pkg7.0 passwd \
     && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' apt)" ge 3.2.1ubuntu0.1 \
     && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libapt-pkg7.0)" ge 3.2.1ubuntu0.1 \
+    && if [ "$PR_FUNCTIONAL_APT_FALLBACK" = 1 ] && ! dpkg --compare-versions "$(dpkg-query -W -f='${Version}' passwd)" ge 1:4.17.4-2ubuntu3.2; then \
+         echo "Refreshing canonical Ubuntu indexes for the required passwd security update." >&2; \
+         cp /tmp/ubuntu-canonical.sources /etc/apt/sources.list.d/ubuntu.sources \
+         && rm -rf /var/lib/apt/lists/* \
+         && apt-get -o Acquire::Retries=3 --error-on=any update \
+         && apt-get -o Acquire::Retries=3 install -y --no-install-recommends --only-upgrade passwd; \
+       fi \
+    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' passwd)" ge 1:4.17.4-2ubuntu3.2 \
     && apt-get -o Acquire::Retries=3 install -y --no-install-recommends --only-upgrade \
         libc6 libc-bin libc-gconv-modules-extra \
     && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libc6)" ge 2.43-2ubuntu2.8 \
@@ -44,6 +56,10 @@ RUN set -eu; \
         curl \
         openssl \
         libssl3t64 \
+    && if dpkg-query -W -f='${db:Status-Status}' libbrotli1 2>/dev/null | grep -qx installed; then \
+         apt-get -o Acquire::Retries=3 install -y --no-install-recommends --only-upgrade libbrotli1 \
+         && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libbrotli1)" ge 1.2.0-3ubuntu0.1; \
+       fi \
     && if [ "$PR_FUNCTIONAL_APT_FALLBACK" = 1 ]; then \
          mv /tmp/ubuntu-canonical.sources /etc/apt/sources.list.d/ubuntu.sources \
          && rm -f /etc/apt/ubuntu-archive.mirrors /etc/apt/ubuntu-security.mirrors /etc/apt/apt.conf.d/99pr-functional-timeout; \
@@ -58,11 +74,17 @@ COPY --chown=0:app --chmod=u=rwX,g=rX,o= artifacts/main-runtime/publish/ ./
 RUN rm -rf /app/wwwroot && mkdir -p /app/wwwroot
 COPY --chown=0:app --chmod=u=rwX,g=rX,o= artifacts/main-runtime/frontend/ /app/wwwroot/
 
-# BuildKit symbolic COPY chmod can omit directory search bits. Normalize
-# only the static payload directories; never grant the app user write access.
+# BuildKit symbolic COPY chmod can omit directory search bits on owner-only artifacts.
+# Restore group traversal for immutable static and native payloads.
 RUN find /app/wwwroot -type d -exec chgrp app {} + -exec chmod 0750 {} +
+RUN find /app/runtimes -type d -exec chgrp app {} + -exec chmod 0750 {} +
 USER $APP_UID
 RUN test "$(id -u)" != 0 && test -r /app/appsettings.json && test ! -w /app/appsettings.json && test -r /app/Coglatas.Web.dll && test -r /app/wwwroot/index.html && test ! -w /app && test -w /app/storage/uploads && test -w /app/data/protection-keys
+# SkiaSharp decodes and normalizes reviewed Survey headers through these native assets.
+RUN set -eu; \
+    for library in /app/runtimes/linux-*/native/libSkiaSharp.so; do \
+      test -s "$library"; test -r "$library"; test ! -w "$library"; \
+    done
 # Qualify all six real theme files as the final non-root runtime user.
 RUN set -eu; \
     for theme in base grids treegrid layouts popups gantt; do \

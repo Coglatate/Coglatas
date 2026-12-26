@@ -20,7 +20,8 @@ public sealed record FeedbackComparisonSample(Guid SubmissionId, string FieldKey
 public sealed record FeedbackComparison(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] FeedbackComparisonProjection? Comparison = null);
 
-public sealed record FeedbackComparisonProjection(IReadOnlyList<FeedbackComparisonCohort> Cohorts);
+public sealed record FeedbackComparisonProjection(string ComparisonRef, long PolicyVersion,
+    IReadOnlyList<FeedbackComparisonCohort> Cohorts);
 
 public sealed record FeedbackComparisonCohort(string CohortLabel, IReadOnlyList<FeedbackComparisonCell> Cells);
 
@@ -35,9 +36,10 @@ public static class SurveyFeedbackComparisonProjection
     private const int MaximumFields = 100;
 
     public static bool Matches([NotNullWhen(true)] ApprovedFeedbackComparisonPolicy? policy,
-        Guid tenantId, Guid eventId, string? requestedReference) =>
+        Guid tenantId, Guid eventId, string? requestedReference, long? requestedPolicyVersion = null) =>
         policy is not null && policy.TenantId == tenantId && policy.EventId == eventId &&
         (requestedReference is null || string.Equals(requestedReference, policy.ComparisonRef, StringComparison.Ordinal)) &&
+        (requestedPolicyVersion is null || requestedPolicyVersion == policy.VersionNo) &&
         IsValid(policy);
 
     public static bool IsValid(ApprovedFeedbackComparisonPolicy policy)

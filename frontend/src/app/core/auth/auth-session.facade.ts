@@ -229,13 +229,47 @@ export class AuthSessionFacade {
           // principal. Discard that cache before any authenticated unsafe call
           // (including SignalR negotiate) obtains its token.
           this.csrfTokens.clearToken();
-          this.patchUser(user);
+          this.patchUser(user, true);
         }),
         switchMap(() => boundary === this.sessionBoundary ? this.refreshCurrentTenant() : of(null)),
         map(() => this.sessionState())
       );
     });
   }
+  /** Anonymous-only credential exchange. No automatic replay after an uncertain response. */
+  registerBySharedLink(model: { token: string; displayName: string; email: string; password: string; tenantId?: string },
+    isCurrent: () => boolean): Observable<AuthSessionSnapshot | null> {
+    return defer(() => {
+      const http = this.createBackendHttpClient();
+      if (!http || this.sessionState().isAuthenticated || !isCurrent()) return of(null);
+      this.invalidateSessionReads();
+      const boundary = this.sessionBoundary;
+      const snapshot = this.sessionState();
+      const current = () => boundary === this.sessionBoundary && snapshot === this.sessionState() &&
+        !snapshot.isAuthenticated && isCurrent();
+
+      return this.csrfTokens.ensureToken(this.csrfCacheKey()).pipe(
+        switchMap((csrfToken) => current()
+          ? http.post<LoginResponseDto>('/api/auth/register-by-shared-link', model, {
+              withCredentials: true,
+              headers: { [csrfToken.headerName]: csrfToken.token }
+            })
+          : of(null)),
+        switchMap(response => {
+          if (!response || !current()) return of(null);
+          const userId = mapCurrentUserResponse(response).userId;
+          // Rehydrate from the newly established cookie, not only the POST response.
+          this.clearSessionState('anonymous');
+          return this.bootstrap().pipe(map(result => isCurrent() && result.isAuthenticated &&
+            result.currentUser?.userId === userId && result.currentUser.workspaces.length > 0 &&
+            result.currentTenant?.isAvailable === true && !result.currentTenant.isPlatformScope &&
+            (!model.tenantId || result.currentTenant.tenantId === model.tenantId)
+              ? result : null));
+        })
+      );
+    });
+  }
+
   refreshCurrentUser(): Observable<AuthSessionSnapshot | null> {
     const http = this.createBackendHttpClient();
     if (!http) {
@@ -321,6 +355,19 @@ export class AuthSessionFacade {
       );
     });
   }
+  /**
+   * Capture a non-secret, conservative client request boundary. A same-user
+   * login, logout or any replacement session/tenant snapshot invalidates it.
+   * The server still owns actual session and membership authority.
+   */
+  captureCurrentRequestGuard(): () => boolean {
+    const boundary = this.sessionBoundary;
+    const snapshot = this.sessionState();
+    return () => boundary === this.sessionBoundary && snapshot === this.sessionState() &&
+      snapshot.isAuthenticated && snapshot.currentTenant?.isAvailable === true &&
+      !snapshot.currentTenant.isPlatformScope;
+  }
+
   csrfCacheKey(): string {
     const tenant = this.sessionState().currentTenant;
     return tenant?.tenantId ?? tenant?.tenantSlug ?? 'tenant-unresolved';
@@ -337,9 +384,13 @@ export class AuthSessionFacade {
     this.bootstrapRequestId++;
     this.loadingState.set(false);
   }
-  private patchUser(user: AuthCurrentUser): void {
+  private patchUser(user: AuthCurrentUser, forceReplacement = false): void {
+    // A read-only refresh of exactly the same canonical projection is not a
+    // replacement. Keep its identity so an in-flight, issuance-only receipt
+    // is not discarded. Login still forces a new session snapshot.
     this.sessionState.update((session) =>
-      createSessionSnapshot(
+      !forceReplacement && session.status === 'active' &&
+      JSON.stringify(session.currentUser) === JSON.stringify(user) ? session : createSessionSnapshot(
         user,
         session.currentTenant,
         'active',
@@ -350,7 +401,7 @@ export class AuthSessionFacade {
 
   private patchTenant(tenant: AuthCurrentTenant): void {
     this.sessionState.update((session) =>
-      createSessionSnapshot(
+      JSON.stringify(session.currentTenant) === JSON.stringify(tenant) ? session : createSessionSnapshot(
         session.currentUser,
         tenant,
         session.currentUser ? 'active' : 'anonymous',

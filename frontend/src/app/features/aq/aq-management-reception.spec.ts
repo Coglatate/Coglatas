@@ -3,7 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
-import { of } from 'rxjs';
+import { EMPTY, of } from 'rxjs';
 import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
 import { authSessionInterceptor } from '../../core/auth/auth-session.interceptor';
 import { CsrfTokenService } from '../../core/auth/csrf-token.service';
@@ -22,7 +22,12 @@ describe('AqManagement reception initialization', () => {
         provideRouter([{ path: 'manage/:eventId', component: AqManagement }]),
         provideHttpClient(withInterceptors([authSessionInterceptor])),
         provideHttpClientTesting(),
-        { provide: RealtimeFacade, useValue: { registerCatchUp: () => () => {}, registerProtectedStateClearer: () => () => {} } },
+        { provide: RealtimeFacade, useValue: {
+          durableEvents$: EMPTY,
+          registerCatchUp: () => () => {},
+          registerProtectedStateClearer: () => () => {},
+          registerSubscription: () => () => {},
+        } },
         { provide: AuthSessionFacade, useValue: {
           csrfCacheKey: () => 'synthetic-organizer',
           currentUser: () => ({ userId: 'synthetic-organizer' }),
@@ -36,6 +41,14 @@ describe('AqManagement reception initialization', () => {
   });
 
   afterEach(() => TestBed.inject(HttpTestingController).verify());
+
+  async function openManagement(writable = true): Promise<RouterTestingHarness> {
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const lifecycle = TestBed.inject(HttpTestingController).expectOne({ method: 'GET', url: eventPath + '/lifecycle' });
+    if (writable) lifecycle.flush({ data: { state: 'published', title: 'Event', revision: 'reviewed' } });
+    else lifecycle.flush({ error: 'NotFound' }, notFound);
+    return harness;
+  }
 
   function flushManagementLists(writable: boolean): void {
     const http = TestBed.inject(HttpTestingController);
@@ -58,7 +71,7 @@ describe('AqManagement reception initialization', () => {
   }
 
   it('initializes the reception window for an authorized organizer and reloads its controls', async () => {
-    const harness = await RouterTestingHarness.create('/manage/event');
+    const harness = await openManagement();
     const http = TestBed.inject(HttpTestingController);
     http.expectOne({ method: 'GET', url: settingsPath }).flush({ error: 'NotFound' }, notFound);
     flushManagementLists(true);
@@ -144,10 +157,23 @@ describe('AqManagement reception initialization', () => {
     harness.detectChanges();
     expect(toggle.getAttribute('aria-checked')).toBe('true');
     expect(root.querySelector('[role="alert"]')).toBeNull();
+
+    const presentation = root.querySelector<HTMLFormElement>('[data-testid="aq-create-presentation"]')!;
+    const [presentationTitle, , presentationStart, presentationEnd] = presentation.querySelectorAll<HTMLInputElement>('input');
+    expect(presentationStart.value).toBe('');
+    expect(presentationEnd.value).toBe('');
+    enterValue(presentationTitle, 'New presentation');
+    enterValue(presentationStart, '2026-11-29T09:30');
+    enterValue(presentationEnd, '2026-11-29T08:00');
+    presentation.requestSubmit();
+    harness.detectChanges();
+    expect(root.querySelector('[aria-labelledby="aq-management-presentations"] [role="alert"]')).not.toBeNull();
+    expect(root.querySelector('.aq-management > [role="alert"]')).toBeNull();
+    http.expectNone({ method: 'POST', url: eventPath + '/presentations' });
   });
 
   it('keeps reception setup unavailable when management scope is denied', async () => {
-    const harness = await RouterTestingHarness.create('/manage/event');
+    const harness = await openManagement(false);
     const http = TestBed.inject(HttpTestingController);
     http.expectOne({ method: 'GET', url: settingsPath }).flush({ error: 'NotFound' }, notFound);
     flushManagementLists(false);
@@ -158,5 +184,57 @@ describe('AqManagement reception initialization', () => {
     expect(root.querySelector('#aq-management-reception')).toBeNull();
     expect(root.querySelector('[role="alert"]')).not.toBeNull();
     http.expectNone({ method: 'PATCH', url: settingsPath });
+  });
+
+  it('reviews the event pause and requires a fresh review after a conflicting update', async () => {
+    const harness = await openManagement();
+    const http = TestBed.inject(HttpTestingController);
+    const settings = (versionNo: number, receptionStopped: boolean) => ({
+      versionNo, programCodeState: 'unissued',
+      settings: {
+        startAt: '2026-11-28T23:00:00Z', endAt: '2026-11-29T00:30:00Z', timeZone: 'Asia/Tokyo',
+        nameMode: 'anonymous', publicFields: [], programTargets: [],
+        programPublished: false, receptionStopped, resultsStopped: false, accountBindingAllowed: false,
+      },
+    });
+    const reload = (versionNo: number, receptionStopped: boolean) => {
+      http.expectOne({ method: 'GET', url: settingsPath }).flush({ data: settings(versionNo, receptionStopped) });
+      flushManagementLists(true);
+      harness.detectChanges();
+      http.match({ method: 'GET', url: eventPath + '/reception-notice-subscription' })
+        .forEach(request => request.flush({ data: { available: true, enabled: false, versionNo: 0 } }));
+      harness.detectChanges();
+    };
+    const root = harness.routeNativeElement!;
+    const state = () => root.querySelector<HTMLElement>('.aq-event-reception-state')!;
+    const review = () => state().querySelector<HTMLButtonElement>('[data-testid="aq-review-event-reception"]');
+    const confirm = () => state().querySelector<HTMLButtonElement>('[data-testid="aq-confirm-event-reception"]');
+    reload(2, false);
+    expect(state().querySelector('time')?.dateTime).toBe('2026-11-28T23:00:00Z');
+    review()!.click();
+    harness.detectChanges();
+    expect(state().textContent).toContain('すべてのアンケート');
+    http.expectNone({ method: 'PATCH', url: settingsPath });
+    confirm()!.click();
+    const pause = http.expectOne({ method: 'PATCH', url: settingsPath });
+    expect(pause.request.body).toEqual({ expectedVersionNo: 2, receptionStopped: true });
+    pause.flush({ error: { code: 'RowVersionConflict' } }, { status: 409, statusText: 'Conflict' });
+    harness.detectChanges();
+    expect(state().querySelector('[role="alert"]')).not.toBeNull();
+    expect(review()).toBeNull();
+    expect(confirm()).toBeNull();
+    state().querySelector('button')!.click();
+    reload(3, true);
+
+    expect(state().textContent).toContain('回答受付を停止しています');
+    review()!.click();
+    harness.detectChanges();
+    expect(state().textContent).toContain('発表ごとの設定');
+    confirm()!.click();
+    const resume = http.expectOne({ method: 'PATCH', url: settingsPath });
+    expect(resume.request.body).toEqual({ expectedVersionNo: 3, receptionStopped: false });
+    resume.flush({ data: settings(4, false) });
+    reload(4, false);
+    expect(state().textContent).toContain('下記の期間に従います');
   });
 });

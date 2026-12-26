@@ -14,6 +14,7 @@ import sys
 import unicodedata
 import zipfile
 from bisect import bisect_left
+from collections.abc import Sequence
 from pathlib import Path, PurePosixPath
 from typing import NamedTuple
 
@@ -73,10 +74,10 @@ LOOKALIKES = str.maketrans({
 })
 
 
-def policy_text(text: str) -> tuple[str, list[int]]:
+def policy_text(text: str) -> tuple[str, Sequence[int]]:
     """Normalize scan text while retaining original offsets for diagnostics."""
     if text.isascii():
-        return text, list(range(len(text)))
+        return text, range(len(text))
     characters: list[str] = []
     origins: list[int] = []
     for offset, character in enumerate(text):

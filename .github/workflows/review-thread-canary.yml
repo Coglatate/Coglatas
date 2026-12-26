@@ -1,0 +1,124 @@
+name: Review Thread Attention Canary
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Open pull request number
+        required: true
+        type: string
+      expected_head:
+        description: Exact approved 40-character PR head (required for apply)
+        required: false
+        type: string
+      attention:
+        description: Review evidence to reconcile
+        required: true
+        type: choice
+        options: [threads, requests]
+        default: threads
+      mode:
+        description: Read-only plan or guarded apply
+        required: true
+        type: choice
+        options: [plan, apply]
+        default: plan
+
+permissions:
+  contents: read
+
+concurrency:
+  group: review-thread-canary-${{ github.event.inputs.pr_number }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    if: github.ref == 'refs/heads/main' && github.repository == 'Coglatate/Coglatas'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    outputs:
+      status: ${{ steps.plan.outputs.status }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Observe complete review threads
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+          ATTENTION_KIND: ${{ inputs.attention }}
+        run: |
+          case "$ATTENTION_KIND" in
+            threads) script=scripts/review-lifecycle/thread_attention_canary.py ;;
+            requests) script=scripts/review-lifecycle/request_attention_canary.py ;;
+            *) exit 1 ;;
+          esac
+          python3 -B "$script" --number "$PR_NUMBER" > "$RUNNER_TEMP/thread-plan.json"
+          cat "$RUNNER_TEMP/thread-plan.json"
+          printf 'status=%s\n' "$(jq -r '.status' "$RUNNER_TEMP/thread-plan.json")" >> "$GITHUB_OUTPUT"
+
+  apply:
+    needs: plan
+    if: github.ref == 'refs/heads/main' && inputs.mode == 'apply' && inputs.expected_head != '' && vars.REVIEW_THREAD_CANARY_TARGET_HEAD != '' && inputs.expected_head == vars.REVIEW_THREAD_CANARY_TARGET_HEAD && needs.plan.outputs.status == 'planned' && vars.REVIEW_THREAD_CANARY_ENABLED == 'true' && github.run_attempt == 1 && vars.REVIEW_THREAD_CANARY_TARGET_NUMBER != '' && inputs.pr_number == vars.REVIEW_THREAD_CANARY_TARGET_NUMBER && vars.REVIEW_THREAD_CANARY_TARGET_KIND != '' && inputs.attention == vars.REVIEW_THREAD_CANARY_TARGET_KIND && inputs.pr_number != '1399' && inputs.pr_number != '2596' && inputs.pr_number != '3647'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Prepare bounded write-ahead intent
+        id: intent
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+          ATTENTION_KIND: ${{ inputs.attention }}
+          EXPECTED_HEAD: ${{ inputs.expected_head }}
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_HEAD" =~ ^[0-9a-f]{40}$ ]]
+          python3 -B scripts/review-lifecycle/review_durable_intent.py --number "$PR_NUMBER" --kind "$ATTENTION_KIND" --expected-head "$EXPECTED_HEAD" --intent-file "$RUNNER_TEMP/review-intent.json"
+          printf 'sha256=%s\n' "$(sha256sum "$RUNNER_TEMP/review-intent.json" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: Retain write-ahead intent before mutation
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: review-canary-intent-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/review-intent.json
+          if-no-files-found: error
+          retention-days: 90
+      - name: Retrieve retained intent
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: review-canary-intent-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/retained-review-intent
+      - name: Recheck and reconcile attention
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+          INTENT_SHA256: ${{ steps.intent.outputs.sha256 }}
+          ATTENTION_KIND: ${{ inputs.attention }}
+          EXPECTED_HEAD: ${{ inputs.expected_head }}
+        run: |
+          set -euo pipefail
+          intent="$RUNNER_TEMP/retained-review-intent/review-intent.json"
+          [[ "$(sha256sum "$intent" | cut -d' ' -f1)" == "$INTENT_SHA256" ]]
+          [[ "$EXPECTED_HEAD" =~ ^[0-9a-f]{40}$ ]]
+          python3 -B scripts/review-lifecycle/review_durable_intent.py --number "$PR_NUMBER" --kind "$ATTENTION_KIND" --expected-head "$EXPECTED_HEAD" --intent-file "$intent" --apply | tee "$RUNNER_TEMP/thread-receipt.jsonl"
+      - name: Retain canary receipt
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: review-thread-canary-receipt
+          path: ${{ runner.temp }}/thread-receipt.jsonl
+          if-no-files-found: warn
+          retention-days: 7

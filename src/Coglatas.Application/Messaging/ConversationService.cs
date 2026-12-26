@@ -424,6 +424,8 @@ public sealed class ConversationService(
         }
 
         var group = await messaging.GetCurrentGroupAsync(conversationId, cancellationToken);
+        var conversation = await messaging.GetConversationAsync(conversationId, cancellationToken);
+        if (conversation is null) return Result.Failure("Conversation not found.");
         if (group is not null && !await admission.CanAdmitMemberAsync(userId, group.WorkspaceId, null, cancellationToken))
             return Result.Failure("Conversation not found.");
         var member = group is not null
@@ -437,6 +439,11 @@ public sealed class ConversationService(
         member.RemovedByUserId = userId;
         await AuditAsync(userId, "ConversationMemberRemoved", conversationId, cancellationToken);
         if (group is not null) await PublishGroupMembershipChangeAsync(group, removeUserId, "member_removed", cancellationToken);
+        else if (authorizationChanges is not null)
+        {
+            await authorizationChanges.PublishAsync(
+                conversation.TenantId, removeUserId, "conversation", conversationId, "revoked", cancellationToken);
+        }
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return Result.Success();
     }
