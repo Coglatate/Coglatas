@@ -7,7 +7,7 @@ from copy import deepcopy
 from pathlib import Path
 from unittest.mock import patch
 
-from provision_minimum import (MINIMUM, REVIEW_ATTENTION, WORK_TYPES, REPOSITORY, REPOSITORY_ID,
+from provision_minimum import (MANUAL_CONTROLS, MINIMUM, REVIEW_ATTENTION, WORK_TYPES, REPOSITORY, REPOSITORY_ID,
                                execute, gh, main, prepare, read_selection, selected_names)
 
 
@@ -87,6 +87,52 @@ class ProvisionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             prepare(invalid, {'entries': []}, api, selected_names(['type: bug']), explicit=True)
         self.assertEqual(api.writes, 0)
+
+    @patch('provision_minimum.trusted_revision', return_value='a' * 40)
+    def test_manual_control_creation_requires_activation_and_preserves_legacy_metadata(self, revision):
+        reg, api = self.selected_registry(), FakeGitHub([
+            {'name': 'Do-Not-Merge', 'color': 'B60205', 'description': 'Existing selector'},
+        ])
+        legacy = deepcopy(api.labels[0])
+        reg['namespacePolicies']['control'].update(manualAssignable=True, autoAssignable=False)
+        controls = [{'name': name, 'namespace': 'control', 'description': name,
+                     'lifecycle': 'proposed'} for name in sorted(MANUAL_CONTROLS)]
+        reg['labels'].extend(controls)
+        dispositions = {'entries': [{'name': legacy['name']}]}
+        proposal = prepare(reg, dispositions, api, MANUAL_CONTROLS)
+        self.assertEqual(proposal['main_sha'], 'a' * 40)
+        self.assertEqual(proposal['selection_mode'], 'manual-controls')
+        with self.assertRaisesRegex(ValueError, 'active selected labels'):
+            execute(reg, dispositions, api, proposal, proposal['plan_sha256'], 3, lambda _: None,
+                    MANUAL_CONTROLS)
+        with self.assertRaisesRegex(ValueError, 'protected or unknown'):
+            prepare(reg, dispositions, api, MANUAL_CONTROLS, explicit=True)
+        for control in controls:
+            control['lifecycle'] = 'active'
+        plan = prepare(reg, dispositions, api, MANUAL_CONTROLS)
+        with self.assertRaisesRegex(ValueError, 'approved plan'):
+            execute(reg, dispositions, api, proposal, proposal['plan_sha256'], 3, lambda _: None,
+                    MANUAL_CONTROLS)
+        revision.side_effect = ['a' * 40, 'b' * 40]
+        outcome = execute(reg, dispositions, api, plan, plan['plan_sha256'], 3, lambda _: None,
+                          MANUAL_CONTROLS)
+        self.assertEqual(outcome['receipts'][0]['result'], 'failed-before-write')
+        self.assertEqual(api.writes, 0)
+        revision.side_effect = None
+        outcome = execute(reg, dispositions, api, plan, plan['plan_sha256'], 3, lambda _: None,
+                          MANUAL_CONTROLS)
+        self.assertTrue(outcome['complete'])
+        self.assertEqual(api.writes, 3)
+        self.assertEqual(api.labels[0], legacy)
+
+    def test_manual_control_group_rejects_automation_ownership(self):
+        reg = self.selected_registry()
+        reg['namespacePolicies']['control'].update(manualAssignable=True, autoAssignable=False)
+        reg['labels'].extend({'name': name, 'namespace': 'control', 'description': name,
+                              'lifecycle': 'proposed'} for name in MANUAL_CONTROLS)
+        reg['labels'][-1]['automationOwner'] = 'unexpected'
+        with self.assertRaisesRegex(ValueError, 'manual-only definitions'):
+            prepare(reg, {'entries': []}, FakeGitHub(), MANUAL_CONTROLS)
 
     def test_selection_file_byte_and_encoding_bounds(self):
         with tempfile.TemporaryDirectory() as tmp:
