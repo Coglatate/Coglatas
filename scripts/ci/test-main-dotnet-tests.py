@@ -42,6 +42,7 @@ exit "$code"
                 args = (root / f"{lane}.args").read_text().splitlines()
                 self.assertIn("--no-build", args)
                 self.assertIn("--no-restore", args)
+                self.assertIn("console;verbosity=normal", args)
                 self.assertIn(f"artifacts/test-results/{lane}", args)
                 self.assertIn(f"trx;LogFileName={lane}-tests.trx", args)
             return result

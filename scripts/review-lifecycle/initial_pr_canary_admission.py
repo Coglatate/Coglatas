@@ -6,8 +6,9 @@ import re
 from apply_initial_pr import REPOSITORY, REPOSITORY_ID, repository
 from lifecycle_additive_ledger import digest
 
-REGISTER_REF = 'refs/heads/initial-pr-canary-authorization'
+REGISTER_REF = 'refs/heads/initial-pr-canary-pr-write-authorization'
 REGISTER_PATH = 'governance/initial-pr-canary-authorizations.json'
+QUARANTINED_PR_NUMBERS = frozenset({1399, 2596, 3647, 3680})
 MAX_REGISTER_BYTES = 32_768
 RECORD_FIELDS = {'repositoryId', 'runId', 'attempt', 'number', 'headSha',
                  'mainSha', 'planSha256', 'state'}
@@ -70,6 +71,8 @@ def verify(api, retained, *, register_sha, run_id, attempt, main_sha, event_name
             or retained.get('planSha256') != digest({key: value for key, value in retained.items()
                                                      if key != 'planSha256'})):
         raise ValueError('invalid retained PR intent')
+    if retained['number'] in QUARANTINED_PR_NUMBERS:
+        raise ValueError('PR is quarantined after a prior write attempt')
     repository(api)
 
     def check_ref():
