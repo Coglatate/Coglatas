@@ -3,9 +3,6 @@ services:
     build:
       context: ${COGLATAS_SOURCE_DIR:-../..}
       dockerfile: Dockerfile
-      secrets:
-        - source: syncfusion_license
-          target: syncfusion_license
     image: deploy-web
     container_name: coglatas-web
     restart: unless-stopped
@@ -148,7 +145,3 @@ volumes:
   coglatas_nuget:
   caddy_data:
   caddy_config:
-
-secrets:
-  syncfusion_license:
-    file: ${SYNCFUSION_LICENSE_FILE:-/srv/coglatas/app/secrets/syncfusion-license.txt}

@@ -1,6 +1,18 @@
 # Syncfusion license activation runbook
 
-## Adopted method
+The current Angular Web and hosted builds no longer consume a Syncfusion license.
+Use `npm run build` or `npm run build:hosted`. Modern Docker and Compose builds
+use the same production command. Runtime and publication checks still reject
+legacy license files and leaked credentials.
+
+Keep already published rollback images bound to their existing immutable
+digests and attestations. To rebuild an older source revision with Syncfusion,
+use that revision's Dockerfile, Compose files, workflow and licensed npm
+commands. Keep historical credentials in approved protected storage while
+authorized rebuilds still depend on them. Changes to stored credentials or
+protected GitHub environments require separate operational approval.
+
+## Historical licensed method
 
 Licensed frontend artifacts use build-time activation only:
 
@@ -22,13 +34,13 @@ is absent. When updating the pinned Syncfusion package family, verify CLI and
 license compatibility and repeat the licensed CI/Docker evidence before
 release.
 
-The current fallback-only `npm run build` remains intentionally unlicensed so
+The historical fallback-only `npm run build` was intentionally unlicensed so
 existing Angular tests and local fallback development do not require a vendor
 secret. Any release build that includes Syncfusion components must use
 `build:licensed`, `build:hosted:licensed`, the opt-in `dotnet publish`
 frontend target, or the Dockerfile path below.
 
-## Local development
+## Historical local development
 
 Keep the vendor-issued value in an OS secret store, an OS environment variable,
 or the Git-ignored root `.env` / `.env.local`. Do not place it in
@@ -73,9 +85,9 @@ else
 fi
 ```
 
-## CI
+## Historical CI
 
-Create a GitHub repository secret or environment secret named exactly
+Use the protected historical build environment secret named
 `SYNCFUSION_LICENSE`. The CI workflow validates its presence, activates it in
 the `frontend` working directory, and runs `npm run build:licensed`. The
 Docker image job writes the secret to an owner-only temporary file, passes it
@@ -85,9 +97,9 @@ both success and failure.
 Do not enable command tracing, print environment variables, cache the
 temporary file, upload it as an artifact, or include the value in PR text.
 
-## Docker and Compose
+## Historical Docker and Compose
 
-The root Dockerfile declares Dockerfile syntax 1.7 and uses a required
+The historical Dockerfile uses a required
 `syncfusion_license` BuildKit secret in the frontend build stage. It removes
 CR/LF line endings while reading the mounted file, reads the result only into
 the command environment that invokes `npm run build:licensed`, unsets it after
@@ -120,7 +132,7 @@ may select another protected path. The tracked `.gitignore` and
 `.dockerignore` both exclude the secret paths, so the file is supplied through
 BuildKit's secret channel and never through the build context.
 
-## Deployment
+## Historical deployment
 
 ### Sakura VPS
 

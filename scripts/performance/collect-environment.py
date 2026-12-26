@@ -115,14 +115,17 @@ def production_runtime_identity(image: dict, dockerfile: str, packages: str) -> 
     if static_directory_check in tail and (not normalized or tail.count(static_directory_check) != 1
             or tail.index(static_directory_check) >= tail.index("USER $APP_UID")):
         raise PerformanceContractError("production static-directory normalization is misplaced")
-    # The reviewed theme check only reads the final application payload.
-    # Keep it exact, ordered, and part of the runtime recipe fingerprint.
-    theme_check = "RUN set -eu;      for theme in base grids treegrid layouts popups gantt; do        asset=\"/app/wwwroot/assets/vendor/syncfusion/$theme/material3.css\";        test -f \"$asset\" && test -s \"$asset\" && test -r \"$asset\" || { echo \"Missing or unreadable theme asset: $theme\" >&2; exit 1; };      done"
-    if (static_directory_check in tail) != (theme_check in tail):
-        raise PerformanceContractError("production static-directory normalization and theme check must be paired")
-    if theme_check in tail and (not normalized or tail.count(theme_check) != 1
-                                or tail.index(theme_check) <= tail.index(permission_check)):
-        raise PerformanceContractError("production theme permission check is misplaced")
+    # Keep both reviewed read-only probes exact so older image evidence keeps its recipe identity.
+    legacy_theme_check = "RUN set -eu;      for theme in base grids treegrid layouts popups gantt; do        asset=\"/app/wwwroot/assets/vendor/syncfusion/$theme/material3.css\";        test -f \"$asset\" && test -s \"$asset\" && test -r \"$asset\" || { echo \"Missing or unreadable theme asset: $theme\" >&2; exit 1; };      done"
+    chart_asset_check = ('RUN set -eu;      for asset in /app/wwwroot/dhtmlx-chart.css /app/wwwroot/licenses/dhtmlx-gantt.MIT.txt; do        '
+                         'test -f "$asset" && test -s "$asset" && test -r "$asset" && test ! -w "$asset" || exit 1;      '
+                         'done;      test ! -e /app/wwwroot/assets/vendor/syncfusion')
+    approved_asset_checks = {legacy_theme_check, chart_asset_check}
+    asset_checks = [check for check in tail if check in approved_asset_checks]
+    if len(asset_checks) != int(static_directory_check in tail):
+        raise PerformanceContractError("production static-directory normalization requires exactly one reviewed asset check")
+    if asset_checks and (not normalized or tail.index(asset_checks[0]) <= tail.index(permission_check)):
+        raise PerformanceContractError("production visual asset permission check is misplaced")
     native_directory_check = "RUN find /app/runtimes -type d -exec chgrp app {} + -exec chmod 0750 {} +"
     native_asset_check = ('RUN set -eu;      for library in /app/runtimes/linux-*/native/libSkiaSharp.so; do        '
                           'test -s "$library"; test -r "$library"; test ! -w "$library";      done')
@@ -133,8 +136,8 @@ def production_runtime_identity(image: dict, dockerfile: str, packages: str) -> 
             or tail.index(native_asset_check) <= tail.index(permission_check)):
         raise PerformanceContractError("production native asset permission check is misplaced")
     if any(line.split()[0].upper() not in {"ENV", "EXPOSE", "ENTRYPOINT", "CMD", "USER", "LABEL", "STOPSIGNAL"}
-           and not (normalized and line in {permission_check, static_directory_check, theme_check,
-                                            native_directory_check, native_asset_check}) for line in tail):
+           and not (normalized and line in {permission_check, static_directory_check,
+                                            native_directory_check, native_asset_check, *approved_asset_checks}) for line in tail):
         raise PerformanceContractError("filesystem instruction after application layer")
     layers = image.get("RootFS", {}).get("Layers")
     if (not isinstance(layers, list) or len(layers) < 2
