@@ -46,3 +46,38 @@ issue representation, paginated labels and native pull-request evidence;
 These helpers do not authenticate an event, validate event freshness, or
 authorize automatic writes. An event executor must establish those boundaries
 and use an independently approved automation ownership policy.
+
+## Exact active PR component plans
+
+The operator mode supports one additive `component: export` or
+`component: realtime` label per selected open PR. The native draft value,
+head, base, changed files, and complete current labels are bound to the plan.
+Quarantined PRs, the held canary target, pre-existing component labels, and
+items without corroborating native paths are ineligible.
+
+From a clean checkout of current main, supply a JSON array of selections in
+the form `[{"number": 123, "label": "component: export"}]`. Keep selections,
+plans and receipts outside the checkout.
+
+```sh
+python3 -B scripts/label-registry/pr_migration.py --build-component-plan \
+  --selection-file /private/path/component-selection.json > /private/path/component-plan.json
+```
+
+Review the plan and obtain approval for its exact fingerprint before using
+the existing apply command with the new plan file. The plan pins the registry,
+legacy dispositions, rules, and complete native evidence. Applicable
+component ownership and label metadata are checked again during apply.
+
+Run the operator migration with exclusive production writer coordination.
+The existing external-writer guard requires the operator's
+`REVIEW_EXTERNAL_WRITERS_DISABLED=true` acknowledgement and independently
+checks the known Actions writers. A credential unable to verify Actions
+variables or workflow runs fails closed. The operator must also confirm
+the disabled state of workers outside that inventory and serialize manual
+writes. The acknowledgement alone does not satisfy the guard.
+
+Apply uses the same bounded batch and write-ahead receipt mechanism as the
+review migration. The component operation rechecks the approved state after
+the write-ahead intent and verifies all prior labels plus the new one.
+Continuation requires a qualified prior receipt and a new receipt file.
