@@ -4,6 +4,7 @@ import { ChangeDetectionStrategy, Component, ElementRef, EventEmitter, Input, On
 import { ActivatedRoute, ParamMap, Router, RouterLink } from '@angular/router';
 import { Subscription } from 'rxjs';
 
+import { consumeModalEscape } from '../../../shared/dialog/modal-escape';
 import { CoglatasFilterChipComponent } from '../../../shared/ui/coglatas-filter-chip/coglatas-filter-chip.component';
 import { ConversationListComponent } from '../conversation-list/conversation-list.component';
 import {
@@ -813,9 +814,9 @@ export class MessageSearchFiltersComponent implements OnDestroy {
 
   handleAdvancedDrawerKeydown(event: KeyboardEvent): void {
     if (event.key === 'Escape') {
-      event.preventDefault();
-      event.stopPropagation();
-      this.cancelAdvancedDrawer();
+      if (consumeModalEscape(event, this.advancedDrawer?.nativeElement)) {
+        this.cancelAdvancedDrawer();
+      }
       return;
     }
     if (event.key !== 'Tab') {

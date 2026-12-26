@@ -136,6 +136,42 @@ describe('MessageSearchFiltersComponent', () => {
     expect(document.activeElement).toBe(testElement(root, 'message-advanced-author'));
   });
 
+  it.each([
+    { label: 'composing', keyboard: { isComposing: true }, prevented: false },
+    { label: 'marked with IME key code 229', keyboard: { keyCode: 229 }, prevented: false },
+    { label: 'already handled by the author input', keyboard: {}, prevented: true }
+  ])('keeps Advanced filters open when Escape is $label', async ({ keyboard, prevented }) => {
+    const root = fixture.nativeElement as HTMLElement;
+    const trigger = testElement(root, 'message-advanced-filters-open');
+    trigger.click();
+    fixture.detectChanges();
+    await nextTask();
+    const author = testElement(root, 'message-advanced-author');
+    expect(document.activeElement).toBe(author);
+
+    const ancestorKeydown = vi.fn();
+    root.addEventListener('keydown', ancestorKeydown);
+    if (prevented) {
+      author.addEventListener('keydown', (event) => event.preventDefault(), { once: true });
+    }
+    const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true, ...keyboard });
+    author.dispatchEvent(escape);
+    fixture.detectChanges();
+
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).toBe(author);
+    expect(escape.defaultPrevented).toBe(prevented);
+    expect(ancestorKeydown).not.toHaveBeenCalled();
+
+    author.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    fixture.detectChanges();
+    await nextTask();
+
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(trigger);
+    expect(ancestorKeydown).not.toHaveBeenCalled();
+  });
+
   it.each(['toggle', 'escape', 'advanced', 'destroy'] as const)('invalidates held mobile focus on %s', async (transition) => {
     const root = fixture.nativeElement as HTMLElement;
     testElement(root, 'message-filter-drawer-toggle').focus();
