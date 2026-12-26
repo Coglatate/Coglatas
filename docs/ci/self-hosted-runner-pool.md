@@ -187,3 +187,19 @@ configured.
 
 The installer does not delete or reconfigure the existing
 `/home/adminhome/actions-runner` instance.
+
+## Service installation for retained private deployments
+
+The installer verifies the pinned archive before extracting
+`bin/systemd.svc.sh.template`, `bin/actions.runner.service.template` and
+`bin/runsvc.sh`. Runner configuration generates `svc.sh`. The installer
+compares its content but never executes it. It renders the exact systemd
+unit from the verified template in a root-controlled directory. The service
+starts as the configured non-root account. Existing helper or unit drift
+requires investigation. The existing Docker group still grants host-level
+Docker access. Keep these runners off the public repository.
+
+Run `python3 tests/ci/test_runner_pool_service.py` for isolated service setup
+and rejection tests. To check the pinned layout, set `RUNNER_VERIFIED_BIN` to
+the extracted bin directory after verifying the pinned archive SHA-256.
+The tests do not register a runner or call the host service manager.
