@@ -1,1 +1,5 @@
-:root { --coglatas-focus-color: var(--coglatas-color-focus); --coglatas-focus-outline: var(--coglatas-focus-width) var(--coglatas-focus-style) var(--coglatas-focus-color); }
+:root, .coglatas-theme-scope {
+  --coglatas-focus-color: var(--coglatas-color-focus);
+  --coglatas-focus-outline: var(--coglatas-focus-width) var(--coglatas-focus-style) var(--coglatas-focus-color);
+  --coglatas-button-height: var(--coglatas-control-height);
+}
