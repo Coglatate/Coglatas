@@ -4,7 +4,7 @@ import { Router } from '@angular/router';
 import { finalize, take } from 'rxjs';
 
 import { AuthSessionFacade } from '../../../core/auth/auth-session.facade';
-import { I18nService } from '../../../core/i18n/i18n.service';
+import { injectLoginI18n } from '../../../core/i18n/providers/login-i18n';
 import { AppFieldErrorComponent } from '../../../shared/form/app-field-error/app-field-error.component';
 
 @Component({
@@ -17,7 +17,7 @@ import { AppFieldErrorComponent } from '../../../shared/form/app-field-error/app
 })
 export class LoginPageComponent {
   private readonly authSession = inject(AuthSessionFacade);
-  readonly i18n = inject(I18nService);
+  readonly i18n = injectLoginI18n();
   private readonly router = inject(Router);
 
   readonly isSubmitting = signal(false);

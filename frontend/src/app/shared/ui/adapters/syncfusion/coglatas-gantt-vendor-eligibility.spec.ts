@@ -1,10 +1,24 @@
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 
 import {
   CoglatasGanttContract,
   CoglatasGanttItem
 } from '../../contracts/coglatas-complex-adapter.contracts';
 import { CoglatasGanttComponent } from './coglatas-adapter-shells.components';
+import { SyncfusionGanttComponent } from './syncfusion-gantt.component';
+
+vi.mock('@syncfusion/ej2-angular-gantt', async () => {
+  const { Injectable, NgModule } = await import('@angular/core');
+  class GanttModule {}
+  class GanttComponent {}
+  class EditService {}
+  class SelectionService {}
+  NgModule({})(GanttModule);
+  Injectable()(EditService);
+  Injectable()(SelectionService);
+  return { EditService, GanttComponent, GanttModule, SelectionService };
+});
 
 describe('CoglatasGanttComponent vendor eligibility', () => {
   beforeEach(async () => {
@@ -38,6 +52,59 @@ describe('CoglatasGanttComponent vendor eligibility', () => {
     fixture.componentInstance.contract = ganttContract([unscheduledTask()]);
 
     expect(fixture.componentInstance.vendorEligible).toBe(false);
+  });
+
+  it.each([false, true])('ends the pointer edit when narrowing with native editor open=%s', async (nativeEditorOpen) => {
+    TestBed.overrideComponent(SyncfusionGanttComponent, { set: { template: '' } });
+    const fixture = TestBed.createComponent(CoglatasGanttComponent);
+    const baseContract = ganttContract();
+    const task = unscheduledTask();
+    const permissions = { ...task.scheduleEditPermissions, canEditSchedule: true };
+    const item: CoglatasGanttItem = {
+      ...task,
+      title: 'Scheduled Task',
+      plannedStartDate: '2026-12-23',
+      plannedEndDate: '2026-12-26',
+      scheduleEditPermissions: permissions
+    };
+    fixture.componentRef.setInput('contract', {
+      ...baseContract,
+      readOnly: false,
+      scheduledItems: [item],
+      permissions
+    });
+    fixture.componentRef.setInput('presentation', 'desktop');
+    fixture.componentRef.setInput('state', 'ready');
+    const interactions: boolean[] = [];
+    const editRequested = vi.fn();
+    fixture.componentInstance.interactionActiveChange.subscribe((active) => interactions.push(active));
+    fixture.componentInstance.editRequested.subscribe(editRequested);
+    fixture.detectChanges();
+
+    const vendor = await vi.waitFor(() => {
+      const element = fixture.debugElement.query(By.directive(SyncfusionGanttComponent));
+      expect(element).not.toBeNull();
+      return element.componentInstance as SyncfusionGanttComponent;
+    });
+    vendor.handleTaskbarEditing({
+      data: { taskData: { taskId: item.taskId } },
+      taskBarEditAction: 'RightResizing'
+    });
+    if (nativeEditorOpen) {fixture.componentInstance.openSchedule(item, new Event('click'));}
+    expect(interactions).toEqual([true]);
+
+    fixture.componentRef.setInput('presentation', 'narrow');
+    fixture.detectChanges();
+    await Promise.resolve();
+
+    expect(fixture.debugElement.query(By.directive(SyncfusionGanttComponent))).toBeNull();
+    if (nativeEditorOpen) {
+      expect(fixture.componentInstance.activeEditor).toBe('schedule');
+      expect(interactions).toEqual([true]);
+      fixture.componentInstance.cancelEditor();
+    }
+    expect(interactions).toEqual([true, false]);
+    expect(editRequested).not.toHaveBeenCalled();
   });
 });
 

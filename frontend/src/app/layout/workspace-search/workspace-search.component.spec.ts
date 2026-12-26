@@ -2,7 +2,7 @@ import { I18nService } from '../../core/i18n/i18n.service';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
 
 import { WorkspaceSearchComponent } from './workspace-search.component';
 
@@ -123,6 +123,33 @@ describe('WorkspaceSearchComponent', () => {
     fixture.detectChanges();
     return fixture;
   }
+
+  it('navigates only a current result and ignores a second activation of a discarded result', async () => {
+    const fixture = await createPopulatedFixture();
+    const search = fixture.componentInstance;
+    const [result] = search.results();
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+
+    search.openResult(result);
+    search.openResult(result);
+
+    expect(navigate).toHaveBeenCalledExactlyOnceWith(`/projects/${PROJECT_ID}`);
+    expect(search.results()).toEqual([]);
+  });
+
+  it('rejects a result if the Workspace input changed before its view was refreshed', async () => {
+    const fixture = await createPopulatedFixture();
+    const search = fixture.componentInstance;
+    const [result] = search.results();
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+
+    fixture.componentRef.setInput('workspaceId', WORKSPACE_B);
+    search.openResult(result);
+    fixture.detectChanges();
+
+    expect(navigate).not.toHaveBeenCalled();
+    expect(search.results()).toEqual([]);
+  });
 
   it.each([{ isComposing: true, keyCode: 27 }, { isComposing: false, keyCode: 229 }])(
     'keeps populated search results during IME Escape, then dismisses on normal Escape (%o)',

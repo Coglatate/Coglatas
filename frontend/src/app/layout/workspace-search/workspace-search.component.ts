@@ -37,6 +37,7 @@ interface WorkspaceSearchResult {
   readonly kind: 'project' | 'file';
   readonly kindLabel: 'Research / Project' | 'File';
   readonly id: string;
+  readonly workspaceId: string;
   readonly title: string;
   readonly route: string;
   readonly createdAt: string;
@@ -448,6 +449,9 @@ export class WorkspaceSearchComponent implements OnChanges, OnDestroy {
   }
 
   openResult(result: WorkspaceSearchResult): void {
+    if (result.workspaceId !== this.workspaceId || !this.results().includes(result)) {
+      return;
+    }
     this.dismissResults();
     void this.router.navigateByUrl(result.route);
   }
@@ -506,6 +510,7 @@ export class WorkspaceSearchComponent implements OnChanges, OnDestroy {
         kind,
         kindLabel,
         id,
+        workspaceId,
         title,
         route: kind === 'project' ? `/projects/${id}` : `/workspaces/${workspaceId}/files`,
         createdAt,
