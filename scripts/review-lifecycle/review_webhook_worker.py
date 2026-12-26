@@ -298,8 +298,15 @@ class Ledger:
             count = db.execute('SELECT count(*) FROM journal WHERE digest=?', (digest,)).fetchone()[0]
             if count >= JOURNAL_RESERVE_PER_DELIVERY:
                 raise RuntimeError('delivery journal budget exhausted')
+            if 'intentKind' in entry:
+                existing = db.execute('SELECT entry FROM journal WHERE digest=?', (digest,))
+                if any(json.loads(row[0]).get('intentKind') == entry['intentKind'] for row in existing):
+                    raise ValueError('write intent already recorded for this delivery and kind')
             db.execute('INSERT INTO journal(digest,recorded,entry) VALUES (?,?,?)',
                        (digest, time.time(), json.dumps(entry, sort_keys=True)))
+
+    def record_intent(self, digest, kind, entry):
+        self.record(digest, {**entry, 'intentKind': kind})
 
     def finish(self, digest, status):
         if status not in ('done', 'failed', 'uncertain'):
@@ -535,7 +542,7 @@ def process_one(ledger, pause, apply, revision=verify_revision, process=review_b
                         return True
                 def record_initial(entry):
                     nonlocal write_started
-                    ledger.record(digest, {'deliverySha256': digest, 'kind': 'initial-pr', **entry})
+                    ledger.record_intent(digest, 'initial-pr', {'deliverySha256': digest, 'kind': 'initial-pr', **entry})
                     write_started = True
                 result = pr_webhook_adapter.reconcile_pr_event(
                     pr_api, registry, projection, expected_main=commit,
@@ -568,8 +575,9 @@ def process_one(ledger, pause, apply, revision=verify_revision, process=review_b
                         return True
                 def record_classification(entry):
                     nonlocal write_started
-                    ledger.record(digest, {'deliverySha256': digest, 'eventSha256': fingerprint(projection),
-                                           'kind': 'pr-classification', **entry})
+                    ledger.record_intent(digest, 'pr-classification', {
+                        'deliverySha256': digest, 'eventSha256': fingerprint(projection),
+                        'kind': 'pr-classification', **entry})
                     write_started = True
                 result = pr_classification_event.reconcile_projection(
                     classifier_api or apply_pr_classification.GitHub(), registry, rules, projection,
@@ -609,8 +617,8 @@ def process_one(ledger, pause, apply, revision=verify_revision, process=review_b
                     raise ValueError('trusted policy revision changed')
                 evidence_sha = guards[entry['kind']].prepare_intent(entry)
                 # Commit before the adapter can POST; a DB failure stops the write.
-                ledger.record(digest, {'commit': commit, 'registryFileSha256': registry_hash,
-                                       'evidenceSha256': evidence_sha, **entry})
+                ledger.record_intent(digest, kind, {'commit': commit, 'registryFileSha256': registry_hash,
+                                                   'evidenceSha256': evidence_sha, **entry})
                 attention_intents[kind] = True
             else:
                 ledger.record(digest, entry)

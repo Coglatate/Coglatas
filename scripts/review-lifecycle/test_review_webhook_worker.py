@@ -7,6 +7,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 from http.server import HTTPServer
@@ -98,6 +99,28 @@ class DeliveryTests(unittest.TestCase):
 
 
 class LedgerTests(unittest.TestCase):
+    def test_durable_write_intent_allows_one_reservation_per_delivery_and_kind(self):
+        self.enqueue()
+        digest, _ = self.ledger.claim(NOW)
+        both_ready = threading.Barrier(2, timeout=5)
+
+        def reserve():
+            another_connection = worker.Ledger(self.path)
+            both_ready.wait()
+            try:
+                another_connection.record_intent(digest, 'initial-pr', {'event': 'write-started'})
+            except ValueError as error:
+                self.assertIn('already recorded', str(error))
+                return False
+            return True
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            self.assertEqual(sorted(pool.map(lambda _: reserve(), range(2))), [False, True])
+        reopened = worker.Ledger(self.path)
+        reopened.record_intent(digest, 'threads', {'event': 'before-write'})
+        with self.assertRaisesRegex(ValueError, 'already recorded'):
+            reopened.record_intent(digest, 'initial-pr', {'event': 'write-started'})
+
     def test_claim_does_not_recreate_missing_ledger(self):
         self.enqueue()
         self.path.unlink()
