@@ -7,6 +7,12 @@ canonical definition. Exact admitted names are read from `tier1_policy.json` and
 bound to their definition, selectors, namespace policy and legacy dispositions.
 A new definition or rule appears in observation without acquiring write permission.
 
+`ordinaryAdmissionReviewed` records the checked-in policy decision.
+`productionEligible` also requires an exact live label definition in the captured
+inventory. Both fields apply to the ordinary PR label workflow. Workflow enablement,
+per-PR write gates, and any operation by another workflow require separate runtime
+evidence. Conditional evidence from review evaluators remains Tier 2.
+
 ## Current evidence
 
 Main `612c9ef0143776775efc5038459e9ae6ab39dd18` defined 187 canonical labels in

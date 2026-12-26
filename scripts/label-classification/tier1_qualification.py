@@ -23,11 +23,26 @@ OTHER_EVIDENCE = {
     'resolution: duplicate': ('Native closed-as-duplicate event and no competing resolution', '../label-registry/issue_migration.py'),
     'status: needs-triage': ('Verified issue event and initial triage eligibility', '../review-lifecycle/apply_initial_issue.py'),
     'review: required': ('Verified open item and triage applicability', '../review-lifecycle/apply_initial_issue.py'),
+    'review: in-progress': ('Trusted issue adapter supplies an authorized, current started decision',
+                            '../review-lifecycle/issue_triage.py'),
+    'review: completed': ('Trusted issue adapter supplies an authorized, current completed decision',
+                          '../review-lifecycle/issue_triage.py'),
+    'review: deferred': ('Stable native reads of an open draft PR', '../review-lifecycle/native_review_decision.py'),
+    'review: not-required': ('Trusted PR adapter supplies an authorized review exemption',
+                             '../review-lifecycle/evaluate.py'),
     'review: pending': ('Verified review request and current PR head', '../review-lifecycle/native_review_transition.py'),
     'review: changes-requested': ('Verified authorized native review and current PR head', '../review-lifecycle/native_review_decision.py'),
     'review: re-review-required': ('Verified head change and lifecycle history', '../review-lifecycle/native_review_transition.py'),
     'review: approved': ('Verified authorized current-head approval and applicable native rules', '../review-lifecycle/native_review_decision.py'),
     'review-attention: stale-approval': ('Verified approval tied to a superseded head', '../review-lifecycle/evaluate.py'),
+    'review-attention: awaiting-author': ('An effective eligible changes-requested review remains after evaluating changes since review',
+                                         '../review-lifecycle/evaluate.py'),
+    'review-attention: reconciliation-required': ('The PR evaluator detects an evidence gap such as incomplete native review or request evidence',
+                                                  '../review-lifecycle/evaluate.py'),
+    'review-attention: required-review-missing': ('Trusted policy requirements are unsatisfied and the PR evaluator reaches the required-review state',
+                                                  '../review-lifecycle/evaluate.py'),
+    'review-attention: unassigned': ('Trusted evidence of a newly opened issue without an authorized reviewer',
+                                     '../review-lifecycle/issue_triage.py'),
     'review-type: triage': ('Verified issue event and initial triage eligibility', '../review-lifecycle/apply_initial_issue.py'),
     'review-attention: outstanding-request': ('Complete native review request list for the current head', '../review-lifecycle/request_attention_canary.py'),
     'review-attention: unresolved-conversations': ('Complete native conversation evidence for the current head', '../review-lifecycle/thread_attention_canary.py'),
@@ -156,9 +171,12 @@ def report(registry, rules, policy, dispositions, live):
         row['liveDefinition'] = ('missing' if observed is None else 'exact'
                                  if observed['name'] == row['name'] and observed['color'].upper() == color
                                  and observed['description'] == row['definition'] else 'drift')
+        row['ordinaryAdmissionReviewed'] = row['productionEligible']
+        row['productionEligible'] = row['ordinaryAdmissionReviewed'] and row['liveDefinition'] == 'exact'
     return {'canonicalCount': len(rows), 'namespaceCount': len(registry['namespacePolicies']),
             'liveCount': len(live), 'liveDefinitions': dict(Counter(row['liveDefinition'] for row in rows)),
             'classificationCounts': dict(Counter(row['classification'] for row in rows)),
+            'productionEligibilityScope': 'ordinary-pr-label-workflow', 'workflowEnablement': 'unassessed',
             'labels': rows}
 
 
