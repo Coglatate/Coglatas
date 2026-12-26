@@ -100,7 +100,8 @@ def validate_item(item, kind, dispositions, *, active_enhancement=False, javascr
     additions = item['add']
     if (type(item['number']) is not int or not isinstance(additions, list) or not additions
             or additions != sorted(set(additions)) or not set(additions) <= ({JAVASCRIPT} if javascript else ALLOWED)
-            or any(re.match(r'^type\s*:', label.strip(), re.IGNORECASE) for label in before['labels'])
+            or (not javascript and any(re.match(r'^type\s*:', label.strip(), re.IGNORECASE)
+                                       for label in before['labels']))
             or not isinstance(item['evidence'], dict) or set(item['evidence']) != set(additions)
             or not isinstance(item['investigationReasons'], list)
             or any(not isinstance(flag, str) or not flag for flag in item['investigationReasons'])

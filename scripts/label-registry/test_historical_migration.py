@@ -213,13 +213,14 @@ class HistoricalMigrationTests(unittest.TestCase):
 
     def test_closed_javascript_requires_matching_native_paths_before_write(self):
         item = closed(4, 'pull-request')
-        item['labels'] = [{'name': 'javascript'}, {'name': 'ci'}]
+        item['labels'] = [{'name': 'javascript'}, {'name': 'ci'}, {'name': 'type: enhancement'}]
         report = proposal(self.registry, [item], 'pull-request')
         report['itemProposal']['items'][0]['addCandidates'] = [
             {'name': 'tech: javascript', 'evidenceLegacyLabels': ['javascript']}]
         report['proposalSha256'] = fingerprint({k: v for k, v in report.items() if k != 'proposalSha256'})
         snapshot = {'id': item['node_id'], 'number': 4, 'state': 'closed', 'head': '1' * 40,
-                    'base': '2' * 40, 'updatedAt': item['updated_at'], 'labels': ['ci', 'javascript'],
+                    'base': '2' * 40, 'updatedAt': item['updated_at'],
+                    'labels': ['ci', 'javascript', 'type: enhancement'],
                     'paths': ['frontend/package.json']}
         selected = [{'number': 4, 'add': ['tech: javascript']}]
         plan = build_plan(report, selected, self.registry, DISPOSITIONS, 'pull-request',
@@ -260,6 +261,10 @@ class HistoricalMigrationTests(unittest.TestCase):
                              post_matches=lambda unit, current: javascript_matches(unit, current, post=True))
             self.assertEqual(result['status'], 'interrupted' if drift else 'complete')
             self.assertEqual(api.writes, [] if drift else [4])
+            expected_labels = set(snapshot['labels'])
+            if not drift:
+                expected_labels.add('tech: javascript')
+            self.assertEqual({label['name'] for label in api.items[4]['labels']}, expected_labels)
 
 
 if __name__ == '__main__':
