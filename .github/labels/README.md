@@ -1,16 +1,14 @@
 # Label governance registry
 
 `registry.json` is an active registry with per-label lifecycle status. The
-initial issue labels `review: required`, `review-type: triage`, and
-`status: needs-triage` identify `initial-issue-triage` as their narrowly scoped
-owner. Two review-attention entries are also active: `outstanding-request` is
-owned by `review-request-attention`, and `unresolved-conversations` by
-`review-thread-attention`. All other labels remain proposed. Namespace-wide
-`autoAssignable` defaults remain false; these exact per-label ownership grants
-do not authorize other labels, removal, or workflow activation. Each workflow
-has separate controls. Registry activation alone does not create labels or
-establish live operation. Existing native rules, checks, and review policy
-remain authoritative.
+155 definitions activated for manual use extend the eligible provisioning scope.
+Their namespace policies and ownership fields continue to govern assignment.
+The remaining proposed definitions are in protected or derived namespaces.
+
+Review the exact definitions and current inventory with the bounded selected
+provisioner before requesting approval for each creation plan. Workflow
+activation and automated assignment require their own policy and authorization.
+Existing native rules, checks, and review policy remain authoritative.
 
 `legacy-dispositions.json` records all 56 labels observed on 2026-12-23. Target
 names are suggestions only, and `mutationApproved: false` means this file does
