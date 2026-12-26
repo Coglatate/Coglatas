@@ -1,0 +1,76 @@
+name: Ordinary PR Labels
+
+on:
+  schedule:
+    - cron: '17 */2 * * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Dry Run or the reviewed Canary'
+        type: choice
+        options:
+          - dry-run
+          - canary
+        default: dry-run
+
+permissions: {}
+
+concurrency:
+  group: ordinary-pr-labels-main
+  cancel-in-progress: false
+
+jobs:
+  observe:
+    if: github.repository == 'Coglatate/Coglatas' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - name: Generate the current qualification matrix
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --paginate --slurp 'repos/Coglatate/Coglatas/labels?per_page=100' > "$RUNNER_TEMP/ordinary-label-inventory.json"
+          python3 -B scripts/label-classification/tier1_qualification.py "$RUNNER_TEMP/ordinary-label-inventory.json" > "$RUNNER_TEMP/ordinary-label-matrix.json"
+      - name: Dry Run against current PRs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B scripts/label-classification/ordinary_pr_labels.py dry-run
+      - name: Retain qualification evidence
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: ordinary-pr-label-qualification
+          path: ${{ runner.temp }}/ordinary-label-matrix.json
+          if-no-files-found: error
+          retention-days: 30
+
+  apply:
+    needs: observe
+    if: >-
+      github.repository == 'Coglatate/Coglatas' &&
+      github.ref == 'refs/heads/main' &&
+      github.run_attempt == '1' &&
+      ((github.event_name == 'schedule' && vars.ORDINARY_PR_LABEL_WRITES_ENABLED == 'normal') ||
+       (github.event_name == 'workflow_dispatch' && inputs.mode == 'canary' &&
+        vars.ORDINARY_PR_LABEL_WRITES_ENABLED == 'canary'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - name: Revalidate and apply reviewed additions
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ORDINARY_PR_LABEL_WRITES_ENABLED: ${{ vars.ORDINARY_PR_LABEL_WRITES_ENABLED }}
+        run: python3 -B scripts/label-classification/ordinary_pr_labels.py "$ORDINARY_PR_LABEL_WRITES_ENABLED"

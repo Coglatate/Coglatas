@@ -75,3 +75,30 @@ def assess(current, registry, rules, *, previous=None, unresolved_intent=False):
             'missingCandidates': missing, 'newEvidence': sorted(supported - earlier.keys()) if previous is not None else [],
             'staleEvidence': stale, 'namespaceConflicts': conflicts,
             'preserveLabels': sorted(current_labels), 'blockedByUncertainIntent': unresolved_intent}
+
+
+def additive_candidates(native, state, registry, dispositions, rules):
+    """Return corroborated additive candidates from a validated native snapshot."""
+    proposal = classify(native['paths'], True, {'metadata_verified': False}, rules)
+    evidence = {row['name']: row['evidencePaths'] for row in proposal['candidates']}
+    existing = set(native['labels'])
+    legacy = {row['name']: row['suggestedTargets'] for row in dispositions['entries']}
+    compatible = {target for name in existing for target in legacy.get(name, [])}
+    active = {row['name'] for row in registry['labels'] if row['lifecycle'] == 'active'}
+    candidates = {}
+    for label in registry['labels']:
+        name, namespace = label['name'], label['namespace']
+        scope = registry['namespacePolicies'][namespace]
+        if (name not in active or namespace not in TECHNICAL or name not in evidence
+                or scope.get('protected') is not False or scope.get('derived') is not False
+                or scope.get('manualAssignable') is not True or scope.get('cardinality') != 'multiple'
+                or 'pull-request' not in scope.get('appliesTo', [])
+                or any(peer.casefold() == name.casefold() for peer in existing)
+                or (state == 'closed' and name not in compatible)):
+            continue
+        peers = {peer for peer in existing if re.match(
+            r'^' + re.escape(namespace) + r'\s*:', peer.strip(), re.IGNORECASE)}
+        legacy_peers = {target for target in compatible if target.startswith(namespace + ': ')}
+        if (peers | legacy_peers) <= (active & evidence.keys()):
+            candidates[name] = evidence[name]
+    return candidates

@@ -2,17 +2,16 @@
 import re
 
 from pr_component_migration import (
-    HELD, NATIVE_FIELDS, ComponentPullRequestGitHub, as_pr, full_sha, matches, post_matches,
+    NATIVE_FIELDS, ComponentPullRequestGitHub, as_pr, full_sha, matches, post_matches,
 )
 from apply_pr_classification import GitHub as ClassificationGitHub, snapshot, valid_path
-from classify import classify
+from pr_label_exclusions import TECHNICAL_LABEL_HELD as EXCLUDED
+from technical_reconciliation import additive_candidates
 from plan_sync import plan_sync
 from preflight_item import prestate
 from provision_minimum import REPOSITORY, REPOSITORY_ID, fingerprint
 
 MODE = 'human-selected-pr-technical-additions'
-NAMESPACES = frozenset({'area', 'architecture', 'ci', 'component', 'layer', 'tech', 'test'})
-EXCLUDED = HELD | {245, 3690}
 MAX_LABELS = 8
 MAX_TARGETS = 150
 
@@ -59,30 +58,7 @@ def eligible(native, number, state, registry, dispositions, rules):
     _validate_native(native, number, state)
     if registry.get('status') != 'active':
         raise ValueError('canonical registry is not active')
-    proposal = classify(native['paths'], True, {'metadata_verified': False}, rules)
-    evidence = {row['name']: row['evidencePaths'] for row in proposal['candidates']}
-    existing = set(native['labels'])
-    legacy = {row['name']: row['suggestedTargets'] for row in dispositions['entries']}
-    compatible = {target for name in existing for target in legacy.get(name, [])}
-    active = {row['name'] for row in registry['labels'] if row['lifecycle'] == 'active'}
-    candidates = {}
-    for label in registry['labels']:
-        name, namespace = label['name'], label['namespace']
-        scope = registry['namespacePolicies'][namespace]
-        if (name not in active or namespace not in NAMESPACES or name not in evidence
-                or scope.get('protected') is not False or scope.get('derived') is not False
-                or scope.get('manualAssignable') is not True or scope.get('cardinality') != 'multiple'
-                or 'pull-request' not in scope.get('appliesTo', [])
-                or any(peer.casefold() == name.casefold() for peer in existing)
-                or (state == 'closed' and name not in compatible)):
-            continue
-        peers = {peer for peer in existing if re.match(
-            r'^' + re.escape(namespace) + r'\s*:', peer.strip(), re.IGNORECASE)}
-        legacy_peers = {target for target in compatible if target.startswith(namespace + ': ')}
-        if (peers | legacy_peers) <= (active & evidence.keys()):
-            candidates[name] = evidence[name]
-    return candidates
-
+    return additive_candidates(native, state, registry, dispositions, rules)
 
 def plan_item(number, additions, native, state, registry, dispositions, rules):
     if (not isinstance(additions, list) or not 1 <= len(additions) <= MAX_LABELS
