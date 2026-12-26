@@ -62,3 +62,13 @@ including `enhancement` and protected controls. Historical plans remain closed-o
 Apply using the normal exact-plan fingerprint, trusted checkout, and exclusive
 receipt requirements. If the issue closes or its identity, last update, or
 labels change before the write, the executor will not apply the stale selection.
+
+## Closed and merged JavaScript pull requests
+
+Use `--build-plan --kind pull-request --historical-javascript` with a fresh
+verified proposal and explicit `tech: javascript` selections. Each PR needs
+the exact legacy `javascript` label and complete native changed-file evidence
+showing a JavaScript source path or npm manifest. The plan pins the PR head,
+base, and full changed-path digest. Both approval and fresh matching evidence
+are required at apply time. Missing pages, a changed head, or a conflict
+stops the affected write. Existing labels are preserved.
