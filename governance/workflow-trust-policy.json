@@ -21,26 +21,52 @@
     ],
     "github_hosted_groups": [],
     "approved_dynamic_expressions": [
-      "${{ (matrix.language == 'swift' && 'macos-latest') || 'ubuntu-24.04' }}",
       "${{ (matrix.os == 'windows-latest' && 'windows-latest') || (matrix.os == 'macos-latest' && 'macos-latest') || 'ubuntu-latest' }}",
       "${{ (matrix.os == 'ubuntu-26.04' && 'ubuntu-26.04') || 'ubuntu-24.04' }}"
     ]
   },
   "write_permissions": [
     {
-      "workflow": ".github/workflows/codeql.yml",
-      "jobs": [
-        "analyze"
-      ],
-      "events": [
-        "pull_request",
-        "push",
-        "schedule"
-      ],
-      "permissions": [
-        "security-events:write"
-      ],
-      "reason": "Publish CodeQL SARIF for pull requests, trusted main pushes, and the scheduled scan. On fork pull_request runs GitHub downgrades GITHUB_TOKEN writes while Code Scanning still permits PR result upload."
+      "workflow": ".github/workflows/prepare-issue-canary-fixtures.yml",
+      "jobs": ["prepare"],
+      "events": ["workflow_dispatch"],
+      "permissions": ["issues:write"],
+      "reason": "Permit the reviewed main-only fixture preparation workflow to create two fixed synthetic issues without changing existing issues or labels."
+    },
+    {
+      "workflow": ".github/workflows/initial-pr-triage-canary.yml",
+      "jobs": ["apply"],
+      "events": ["workflow_dispatch"],
+      "permissions": ["pull-requests:write"],
+      "reason": "Permit only the protected, main-only manual PR canary apply job to qualify PR-scoped authorization for one additive label POST under a separate pre-consumed reservation."
+    },
+    {
+      "workflow": ".github/workflows/issue-type-event.yml",
+      "jobs": ["apply"],
+      "events": ["issues"],
+      "permissions": ["issues:write"],
+      "reason": "Permit only the disabled native Issue Type reconciliation apply job to add approved labels after retained-intent and current-evidence checks."
+    },
+    {
+      "workflow": ".github/workflows/review-attention-reconciliation.yml",
+      "jobs": ["apply"],
+      "events": ["schedule", "workflow_dispatch"],
+      "permissions": ["issues:write"],
+      "reason": "Permit only the disabled-by-default bounded review-attention reconciliation job to add active, explicitly owned labels from freshly revalidated native PR evidence."
+    },
+    {
+      "workflow": ".github/workflows/review-canary-permission-diagnostic.yml",
+      "jobs": ["diagnostic"],
+      "events": ["workflow_dispatch"],
+      "permissions": ["issues:write"],
+      "reason": "Permit only the manually dispatched main-only review token diagnostic to inspect sanitized installation metadata with GET requests."
+    },
+    {
+      "workflow": ".github/workflows/review-thread-canary.yml",
+      "jobs": ["apply"],
+      "events": ["workflow_dispatch"],
+      "permissions": ["issues:write"],
+      "reason": "Permit the disabled-by-default, manually dispatched review-thread canary to add one allowlisted attention label after fresh native evidence checks."
     },
     {
       "workflow": ".github/workflows/qodana_cloud_quality.yml",
@@ -147,6 +173,19 @@
         "id-token:write"
       ],
       "reason": "Permit only the protected Main AQ Azure deployment job to acquire a short-lived Azure OIDC token after exact-commit Main CI qualification. The read-only gate and PR workflows have no deployment authority."
+    },
+    {
+      "workflow": ".github/workflows/initial-issue-triage.yml",
+      "jobs": [
+        "apply"
+      ],
+      "events": [
+        "issues"
+      ],
+      "permissions": [
+        "issues:write"
+      ],
+      "reason": "Permit only the gated initial issue triage job to add reviewed labels from revalidated issue evidence. Contributor event data is not executed as code."
     }
   ]
 }

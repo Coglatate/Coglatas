@@ -342,6 +342,62 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 (await GetAsync(guest, publicRoute)).GetProperty("schemaDigest").GetString());
             Assert.Equal(2, await db.Set<PublishedSurveySchema>().CountAsync());
 
+            var publishRoute = targetRoute + "/branch-publication";
+            var publish = new AqPublishEventSurveyBranchRequest(binding, firstGraph.Id, firstGraph.Digest,
+                typedChosen.CandidateSchemaDigest, ConfirmPublicPublication: true);
+            Assert.Equal(3, typedChosen.Fields!.Count);
+            Assert.NotNull(typedChosen.BranchSnapshot);
+            await AssertWriteStatus(HttpStatusCode.BadRequest, publishRoute, publish with { ConfirmPublicPublication = false });
+            await AssertWriteStatus(HttpStatusCode.Conflict, publishRoute, publish with { CandidateSchemaDigest = new string('0', 64) });
+            await AssertWriteStatus(HttpStatusCode.Conflict, publishRoute, publish with { SnapshotDigest = new string('0', 64) });
+            await AssertWriteStatus(HttpStatusCode.Conflict, publishRoute, publish with
+            {
+                Binding = binding with { SupplementalVersionId = Guid.NewGuid() }
+            });
+            await using (var grantDb = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database))
+            {
+                var manage = await grantDb.Set<CapabilityGrant>().SingleAsync(grant => grant.SubjectUserId == host.Actor.Id &&
+                    grant.ScopeId == project.WorkspaceId && grant.CapabilityKey == "survey.manage");
+                manage.RevokedAt = DateTimeOffset.UtcNow;
+                await grantDb.SaveChangesAsync();
+                await AssertWriteStatus(HttpStatusCode.NotFound, publishRoute, publish);
+                manage.RevokedAt = null;
+                await grantDb.SaveChangesAsync();
+            }
+
+            var published = await WriteAsync(host.Client, HttpMethod.Post, publishRoute, publish, HttpStatusCode.Created);
+            var publishedId = published.GetProperty("id").GetGuid();
+            Assert.Equal(binding.TargetVersionNo + 1, published.GetProperty("targetVersionNo").GetInt64());
+            await AssertWriteStatus(HttpStatusCode.Conflict, publishRoute, publish);
+            var activeBinding = (await GetAsync(host.Client, compositionRoute))
+                .Deserialize<AqBranchReviewCompositionBinding>(JsonSerializerOptions.Web)!;
+            Assert.Equal(binding.CommonVersionId, activeBinding.CommonVersionId);
+            Assert.Equal(binding.SupplementalVersionId, activeBinding.SupplementalVersionId);
+            Assert.Equal(publishedId, activeBinding.PublicationId);
+
+            var nextPreview = await WriteAsync(host.Client, HttpMethod.Post, compositionRoute, chosen with
+            {
+                Binding = activeBinding, GraphVersionId = secondGraph.Id, SnapshotDigest = secondGraph.Digest
+            });
+            var replacement = await WriteAsync(host.Client, HttpMethod.Post, publishRoute, publish with
+            {
+                Binding = activeBinding, BranchGraphVersionId = secondGraph.Id, SnapshotDigest = secondGraph.Digest,
+                CandidateSchemaDigest = nextPreview.GetProperty("candidateSchemaDigest").GetString()
+            }, HttpStatusCode.Created);
+            var replacementId = replacement.GetProperty("id").GetGuid();
+            var history = await db.Set<PublishedSurveySchema>().AsNoTracking().Where(row => row.SurveyTargetId == targetId).ToArrayAsync();
+            Assert.Equal(4, history.Length);
+            Assert.Null(history.Single(row => row.Id == binding.PublicationId).PublicBranchGraphVersionId);
+            Assert.Equal(firstGraph.Id, history.Single(row => row.Id == publishedId).PublicBranchGraphVersionId);
+            Assert.Equal(secondGraph.Id, history.Single(row => row.Id == replacementId).PublicBranchGraphVersionId);
+            Assert.Equal(replacementId, await db.Set<SurveyTarget>().Where(row => row.Id == targetId)
+                .Select(row => row.PublishedSchemaId).SingleAsync());
+            Assert.Equal(2, await db.AuditLogs.CountAsync(log => log.Action == AqSurveyManagementService.PublicBranchPublicationAction));
+            var publishedRollback = await Assert.ThrowsAsync<PostgresException>(() =>
+                PostgreSqlMigrationTestDatabase.MigrateAsync(database, "20261213131725_PinWorkspaceSurveyBranches"));
+            Assert.Equal(PostgresErrorCodes.CheckViolation, publishedRollback.SqlState);
+            Assert.Contains("Event Survey public branching publications", publishedRollback.MessageText);
+
             async Task<(Guid Id, string Digest, long Revision)> FreezeAndBindGraphAsync(long expectedRevision, JsonElement graphRules)
             {
                 var draftWithRules = await WriteAsync(host.Client, HttpMethod.Put, draftRoute,
@@ -450,6 +506,7 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
             database, "20261206112201_AddSurveyWorkspaceAppearances"));
         Assert.Equal(PostgresErrorCodes.CheckViolation, rollback.SqlState);
         Assert.Contains("while it contains Test publication bindings", rollback.MessageText);
+        await PostgreSqlMigrationTestDatabase.MigrateAsync(database);
 
         async Task<Result<AqTestPublicationSummary>> RepinAsync(AqRepinTestPublicationRequest command, Guid? tenantId = null)
         {

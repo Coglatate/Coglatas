@@ -15,7 +15,7 @@
   grid-template-columns:
     var(--app-shell-feature-menu-width)
     minmax(0, 1fr)
-    var(--coglatas-shell-right-panel-collapsed-width);
+    var(--panel-width, var(--coglatas-shell-right-panel-collapsed-width));
   min-width: 0;
   height: 100dvh;
   min-height: 100dvh;
@@ -50,15 +50,12 @@
 }
 
 .app-shell--right-expanded {
-  grid-template-columns:
-    var(--app-shell-feature-menu-width)
-    minmax(0, 1fr)
-    var(--coglatas-shell-right-panel-expanded-width);
+  --panel-width: var(--coglatas-shell-right-panel-expanded-width);
 }
 
 @media (min-width: 861px) {
   .app-shell--right-collapsed {
-    grid-template-columns: var(--app-shell-feature-menu-width) minmax(0, 1fr);
+    --panel-width: 0px;
   }
 
   .app-shell--right-collapsed .app-shell__right-panel {
@@ -87,18 +84,19 @@
 }
 
 .app-shell__main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
   grid-row: 3;
   min-width: 0;
   min-height: 0;
-  padding: 16px 24px;
+  padding: var(--coglatas-space-4) var(--coglatas-space-6);
   overflow: auto;
   overflow-wrap: anywhere;
 }
 
 @media (max-width: 860px) {
-  .app-shell,
-  .app-shell--right-expanded,
-  .app-shell--feature-menu-collapsed {
+  .app-shell {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
   }

@@ -10,8 +10,9 @@ using Coglatas.Domain.Enums;
 
 namespace Coglatas.Application.Forms.PublicSurveys;
 
-public sealed class AqPublicSurveyService(IAqPublicSurveyStore store, ICurrentUser currentUser, IClock clock,
-    AqPublicAttemptPolicy? attemptPolicy = null, IAqPublicAttemptCodec? attempts = null)
+public sealed partial class AqPublicSurveyService(IAqPublicSurveyStore store, ICurrentUser currentUser, IClock clock,
+    AqPublicAttemptPolicy? attemptPolicy = null, IAqPublicAttemptCodec? attempts = null,
+    IAqWorkspacePublicSurveyStore? workspaceSurveys = null)
 {
     public const int DefaultPageSize = 25;
     public const int MaximumPageSize = 100;
@@ -34,11 +35,13 @@ public sealed class AqPublicSurveyService(IAqPublicSurveyStore store, ICurrentUs
 
     public async Task<AqPublicForm?> ReadFormAsync(string code, CancellationToken cancellationToken, bool requestAttempt = false)
     {
-        var survey = await store.ReadTargetAsync(Hash(code), GetSession(), cancellationToken);
+        var codeDigest = Hash(code);
+        var survey = await store.ReadTargetAsync(codeDigest, GetSession(), cancellationToken);
         if (survey is null)
-        {
-            return null;
-        }
+            return await ReadWorkspaceSurveyAsync(codeDigest, cancellationToken);
+        var branchSnapshot = survey.Components is { } components
+            ? ToPublicBranchSnapshot(survey.Schema.ReadSubmissionBranchSnapshot(components))
+            : null;
         var fields = survey.Fields.Select(ToPublicField).ToArray();
         var now = clock.UtcNow;
         var receptionReason = ClosedReason(survey, now);
@@ -62,13 +65,15 @@ public sealed class AqPublicSurveyService(IAqPublicSurveyStore store, ICurrentUs
                 ? "回答は、閲覧権限のある発表者や審査員などに表示されます。自由記述には個人情報を書かないでください。"
                 : "回答は、閲覧権限のある発表者や審査員などに表示されます。入力した氏名や連携したアカウントの情報は、本人情報の閲覧権限を持つ担当者にのみ表示されます。自由記述には個人情報を書かないでください。",
             receptionReason, survey.Target.RequiresConfirmation, appearance?.DescriptionMarkdown,
-            theme is null ? null : new AqPublicTheme(theme.Background.ToString(), theme.Text.ToString(),
-                theme.ActionBackground.ToString(), theme.ActionText.ToString(),
-                JsonNamingPolicy.CamelCase.ConvertName(theme.Font.ToString()),
-                JsonNamingPolicy.CamelCase.ConvertName(theme.Radius.ToString()),
-                JsonNamingPolicy.CamelCase.ConvertName(theme.Spacing.ToString())),
-            requestAttempt && receptionReason is null ? IssueAttempt(survey, now) : null);
+            ToPublicTheme(theme),
+            requestAttempt && receptionReason is null ? IssueAttempt(survey, now) : null,
+            BranchSnapshot: branchSnapshot, HeaderImage: survey.HeaderImage);
     }
+
+    private static AqPublicTheme? ToPublicTheme(FormDesignTheme? theme) => theme is null ? null : new AqPublicTheme(
+        theme.Background.ToString(), theme.Text.ToString(), theme.ActionBackground.ToString(), theme.ActionText.ToString(),
+        JsonNamingPolicy.CamelCase.ConvertName(theme.Font.ToString()), JsonNamingPolicy.CamelCase.ConvertName(theme.Radius.ToString()),
+        JsonNamingPolicy.CamelCase.ConvertName(theme.Spacing.ToString()));
 
     private AqPublicAttempt? IssueAttempt(AqPublicSurveyTarget survey, DateTimeOffset now)
     {
@@ -137,10 +142,18 @@ public sealed class AqPublicSurveyService(IAqPublicSurveyStore store, ICurrentUs
                 return AqPublicCommandResult.Reject("ValidationFailed");
             }
             var session = input.AccountOptIn ? GetSession() : null;
+            var codeDigest = Hash(code);
+            var keyDigest = Hash(idempotencyKey);
             var result = await store.SubmitAsync(
-                Hash(code), Hash(idempotencyKey), session,
+                codeDigest, keyDigest, session,
                 (survey, receipt) => Decide(survey, receipt, session, input, requestId),
                 cancellationToken);
+            if (result.ErrorCode == "NotFound" && workspaceSurveys is not null)
+            {
+                var entryKey = Hash(codeDigest + keyDigest);
+                result = await workspaceSurveys.SubmitWorkspaceSurveyAsync(codeDigest, entryKey,
+                    (survey, receipt) => DecideWorkspaceSubmission(survey, receipt, input, requestId), cancellationToken);
+            }
             outcome = result.Receipt is null ? "rejected" : "success";
             return result;
         }
@@ -250,15 +263,19 @@ public sealed class AqPublicSurveyService(IAqPublicSurveyStore store, ICurrentUs
         survey.AccountEligible && survey.Settings.NameMode != SurveyNameMode.Anonymous &&
         survey.Settings.AccountBinding == SurveyAccountBinding.ExplicitOptIn;
 
-    private static string? ClosedReason(AqPublicSurveyTarget survey, DateTimeOffset now)
+    private static string? ClosedReason(AqPublicSurveyTarget survey, DateTimeOffset now) =>
+        ReceptionClosedReason(survey.Settings, survey is { ParentCanReceive: true, Campaign.IsEnabled: true }, now, survey.Target);
+
+    internal static string? ReceptionClosedReason(EventFeedbackSettings settings, bool enabled, DateTimeOffset now,
+        SurveyTarget? target = null)
     {
-        if (!survey.ParentCanReceive || !survey.Campaign.IsEnabled || !survey.Target.IsEnabled)
+        if (!enabled || target is { IsEnabled: false })
             return "deactivated";
-        if (survey.Settings.ReceptionStopped || survey.Target.ReceptionStopped)
+        if (settings.ReceptionStopped || target is { ReceptionStopped: true })
             return "manualStop";
-        if (now >= survey.Settings.EndsAtUtc || now >= survey.Target.EndsAtUtc)
+        if (now >= settings.EndsAtUtc || now >= target?.EndsAtUtc)
             return "windowExpired";
-        if (now < survey.Settings.StartsAtUtc || now < survey.Target.StartsAtUtc)
+        if (now < settings.StartsAtUtc || now < target?.StartsAtUtc)
             return "notStarted";
         return null;
     }

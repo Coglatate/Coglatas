@@ -439,3 +439,146 @@ it('clears the pinned graph and its preview when a catalog refresh is denied', (
   expect(button('Preview this composition')).toBeUndefined();
   expect(command).toHaveBeenCalledTimes(1);
 });
+
+it('requires explicit confirmation of the inspected Event graph and clears it when sample answers change', () => {
+  const target = 'survey-targets/target';
+  const composition = target + '/branch-review-composition';
+  const publication = target + '/branch-publication';
+  const binding = { targetVersionNo: 11, publicationId: 'schema', commonVersionId: 'common', supplementalVersionId: 'pinned' };
+  const graph = { id: 'graph', commonVersionId: 'common', snapshotId: frozen.id, snapshotDigest: frozen.digest,
+    createdAtUtc: frozen.createdAtUtc };
+  const supplement: SurveyField = { fieldKey: 'additional', label: 'Extra question', type: 'text', required: true };
+  const read = vi.fn((request: string) => {
+    if (request === path) return of({ items: [frozen], canFreeze: false });
+    if (request === composition) return of(binding);
+    if (request === 'forms/form-a/versions/common/branch-graphs') return of({ items: [graph] });
+    if (request === path + '/frozen') return of({ snapshot: frozen, fields });
+    return of({ id: 'pinned', fields: [supplement] });
+  });
+  const preview = {
+    binding, snapshotId: frozen.id, snapshotDigest: frozen.digest, graphVersionId: graph.id,
+    candidateSchemaDigest: 'pinned-digest', reachedFields: [],
+    branchSnapshot: { version: 1, questions: [
+      { fieldKey: 'route', transitions: [{ condition: { kind: 'comparison', fieldKey: 'route', comparison: 'equal', operand: false },
+        destination: { kind: 'complete' } }] },
+      { fieldKey: 'detail', transitions: [] }, { fieldKey: 'additional', transitions: [] },
+    ] },
+  };
+  const command = vi.fn()
+    .mockReturnValueOnce(of(preview))
+    .mockReturnValueOnce(of(preview))
+    .mockReturnValueOnce(of({
+      id: 'new-schema', targetVersionNo: 12, branchGraphVersionId: graph.id, schemaDigest: preview.candidateSchemaDigest,
+    }));
+  const { root, fixture, button, click, openHistory } = setup(read, command, null, 'target');
+  const published = vi.fn();
+  fixture.componentInstance.branchPublished.subscribe(published);
+  const acknowledge = (checked: boolean) => {
+    const control = root.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    control.checked = checked;
+    control.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+  };
+
+  openHistory();
+  click('Load bound graph versions');
+  click('Preview graph version');
+  expect(button('Publish reviewed branching')).toBeUndefined();
+  click('Preview this composition');
+  expect(root.textContent).toContain('Frozen yes or no equals No → Complete the survey');
+  expect(root.textContent).toContain('Continue to the supplemental questions');
+  expect(button('Publish reviewed branching')?.disabled).toBe(true);
+  acknowledge(true);
+  expect(button('Publish reviewed branching')?.disabled).toBe(false);
+
+  acknowledge(false);
+  expect(button('Publish reviewed branching')?.disabled).toBe(true);
+  click('Publish reviewed branching');
+  expect(command).toHaveBeenCalledTimes(1);
+  expect(published).not.toHaveBeenCalled();
+  acknowledge(true);
+  expect(button('Publish reviewed branching')?.disabled).toBe(false);
+
+  const sample = root.querySelector<HTMLInputElement>('input[type="radio"]')!;
+  sample.checked = true;
+  sample.dispatchEvent(new Event('change'));
+  fixture.detectChanges();
+  expect(button('Publish reviewed branching')).toBeUndefined();
+  click('Preview this composition');
+  expect(button('Publish reviewed branching')?.disabled).toBe(true);
+  acknowledge(true);
+  click('Publish reviewed branching');
+  expect(command).toHaveBeenLastCalledWith('POST', publication, {
+    binding, branchGraphVersionId: graph.id, snapshotDigest: frozen.digest,
+    candidateSchemaDigest: preview.candidateSchemaDigest, confirmPublicPublication: true,
+  });
+  expect(published).toHaveBeenCalledTimes(1);
+  expect(root.textContent).toContain('Reviewed branching was published.');
+  expect(button('Publish reviewed branching')).toBeUndefined();
+});
+
+it('reviews and publishes an explicit replacement component pair on a branched Event target', () => {
+  const target = 'survey-targets/target';
+  const route = target + '/branch-review-composition';
+  const binding = {
+    targetVersionNo: 11, publicationId: 'schema', commonVersionId: 'old-common',
+    supplementalVersionId: 'old-supplemental', isPublicBranch: true,
+  };
+  const candidateVersions = { commonVersionId: 'next-common', supplementalVersionId: 'next-supplemental' };
+  const graph = { id: 'new-graph', commonVersionId: candidateVersions.commonVersionId, snapshotId: frozen.id,
+    snapshotDigest: frozen.digest, createdAtUtc: frozen.createdAtUtc };
+  const supplement: SurveyField = { fieldKey: 'additional', label: 'New supplemental question', type: 'text', required: true };
+  const read = vi.fn((request: string) => {
+    if (request === path) return of({ items: [frozen], canFreeze: false });
+    if (request === route) return of(binding);
+    if (request === 'forms/form-a/versions') return of({ items: [{ id: 'next-common', versionNo: 2, state: 'published' }] });
+    if (request === target + '/question-set-versions') {
+      return of({ items: [{ id: 'next-supplemental', versionNo: 2, state: 'published' }] });
+    }
+    if (request === 'forms/form-a/versions/next-common/branch-graphs') return of({ items: [graph] });
+    if (request === path + '/frozen') return of({ snapshot: frozen, fields });
+    return of({ id: candidateVersions.supplementalVersionId, fields: [supplement] });
+  });
+  const preview = {
+    binding, candidateVersions, snapshotId: frozen.id, snapshotDigest: frozen.digest, graphVersionId: graph.id,
+    candidateSchemaDigest: 'reviewed-replacement-digest', reachedFields: [],
+    branchSnapshot: { version: 1, questions: [
+      { fieldKey: 'route', transitions: [] }, { fieldKey: 'detail', transitions: [] },
+      { fieldKey: 'additional', transitions: [] },
+    ] },
+  };
+  const command = vi.fn().mockReturnValueOnce(of(preview)).mockReturnValueOnce(of({
+    id: 'replacement-schema', targetVersionNo: 12, branchGraphVersionId: graph.id, schemaDigest: preview.candidateSchemaDigest,
+  }));
+  const { root, fixture, click, button, openHistory } = setup(read, command, null, 'target');
+  openHistory();
+  click('Load versions · Choose a common question version');
+  click('Load versions · Choose a supplemental question version');
+  const select = (index: number, value: string) => {
+    const input = root.querySelectorAll('select')[index];
+    input.value = value;
+    input.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+  };
+  select(0, candidateVersions.commonVersionId);
+  select(1, candidateVersions.supplementalVersionId);
+  click('Load bound graph versions');
+  expect(read).toHaveBeenLastCalledWith('forms/form-a/versions/next-common/branch-graphs', {});
+  click('Preview graph version');
+  expect(read).toHaveBeenLastCalledWith(target + '/question-set-versions/next-supplemental');
+  click('Preview this composition');
+  expect(command).toHaveBeenLastCalledWith('POST', route, {
+    binding, candidateVersions, graphVersionId: graph.id, snapshotDigest: frozen.digest,
+  });
+  expect(root.textContent).toContain(supplement.label);
+  expect(button('Publish reviewed branching')?.disabled).toBe(true);
+  const confirmation = root.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+  confirmation.checked = true;
+  confirmation.dispatchEvent(new Event('change'));
+  fixture.detectChanges();
+  click('Publish reviewed branching');
+  expect(command).toHaveBeenLastCalledWith('POST', target + '/branch-publication', {
+    binding, candidateVersions, branchGraphVersionId: graph.id, snapshotDigest: frozen.digest,
+    candidateSchemaDigest: preview.candidateSchemaDigest, confirmPublicPublication: true,
+  });
+});

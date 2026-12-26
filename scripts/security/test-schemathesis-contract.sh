@@ -29,6 +29,27 @@ assert disclosure_reason(b'{"message":"validation failed"}') is None
 assert disclosure_reason(b'{"echo":"csrf-canary-123456"}', ["csrf-canary-123456"]) == "ephemeral-auth-material"
 PY
 
+python3 - <<'PY'
+from pathlib import Path
+import re
+import tomllib
+
+config = tomllib.loads(Path("scripts/security/schemathesis.toml").read_text())
+default = config["checks"]["negative_data_rejection"]["expected-statuses"]
+assert 413 not in default
+scoped = [
+    operation for operation in config["operations"]
+    if 413 in operation["checks"].get("negative_data_rejection", {}).get("expected-statuses", [])
+]
+assert len(scoped) == 1
+rule = scoped[0]
+assert rule["exclude-by"] == "/responses/413 == null"
+pattern = re.compile(rule["include-name-regex"])
+assert pattern.pattern == r"^POST /api/auth/(preview-shared-link|join-by-shared-link)$"
+statuses = rule["checks"]["negative_data_rejection"]["expected-statuses"]
+assert set(statuses) == {*default, 413}
+PY
+
 runner="scripts/security/schemathesis-runner.sh"
 config="scripts/security/schemathesis.toml"
 generator="scripts/ci/generate-security-openapi-contract.sh"

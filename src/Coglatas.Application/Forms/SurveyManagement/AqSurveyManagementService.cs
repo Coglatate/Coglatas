@@ -4,8 +4,10 @@ using System.Text.Json;
 using Coglatas.Application.Auth;
 using Coglatas.Application.Common;
 using Coglatas.Application.Common.Interfaces;
+using Coglatas.Application.Events;
 using Coglatas.Application.Forms.PublicSurveys;
 using Coglatas.Application.SurveyFeedback;
+using Coglatas.Application.Realtime;
 using Coglatas.Application.Tenancy;
 using Coglatas.Application.Workspaces;
 using Coglatas.Domain.Common;
@@ -20,6 +22,7 @@ public sealed partial class AqSurveyManagementService(
     ICurrentUser currentUser,
     ICurrentTenant currentTenant,
     AqManagedEventAuthorization eventAuthorization,
+    IEventService events,
     IFormAuthorizationService forms,
     IUserRepository users,
     ICapabilityGrantEvaluator capabilities,
@@ -34,7 +37,11 @@ public sealed partial class AqSurveyManagementService(
     IFileActivityService fileActivity,
     IWorkspaceAuthorizationService workspaces,
     IUserSessionService sessions,
-    AqTestPublicationPolicy testPublications)
+    AqTestPublicationPolicy testPublications,
+    IAqPublishedHeaderNormalizer headerNormalizer,
+    IAqHeaderReviewCodec headerReviews,
+    ITransactionalOutbox outbox,
+    AqWorkspaceSurveyPrivacy privacy)
 {
     private const string Manage = AqManagedEventAuthorization.ManageCapability;
     private const string Assign = "presentation.assign";
@@ -51,22 +58,28 @@ public sealed partial class AqSurveyManagementService(
     private sealed record EventScope(Guid Actor, ActivityEvent Event, Project Project);
 
     public async Task<Result<AqManagementPage<AqManagedPresentation>>> ListPresentationsAsync(
-        Guid eventId, string? cursor, int pageSize, CancellationToken cancellationToken, string? search = null)
+        Guid eventId, string? cursor, int pageSize, CancellationToken cancellationToken, string? search = null,
+        string? order = null)
     {
         var scope = await RequireEventAsync(eventId, Manage, cancellationToken);
         if (!scope.IsSuccess)
             return Failure<AqManagementPage<AqManagedPresentation>>(scope.ErrorDetail!);
 
         var query = search?.Trim().ToLowerInvariant() ?? string.Empty;
-        if (query.Length > 100)
+        if (query.Length > 100 || query.Contains('\0'))
             return Invalid<AqManagementPage<AqManagedPresentation>>("Use at most 100 characters in a presentation search.");
 
         System.Linq.Expressions.Expression<Func<Presentation, bool>> filter = query.Length == 0
             ? item => item.EventId == eventId
             : item => item.EventId == eventId && (item.Title.ToLower().Contains(query)
                 || (item.Venue != null && item.Venue.ToLower().Contains(query)));
-        return await PageAsync(filter, eventId, cursor, pageSize,
-            ToPresentation, cancellationToken, query);
+        if (order is not (null or "schedule"))
+            return Invalid<AqManagementPage<AqManagedPresentation>>("The presentation order is invalid.");
+
+        return order == "schedule"
+            ? await PageAsync((after, take, ct) => store.PagePresentationsByStartAsync(filter, after, take, ct),
+                eventId, cursor, pageSize, ToPresentation, cancellationToken, "\0schedule\0" + query)
+            : await PageAsync(filter, eventId, cursor, pageSize, ToPresentation, cancellationToken, query);
     }
 
     public async Task<Result<AqManagedPresentation>> GetPresentationAsync(
@@ -195,6 +208,9 @@ public sealed partial class AqSurveyManagementService(
         if (entries is null)
             return Conflict<AqManagedEventSettings>("The current program limit is exceeded.");
 
+        if (!await CanReadProgramTargetsAsync(scope.Value!, entries, cancellationToken))
+            return NotFound<AqManagedEventSettings>();
+
         var invitationPolicy = await invitationPolicies.ReadAsync(settings.TenantId, eventId, cancellationToken);
         return Success(ToEventSettings(settings, entries, invitationPolicy));
     }
@@ -233,6 +249,8 @@ public sealed partial class AqSurveyManagementService(
             var entries = await ReadProgramEntriesAsync(eventId, token);
             if (entries is null)
                 return Conflict<AqManagedEventSettings>("The current program limit is exceeded.");
+            if (!await CanReadProgramTargetsAsync(scope, entries, token))
+                return NotFound<AqManagedEventSettings>();
             var selected = request.ProgramTargets;
             if (selected is not null && (selected.Count > AssignmentLimit
                 || selected.Select(x => x.PresentationId).Distinct().Count() != selected.Count))
@@ -247,7 +265,8 @@ public sealed partial class AqSurveyManagementService(
                         x => x.Id == entry.PresentationId && x.EventId == eventId, token);
                     var target = await store.FindAsync<SurveyTarget>(x => x.Id == entry.TargetId
                         && x.EventId == eventId && x.PresentationId == entry.PresentationId && x.PublishedSchemaId != null, token);
-                    if (presentation is null || target is null)
+                    if (presentation is null || target is null ||
+                        !await privacy.AllowsFormAsync(scope.Actor, scope.Project.WorkspaceId, target.FormDefinitionId, token))
                         return Invalid<AqManagedEventSettings>("Each program entry needs an eligible published target.");
                     resolved.Add(SurveyProgramEntry.Select(presentation, target));
                 }
@@ -342,6 +361,35 @@ public sealed partial class AqSurveyManagementService(
             await PublishFeedbackAccessChangesAsync(affected, readers, token);
             return Success(ToResults(settings, parent));
         }, cancellationToken);
+
+    public Task<Result<AqEventPublication>> PublishDraftEventAsync(Guid eventId, CancellationToken cancellationToken) =>
+        WriteEventAsync<AqEventPublication>(eventId, Manage, async (scope, token) =>
+        {
+            if (scope.Event.Status != EventStatus.Draft)
+                return Conflict<AqEventPublication>("Only a current draft Event can be published.");
+            if (scope.Project.Status is ProjectStatus.Suspended or ProjectStatus.Archived or ProjectStatus.Deleted
+                or ProjectStatus.Completed)
+                return Conflict<AqEventPublication>("The Project is unavailable for Event publication.");
+
+            // Reuse Event authority, lifecycle updates, auditing and notifications
+            // within the owned AQ transaction.
+            var updated = await events.UpdateAsync(eventId, new UpdateEventRequest(Status: EventStatus.Published), token);
+            if (!updated.IsSuccess)
+                return NotFound<AqEventPublication>();
+            await AuditAsync(scope.Actor, "aq.event.publish", eventId, token);
+            return Success(new AqEventPublication(eventId, scope.Project.Id, "published"));
+        }, cancellationToken);
+
+    private async Task<bool> CanReadProgramTargetsAsync(
+        EventScope scope, IReadOnlyList<SurveyProgramEntry> entries, CancellationToken token)
+    {
+        if (entries.Count == 0)
+            return true;
+        var targetIds = entries.Select(row => row.SurveyTargetId).Distinct().ToArray();
+        var visibility = await privacy.VisibleFormsAsync(scope.Actor, scope.Project.WorkspaceId, token);
+        var visible = await store.ReadVisibleTargetIdsAsync(scope.Event.Id, targetIds, visibility, token);
+        return visible.Count == targetIds.Length;
+    }
 
     private async Task<IReadOnlyList<SurveyProgramEntry>?> ReadProgramEntriesAsync(Guid eventId, CancellationToken token)
     {

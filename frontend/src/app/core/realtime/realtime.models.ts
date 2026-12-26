@@ -49,7 +49,9 @@ export type RealtimeEventType =
   | 'Announcements.AnnouncementChanged.v1'
   | 'Files.FileChanged.v1'
   | 'Security.AuthorizationStateChanged.v1'
-  | 'Feedback.PresentationInvalidated.v1';
+  | 'Feedback.PresentationInvalidated.v1'
+  | 'Forms.WorkspaceDraftInvalidated.v1'
+  | 'Forms.SurveyCatalogueInvalidated.v1';
 
 export interface RealtimeDiagnostic {
   readonly code:
@@ -79,5 +81,7 @@ export const REALTIME_EVENT_TYPES: ReadonlySet<string> = new Set([
   'Announcements.AnnouncementChanged.v1',
   'Files.FileChanged.v1',
   'Security.AuthorizationStateChanged.v1',
-  'Feedback.PresentationInvalidated.v1'
+  'Feedback.PresentationInvalidated.v1',
+  'Forms.WorkspaceDraftInvalidated.v1',
+  'Forms.SurveyCatalogueInvalidated.v1'
 ]);

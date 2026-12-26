@@ -55,6 +55,8 @@ public sealed partial class AqSurveyManagementService
             var versionError = CheckVersion<AqChangedCode>(target.VersionNo, request.ExpectedVersionNo);
             if (versionError is not null)
                 return versionError;
+            if (rotate && !await IsActiveDistributionFormAsync(target.FormDefinitionId, token))
+                return NotFound<AqChangedCode>();
             if (target.PublishedSchemaId is null)
                 return Conflict<AqChangedCode>("Publish the survey target before issuing a code.");
 
@@ -180,12 +182,12 @@ public sealed partial class AqSurveyManagementService
     private async Task<Result<IReadOnlyList<AqPresentationQrEntry>>> ListQrEntriesAsync(
         SurveyCampaign campaign, Guid? targetId, Guid[]? selectedTargetIds, CancellationToken cancellationToken)
     {
-        if (!campaign.IsPublished)
+        if (!campaign.IsPublished || !await IsActiveDistributionFormAsync(campaign.FormDefinitionId, cancellationToken))
             return NotFound<IReadOnlyList<AqPresentationQrEntry>>();
 
         var items = await store.PageAsync<SurveyTarget>(x => x.CampaignId == campaign.Id && x.PublishedSchemaId != null
             && (!targetId.HasValue || x.Id == targetId) && (selectedTargetIds == null ||
-                x.TenantId == campaign.TenantId && x.EventId == campaign.EventId && selectedTargetIds.Contains(x.Id)),
+                x.TenantId == campaign.TenantId && x.EventId == campaign.EventId && Enumerable.Contains(selectedTargetIds, x.Id)),
             null, AssignmentLimit + 1, cancellationToken);
         if (items.Count > AssignmentLimit)
             return Failure<IReadOnlyList<AqPresentationQrEntry>>(new("ExportTooLarge", "The selected QR batch exceeds the supported size."));
@@ -195,7 +197,7 @@ public sealed partial class AqSurveyManagementService
         var targetIds = items.Select(x => x.Id).ToArray();
         var presentationIds = items.Select(x => x.PresentationId).ToArray();
         var codes = await store.PageAsync<SurveyPublicCode>(
-            x => x.SurveyTargetId.HasValue && targetIds.Contains(x.SurveyTargetId.Value) && x.RevokedAtUtc == null,
+            x => x.SurveyTargetId.HasValue && Enumerable.Contains(targetIds, x.SurveyTargetId.Value) && x.RevokedAtUtc == null,
             null, AssignmentLimit, cancellationToken);
         var presentations = await store.PageAsync<Presentation>(x => Enumerable.Contains(presentationIds, x.Id), null, AssignmentLimit, cancellationToken);
         var codesByTarget = codes.ToDictionary(x => x.SurveyTargetId!.Value);
