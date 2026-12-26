@@ -8,7 +8,8 @@ the observed labels and their digest in the same transaction as the completed
 state. A completed record stays fenced because it does not establish
 authenticated ownership. Failures after prepare stay held or uncertain across restart. Identical
 intents are never silently replayed. The ledger neither retries nor resolves an
-uncertain write.
+uncertain write. An instance resolves its database path when opened. Its subsequent
+operations require that file to exist and cannot create a replacement.
 
 This module has no workflow, CLI, deployment or production caller. Before any
 use a host must validate the database schema and integrity, protect its file
