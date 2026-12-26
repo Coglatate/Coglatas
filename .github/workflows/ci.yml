@@ -440,13 +440,18 @@ jobs:
         with:
           name: pr-functional-runtime
           path: ${{ runner.temp }}/aq-basic-inputs
+      - name: Download same-run .NET producer for AQ
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dotnet-release-build
+          path: ${{ runner.temp }}/aq-basic-dotnet-build
       - name: Download same-run frontend provenance
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: frontend-build-artifacts
           path: ${{ runner.temp }}/aq-basic-inputs
       - name: Restore exact producer runtime without rebuilding
-        run: bash scripts/ci/restore-main-build-artifacts.sh "$RUNNER_TEMP/aq-basic-inputs" "$GITHUB_SHA" "$GITHUB_WORKSPACE"
+        run: bash scripts/ci/restore-main-build-artifacts.sh "$RUNNER_TEMP/aq-basic-inputs" "$GITHUB_SHA" "$GITHUB_WORKSPACE" "$RUNNER_TEMP/aq-basic-dotnet-build"
       - name: Prepare immutable browser image
         run: docker pull mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
       - name: Execute basic AQ real-browser journeys

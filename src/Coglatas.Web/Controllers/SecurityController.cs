@@ -7,6 +7,7 @@ namespace Coglatas.Web.Controllers;
 
 [ApiController]
 [Route("api/security")]
+[Authorize]
 public sealed class SecurityController(IAntiforgery antiforgery) : ControllerBase
 {
     [HttpGet("csrf-token")]

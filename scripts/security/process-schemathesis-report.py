@@ -95,9 +95,12 @@ def bounded_ndjson(path: Path, *, maximum: int, label: str):
             while line := source.readline(MAX_NDJSON_LINE_BYTES + 1):
                 count += 1
                 total += len(line)
-                if (len(line) > MAX_NDJSON_LINE_BYTES or total > maximum
-                        or count > MAX_NDJSON_RECORDS):
-                    fail(f"{label} exceeds bounded input")
+                if len(line) > MAX_NDJSON_LINE_BYTES:
+                    fail(f"{label} exceeds bounded input: record {count} is larger than {MAX_NDJSON_LINE_BYTES} bytes")
+                if total > maximum:
+                    fail(f"{label} exceeds bounded input: read {total} bytes with a {maximum}-byte limit")
+                if count > MAX_NDJSON_RECORDS:
+                    fail(f"{label} exceeds bounded input: more than {MAX_NDJSON_RECORDS} records")
                 try:
                     yield count, line.decode("utf-8")
                 except UnicodeDecodeError:

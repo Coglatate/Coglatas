@@ -222,6 +222,7 @@ security_schemathesis_run_role() {
   local scan_started=$SECONDS
   set +e
   docker run --rm \
+    --entrypoint python \
     --user "$(id -u):$(id -g)" \
     --network "$network" \
     --read-only \
@@ -236,7 +237,7 @@ security_schemathesis_run_role() {
     -e COGLATAS_SECURITY_SCHEMATHESIS_ROLE="$role" \
     -v "$PWD:/work:ro" \
     -v "$mount_root:/state" \
-    "$SCHEMATHESIS_IMAGE" \
+    "$SCHEMATHESIS_IMAGE" /work/scripts/security/run-schemathesis-minimized-report.py \
       --config-file /work/scripts/security/schemathesis.toml \
       run "/work/$SCHEMATHESIS_CONTRACT" \
       --url "$SECURITY_SCAN_TARGET" \

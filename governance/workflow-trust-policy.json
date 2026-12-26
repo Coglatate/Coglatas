@@ -147,6 +147,8 @@
         "attestations:write"
       ],
       "reason": "Run the pinned GitHub/Sigstore signing Action only in the separately isolated shadow-attestor on a SecurityTestImplimation push; no untrusted pull requests, no Qodana container or Cloud token in the signer. The signature is advisory and cannot qualify Main Qodana Cloud reuse."
+    },
+    {
       "workflow": ".github/workflows/aq-azure-cd.yml",
       "jobs": [
         "deploy"
