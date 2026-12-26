@@ -79,14 +79,19 @@ class ReviewReportTests(unittest.TestCase):
                  pr(3, requests=1, decision='APPROVED'), pr(4, requests=1),
                  pr(5, requests=1, draft=True, decision='REVIEW_REQUIRED')]
         value = report.collect('org/repo', lambda *args: page(items, len(items)))
-        self.assertEqual([row['reviewLabelProposals'] for row in value['affectedPullRequests']],
-                         [['review: pending'], ['review-attention: awaiting-author'], [], [], []])
+        self.assertEqual(value['reviewLabelProposals'], [
+            {'number': 1, 'labels': ['review: pending']},
+            {'number': 2, 'labels': ['review-attention: awaiting-author']},
+        ])
+        self.assertEqual([row['number'] for row in value['affectedPullRequests']], [1, 3, 4, 5])
+        self.assertEqual(set(value['affectedPullRequests'][0]),
+                         {'number', 'draft', 'requests', 'unresolvedThreadsObserved', 'nestedIncomplete'})
 
     def test_incomplete_inventory_suppresses_proposals(self):
         items = [pr(1, requests=1, decision='REVIEW_REQUIRED')]
         value = report.collect('org/repo', lambda *args: page(items, 2))
         self.assertEqual(value['coverage'], 'partial')
-        self.assertEqual(value['affectedPullRequests'][0]['reviewLabelProposals'], [])
+        self.assertEqual(value['reviewLabelProposals'], [])
 
 
 if __name__ == '__main__':

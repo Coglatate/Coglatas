@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
-"""Read-only report of current PR review requests and unresolved threads."""
+"""Read-only report of current PR review requests and unresolved threads.
+
+The affectedPullRequests collection reports requests, threads, or incomplete
+evidence. The separate reviewLabelProposals collection contains PR numbers
+and proposed labels from native observations, and stays empty for partial
+reports. Proposals grant no authority to write labels.
+"""
 import argparse
 import json
 import re
@@ -53,7 +59,7 @@ def collect(repository, fetch=fetch_page, max_pages=50):
         raise ValueError('invalid page budget')
     owner, name = repository.split('/')
     cursor, seen_cursors, seen_numbers, totals = None, set(), set(), set()
-    pages, rows, problems = 0, [], []
+    pages, rows, problems, label_proposals = 0, [], [], []
     terminal = False
     while pages < max_pages:
         if cursor in seen_cursors:
@@ -108,8 +114,9 @@ def collect(repository, fetch=fetch_page, max_pages=50):
                     elif decision == 'REVIEW_REQUIRED' and request['totalCount']:
                         proposals.append('review: pending')
                 rows.append({'number': number, 'draft': pr['isDraft'], 'requests': request['totalCount'],
-                             'unresolvedThreadsObserved': unresolved, 'nestedIncomplete': nested_incomplete,
-                             'reviewLabelProposals': proposals})
+                             'unresolvedThreadsObserved': unresolved, 'nestedIncomplete': nested_incomplete})
+                if proposals:
+                    label_proposals.append({'number': number, 'labels': proposals})
                 if nested_incomplete:
                     problems.append('nested-pagination-incomplete')
             pages += 1
@@ -132,11 +139,7 @@ def collect(repository, fetch=fetch_page, max_pages=50):
         problems.append('outer-pagination-incomplete')
     if len(totals) != 1 or (totals and next(iter(totals)) != len(seen_numbers)):
         problems.append('reported-count-mismatch')
-    if problems:
-        for row in rows:
-            row['reviewLabelProposals'] = []
-    affected = [row for row in rows if row['requests'] or row['unresolvedThreadsObserved']
-                or row['nestedIncomplete'] or row['reviewLabelProposals']]
+    affected = [row for row in rows if row['requests'] or row['unresolvedThreadsObserved'] or row['nestedIncomplete']]
     return {
         'repository': repository,
         'observedAtUtc': datetime.now(timezone.utc).isoformat(),
@@ -151,6 +154,7 @@ def collect(repository, fetch=fetch_page, max_pages=50):
         'pullRequestsWithUnresolvedThreadsObserved': sum(row['unresolvedThreadsObserved'] > 0 for row in rows),
         'unresolvedThreadsObserved': sum(row['unresolvedThreadsObserved'] for row in rows),
         'affectedPullRequests': sorted(affected, key=lambda row: row['number']),
+        'reviewLabelProposals': [] if problems else sorted(label_proposals, key=lambda row: row['number']),
         'limitations': ['Non-atomic read; concurrent activity may change results.',
                         'No reviewer eligibility, policy requirements, deadlines or approval validity are inferred.',
                         'Label proposals reflect native observations only and do not establish write eligibility.',
