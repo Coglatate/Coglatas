@@ -1,8 +1,11 @@
 import unittest
 from copy import deepcopy
 
-from historical_migration import (ACTIVE_ENHANCEMENT_MODE, ALLOWED, CLOSED_JAVASCRIPT_MODE, active_item_matches,
-                                  build_plan, javascript_matches, policy, verify_plan)
+from historical_migration import (
+    ACTIVE_ENHANCEMENT_MODE, ALLOWED, CLOSED_DUPLICATE_MODE, CLOSED_JAVASCRIPT_MODE, DUPLICATE,
+    active_item_matches, build_plan, duplicate_matches, duplicate_snapshot, javascript_matches, policy,
+    verify_plan,
+)
 from issue_migration import execute, resume_cursor
 from preflight_item import prestate
 from provision_minimum import REPOSITORY, REPOSITORY_ID, fingerprint
@@ -265,6 +268,101 @@ class HistoricalMigrationTests(unittest.TestCase):
             if not drift:
                 expected_labels.add('tech: javascript')
             self.assertEqual({label['name'] for label in api.items[4]['labels']}, expected_labels)
+
+
+class HistoricalDuplicateTests(unittest.TestCase):
+    def setUp(self):
+        self.registry = registry()
+        self.definition = next(entry for entry in self.registry['labels'] if entry['name'] == DUPLICATE)
+        self.issue = closed(123)
+        self.issue.update(state_reason='duplicate', _nativeDuplicate=True)
+        self.choices = [{'number': 123, 'add': [DUPLICATE]}]
+        self.api = HistoricalAPI([self.issue], self.registry)
+        self.api.labels = lambda: [{'name': DUPLICATE, 'description': self.definition['description'],
+                                    'color': self.registry['namespacePolicies']['resolution']['color']}]
+        self.events = []
+
+    def plan(self):
+        return build_plan(proposal(self.registry, [self.issue]), self.choices, self.registry, DISPOSITIONS,
+                          'issue', observe_duplicate=self.api.issue)
+
+    def run_plan(self, plan, emit=None):
+        return execute(plan, self.registry, DISPOSITIONS, self.api, plan['planSha256'], 0, 1,
+                       emit or self.events.append, verifier=verify_plan, allowed_labels={DUPLICATE},
+                       kind='issue', state='closed', item_matches=duplicate_matches,
+                       post_matches=lambda item, current: duplicate_matches(item, current, post=True))
+
+    def native_response(self):
+        source = self.issue
+        return {'data': {'rateLimit': {'remaining': 500}, 'repository': {
+            'databaseId': REPOSITORY_ID, 'nameWithOwner': REPOSITORY,
+            'issue': {'number': source['number'], 'id': source['node_id'], 'state': 'CLOSED',
+                      'updatedAt': source['updated_at'], 'stateReason': 'DUPLICATE',
+                      'labels': {'nodes': deepcopy(source['labels']), 'totalCount': len(source['labels']),
+                                 'pageInfo': {'hasNextPage': False}}},
+        }}}
+
+    def test_plan_and_execute_preserve_existing_labels_and_durable_intent(self):
+        plan = self.plan()
+        self.assertEqual(plan['mode'], CLOSED_DUPLICATE_MODE)
+        with self.assertRaisesRegex(ValueError, 'exact approval'):
+            verify_plan(plan, self.registry, DISPOSITIONS, '0' * 64)
+        self.assertEqual(self.run_plan(plan)['status'], 'complete')
+        self.assertEqual(self.api.writes, [123])
+        before, after = self.events[1:3]
+        self.assertEqual(before['event'], 'write-started')
+        self.assertEqual(set(after['afterLabels']), {'enhancement', 'manual', DUPLICATE})
+
+    def test_resolution_conflict_or_unsupported_native_reason_cannot_be_planned(self):
+        for label in ('duplicate', 'Resolution : invalid', 'Superseded'):
+            with self.subTest(label=label):
+                self.issue['labels'].append({'name': label})
+                self.api.items[123] = deepcopy(self.issue)
+                with self.assertRaisesRegex(ValueError, 'missing or conflicts'):
+                    self.plan()
+                self.issue['labels'].pop()
+        self.api.items[123]['_nativeDuplicate'] = False
+        with self.assertRaisesRegex(ValueError, 'differs'):
+            self.plan()
+        self.assertEqual(self.api.writes, [])
+
+    def test_live_reopen_or_resolution_change_before_post_fails_closed(self):
+        plan = self.plan()
+        def emit(entry):
+            self.events.append(entry)
+            if entry['event'] == 'write-started':
+                self.api.items[123]['_nativeDuplicate'] = False
+        self.assertEqual(self.run_plan(plan, emit)['status'], 'interrupted')
+        self.assertEqual(self.events[-1]['event'], 'write-not-attempted')
+        self.assertEqual(self.api.writes, [])
+
+    def test_native_and_rest_require_exact_identity_lifecycle_timestamp_and_complete_labels(self):
+        self.assertTrue(duplicate_snapshot(123, self.issue, self.native_response()))
+        for field, value in (
+            ('id', 'other'), ('number', 999), ('state', 'OPEN'), ('updatedAt', '2026-12-24T12:00:01Z'),
+            ('labels', {'nodes': [], 'totalCount': 0, 'pageInfo': {'hasNextPage': True}}),
+            ('labels', {'nodes': [{'name': 'other'}], 'totalCount': 1, 'pageInfo': {'hasNextPage': False}}),
+        ):
+            with self.subTest(field=field, value=value):
+                response = self.native_response()
+                response['data']['repository']['issue'][field] = value
+                with self.assertRaises(ValueError):
+                    duplicate_snapshot(123, self.issue, response)
+        response = self.native_response()
+        response['data']['repository']['issue']['stateReason'] = 'NOT_PLANNED'
+        self.assertFalse(duplicate_snapshot(123, self.issue, response))
+        self.assertFalse(duplicate_snapshot(123, {**self.issue, 'state_reason': None}, self.native_response()))
+
+    def test_native_change_after_post_keeps_outcome_uncertain(self):
+        plan = self.plan()
+        add = self.api.add
+        def add_and_restate(number, labels):
+            add(number, labels)
+            self.api.items[number]['_nativeDuplicate'] = False
+        self.api.add = add_and_restate
+        self.assertEqual(self.run_plan(plan)['status'], 'interrupted')
+        self.assertEqual(self.events[-1]['event'], 'postcondition-drift')
+        self.assertEqual(self.api.writes, [123])
 
 
 if __name__ == '__main__':
