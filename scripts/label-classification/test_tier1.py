@@ -90,7 +90,7 @@ class Tier1Tests(unittest.TestCase):
         self.configure_canary()
         self.policy['canaryEvidence'] = {
             **self.policy['canary'], 'runId': 10, 'mainSha': 'c' * 40, 'nativeEventId': 100,
-            'configSha256': configuration_sha(self.policy),
+            'configSha256': configuration_sha(self.registry, self.rules, self.policy),
         }
         self.api.events.append({'id': 100, 'event': 'labeled', 'label': {'name': LABEL},
                                 'actor': {'id': BOT_ID, 'login': 'github-actions[bot]'},
@@ -289,7 +289,7 @@ class Tier1Tests(unittest.TestCase):
         self.assertEqual(self.output[-2]['status'], 'applied-and-verified')
         self.assertEqual(self.output[-2]['canaryRunNumber'], 1)
         self.assertEqual(self.output[-2]['canaryConfigSha256'],
-                         configuration_sha(self.policy))
+                         configuration_sha(self.registry, self.rules, self.policy))
 
     def test_canary_preflight_rejects_stale_live_metadata_and_head(self):
         self.configure_canary()
@@ -320,12 +320,16 @@ class Tier1Tests(unittest.TestCase):
         def verify():
             return verify_receipt(self.api, self.read_actions, self.read_workflow, policy=self.policy,
                                   allowed=allowed, run_number=2,
-                                  config_sha=configuration_sha(self.policy))
+                                  config_sha=configuration_sha(self.registry, self.rules, self.policy))
 
         self.assertEqual(verify(), self.policy['canaryEvidence'])
         self.registry['labels'].append({'name': 'component: unrelated-fixture', 'namespace': 'component',
                                         'description': 'An unrelated unadmitted label', 'lifecycle': 'active'})
         self.assertEqual(verify(), self.policy['canaryEvidence'])
+        self.rules['rules'].append({'path': self.api.path, 'labels': ['component: realtime']})
+        with self.assertRaisesRegex(ValueError, 'receipt for this configuration'):
+            verify()
+        self.rules['rules'].pop()
         with patch.dict(self.policy['admissions'][LABEL], {'fingerprint': 'c' * 64}):
             with self.assertRaisesRegex(ValueError, 'receipt for this configuration'):
                 verify()

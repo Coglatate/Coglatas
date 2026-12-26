@@ -72,8 +72,9 @@ in the reviewed canary policy and validate the live label definition.
    first-attempt main dispatch, successful preflight and apply steps, and exact
    native label event during the apply interval. The apply step's GitHub record
    binds the configuration digest to that run. A change to the reviewed
-   admissions or canary target requires a new receipt. Changes to evidence
-   pinned by an admission must be reviewed before that admission can run. If
+   admissions, canary target, or path rules that can corroborate namespace peers
+   requires a new receipt. Changes to evidence pinned by an admission must be
+   reviewed before that admission can run. If
    GitHub no longer retains any required native evidence, run a new canary before
    resuming. Then
    set `ORDINARY_PR_LABEL_WRITES_ENABLED=normal`. Normal mode runs on the

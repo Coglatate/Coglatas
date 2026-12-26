@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from urllib.request import Request, urlopen
 
 from apply_pr_classification import REPO, REPO_ID, _pages, digest
+from tier1_qualification import rule_map
 
 WORKFLOW = 'ordinary-pr-labels.yml'
 APPLY_STEP = 'Revalidate and apply reviewed additions'
@@ -45,10 +46,16 @@ def reviewed_canary(canary, allowed, *, run_number=None):
     return canary
 
 
-def configuration_sha(policy):
-    # The admission loader verifies each exact fingerprint against current source.
-    return digest({'schemaVersion': policy['schemaVersion'], 'admissions': policy['admissions'],
-                   'canary': policy['canary']})
+def configuration_sha(registry, rules, policy):
+    # Active path-backed peers can corroborate an existing label in an admitted namespace.
+    admissions = policy['admissions']
+    namespaces = {row['namespace'] for row in registry['labels'] if row['name'] in admissions}
+    selectors = rule_map(rules)
+    peer_rules = {row['name']: selectors[row['name']] for row in registry['labels']
+                  if row['namespace'] in namespaces and row['lifecycle'] == 'active'
+                  and row['name'] in selectors}
+    return digest({'schemaVersion': policy['schemaVersion'], 'admissions': admissions,
+                   'canary': policy['canary'], 'peerRules': peer_rules})
 
 
 def event_snapshot(api, number):

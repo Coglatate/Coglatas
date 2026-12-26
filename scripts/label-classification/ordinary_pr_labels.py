@@ -149,7 +149,7 @@ def run(api, mode, number, policy, registry, rules, dispositions, *, guard, outp
         raise ValueError('no reviewed Tier 1 admissions')
     _rate_and_repository(api)
     if preflight or mode in ('canary', 'normal'):
-        config_sha = configuration_sha(policy)
+        config_sha = configuration_sha(registry, rules, policy)
         context = {**context, 'canaryConfigSha256': config_sha}
     if preflight:
         canary = reviewed_canary(policy['canary'], allowed, run_number=number if dispatched_canary else None)
