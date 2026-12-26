@@ -14,7 +14,8 @@ class ClassificationTests(unittest.TestCase):
                  'frontend/src/app/app.ts']
         result = classify(paths, True, HUMAN, RULES)
         labels = {entry['name']: entry['evidencePaths'] for entry in result['candidates']}
-        self.assertEqual(set(labels), {'area: project-ide', 'area: forms', 'layer: backend', 'layer: frontend'})
+        self.assertEqual(set(labels), {'area: project-ide', 'area: forms', 'layer: backend', 'layer: frontend',
+                                       'tech: angular', 'tech: dotnet', 'tech: typescript'})
         self.assertEqual(labels['area: forms'], [paths[1]])
         self.assertFalse(result['needsInvestigation'])
         self.assertFalse(result['executable'])
@@ -71,6 +72,38 @@ class ClassificationTests(unittest.TestCase):
         result = classify(['docs/guide.md'], False, HUMAN, RULES)
         self.assertEqual(result['candidates'], [])
         self.assertTrue(result['needsInvestigation'])
+
+    def test_test_only_work_type_requires_complete_dedicated_test_evidence(self):
+        paths = ['frontend/src/app/app.routes.spec.ts', 'tests/ui/angular-smoke.spec.ts',
+                 'tests/visual/forms-editor.spec.ts']
+        result = classify(paths, True, HUMAN, RULES)
+        labels = {entry['name']: entry['evidencePaths'] for entry in result['candidates']}
+        self.assertEqual(labels['type: test'], sorted(paths))
+        self.assertEqual(labels['test: unit'], paths[:1])
+        self.assertEqual(labels['test: e2e'], paths[1:2])
+        self.assertEqual(labels['test: visual'], paths[2:])
+        for changed, complete in ((paths, False), (paths + ['frontend/src/app/app.routes.ts'], True),
+                                  (paths + ['tests/ui/a11y.ts'], True)):
+            with self.subTest(changed=changed, complete=complete):
+                self.assertNotIn('type: test', {entry['name'] for entry in
+                                                classify(changed, complete, HUMAN, RULES)['candidates']})
+
+    def test_technology_uses_exact_files_and_suffixes_without_hosted_bundle_evidence(self):
+        paths = ['Dockerfile', 'infra/docker/frontend-dev.Dockerfile', 'infra/compose/dev/db.yml',
+                 'frontend/angular.json', 'tests/ui/actor-replacement-real.mjs',
+                 'src/Coglatas.Web/wwwroot/browser/main.js', 'subdir/Dockerfile', 'notes.ts.md',
+                 'frontend/package-lock.json']
+        labels = {entry['name']: entry['evidencePaths'] for entry in classify(paths, True, HUMAN, RULES)['candidates']}
+        tech = {name: evidence for name, evidence in labels.items() if name.startswith('tech: ')}
+        self.assertEqual(tech, {'tech: angular': [paths[3]], 'tech: docker': sorted(paths[:2]),
+                                'tech: docker-compose': [paths[2]], 'tech: javascript': sorted(paths[4:5] + paths[-1:])})
+
+    def test_path_rule_typo_or_ambiguous_selectors_are_rejected(self):
+        for selector in ({'path': 'Dockerfile', 'prefix': 'infra/'}, {'suffixes': []},
+                         {'prefix': 'infra/', 'suffix': '.yaml'}, {'suffixes': ['.md/x']}):
+            with self.subTest(selector=selector), self.assertRaises(ValueError):
+                classify(['Dockerfile'], True, HUMAN,
+                         {'schemaVersion': 1, 'rules': [{**selector, 'labels': ['tech: docker']}]})
 
     def test_ci_path_and_verified_bot_provenance(self):
         result = classify(['.github/workflows/ci.yml'], True,
