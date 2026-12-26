@@ -13,6 +13,7 @@ from pathlib import Path
 from zipfile import BadZipFile, ZipFile
 
 from actions_initial_pr import WINDOW_SECONDS
+from apply_initial_issue import gh
 from apply_initial_pr import LABEL, REPOSITORY, REPOSITORY_ID
 from lifecycle_additive_ledger import digest
 
@@ -22,11 +23,14 @@ MAX_BYTES = 128 * 1024
 
 
 def verify(run, artifact, archive_bytes):
+    if not isinstance(run, dict) or not isinstance(artifact, dict):
+        raise ValueError('expected run and artifact metadata objects')
     revision = run.get('head_sha', '')
     run_id = run.get('id')
     if (type(run_id) is not int or run_id <= 0 or run.get('workflow_id') != WORKFLOW_ID
             or run.get('path') != WORKFLOW_PATH or run.get('event') != 'schedule'
-            or run.get('head_branch') != 'main' or run.get('run_attempt') != 1
+            or run.get('head_branch') != 'main' or type(run.get('run_attempt')) is not int
+            or run['run_attempt'] != 1
             or run.get('status') != 'completed' or run.get('conclusion') != 'success'
             or not re.fullmatch('[0-9a-f]{40}', revision)
             or run['repository']['id'] != REPOSITORY_ID
@@ -50,6 +54,8 @@ def verify(run, artifact, archive_bytes):
                 or entries[0].file_size > MAX_BYTES):
             raise ValueError('unexpected observation archive')
         document = json.loads(archive.read(entries[0]))
+    if not isinstance(document, dict) or not isinstance(document.get('result'), dict):
+        raise ValueError('expected an observation result object')
     result = document['result']
     window = result.get('window')
     if document.get('mainSha') != revision or type(window) is not int or window < 0:
@@ -79,17 +85,33 @@ def verify(run, artifact, archive_bytes):
             'window': window, 'windowSeconds': WINDOW_SECONDS, 'candidates': candidates}
 
 
+def verify_live(run_id, artifact_id, data, api=gh):
+    if type(run_id) is not int or run_id <= 0 or type(artifact_id) is not int or artifact_id <= 0:
+        raise ValueError('run and artifact IDs must be positive integers')
+    run = api([f'repos/{REPOSITORY}/actions/runs/{run_id}'])
+    artifact = api([f'repos/{REPOSITORY}/actions/artifacts/{artifact_id}'])
+    result = verify(run, artifact, data)
+    if result['runId'] != run_id or result['artifactId'] != artifact_id:
+        raise ValueError('GitHub response does not match the requested IDs')
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('run_metadata', type=Path)
-    parser.add_argument('artifact_metadata', type=Path)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument('--github', type=int, nargs=2, metavar=('RUN_ID', 'ARTIFACT_ID'))
+    source.add_argument('--retained-metadata', type=Path, nargs=2, metavar=('RUN_JSON', 'ARTIFACT_JSON'))
     parser.add_argument('archive', type=Path)
     args = parser.parse_args()
     try:
         with args.archive.open('rb') as archive:
             data = archive.read(MAX_BYTES + 1)
-        report = verify(json.loads(args.run_metadata.read_text()), json.loads(args.artifact_metadata.read_text()), data)
-    except (BadZipFile, KeyError, OSError, TypeError, ValueError) as error:
+        if args.github:
+            report = verify_live(*args.github, data)
+        else:
+            run, artifact = args.retained_metadata
+            report = verify(json.loads(run.read_text()), json.loads(artifact.read_text()), data)
+    except (BadZipFile, KeyError, OSError, RuntimeError, TypeError, ValueError) as error:
         parser.exit(1, f'cannot verify scheduled observation: {error}\n')
     print(json.dumps(report, sort_keys=True))
 

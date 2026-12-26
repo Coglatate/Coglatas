@@ -6,7 +6,7 @@ from zipfile import ZipFile
 
 from apply_initial_pr import LABEL, REPOSITORY, REPOSITORY_ID
 from lifecycle_additive_ledger import digest
-from scheduled_pr_observation_evidence import WORKFLOW_ID, WORKFLOW_PATH, verify
+from scheduled_pr_observation_evidence import WORKFLOW_ID, WORKFLOW_PATH, verify, verify_live
 
 
 class ScheduledObservationEvidenceTests(unittest.TestCase):
@@ -50,6 +50,15 @@ class ScheduledObservationEvidenceTests(unittest.TestCase):
         self.artifact['workflow_run']['id'] = 27
         with self.assertRaisesRegex(ValueError, 'does not match'):
             verify(self.run, self.artifact, data)
+
+    def test_live_lookup_is_scoped_to_requested_repository_and_ids(self):
+        data = self.archive()
+        endpoints = {f'repos/{REPOSITORY}/actions/runs/25': self.run,
+                     f'repos/{REPOSITORY}/actions/artifacts/26': self.artifact}
+        self.assertEqual(verify_live(25, 26, data, lambda args: endpoints[args[0]])['candidates'], [self.plan])
+        self.artifact['id'] = 28
+        with self.assertRaisesRegex(ValueError, 'requested IDs'):
+            verify_live(25, 26, data, lambda args: endpoints[args[0]])
 
     def test_plan_cannot_name_a_different_target_or_label(self):
         for key, value in [('number', 8), ('add', ['review: approved'])]:
