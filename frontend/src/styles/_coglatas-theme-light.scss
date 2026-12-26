@@ -1,5 +1,6 @@
 /* Penpot CoglatasUI rev339: CoglatasLight.ui.color. */
-:root[data-coglatas-theme='light'] {
+:is(:root, .coglatas-theme-scope)[data-coglatas-theme='light'] {
+  color-scheme: light;
   --coglatas-color-bg-base: #F4F7FB;
   --coglatas-color-bg-canvas: #FFFFFF;
   --coglatas-color-bg-shell: #FFFFFF;

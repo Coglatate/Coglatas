@@ -9,14 +9,6 @@
 @import 'ag-grid-community/styles/ag-grid.css';
 @import 'ag-grid-community/styles/ag-theme-quartz.css';
 
-:root[data-coglatas-theme='dark'] {
-  color-scheme: dark;
-}
-
-:root[data-coglatas-theme='light'] {
-  color-scheme: light;
-}
-
 *,
 *::before,
 *::after {

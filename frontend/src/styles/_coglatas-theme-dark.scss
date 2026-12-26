@@ -1,5 +1,6 @@
 /* Penpot CoglatasUI rev441: Approved Dark boards, retrieved 2026-10-19. */
-:root[data-coglatas-theme='dark'] {
+:is(:root, .coglatas-theme-scope)[data-coglatas-theme='dark'] {
+  color-scheme: dark;
   --coglatas-color-bg-base: #0B141D;
   --coglatas-color-bg-canvas: #0B141D;
   --coglatas-color-bg-shell: #101B27;
