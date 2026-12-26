@@ -117,6 +117,33 @@ class ClassificationTests(unittest.TestCase):
         self.assertEqual(tech, {'tech: angular': [paths[3]], 'tech: docker': sorted(paths[:2]),
                                 'tech: docker-compose': [paths[2]], 'tech: javascript': sorted(paths[4:5] + paths[-1:])})
 
+    def test_technical_families_preserve_independent_evidence(self):
+        paths = [
+            'src/Coglatas.Web/Controllers/TenantExportController.cs',
+            'src/Coglatas.Infrastructure/Persistence/Migrations/Example.cs',
+            '.github/workflows/setup-main-merge-queue.yml',
+            'tests/ui/audit-accessibility.spec.ts',
+            'tests/functional/auth/fci03-architecture-contract.spec.ts',
+            'tests/Coglatas.Tests/Aq/FeedbackExportHostedStorageRecoveryPostgreSqlTests.cs',
+            'src/Coglatas.Application/SurveyFeedback/SurveyFeedbackComparisonProjection.cs',
+            'tests/ui/unrelated-accessibility.spec.ts',
+        ]
+        result = classify(paths, True, HUMAN, RULES)
+        found = {item['name']: item['evidencePaths'] for item in result['candidates']}
+        for name, expected in {
+            'component: export': paths[0:1],
+            'architecture: migration': paths[1:2],
+            'ci: merge-queue': paths[2:3],
+            'test: accessibility': paths[3:4],
+            'test: contract': paths[4:5],
+            'test: recovery': paths[5:6],
+            'area: forms': paths[6:7],
+        }.items():
+            with self.subTest(name=name):
+                self.assertEqual(found[name], expected)
+        self.assertNotIn('severity: critical', found)
+        self.assertNotIn('type: security-fix', found)
+
     def test_path_rule_typo_or_ambiguous_selectors_are_rejected(self):
         for selector in ({'path': 'Dockerfile', 'prefix': 'infra/'}, {'suffixes': []},
                          {'prefix': 'infra/', 'suffix': '.yaml'}, {'suffixes': ['.md/x']}):

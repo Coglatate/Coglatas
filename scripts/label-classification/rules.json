@@ -73,6 +73,22 @@
     {"prefix": "src/Coglatas.Application/Search/", "labels": ["area: search"]},
     {"prefix": "src/Coglatas.Application/Tenancy/", "labels": ["area: tenant"]},
     {"prefix": "src/Coglatas.Application/Workspaces/", "labels": ["area: workspace"]},
-    {"prefix": "frontend/src/app/features/workspaces/", "labels": ["area: workspace"]}
+    {"prefix": "frontend/src/app/features/workspaces/", "labels": ["area: workspace"]},
+    {"path":"src/Coglatas.Web/Controllers/TenantExportController.cs","labels":["component: export"]},
+    {"path":"tests/Coglatas.Tests/PostgreSql/TaskV1FileOpenDownloadReauthorizationPostgreSqlTests.cs","labels":["component: reauthorization"]},
+    {"prefix":"src/Coglatas.Application/Projects/","labels":["area: project"]},
+    {"prefix":"src/Coglatas.Application/Channels/","labels":["area: conversation"]},
+    {"prefix":"src/Coglatas.Application/Groups/","labels":["area: conversation"]},
+    {"prefix":"src/Coglatas.Application/SurveyFeedback/","labels":["area: forms"]},
+    {"prefix":"src/Coglatas.Infrastructure/Persistence/SurveyFeedback/","labels":["area: forms"]},
+    {"path":"tests/ui/audit-accessibility.spec.ts","labels":["test: accessibility"]},
+    {"path":"tests/functional/auth/fci03-architecture-contract.spec.ts","labels":["test: architecture","test: contract"]},
+    {"path":"tests/Coglatas.Tests/Aq/FeedbackExportHostedStorageRecoveryPostgreSqlTests.cs","labels":["test: recovery","test: integration","tech: postgresql"]},
+    {"path":"tests/Coglatas.Tests/SecurityArchitecture/SecurityArchitectureRlsRecoveryTests.cs","labels":["test: recovery","test: security"]},
+    {"path":"scripts/performance/api-k6.js","labels":["test: performance"]},
+    {"path":".github/workflows/performance-api.yml","labels":["test: performance"]},
+    {"path":".github/workflows/aq-azure-deploy-contract.yml","labels":["ci: deployment","test: contract"]},
+    {"path":".github/workflows/setup-main-merge-queue.yml","labels":["ci: merge-queue"]},
+    {"prefix":"src/Coglatas.Infrastructure/Persistence/Migrations/","suffixes":[".cs"],"labels":["architecture: migration"]}
   ]
 }
