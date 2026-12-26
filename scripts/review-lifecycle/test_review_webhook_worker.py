@@ -121,6 +121,47 @@ class LedgerTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'already recorded'):
             reopened.record_intent(digest, 'initial-pr', {'event': 'write-started'})
 
+    def test_standing_quota_is_shared_across_policy_epochs_and_connections(self):
+        second = 'b' * 64
+        self.enqueue()
+        self.enqueue(digest=second, number=12, delivery='delivery-2')
+        first, _ = self.ledger.claim(NOW)
+        second, _ = self.ledger.claim(NOW)
+        both_ready = threading.Barrier(2, timeout=5)
+
+        def reserve(row):
+            delivery, number, policy = row
+            another_connection = worker.Ledger(self.path)
+            both_ready.wait()
+            try:
+                return another_connection.record_standing_intent(
+                    delivery, 'initial-pr', {'event': 'write-started'}, policy_sha256=policy,
+                    number=number, starts=int(NOW) - 1, expires=int(NOW) + 3600,
+                    limits={900: 1, 3600: 4, 86400: 12})
+            except ValueError as error:
+                self.assertIn('quota exhausted', str(error))
+                return False
+
+        with patch.object(worker.time, 'time', return_value=NOW), ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(reserve, [(first, 11, 'c' * 64), (second, 12, 'd' * 64)]))
+        self.assertEqual(sorted(results), [False, True])
+        with self.ledger.connect() as db:
+            self.assertEqual(db.execute('SELECT count(*) FROM journal').fetchone()[0], 1)
+
+    def test_standing_quota_rejects_expired_policy_or_wrong_target(self):
+        self.enqueue()
+        digest, _ = self.ledger.claim(NOW)
+        policy = {'policy_sha256': 'c' * 64, 'starts': int(NOW) - 1, 'expires': int(NOW),
+                  'limits': {900: 1, 3600: 4, 86400: 12}}
+        with patch.object(worker.time, 'time', return_value=NOW):
+            with self.assertRaisesRegex(ValueError, 'expired'):
+                self.ledger.record_standing_intent(digest, 'initial-pr', {}, number=11, **policy)
+            with self.assertRaisesRegex(ValueError, 'does not match'):
+                self.ledger.record_standing_intent(
+                    digest, 'initial-pr', {}, number=12, **(policy | {'expires': int(NOW) + 1}))
+        with self.ledger.connect() as db:
+            self.assertEqual(db.execute('SELECT count(*) FROM journal').fetchone()[0], 0)
+
     def test_claim_does_not_recreate_missing_ledger(self):
         self.enqueue()
         self.path.unlink()
