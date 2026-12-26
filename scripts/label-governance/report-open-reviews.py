@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
-"""Read-only report of current PR review requests and unresolved threads."""
+"""Read-only report of current PR review requests and unresolved threads.
+
+The affectedPullRequests collection reports requests, threads, or incomplete
+evidence. The separate reviewLabelProposals collection contains PR numbers
+and proposed labels from native observations, and stays empty for partial
+reports. Proposals grant no authority to write labels.
+"""
 import argparse
 import json
 import re
@@ -16,7 +22,7 @@ QUERY = '''query($owner:String!, $name:String!, $cursor:String) {
     pullRequests(first:25,states:OPEN,after:$cursor) {
       totalCount pageInfo { hasNextPage endCursor }
       nodes {
-        number isDraft
+        number isDraft reviewDecision
         reviewRequests(first:100) { totalCount pageInfo { hasNextPage } nodes { requestedReviewer { __typename } } }
         reviewThreads(first:100) { totalCount pageInfo { hasNextPage } nodes { isResolved } }
       }
@@ -53,7 +59,7 @@ def collect(repository, fetch=fetch_page, max_pages=50):
         raise ValueError('invalid page budget')
     owner, name = repository.split('/')
     cursor, seen_cursors, seen_numbers, totals = None, set(), set(), set()
-    pages, rows, problems = 0, [], []
+    pages, rows, problems, label_proposals = 0, [], [], []
     terminal = False
     while pages < max_pages:
         if cursor in seen_cursors:
@@ -92,8 +98,25 @@ def collect(repository, fetch=fetch_page, max_pages=50):
                 if any(not isinstance(node, dict) or type(node.get('isResolved')) is not bool for node in threads['nodes']):
                     raise ValueError('invalid review thread')
                 unresolved = sum(not node['isResolved'] for node in threads['nodes'])
+                decision = pr['reviewDecision']
+                if decision not in (None, 'APPROVED', 'CHANGES_REQUESTED', 'REVIEW_REQUIRED'):
+                    raise ValueError('invalid native review decision')
+                supported_requests = all(
+                    isinstance(node, dict)
+                    and isinstance(node.get('requestedReviewer'), dict)
+                    and node['requestedReviewer'].get('__typename') in ('User', 'Team')
+                    for node in request['nodes']
+                )
+                proposals = []
+                if not pr['isDraft'] and not nested_incomplete and supported_requests:
+                    if decision == 'CHANGES_REQUESTED':
+                        proposals.append('review-attention: awaiting-author')
+                    elif decision == 'REVIEW_REQUIRED' and request['totalCount']:
+                        proposals.append('review: pending')
                 rows.append({'number': number, 'draft': pr['isDraft'], 'requests': request['totalCount'],
                              'unresolvedThreadsObserved': unresolved, 'nestedIncomplete': nested_incomplete})
+                if proposals:
+                    label_proposals.append({'number': number, 'labels': proposals})
                 if nested_incomplete:
                     problems.append('nested-pagination-incomplete')
             pages += 1
@@ -131,8 +154,10 @@ def collect(repository, fetch=fetch_page, max_pages=50):
         'pullRequestsWithUnresolvedThreadsObserved': sum(row['unresolvedThreadsObserved'] > 0 for row in rows),
         'unresolvedThreadsObserved': sum(row['unresolvedThreadsObserved'] for row in rows),
         'affectedPullRequests': sorted(affected, key=lambda row: row['number']),
+        'reviewLabelProposals': [] if problems else sorted(label_proposals, key=lambda row: row['number']),
         'limitations': ['Non-atomic read; concurrent activity may change results.',
                         'No reviewer eligibility, policy requirements, deadlines or approval validity are inferred.',
+                        'Label proposals reflect native observations only and do not establish write eligibility.',
                         'No labels, review requests, comments or repository settings are changed.'],
     }
 
