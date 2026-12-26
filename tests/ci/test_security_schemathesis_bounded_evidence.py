@@ -53,17 +53,17 @@ class BoundedSchemathesisEvidenceTests(unittest.TestCase):
     def test_long_raw_line_fails_before_unbounded_parse(self):
         self.write_raw(self.initialize, {"ScenarioFinished": {"body": "x" * 128}})
         with patch.object(sut, "MAX_NDJSON_LINE_BYTES", 100):
-            self.assert_clean_refusal("raw report exceeds bounded input")
+            self.assert_clean_refusal("raw report exceeds bounded input: record 2 is larger than 100 bytes")
 
     def test_total_raw_limit_cannot_be_bypassed_with_short_lines(self):
         self.write_raw(self.initialize, *({"ScenarioFinished": {"step": index}} for index in range(8)))
         with patch.object(sut, "MAX_RAW_NDJSON_BYTES", 135):
-            self.assert_clean_refusal("raw report exceeds bounded input")
+            self.assert_clean_refusal("raw report exceeds bounded input: read [0-9]+ bytes with a 135-byte limit")
 
     def test_excessive_record_count_fails_closed(self):
         self.write_raw(self.initialize, {"ScenarioFinished": {"safe": True}})
         with patch.object(sut, "MAX_NDJSON_RECORDS", 1):
-            self.assert_clean_refusal("raw report exceeds bounded input")
+            self.assert_clean_refusal("raw report exceeds bounded input: more than 1 records")
 
     def test_sanitized_output_expansion_cannot_create_unbounded_artifact(self):
         self.write_raw(self.initialize, {"ScenarioFinished": {"text": "\u2603" * 60}})
