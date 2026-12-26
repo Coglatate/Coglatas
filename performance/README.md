@@ -136,6 +136,42 @@ A successful environment run writes under `artifacts/performance/<profile>/`:
 
 Missing required fingerprint fields fail the run rather than producing partial benchmark evidence.
 
+### Paired browser diagnostics for Web modernization
+
+Use `scripts/performance/browser-pair.mjs` for [#3719](https://github.com/Coglatate/Coglatas/issues/3719) to capture separate Chromium observations for My Tasks, Project Kanban and Project Gantt on isolated real backends. Prepare each endpoint with a fresh migrated PostgreSQL fixture from the same recipe. Use the same synthetic actor, Project names, Playwright install, machine, viewport and sample count on both arms. Run sequentially with other workloads stopped. The command uses the existing PERF-02 warm-up and compatibility principles with a local browser measurement format. It does not replace the PERF-02 fixture or the existing performance gates.
+
+Create one local JSON configuration per arm. Use the source marker files emitted by the exact frontend build and backend publish used to start that arm. Keep the fixture recipe or manifest revision-independent so the hash stays stable when only the product revision changes. Populate the fixture hash with the SHA-256 of that recipe or manifest. The operator binds the two supplied source markers and fixture recipe to the disposable process. The browser command independently checks the marker values, observed workload cardinalities and authenticated account. Store configuration and raw outputs outside the tracked repository.
+
+```json
+{
+  "endpoint": "http://127.0.0.1:45180",
+  "revision": "0123456789abcdef0123456789abcdef01234567",
+  "frontendRevisionFile": "frontend-artifact/source-sha",
+  "backendRevisionFile": "backend-artifact/source-sha",
+  "fixtureId": "browser-smoke-planning-v1",
+  "fixtureSha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "postgresqlVersion": "18.7",
+  "email": "browser-smoke-pr05-manager@example.test",
+  "kanbanProjectTitle": "PR05 Browser Acceptance Project",
+  "ganttProjectTitle": "PR06 Browser Acceptance Project",
+  "samples": 7,
+  "viewport": { "width": 1366, "height": 768 }
+}
+```
+
+Set `COGLATAS_BROWSER_PERFORMANCE_PASSWORD` to that arm's synthetic credential through the local environment before running its command. The credential, Project IDs, page HTML, and errors containing application content are excluded from the receipt. Each capture requires a numerical loopback HTTP endpoint and blocks cross-origin browser requests and WebSockets. The browser refuses service workers. Fresh contexts and request interception give each scenario the same uncached conditions. Each context signs in and checks its fixture before measured navigation. The runner records one separate warm-up per scenario and includes all subsequent attempts without retrying or writing over earlier output.
+
+```bash
+node scripts/performance/browser-pair.mjs capture /local/baseline-config.json /local/baseline-raw.json
+node scripts/performance/browser-pair.mjs capture /local/candidate-config.json /local/candidate-raw.json
+node scripts/performance/browser-pair.mjs compare /local/baseline-raw.json /local/candidate-raw.json /local/comparison.json
+node --test scripts/performance/browser-pair.node-test.mjs
+```
+
+Retain both raw files with the comparison. The comparator rejects incomplete or failed captures, reused capture IDs, changed workload counts, differently applicable metrics, and differing collector, fixture, browser or host settings. It reports nearest-rank p50 and p95, range and population standard deviation for both arms and their paired-by-index differences. The output includes no automatic verdict or revised threshold.
+
+The measurements cover authenticated direct navigation to a rendered surface, Project tab interaction from a visible tab, a programmatic scroll through the first available scroll container, rendered descendant count, and a point-in-time Chromium JavaScript heap reading. Small fixtures may lack scrollable content and record `not-applicable`. This diagnostic does not establish first visit or production startup, memory leaks, large-data acceptance, or cross-engine parity. Run release and performance qualification through their existing gates and bind that evidence separately. Retain the earlier single-run browser sample as historical evidence. Its shared context and timing boundaries differ from this collector.
+
 ### CI trust split
 
 `.github/workflows/performance-contract.yml` is PR-safe and does not receive protected secrets. It validates Python/shell syntax, PERF-01, PERF-02 target/fixture/failure contracts, and regression tests.
