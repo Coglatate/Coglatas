@@ -120,7 +120,9 @@ function readOutputFiles(root, directory = '') {
       file.css = summarizeStylesheet(contents.toString('utf8'));
     } else if (/\.[cm]?js$/u.test(path)) {
       const source = contents.toString('utf8');
-      file.vendorMarkers = ['ag-grid-angular', 'AG Grid:', 'ejs-grid', 'ejs-gantt', '@syncfusion/']
+      // ejs-grid can be part of Gantt. The retired standalone adapter has its own selectors.
+      file.vendorMarkers = ['ag-grid-angular', 'AG Grid:', 'ejs-grid', 'ejs-gantt', '@syncfusion/',
+        'app-syncfusion-data-grid', 'coglatas-syncfusion-grid']
         .filter((marker) => source.includes(marker));
     }
     return [file];

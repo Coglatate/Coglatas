@@ -1,51 +1,50 @@
+import { realpathSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const outputRoot = fileURLToPath(new URL('../dist/coglatas-web/', import.meta.url));
-const index = await readFile(join(outputRoot, 'index.html'), 'utf8');
-// Same-origin runtime configuration is an HTTP endpoint, not a generated
-// bundle file. Keep it out of filesystem inspection while retaining every
-// Angular script emitted into index.html.
-const initialScripts = [...index.matchAll(/src="([^"?]+\.js)"/gu)]
-  .map((match) => match[1])
-  .filter((script) => !script.startsWith('/api/'));
+export function inspectSyncfusionBundles(index, bundles) {
+  // Runtime configuration is an API endpoint rather than a generated script.
+  const initialScripts = [...index.matchAll(/src="([^"?]+\.js)"/gu)]
+    .map((match) => match[1])
+    .filter((script) => !script.startsWith('/api/'))
+    .map((script) => script.replace(/^\.?\//u, ''));
 
-if (initialScripts.length === 0) {
-  throw new Error('Bundle analysis could not identify initial JavaScript chunks.');
-}
-
-for (const script of initialScripts) {
-  const contents = await readFile(join(outputRoot, script), 'utf8');
-  if (contents.includes('@syncfusion/') || contents.includes('ej2-')) {
-    throw new Error(`Syncfusion code entered the initial bundle: ${script}`);
+  if (initialScripts.length === 0) {
+    throw new Error('Bundle analysis could not identify initial JavaScript chunks.');
   }
-}
-
-const bundleFiles = await readdir(outputRoot);
-const lazyScripts = bundleFiles.filter((file) => file.endsWith('.js') && !initialScripts.includes(file));
-const syncfusionChunk = await Promise.any(lazyScripts.map(async (file) => {
-  const contents = await readFile(join(outputRoot, file), 'utf8');
-  if (contents.includes('ejs-grid')) {
-    return file;
+  for (const script of initialScripts) {
+    const contents = bundles.get(script);
+    if (contents === undefined) {
+      throw new Error(`Bundle analysis could not read the initial JavaScript chunk: ${script}`);
+    }
+    if (contents.includes('@syncfusion/') || contents.includes('ej2-') || contents.includes('ejs-gantt')) {
+      throw new Error(`Syncfusion code entered the initial bundle: ${script}`);
+    }
   }
-  throw new Error('not the Syncfusion grid chunk');
-})).catch(() => null);
 
-if (!syncfusionChunk) {
-  throw new Error('Bundle analysis could not identify the lazy Syncfusion grid chunk.');
-}
-
-const ganttChunk = await Promise.any(lazyScripts.map(async (file) => {
-  const contents = await readFile(join(outputRoot, file), 'utf8');
-  if (contents.includes('ejs-gantt')) {
-    return file;
+  let ganttChunk;
+  for (const [file, contents] of bundles) {
+    // Gantt can legitimately ship its embedded Grid. These are markers for the retired standalone adapter.
+    if (contents.includes('app-syncfusion-data-grid') || contents.includes('coglatas-syncfusion-grid')) {
+      throw new Error(`Retired standalone Syncfusion Grid code entered the bundle: ${file}`);
+    }
+    if (!initialScripts.includes(file) && contents.includes('ejs-gantt')) {
+      ganttChunk ??= file;
+    }
   }
-  throw new Error('not the Syncfusion Gantt chunk');
-})).catch(() => null);
-
-if (!ganttChunk) {
-  throw new Error('Bundle analysis could not identify the lazy Syncfusion Gantt chunk.');
+  if (!ganttChunk) {
+    throw new Error('Bundle analysis could not identify the lazy Syncfusion Gantt chunk.');
+  }
+  return { initialCount: initialScripts.length, ganttChunk, bundleCount: bundles.size };
 }
 
-console.log(`Verified ${initialScripts.length} initial chunks, lazy Syncfusion grid chunk ${syncfusionChunk}, and lazy Syncfusion Gantt chunk ${ganttChunk}; ${bundleFiles.filter((file) => file.endsWith('.js')).length} JavaScript bundles inspected.`);
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const outputRoot = fileURLToPath(new URL('../dist/coglatas-web/', import.meta.url));
+  const index = await readFile(join(outputRoot, 'index.html'), 'utf8');
+  const filenames = (await readdir(outputRoot)).filter((file) => file.endsWith('.js'));
+  const bundles = new Map(await Promise.all(filenames.map(async (file) =>
+    [file, await readFile(join(outputRoot, file), 'utf8')])));
+  const { initialCount, ganttChunk, bundleCount } = inspectSyncfusionBundles(index, bundles);
+  console.log(`Verified ${initialCount} initial chunks and lazy Syncfusion Gantt chunk ${ganttChunk}; ${bundleCount} JavaScript bundles inspected for the retired Grid adapter.`);
+}

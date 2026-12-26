@@ -5,7 +5,8 @@ import {
   findAgGridEnterpriseImports,
   findDisallowedSignalrImports,
   findDisallowedSyncfusionImports,
-  findLegacyThemeTokens
+  findLegacyThemeTokens,
+  findRetiredStandaloneGridSources
 } from './check-architecture.mjs';
 
 test('rejects direct Syncfusion imports from a feature path', () => {
@@ -36,6 +37,22 @@ test('allows Syncfusion imports only in approved adapter locations', () => {
   ]);
 
   assert.deepEqual(offenders, []);
+});
+
+test('rejects standalone Grid restoration while allowing its Gantt and Community replacements', () => {
+  const standaloneImport = '/repo/frontend/src/app/shared/ui/adapters/syncfusion/grid-loader.ts';
+  const standaloneComponent = '/repo/frontend/src/app/shared/ui/adapters/syncfusion/syncfusion-data-grid.component.html';
+  const routeSelector = '/repo/frontend/src/app/features/admin/audit.html';
+  const adapterInput = '/repo/frontend/src/app/shared/grid/app-data-grid/app-data-grid.component.ts';
+  assert.deepEqual(findRetiredStandaloneGridSources([
+    { path: standaloneImport, source: "const grid = import('@syncfusion/ej2-angular-grids/safe-path');" },
+    { path: standaloneComponent, source: '<section></section>' },
+    { path: routeSelector, source: '<app-data-grid [migrationTarget]="target" />' },
+    { path: adapterInput, source: '@Input() migrationTarget?: string;' },
+    { path: '/repo/frontend/src/app/shared/ui/adapters/syncfusion/gantt.ts', source: "import { GanttModule } from '@syncfusion/ej2-angular-gantt';" },
+    { path: '/repo/frontend/src/app/shared/ui/adapters/syncfusion/treegrid.ts', source: "import { Grid } from '@syncfusion/ej2-grids';" },
+    { path: '/repo/frontend/src/app/shared/grid/community.ts', source: "import { GridApi } from 'ag-grid-community';" },
+  ]), [standaloneImport, standaloneComponent, routeSelector, adapterInput]);
 });
 
 test('rejects direct SignalR imports outside the realtime transport adapter', () => {
