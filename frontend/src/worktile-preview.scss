@@ -1,0 +1,30 @@
+@use 'sass:meta';
+
+.worktile-chart {
+  @include meta.load-css('@worktile/gantt');
+
+  &__viewport {
+    height: min(60vh, 32rem);
+    min-height: 16rem;
+
+    coglatas-worktile-en,
+    coglatas-worktile-ja,
+    ngx-gantt {
+      display: block;
+      height: 100%;
+    }
+  }
+
+  &__milestone {
+    position: absolute;
+    font-size: 1rem;
+    transform: translateX(-50%);
+  }
+}
+
+main {
+  margin: 1.5rem auto;
+  max-width: 75rem;
+  padding-inline: 1rem;
+  font: 1rem system-ui, sans-serif;
+}

@@ -92,6 +92,24 @@
               ],
               "outputHashing": "all"
             },
+            "worktile-preview": {
+              "baseHref": "/",
+              "browser": "src/worktile-preview.ts",
+              "index": "src/worktile-preview.html",
+              "tsConfig": "tsconfig.worktile-preview.json",
+              "outputPath": {
+                "base": "dist/worktile-preview",
+                "browser": ""
+              },
+              "assets": [
+                {
+                  "glob": "worktile-gantt.MIT.txt",
+                  "input": "src/third-party",
+                  "output": "licenses"
+                }
+              ],
+              "styles": ["src/worktile-preview.scss"]
+            },
             "development": {
               "optimization": false,
               "extractLicenses": false,
