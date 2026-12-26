@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { AgGridAngular } from 'ag-grid-angular';
-import type { CellClickedEvent, FilterChangedEvent, SortChangedEvent } from 'ag-grid-community';
+import type { CellClickedEvent, FilterChangedEvent, GridReadyEvent, PaginationChangedEvent, SortChangedEvent } from 'ag-grid-community';
 
 import { FrontendFeatureFlagsService } from '../../../core/feature-flags/frontend-feature-flags.service';
 import { AppDataGridComponent } from './app-data-grid.component';
@@ -53,6 +53,43 @@ describe('AppDataGrid adapter options', () => {
       [{ columnId: 'document-label', value: 'draft' }],
       [{ columnId: 'document-label', value: null }],
     ]);
+  });
+
+  it('emits each Community page and size change once without echoing grid setup or row replacement', async () => {
+    await TestBed.configureTestingModule({
+      imports: [AppDataGridComponent],
+      providers: [{ provide: FrontendFeatureFlagsService, useValue: { syncfusionGridEnabled: () => false } }],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(AppDataGridComponent<TestRow>);
+    fixture.componentRef.setInput('ariaLabel', 'Documents');
+    fixture.detectChanges();
+    const grid = fixture.debugElement.query(By.directive(AgGridAngular)).componentInstance as AgGridAngular<TestRow>;
+    const change = vi.fn();
+    fixture.componentInstance.pageChanged.subscribe(change);
+    const api = {
+      paginationGetCurrentPage: vi.fn().mockReturnValue(0),
+      paginationGetPageSize: vi.fn().mockReturnValue(50),
+    };
+    const emit = (event: Pick<PaginationChangedEvent<TestRow>, 'newData' | 'newPage' | 'newPageSize'>) => {
+      grid.paginationChanged.emit({ api, ...event } as unknown as PaginationChangedEvent<TestRow>);
+    };
+
+    grid.gridReady.emit({ api } as unknown as GridReadyEvent<TestRow>);
+    emit({ newPage: true });
+    expect(change).not.toHaveBeenCalled();
+
+    api.paginationGetCurrentPage.mockReturnValue(1);
+    emit({ newPage: true });
+    api.paginationGetCurrentPage.mockReturnValue(0);
+    api.paginationGetPageSize.mockReturnValue(100);
+    emit({ newPage: true });
+    emit({ newPage: false, newPageSize: true });
+    api.paginationGetPageSize.mockReturnValue(50);
+    emit({ newPage: true, newPageSize: true, newData: true });
+    fixture.componentRef.setInput('pagination', false);
+    emit({ newPage: true });
+
+    expect(change.mock.calls).toEqual([[{ page: 2, pageSize: 50 }], [{ page: 1, pageSize: 100 }]]);
   });
 
   it('keeps the Community column and row inputs stable until their source inputs change', () => {

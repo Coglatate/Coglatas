@@ -23,9 +23,12 @@ import {
   CellClickedEvent,
   ColDef,
   type FilterChangedEvent,
+  type GridApi,
   GridOptions,
+  type GridReadyEvent,
   Module,
   ModuleRegistry,
+  type PaginationChangedEvent,
   type SortChangedEvent,
   type TextFilterModel,
 } from 'ag-grid-community';
@@ -131,6 +134,7 @@ export class AppDataGridComponent<TData extends object> implements OnInit, After
   readonly agGridLocaleText = computed(() => this.i18n.agGridLocaleText());
   private syncfusionComponent?: ComponentRef<SyncfusionDataGridComponent<TData>>;
   private viewReady = false;
+  private communityPage?: AppDataGridPageChange;
   private readonly localizedAdapterInputs = effect(() => {
     this.i18n.locale();
     this.updateSyncfusionInputs();
@@ -264,6 +268,25 @@ export class AppDataGridComponent<TData extends object> implements OnInit, After
       const model = event.api.getColumnFilterModel<TextFilterModel>(columnId);
       this.filterChanged.emit({ columnId, value: model?.filter ?? null });
     }
+  }
+
+  handleCommunityGridReady(event: GridReadyEvent<TData>): void {
+    this.communityPage = this.readCommunityPage(event.api);
+  }
+
+  handlePaginationChanged(event: PaginationChangedEvent<TData>): void {
+    if (!this.pagination) { return; }
+    const previous = this.communityPage;
+    const current = this.readCommunityPage(event.api);
+    this.communityPage = current;
+    if (!previous || event.newData || !(event.newPage || event.newPageSize)) { return; }
+    if (previous.page !== current.page || previous.pageSize !== current.pageSize) {
+      this.pageChanged.emit(current);
+    }
+  }
+
+  private readCommunityPage(api: GridApi<TData>): AppDataGridPageChange {
+    return { page: api.paginationGetCurrentPage() + 1, pageSize: api.paginationGetPageSize() };
   }
 
   /** Adapter-neutral imperative reset for feature-owned contextual toolbars. */
