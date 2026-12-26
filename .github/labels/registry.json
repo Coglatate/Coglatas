@@ -39,7 +39,7 @@
       ],
       "cardinality": "multiple",
       "derived": false,
-      "autoAssignable": false,
+      "autoAssignable": true,
       "manualAssignable": true,
       "protected": false,
       "owner": "repository-maintainers",
@@ -109,7 +109,7 @@
       ],
       "cardinality": "multiple",
       "derived": false,
-      "autoAssignable": false,
+      "autoAssignable": true,
       "manualAssignable": true,
       "protected": false,
       "owner": "repository-maintainers",
@@ -123,7 +123,7 @@
       ],
       "cardinality": "multiple",
       "derived": false,
-      "autoAssignable": false,
+      "autoAssignable": true,
       "manualAssignable": true,
       "protected": false,
       "owner": "repository-maintainers",
@@ -137,7 +137,7 @@
       ],
       "cardinality": "multiple",
       "derived": false,
-      "autoAssignable": false,
+      "autoAssignable": true,
       "manualAssignable": true,
       "protected": false,
       "owner": "repository-maintainers",
@@ -537,6 +537,7 @@
       "namespace": "layer",
       "description": "Architecture layer: frontend",
       "lifecycle": "active",
+      "automationOwner": "pr-technical-classifier",
       "aliases": []
     },
     {
@@ -544,6 +545,7 @@
       "namespace": "layer",
       "description": "Architecture layer: backend",
       "lifecycle": "active",
+      "automationOwner": "pr-technical-classifier",
       "aliases": []
     },
     {
@@ -551,6 +553,7 @@
       "namespace": "layer",
       "description": "Architecture layer: database",
       "lifecycle": "active",
+      "automationOwner": "pr-technical-classifier",
       "aliases": []
     },
     {
@@ -558,6 +561,7 @@
       "namespace": "layer",
       "description": "Architecture layer: api",
       "lifecycle": "active",
+      "automationOwner": "pr-technical-classifier",
       "aliases": []
     },
     {
@@ -565,6 +569,7 @@
       "namespace": "layer",
       "description": "Architecture layer: infrastructure",
       "lifecycle": "active",
+      "automationOwner": "pr-technical-classifier",
       "aliases": []
     },
     {
@@ -572,6 +577,7 @@
       "namespace": "layer",
       "description": "Architecture layer: runtime",
       "lifecycle": "active",
+      "automationOwner": "pr-technical-classifier",
       "aliases": []
     },
     {
@@ -579,6 +585,7 @@
       "namespace": "layer",
       "description": "Architecture layer: shared",
       "lifecycle": "active",
+      "automationOwner": "pr-technical-classifier",
       "aliases": []
     },
     {
@@ -840,6 +847,7 @@
       "namespace": "test",
       "description": "Testing category: unit",
       "lifecycle": "active",
+      "automationOwner": "pr-technical-classifier",
       "aliases": []
     },
     {
@@ -847,6 +855,7 @@
       "namespace": "test",
       "description": "Testing category: integration",
       "lifecycle": "active",
+      "automationOwner": "pr-technical-classifier",
       "aliases": []
     },
     {
@@ -854,6 +863,7 @@
       "namespace": "test",
       "description": "Testing category: e2e",
       "lifecycle": "active",
+      "automationOwner": "pr-technical-classifier",
       "aliases": []
     },
     {
@@ -917,6 +927,7 @@
       "namespace": "test",
       "description": "Testing category: architecture",
       "lifecycle": "active",
+      "automationOwner": "pr-technical-classifier",
       "aliases": []
     },
     {
@@ -924,6 +935,7 @@
       "namespace": "test",
       "description": "Testing category: visual",
       "lifecycle": "active",
+      "automationOwner": "pr-technical-classifier",
       "aliases": []
     },
     {
@@ -945,6 +957,7 @@
       "namespace": "test",
       "description": "Testing category: acceptance",
       "lifecycle": "active",
+      "automationOwner": "pr-technical-classifier",
       "aliases": []
     },
     {
@@ -1008,6 +1021,7 @@
       "namespace": "ci",
       "description": "CI and delivery category: pipeline",
       "lifecycle": "active",
+      "automationOwner": "pr-technical-classifier",
       "aliases": []
     },
     {
@@ -1057,6 +1071,7 @@
       "namespace": "ci",
       "description": "CI and delivery category: workflow maintenance",
       "lifecycle": "active",
+      "automationOwner": "pr-technical-classifier",
       "aliases": []
     },
     {
@@ -1078,6 +1093,7 @@
       "namespace": "tech",
       "description": "Technology: dotnet",
       "lifecycle": "active",
+      "automationOwner": "pr-technical-classifier",
       "aliases": []
     },
     {
@@ -1085,6 +1101,7 @@
       "namespace": "tech",
       "description": "Technology: angular",
       "lifecycle": "active",
+      "automationOwner": "pr-technical-classifier",
       "aliases": []
     },
     {
@@ -1092,6 +1109,7 @@
       "namespace": "tech",
       "description": "Technology: typescript",
       "lifecycle": "active",
+      "automationOwner": "pr-technical-classifier",
       "aliases": []
     },
     {
@@ -1099,6 +1117,7 @@
       "namespace": "tech",
       "description": "Technology: javascript",
       "lifecycle": "active",
+      "automationOwner": "pr-technical-classifier",
       "aliases": []
     },
     {
@@ -1106,6 +1125,7 @@
       "namespace": "tech",
       "description": "Technology: postgresql",
       "lifecycle": "active",
+      "automationOwner": "pr-technical-classifier",
       "aliases": []
     },
     {
@@ -1113,6 +1133,7 @@
       "namespace": "tech",
       "description": "Technology: docker",
       "lifecycle": "active",
+      "automationOwner": "pr-technical-classifier",
       "aliases": []
     },
     {
@@ -1120,6 +1141,7 @@
       "namespace": "tech",
       "description": "Technology: docker compose",
       "lifecycle": "active",
+      "automationOwner": "pr-technical-classifier",
       "aliases": []
     },
     {
@@ -1127,6 +1149,7 @@
       "namespace": "tech",
       "description": "Technology: github actions",
       "lifecycle": "active",
+      "automationOwner": "pr-technical-classifier",
       "aliases": []
     },
     {
