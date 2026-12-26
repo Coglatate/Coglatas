@@ -291,6 +291,10 @@ function validActivation(value) {
     'submit', 'invalid', 'titlePresent', 'titleValid', 'descriptionValid'];
   if (Object.hasOwn(value, 'connected')) keys.push('connected');
   if (commandKeys.some(key => Object.hasOwn(value, key))) keys.push(...commandKeys);
+  if (Object.hasOwn(value, 'submitPrevented')) {
+    if (value.submit !== true) return false;
+    keys.push('submitPrevented');
+  }
   return JSON.stringify(Object.keys(value).sort()) === JSON.stringify(keys.sort()) &&
     keys.every(key => typeof value[key] === 'boolean');
 }

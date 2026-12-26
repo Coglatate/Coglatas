@@ -358,7 +358,8 @@ test('authors and publishes a generic survey and Event common survey through the
     const formSelector = 'section[aria-labelledby="aq-management-questions"] > form';
     const matchesForm = (form: HTMLFormElement | null): form is HTMLFormElement =>
       Boolean(form && (form === originalForm || form.matches(formSelector)));
-    let keydown = false, click = false, submit = false, invalid = false;
+    let keydown = false, click = false, invalid = false;
+    let submitEvent: Event | undefined;
     let commandObserved = false, commandButtonReplaced = false, commandFormReplaced = false;
     const validity = (form: HTMLFormElement) => {
       const title = form.querySelector<HTMLInputElement>('input[type="text"][required]');
@@ -382,7 +383,7 @@ test('authors and publishes a generic survey and Event common survey through the
       if (control === originalButton && event.type === 'click') click = true;
     };
     const onSubmit = (event: Event) => {
-      if (event.isTrusted && event.target instanceof HTMLFormElement && matchesForm(event.target)) submit = true;
+      if (event.isTrusted && event.target instanceof HTMLFormElement && matchesForm(event.target)) submitEvent ??= event;
     };
     const onInvalid = (event: Event) => {
       const control = event.target;
@@ -398,7 +399,8 @@ test('authors and publishes a generic survey and Event common survey through the
       read: () => ({
         keydown, click, connected: originalButton.isConnected,
         focused: document.activeElement === originalButton, disabled: originalButton.matches(':disabled'),
-        commandObserved, commandButtonReplaced, commandFormReplaced, submit, invalid, ...fields,
+        commandObserved, commandButtonReplaced, commandFormReplaced, submit: Boolean(submitEvent), invalid, ...fields,
+        ...(submitEvent ? { submitPrevented: submitEvent.defaultPrevented } : {}),
       }),
       stop() {
         document.removeEventListener('keydown', activation, true);
