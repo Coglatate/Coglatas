@@ -7,6 +7,7 @@ import re
 import sys
 import uuid
 from datetime import datetime, timezone
+from functools import partial
 from pathlib import Path
 
 from issue_migration import GitHub, execute, resume_cursor
@@ -14,6 +15,7 @@ from ownership import is_owner
 from preflight_item import compare, prestate
 from provision_minimum import REPOSITORY, REPOSITORY_ID, fingerprint
 from validate import LABEL_DIR, read_json, validate
+import pr_component_migration as component
 
 ALLOWED = frozenset({'review: required'})
 
@@ -140,6 +142,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument('--build-plan', action='store_true')
+    mode.add_argument('--build-component-plan', action='store_true')
     mode.add_argument('--apply', action='store_true')
     for flag in ('proposal-file', 'selection-file', 'plan-file', 'receipt-file', 'resume-from', 'stop-file'):
         parser.add_argument('--' + flag, type=Path)
@@ -152,9 +155,25 @@ def main():
             raise ValueError('registry validation failed')
         if args.build_plan and args.proposal_file and args.selection_file and not any((args.plan_file, args.receipt_file, args.approve_plan, args.resume_from, args.stop_file)):
             result = build_plan(read_json(args.proposal_file), read_json(args.selection_file), registry, dispositions)
+        elif args.build_component_plan and args.selection_file and not any((
+                args.proposal_file, args.plan_file, args.receipt_file, args.approve_plan, args.resume_from, args.stop_file)):
+            result = component.build_plan(read_json(args.selection_file), registry, dispositions,
+                                          read_json(component.CLASSIFIER_DIR / 'rules.json'),
+                                          component.ComponentPullRequestGitHub())
         elif args.apply and args.plan_file and args.receipt_file and args.approve_plan and not any((args.proposal_file, args.selection_file)):
             plan = read_json(args.plan_file)
-            verify_plan(plan, registry, dispositions, args.approve_plan)
+            component_mode = isinstance(plan, dict) and plan.get('mode') == component.MODE
+            if component_mode:
+                from review_webhook_worker import external_writer_gate
+
+                verifier = partial(component.verify_plan, rules=read_json(component.CLASSIFIER_DIR / 'rules.json'))
+                api = component.ComponentPullRequestGitHub(writer_gate=partial(external_writer_gate, include_initial_pr=True))
+                item_matches, post_matches = component.matches, component.post_matches
+            else:
+                verifier, api = verify_plan, PullRequestGitHub()
+                item_matches, post_matches = matches, pr_evidence
+            verifier(plan, registry, dispositions, args.approve_plan)
+            allowed_labels = {item['add'][0] for item in plan['items']} if component_mode else ALLOWED
             after = resume_cursor([json.loads(line) for line in args.resume_from.read_text(encoding='utf-8').splitlines() if line.strip()], plan, args.approve_plan) if args.resume_from else 0
             execution_id = str(uuid.uuid4())
             descriptor = os.open(args.receipt_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -173,8 +192,9 @@ def main():
                         return True
                     except FileNotFoundError:
                         return False
-                result = execute(plan, registry, dispositions, PullRequestGitHub(), args.approve_plan, after, args.max_items, emit, stop_requested,
-                                 verifier=verify_plan, allowed_labels=ALLOWED, kind='pull-request', item_matches=matches, post_matches=pr_evidence)
+                result = execute(plan, registry, dispositions, api, args.approve_plan, after, args.max_items, emit, stop_requested,
+                                 verifier=verifier, allowed_labels=allowed_labels, kind='pull-request',
+                                 item_matches=item_matches, post_matches=post_matches)
         else:
             raise ValueError('specify build-plan or apply inputs')
         print(json.dumps(result, indent=2, sort_keys=True))
