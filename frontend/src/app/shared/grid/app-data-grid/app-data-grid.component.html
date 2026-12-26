@@ -4,6 +4,12 @@
       <p class="app-data-grid__adapter-error" role="alert" data-testid="app-data-grid-adapter-error">{{ i18n.translate('grid.loadError') }}</p>
     }
     <ng-container #syncfusionHost />
+  } @else if (permissionDenied) {
+    <p class="app-data-grid__adapter-error" role="alert" data-testid="app-data-grid-permission-denied">{{ i18n.translate('grid.permissionDenied') }}</p>
+  } @else if (error) {
+    <p class="app-data-grid__adapter-error" role="alert" data-testid="app-data-grid-error">{{ error }}</p>
+  } @else if (!loading && rows.length === 0 && emptyState !== null) {
+    <p role="status" data-testid="app-data-grid-empty">{{ emptyState }}</p>
   } @else {
     <ag-grid-angular
       class="ag-theme-quartz app-data-grid__grid"

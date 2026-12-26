@@ -618,6 +618,8 @@ export class CoglatasGanttComponent extends CoglatasAdapterShellInput implements
   private vendorHost?: ViewContainerRef;
   private vendorComponent?: ComponentRef<SyncfusionGanttComponent>;
   private vendorLoading = false;
+  private vendorInteractionActive = false;
+  private interactionActive = false;
   private destroyed = false;
   private editorTrigger: HTMLElement | null = null;
   private restoredFocusId: string | null = null;
@@ -770,7 +772,7 @@ export class CoglatasGanttComponent extends CoglatasAdapterShellInput implements
     this.activeItem = this.allCanonicalItems.find((item) => item.taskId === dependency.successorTaskId) ?? null;
     this.editorTrigger = event.currentTarget instanceof HTMLElement ? event.currentTarget : null;
     this.formError = '';
-    this.interactionActiveChange.emit(true);
+    this.updateInteractionActive();
   }
 
   cancelEditor(event?: Event): void {
@@ -1006,7 +1008,7 @@ export class CoglatasGanttComponent extends CoglatasAdapterShellInput implements
     this.activeDependency = null;
     this.editorTrigger = event.currentTarget instanceof HTMLElement ? event.currentTarget : null;
     this.formError = '';
-    this.interactionActiveChange.emit(true);
+    this.updateInteractionActive();
   }
 
   private closeEditor(): void {
@@ -1016,11 +1018,18 @@ export class CoglatasGanttComponent extends CoglatasAdapterShellInput implements
     this.activeDependency = null;
     this.editorTrigger = null;
     this.formError = '';
-    this.interactionActiveChange.emit(false);
+    this.updateInteractionActive();
     queueMicrotask(() => {
       if (trigger?.isConnected) {trigger.focus();}
       else if (this.contract.focusItemId) {this.focusItem(this.contract.focusItemId);}
     });
+  }
+
+  private updateInteractionActive(): void {
+    const active = this.activeEditor !== null || this.vendorInteractionActive;
+    if (this.interactionActive === active) {return;}
+    this.interactionActive = active;
+    this.interactionActiveChange.emit(active);
   }
 
   private dispatchEdit(intent: CoglatasGanttEditIntent): void {
@@ -1062,7 +1071,10 @@ export class CoglatasGanttComponent extends CoglatasAdapterShellInput implements
       const component = this.vendorHost.createComponent(SyncfusionGanttComponent);
       this.vendorComponent = component;
       component.instance.editRequested.subscribe((intent) => this.dispatchEdit(intent));
-      component.instance.interactionActiveChange.subscribe((active) => this.interactionActiveChange.emit(active));
+      component.instance.interactionActiveChange.subscribe((active) => {
+        this.vendorInteractionActive = active;
+        this.updateInteractionActive();
+      });
       component.instance.vendorFailed.subscribe(() => {
         this.vendorLoadError.set('projects.copy.theVisualTimelineCouldNotBeLoadedTheCompleteScheduleListAndFormsRemainAvailable');
         this.vendorFailed.emit();
@@ -1089,6 +1101,11 @@ export class CoglatasGanttComponent extends CoglatasAdapterShellInput implements
   private destroyVendor(clearError = true): void {
     this.vendorComponent?.destroy();
     this.vendorComponent = undefined;
+    if (this.vendorInteractionActive) {
+      this.vendorInteractionActive = false;
+      // Let the current render finish before the parent can start a queued refetch.
+      queueMicrotask(() => this.updateInteractionActive());
+    }
     if (clearError) {this.vendorLoadError.set(null);}
   }
 
