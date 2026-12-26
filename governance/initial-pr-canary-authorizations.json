@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "reservations": [
+    {
+      "headSha": "776abbff42f1af014a3c2b943e9f7ca11a7efcca",
+      "planSha256": "94343c7c65741b605dec88611d52e59812a4e6ae6f8246a24d70ca8edabcea58",
+      "repositoryId": 1261244608,
+      "mainSha": "310d79bf19843c0ab181f85f1cd4638ffbcbf694",
+      "state": "consumed",
+      "attempt": 1,
+      "runId": 51902431678,
+      "number": 3680
+    }
+  ]
+}
