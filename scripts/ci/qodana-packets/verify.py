@@ -28,6 +28,16 @@ def checked(args: list[str], cwd: Path, capture: bool = False) -> str:
                             stdout=subprocess.PIPE if capture else None)
     return result.stdout or ""
 
+def verified_sdk(source: Path) -> str:
+    base = os.environ["PACKET_BASE_SHA"]
+    if not re.fullmatch(r"[0-9a-f]{40}", base):
+        raise ValueError("Require an immutable event base")
+    pin = json.loads(checked(["git", "show", f"{base}:global.json"], source, capture=True))["sdk"]
+    sdk = checked(["dotnet", "--version"], source, capture=True).strip()
+    if sdk not in {"10.0.402", "11.0.100", "11.0.101"} or sdk != pin["version"] or pin["rollForward"] != "disable":
+        raise ValueError("SDK differs from the reviewed event base")
+    return sdk
+
 def is_ancestor(repo: Path, before: str, after: str) -> bool:
     result = subprocess.run(["git", "merge-base", "--is-ancestor", before, after], cwd=repo)
     if result.returncode not in {0, 1}:
@@ -159,8 +169,7 @@ def main() -> None:
     configured_baseline_sha = baseline_sha
     event_base_sha = os.environ["PACKET_BASE_SHA"]
     baseline_sha = resolve_source_baseline(source, baseline_sha, head_sha, event_base_sha)
-    if checked(["dotnet", "--version"], source, capture=True).strip() != "10.0.402":
-        raise ValueError("SDK drift: require 10.0.402")
+    sdk = verified_sdk(source)
     if not os.environ.get("POSTGRES_TEST_CONNECTION_STRING", "").strip():
         raise ValueError("POSTGRES_TEST_CONNECTION_STRING is required; no fallback")
     # Connection is demonstrated independently; only the server version is printed.
@@ -217,7 +226,7 @@ def main() -> None:
         "packet": packet_id, "baseline_sha": baseline_sha, "head_sha": head_sha,
         "configured_baseline_sha": configured_baseline_sha, "event_base_sha": event_base_sha,
         "stage": stage, "candidate_is_committed_head": stage == "verify",
-        "sdk": "10.0.402", "postgresql": postgres_version,
+        "sdk": sdk, "postgresql": postgres_version,
         "canonical_helper_sha256": HELPER_SHA256, "historical_plan_sha256": PLAN_SHA256,
         "derived_plan_sha256": sha256(plan_path.read_bytes()), "source_sha256": hashes,
         "test_counts": {key: sum(value.values()) for key, value in candidate.items()},

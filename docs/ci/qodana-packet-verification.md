@@ -1,10 +1,30 @@
 # Qodana packet verification
 
-Issue #976 requires unchanged-source focused tests followed by candidate focused
-and full backend/architecture execution using SDK 10.0.402 and real PostgreSQL.
-The current candidate follows `global.json`. Frozen historical packet worktrees
-still use 10.0.401, installed alongside 10.0.402; original packet helper/plan
-digests, preimages and historical execution evidence are left unchanged.
+Issue #976 requires unchanged-source focused tests and candidate focused
+and full backend/architecture execution against real PostgreSQL. The current
+SDK must equal the immutable event base's reviewed exact pin. Install the
+10.0.401 and 10.0.402 historical SDKs alongside the current SDK. Original
+packet helper/plan digests, preimages and historical evidence remain frozen.
+
+## Protected rollout
+
+1. Land the reviewed verifier, workflow and packet selection on the protected
+   base first. Pin this workflow in an independently managed required-workflow
+   ruleset, restrict policy edits and bypass rights, and record the protected
+   workflow revision, ruleset scope and exact candidate run. Until verified,
+   the candidate's own PR workflow cannot authorize admission.
+2. Integrate the event base into the packet head. The workflow rejects changes
+   to its definition, SDK pin, XML helper or packet policy tree. A different
+   selection or stage needs prior base review. The complete reviewed directory
+   is exported, including selection data beside the original dispatcher.
+3. Candidate Python tests run on a separate disposable runner. Proof uses
+   isolated Python imports and executes the reviewed dispatcher. Preserve the
+   baseline and candidate inventories and revision evidence for review.
+
+The isolated dispatch test uses the authentic P02 preimage and canonical
+helper. SDK and database test doubles only check routing, transformation and
+evidence handling. A real hosted packet run remains necessary for qualification.
+
 The supplemental workflow runs on `qodana/packet-` PR branches with read-only
 permissions, no protected secrets, ephemeral hosted runners and PostgreSQL 18.
 Existing required checks, routing, budgets and test expectations are unchanged.
