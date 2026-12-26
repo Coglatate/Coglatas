@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const SYNCFUSION_IMPORT_PATTERN = /@syncfusion\/ej2-[\w-]+/u;
+const DHTMLX_IMPORT_PATTERN = /['"]dhtmlx-gantt(?:\/[\w./-]+)?['"]/u;
 export const SIGNALR_IMPORT_PATTERN = /@microsoft\/signalr/u;
 export const AG_GRID_ENTERPRISE_PATTERN = /['"](?:@ag-grid-enterprise\/[\w./-]+|ag-grid-enterprise(?:\/[\w./-]+)?)['"]/u;
 export const LEGACY_THEME_TOKEN_PATTERN = /--(?:coglatas-(?:surface|border|text)-|coglatas-color-(?:bg-subtle|text-warning|text-on-action)\b)/u;
@@ -17,6 +18,12 @@ export function findDisallowedSyncfusionImports(sources) {
       const normalizedPath = path.replaceAll('\\', '/');
       return SYNCFUSION_IMPORT_PATTERN.test(source) && !allowedPaths.some((allowedPath) => normalizedPath.includes(allowedPath));
     })
+    .map(({ path }) => path);
+}
+
+export function findDisallowedDhtmlxImports(sources) {
+  return sources.filter(({ path, source }) =>
+    DHTMLX_IMPORT_PATTERN.test(source) && !path.replaceAll('\\', '/').includes('/shared/ui/adapters/dhtmlx/'))
     .map(({ path }) => path);
 }
 
@@ -64,13 +71,15 @@ const textSources = await Promise.all(appFiles
   .map(async (path) => ({ path, source: await readFile(path, 'utf8') })));
 const typescriptSources = textSources.filter(({ path }) => path.endsWith('.ts'));
 const offenders = findDisallowedSyncfusionImports(typescriptSources);
+const dhtmlxOffenders = findDisallowedDhtmlxImports(typescriptSources);
 const retiredGridOffenders = findRetiredStandaloneGridSources(textSources);
 const signalrOffenders = findDisallowedSignalrImports(typescriptSources);
 const enterpriseOffenders = findAgGridEnterpriseImports(typescriptSources);
 const legacyThemeOffenders = findLegacyThemeTokens(textSources);
-if (offenders.length || retiredGridOffenders.length || signalrOffenders.length || enterpriseOffenders.length || legacyThemeOffenders.length) {
+if (offenders.length || dhtmlxOffenders.length || retiredGridOffenders.length || signalrOffenders.length || enterpriseOffenders.length || legacyThemeOffenders.length) {
   const messages = [];
   if (offenders.length) {messages.push(`Direct Syncfusion imports outside the Coglatas adapter boundary:\n${offenders.join('\n')}`);}
+  if (dhtmlxOffenders.length) {messages.push(`Direct DHTMLX imports outside the Coglatas adapter boundary:\n${dhtmlxOffenders.join('\n')}`);}
   if (retiredGridOffenders.length) {messages.push(`Retired standalone Syncfusion Grid sources:\n${retiredGridOffenders.join('\n')}`);}
   if (signalrOffenders.length) {messages.push(`SignalR imports outside the Coglatas realtime transport boundary:\n${signalrOffenders.join('\n')}`);}
   if (enterpriseOffenders.length) {messages.push(`AG Grid Enterprise imports are not approved:\n${enterpriseOffenders.join('\n')}`);}

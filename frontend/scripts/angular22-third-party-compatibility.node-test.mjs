@@ -14,6 +14,7 @@ const angularJson = JSON.parse(await readFile(new URL('../angular.json', import.
     '@syncfusion/ej2-angular-gantt': '34.2.8',
     'ag-grid-angular': '37.0.0',
     'ag-grid-community': '37.0.0',
+    'dhtmlx-gantt': '10.1.2',
     rxjs: '7.8.2',
     tslib: '2.9.1',
     'zone.js': '0.16.4',
