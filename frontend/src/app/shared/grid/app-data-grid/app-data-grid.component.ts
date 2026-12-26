@@ -35,6 +35,7 @@ import {
 
 import { FrontendFeatureFlagsService } from '../../../core/feature-flags/frontend-feature-flags.service';
 import { I18nService } from '../../../core/i18n/i18n.service';
+import { bindGridActionKeyboard } from './app-data-grid-action-keyboard';
 import {
   APP_DATA_GRID_DEFAULT_PAGE_SIZE,
   APP_DATA_GRID_MAXIMUM_PAGE_SIZE,
@@ -333,14 +334,8 @@ export class AppDataGridComponent<TData extends object> implements OnInit, After
       button.dataset['gridActionRowId'] = String(row[this.rowIdField]);
       button.setAttribute('aria-label', action.label);
       button.setAttribute('aria-disabled', action.disabled ? 'true' : 'false');
-      // The grid owns cell keys; action buttons own their activation keys.
-      button.addEventListener('keydown', (event) => {
-        if (event.key !== 'Enter' && event.key !== ' ') { return; }
-        event.preventDefault();
-        event.stopPropagation();
-        if (!event.repeat && !event.isComposing && event.keyCode !== 229 && button.getAttribute('aria-disabled') !== 'true') {
-          this.actionInvoked.emit({ actionId: action.id, row, trigger: button });
-        }
+      bindGridActionKeyboard(button, () => {
+        this.actionInvoked.emit({ actionId: action.id, row, trigger: button });
       });
       if (action.disabledReason) {
         button.title = action.disabledReason;
