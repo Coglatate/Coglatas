@@ -54,6 +54,17 @@
   @if (phase !== 'denied' && notice(); as result) {
     <p class="notice" [class.notice--error]="result !== 'published' && result !== 'retired'" [attr.role]="result === 'published' || result === 'retired' ? 'status' : 'alert'">{{ copy[result] }}</p>
   }
+  @if (scope !== 'personal' && workspace && canManage() && (phase === 'ready' || phase === 'loading')) {
+    @if (phase === 'ready') {
+      <button type="button" class="coglatas-button coglatas-button--secondary"
+              [attr.aria-expanded]="settingsOpen()" (click)="settingsOpen.set(!settingsOpen())">
+        {{ copy.defaultSettings }}
+      </button>
+    }
+    @if (settingsOpen()) {
+      <app-aq-default-template-settings [workspaceId]="workspace" [scope]="scope" [accessGranted]="phase === 'ready'" />
+    }
+  }
   @switch (phase) {
     @case ('loading') { <div class="notice"><p role="status">{{ copy.loading }}</p></div> }
     @case ('denied') { <div class="notice"><p role="alert">{{ copy.denied }}</p></div> }
@@ -65,15 +76,6 @@
     }
     @case ('ready') {
       @if (!canManage()) { <p>{{ copy.readOnly }}</p> }
-      @if (scope !== 'personal' && workspace && canManage()) {
-        <button type="button" class="coglatas-button coglatas-button--secondary"
-                [attr.aria-expanded]="settingsOpen()" (click)="settingsOpen.set(!settingsOpen())">
-          {{ copy.defaultSettings }}
-        </button>
-        @if (settingsOpen()) {
-          <app-aq-default-template-settings [workspaceId]="workspace" [scope]="scope" />
-        }
-      }
       @if (retirement(); as template) {
         <section class="panel review retirement" aria-labelledby="retire-template-title">
           <h2 id="retire-template-title" #reviewHeading tabindex="-1">{{ copy.retire }} · {{ template.title }}</h2>
