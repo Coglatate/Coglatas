@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { chromium, expect, webkit } from '@playwright/test';
-import { dismissButtonFailurePhase, isSharePanelFailurePhase, observeDismissClick, observeHostDetach, observeManagerIssue, observeTemplateSave } from './shared-registration-browser-evidence.mjs';
+import { dismissButtonFailurePhase, isSharePanelFailurePhase, observeDismissClick, observeHostDetach, observeManagerIssue, observeTemplateSave, validShareAccessEvidence } from './shared-registration-browser-evidence.mjs';
 
 function requireStatus(response, expected, label) {
   if (response.status() !== expected) throw new Error(label + ' returned an unexpected HTTP status.');
@@ -269,6 +269,7 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
     const browser = await profile.engine.launch();
     let phase = 'manager';
     let hostDetach;
+    let observation;
     let dismissEvidence;
     onPhase(profile.name, phase);
     const checkpoint = (next, transportFailure, diagnostics) => {
@@ -297,14 +298,9 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
       const save = panel.getByTestId('shared-registration-save');
       const authoring = panel.getByRole('checkbox', { name: 'Allow new members to create and publish their own surveys' });
       hostDetach = await observeHostDetach(page, 'app-shared-registration-links');
-      const observation = observeManagerIssue(page, path, hostDetach?.reported);
-      let issued;
-      try {
-        await page.goto('/app/workspaces/' + workspaceId + '/members', { waitUntil: 'domcontentloaded' });
-        issued = await issueFromMembers(page, open, panel, path, checkpoint, observation, hostDetach);
-      } finally {
-        observation.stop();
-      }
+      observation = observeManagerIssue(page, path, hostDetach?.reported, new URL(baseURL).origin);
+      await page.goto('/app/workspaces/' + workspaceId + '/members', { waitUntil: 'domcontentloaded' });
+      const issued = await issueFromMembers(page, open, panel, path, checkpoint, observation, hostDetach);
       checkpoint('manager-share-response');
       requireStatus(issued, 201, 'shared browser issuance');
       const data = (await readJson(issued, 'shared browser issuance')).data;
@@ -324,6 +320,7 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
       if (data.share) {
         if (data.share.url !== sharedUrl) throw new Error('QR and shared URL differ.');
         const image = panel.getByTestId('shared-registration-qr');
+        observation.beginShareAccessObservation();
         checkpoint('manager-share-qr-visible');
         await expect(image).toBeVisible();
         checkpoint('manager-share-qr-decoded');
@@ -331,6 +328,7 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
       } else if (['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname)) {
         throw new Error('Approved loopback issuance lacked QR material.');
       }
+      observation.stop();
       checkpoint('manager-share-dismiss-click');
       const dismiss = panel.getByTestId('shared-registration-dismiss');
       const dismissObserver = await observeDismissClick(page);
@@ -508,11 +506,15 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
       await manager.close();
     } catch {
       if (isSharePanelFailurePhase(phase)) {
+        const accessSnapshot = observation?.shareAccessEvidence();
+        const shareAccessEvidence = validShareAccessEvidence(phase, accessSnapshot) ? accessSnapshot : undefined;
         const sharePanelEvidence = await hostDetach?.sampleSharePanel();
-        if (sharePanelEvidence) checkpoint(phase, undefined, { dismissEvidence, sharePanelEvidence });
+        if (sharePanelEvidence || shareAccessEvidence)
+          checkpoint(phase, undefined, { dismissEvidence, sharePanelEvidence, shareAccessEvidence });
       }
       throw new Error('Shared registration browser journey failed in ' + profile.name + ' at ' + phase + '.');
     } finally {
+      observation?.stop();
       hostDetach?.stop();
       await browser.close();
     }

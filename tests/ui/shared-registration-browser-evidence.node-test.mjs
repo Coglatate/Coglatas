@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { dismissButtonFailurePhase, observeDismissClick, observeHostDetach, observeManagerIssue, observeTemplateSave, phases, profiles, transportFailureKind,
-  validDismissEvidence, validSharePanelEvidence, validIssueAbortEvidence, validTemplateSaveAbortEvidence, validTransportFailure,
+  validDismissEvidence, validShareAccessEvidence, validSharePanelEvidence, validIssueAbortEvidence, validTemplateSaveAbortEvidence, validTransportFailure,
   verifySharedRegistrationReceipt } from './shared-registration-browser-evidence.mjs';
 import { runInNewContext } from 'node:vm';
 
@@ -128,6 +128,48 @@ test('separates dispatched, response-observed and failed manager issue requests'
   for (const event of ['request', 'response', 'requestfailed', 'framenavigated']) {
     assert.equal(page.listenerCount(event), 0);
   }
+});
+
+test('bounds share access timing to the URL and QR assertions and exact access requests', () => {
+  const page = new EventEmitter();
+  const origin = 'http://localhost';
+  const path = '/api/workspaces/synthetic/registration-links';
+  const accessUrl = origin + '/api/workspaces/synthetic/members/management/options';
+  const read = { method: () => 'GET', url: () => accessUrl };
+  let detached = false;
+  const observer = observeManagerIssue(page, path, () => detached, origin);
+
+  assert.equal(observer.shareAccessEvidence(), undefined);
+  page.emit('request', read);
+  observer.beginShareAccessObservation();
+  const initial = { pendingAtUrlProjection: true, dispatchedBeforeDetachReport: false,
+    dispatchedAfterDetachReport: false, dispatchedWithUnknownDetachState: false };
+  assert.deepEqual(observer.shareAccessEvidence(), initial);
+  page.emit('requestfinished', read);
+  for (const unrelated of [
+    { ...read, method: () => 'POST' },
+    { ...read, url: () => accessUrl + '?userId=private' },
+    { ...read, url: () => accessUrl.replace('synthetic', 'private-workspace') },
+    { ...read, url: () => accessUrl.replace(origin, 'https://private.example.test') },
+  ]) page.emit('request', unrelated);
+  assert.deepEqual(observer.shareAccessEvidence(), initial);
+
+  page.emit('request', read);
+  detached = true;
+  page.emit('request', { ...read });
+  detached = undefined;
+  page.emit('request', { ...read });
+  observer.stop();
+  const evidence = observer.shareAccessEvidence();
+  assert.deepEqual(evidence, { pendingAtUrlProjection: true, dispatchedBeforeDetachReport: true,
+    dispatchedAfterDetachReport: true, dispatchedWithUnknownDetachState: true });
+  for (const phase of ['manager-share-qr-visible', 'manager-share-qr-decoded'])
+    assert.equal(validShareAccessEvidence(phase, evidence), true);
+  assert.equal(validShareAccessEvidence('manager-share-dismiss-qr', evidence), false);
+  assert.equal(validShareAccessEvidence('manager-share-qr-visible', { ...evidence, url: accessUrl }), false);
+  assert.equal(validShareAccessEvidence('manager-share-qr-visible', { ...evidence, pendingAtUrlProjection: accessUrl }), false);
+  for (const event of ['request', 'requestfinished', 'requestfailed', 'response', 'framenavigated'])
+    assert.equal(page.listenerCount(event), 0);
 });
 
 test('records headers and main-frame navigation for the aborted request without waiting on the panel', async () => {
