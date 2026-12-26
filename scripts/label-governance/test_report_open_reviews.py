@@ -12,8 +12,8 @@ def connection(nodes, total=None, more=False):
     return {'totalCount': len(nodes) if total is None else total, 'pageInfo': {'hasNextPage': more}, 'nodes': nodes}
 
 
-def pr(number, requests=0, unresolved=0, draft=False):
-    return {'number': number, 'isDraft': draft,
+def pr(number, requests=0, unresolved=0, draft=False, decision=None):
+    return {'number': number, 'isDraft': draft, 'reviewDecision': decision,
             'reviewRequests': connection([{'requestedReviewer': {'__typename': 'User'}}] * requests),
             'reviewThreads': connection([{'isResolved': False}] * unresolved)}
 
@@ -71,6 +71,22 @@ class ReviewReportTests(unittest.TestCase):
         item['reviewRequests']['nodes'][0]['requestedReviewer']['login'] = 'private-example-name'
         value = report.collect('org/repo', lambda *args: page([item], 1))
         self.assertNotIn('private-example-name', json.dumps(value))
+
+    def test_projects_only_current_native_request_and_decision_evidence(self):
+        pending = pr(1, requests=1, decision='REVIEW_REQUIRED')
+        pending['reviewRequests']['nodes'][0]['requestedReviewer']['__typename'] = 'Team'
+        items = [pending, pr(2, decision='CHANGES_REQUESTED'),
+                 pr(3, requests=1, decision='APPROVED'), pr(4, requests=1),
+                 pr(5, requests=1, draft=True, decision='REVIEW_REQUIRED')]
+        value = report.collect('org/repo', lambda *args: page(items, len(items)))
+        self.assertEqual([row['reviewLabelProposals'] for row in value['affectedPullRequests']],
+                         [['review: pending'], ['review-attention: awaiting-author'], [], [], []])
+
+    def test_incomplete_inventory_suppresses_proposals(self):
+        items = [pr(1, requests=1, decision='REVIEW_REQUIRED')]
+        value = report.collect('org/repo', lambda *args: page(items, 2))
+        self.assertEqual(value['coverage'], 'partial')
+        self.assertEqual(value['affectedPullRequests'][0]['reviewLabelProposals'], [])
 
 
 if __name__ == '__main__':

@@ -16,7 +16,7 @@ QUERY = '''query($owner:String!, $name:String!, $cursor:String) {
     pullRequests(first:25,states:OPEN,after:$cursor) {
       totalCount pageInfo { hasNextPage endCursor }
       nodes {
-        number isDraft
+        number isDraft reviewDecision
         reviewRequests(first:100) { totalCount pageInfo { hasNextPage } nodes { requestedReviewer { __typename } } }
         reviewThreads(first:100) { totalCount pageInfo { hasNextPage } nodes { isResolved } }
       }
@@ -92,8 +92,24 @@ def collect(repository, fetch=fetch_page, max_pages=50):
                 if any(not isinstance(node, dict) or type(node.get('isResolved')) is not bool for node in threads['nodes']):
                     raise ValueError('invalid review thread')
                 unresolved = sum(not node['isResolved'] for node in threads['nodes'])
+                decision = pr['reviewDecision']
+                if decision not in (None, 'APPROVED', 'CHANGES_REQUESTED', 'REVIEW_REQUIRED'):
+                    raise ValueError('invalid native review decision')
+                supported_requests = all(
+                    isinstance(node, dict)
+                    and isinstance(node.get('requestedReviewer'), dict)
+                    and node['requestedReviewer'].get('__typename') in ('User', 'Team')
+                    for node in request['nodes']
+                )
+                proposals = []
+                if not pr['isDraft'] and not nested_incomplete and supported_requests:
+                    if decision == 'CHANGES_REQUESTED':
+                        proposals.append('review-attention: awaiting-author')
+                    elif decision == 'REVIEW_REQUIRED' and request['totalCount']:
+                        proposals.append('review: pending')
                 rows.append({'number': number, 'draft': pr['isDraft'], 'requests': request['totalCount'],
-                             'unresolvedThreadsObserved': unresolved, 'nestedIncomplete': nested_incomplete})
+                             'unresolvedThreadsObserved': unresolved, 'nestedIncomplete': nested_incomplete,
+                             'reviewLabelProposals': proposals})
                 if nested_incomplete:
                     problems.append('nested-pagination-incomplete')
             pages += 1
@@ -116,7 +132,11 @@ def collect(repository, fetch=fetch_page, max_pages=50):
         problems.append('outer-pagination-incomplete')
     if len(totals) != 1 or (totals and next(iter(totals)) != len(seen_numbers)):
         problems.append('reported-count-mismatch')
-    affected = [row for row in rows if row['requests'] or row['unresolvedThreadsObserved'] or row['nestedIncomplete']]
+    if problems:
+        for row in rows:
+            row['reviewLabelProposals'] = []
+    affected = [row for row in rows if row['requests'] or row['unresolvedThreadsObserved']
+                or row['nestedIncomplete'] or row['reviewLabelProposals']]
     return {
         'repository': repository,
         'observedAtUtc': datetime.now(timezone.utc).isoformat(),
@@ -133,6 +153,7 @@ def collect(repository, fetch=fetch_page, max_pages=50):
         'affectedPullRequests': sorted(affected, key=lambda row: row['number']),
         'limitations': ['Non-atomic read; concurrent activity may change results.',
                         'No reviewer eligibility, policy requirements, deadlines or approval validity are inferred.',
+                        'Label proposals reflect native observations only and do not establish write eligibility.',
                         'No labels, review requests, comments or repository settings are changed.'],
     }
 
