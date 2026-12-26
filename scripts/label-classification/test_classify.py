@@ -61,6 +61,18 @@ class ClassificationTests(unittest.TestCase):
                  if item['name'].startswith('area: ')}
         self.assertEqual(areas, {name: sorted(matches) for name, matches in expected.items()})
 
+    def test_forms_area_combines_with_frontend_backend_and_technology(self):
+        frontend = 'frontend/src/app/features/aq/aq-api.ts'
+        controller = 'src/Coglatas.Web/Controllers/AqSurveyManagementController.cs'
+        adjacent = 'src/Coglatas.Web/Controllers/AqUnrelatedController.cs'
+        result = classify([frontend, controller, adjacent], True, HUMAN, RULES)
+        labels = {entry['name']: entry['evidencePaths'] for entry in result['candidates']}
+        self.assertEqual(labels['area: forms'], [frontend, controller])
+        self.assertEqual(labels['layer: frontend'], [frontend])
+        self.assertEqual(labels['tech: typescript'], [frontend])
+        self.assertEqual(labels['tech: angular'], [frontend])
+        self.assertEqual(labels['layer: api'], [controller, adjacent])
+
     def test_mixed_changes_do_not_get_documentation_only_type(self):
         result = classify(['docs/guide.md', 'frontend/src/app/a.ts'], True, HUMAN, RULES)
         self.assertNotIn('type: documentation', [x['name'] for x in result['candidates']])
