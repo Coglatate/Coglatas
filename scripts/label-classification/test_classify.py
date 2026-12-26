@@ -133,6 +133,34 @@ class ClassificationTests(unittest.TestCase):
                        {'metadata_verified': True, 'type': 'User', 'login': 'dependabot[bot]'}):
             self.assertEqual(classify([], True, author, RULES)['provenanceCandidates'], [])
 
+    def test_dependency_work_type_needs_complete_manifest_only_bot_evidence(self):
+        bot = {'metadata_verified': True, 'type': 'Bot', 'login': 'dependabot[bot]'}
+        manifests = ['frontend/package.json', 'frontend/package-lock.json']
+        for paths, complete, author, expected in (
+            (manifests, True, bot, True),
+            (manifests, False, bot, False),
+            (manifests, True, HUMAN, False),
+            (manifests + ['frontend/src/app/app.routes.ts'], True, bot, False),
+            (['src/Coglatas.Web/wwwroot/package.json'], True, bot, False),
+        ):
+            with self.subTest(paths=paths, complete=complete, author=author):
+                result = classify(paths, complete, author, RULES)
+                labels = {item['name'] for item in result['candidates']}
+                self.assertEqual('type: dependency' in labels, expected)
+
+    def test_infrastructure_work_type_requires_a_complete_dedicated_diff(self):
+        deployment = ['Dockerfile', 'infra/compose/dev/db.yml']
+        for paths, complete, expected in (
+            (deployment, True, True),
+            (deployment, False, False),
+            (deployment + ['src/Coglatas.Infrastructure/Persistence/AppDbContext.cs'], True, False),
+            (['infra/config-explanation.md'], True, False),
+        ):
+            with self.subTest(paths=paths, complete=complete):
+                result = classify(paths, complete, HUMAN, RULES)
+                labels = {item['name'] for item in result['candidates']}
+                self.assertEqual('type: infrastructure' in labels, expected)
+
     def test_invalid_or_ambiguous_inputs_are_not_treated_as_classified(self):
         for path in ('../outside', '/absolute', 'frontend/../test', 'front\\app', 'x\ny'):
             with self.subTest(path=path), self.assertRaises(ValueError):
