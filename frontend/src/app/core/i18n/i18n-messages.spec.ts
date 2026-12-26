@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 
+import { injectFilesI18n } from './providers/files-i18n';
 import { injectMessagingI18n } from './providers/messaging-i18n';
 import { I18nService, TranslationKey } from './i18n.service';
 import { FILES_ENGLISH_MESSAGES, FILES_JAPANESE_MESSAGES } from './messages/files.messages';
@@ -47,6 +48,19 @@ describe('Core workflow message catalogs', () => {
     expect(service.translate('messaging.composer.send')).toBe('送信');
     expect(TestBed.runInInjectionContext(injectMessagingI18n)).toBe(service);
     expect(service.translate('messaging.composer.send')).toBe('送信');
+  });
+
+  it('loads Files route copy on demand while keeping shared download and upload labels available', () => {
+    const service = TestBed.inject(I18nService);
+    expect(service.translate('files.actions.download')).toBe('Download');
+    expect(service.fileUploadStateLabel('pending')).toBe('Pending');
+    expect(service.translate('files.pilot.description')).toBe('files.pilot.description');
+
+    expect(TestBed.runInInjectionContext(injectFilesI18n)).toBe(service);
+    expect(service.translate('files.pilot.description')).toBe(FILES_ENGLISH_MESSAGES['files.pilot.description']);
+    service.setLocale('ja');
+    expect(service.translate('files.pilot.description')).toBe(FILES_JAPANESE_MESSAGES['files.pilot.description']);
+    expect(service.translate('files.actions.download')).toBe('ダウンロード');
   });
 
   for (const catalog of catalogs) {
