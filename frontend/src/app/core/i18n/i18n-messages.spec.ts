@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 
+import { injectFilesI18n } from './providers/files-i18n';
 import { injectLoginI18n } from './providers/login-i18n';
 import { injectMessagingI18n } from './providers/messaging-i18n';
 import { I18nService, TranslationKey } from './i18n.service';
@@ -64,6 +65,19 @@ describe('Core workflow message catalogs', () => {
     expect(service.translate('login.emailInvalid')).toBe('有効なメールアドレスを入力してください。');
     service.setLocale('en');
     expect(service.translate('login.emailInvalid')).toBe('Enter a valid email address.');
+  });
+
+  it('loads Files route copy on demand while keeping shared download and upload labels available', () => {
+    const service = TestBed.inject(I18nService);
+    expect(service.translate('files.actions.download')).toBe('Download');
+    expect(service.fileUploadStateLabel('pending')).toBe('Pending');
+    expect(service.translate('files.pilot.description')).toBe('files.pilot.description');
+
+    expect(TestBed.runInInjectionContext(injectFilesI18n)).toBe(service);
+    expect(service.translate('files.pilot.description')).toBe(FILES_ENGLISH_MESSAGES['files.pilot.description']);
+    service.setLocale('ja');
+    expect(service.translate('files.pilot.description')).toBe(FILES_JAPANESE_MESSAGES['files.pilot.description']);
+    expect(service.translate('files.actions.download')).toBe('ダウンロード');
   });
 
   for (const catalog of catalogs) {
