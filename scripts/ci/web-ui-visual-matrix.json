@@ -1,0 +1,119 @@
+{
+  "schemaVersion": 1,
+  "cases": [
+    {
+      "id": "workspace-shell-desktop-pixels",
+      "file": "tests/ui/angular-smoke.spec.ts",
+      "title": "matches approved Angular P0 screenshot baselines",
+      "projects": ["chromium-desktop"],
+      "kind": "linux-pixel-assertion",
+      "viewports": ["1280x900"],
+      "routes": ["/app/workspaces"],
+      "action": "Render the authorized Workspace shell against the tracked Linux screenshot.",
+      "baseline": "tests/ui/__angular_snapshots__/linux/angular-smoke.spec.ts/desktop-shell-workspaces.png"
+    },
+    {
+      "id": "workspace-drawer-mobile-pixels",
+      "file": "tests/ui/angular-smoke.spec.ts",
+      "title": "matches approved Angular P0 screenshot baselines",
+      "projects": ["chromium-mobile"],
+      "kind": "linux-pixel-assertion",
+      "viewports": ["390x844"],
+      "routes": ["/app/workspaces"],
+      "action": "Open the mobile navigation and compare its rendered state to the tracked Linux screenshot.",
+      "baseline": "tests/ui/__angular_snapshots__/linux/angular-smoke.spec.ts/mobile-shell-workspaces-drawer.png"
+    },
+    {
+      "id": "japanese-themes-mobile",
+      "file": "tests/ui/penpot-responsive.spec.ts",
+      "title": "contains supported workflows in both themes at 390x844",
+      "projects": ["chromium-desktop", "chromium-mobile"],
+      "kind": "layout-assertion-and-capture",
+      "viewports": ["390x844"],
+      "routes": ["/app/login", "/app/workspaces", "/app/projects/:projectId", "/app/tasks"],
+      "action": "Visit representative supported workflows with the Japanese fixture in both themes and verify containment."
+    },
+    {
+      "id": "japanese-themes-tablet",
+      "file": "tests/ui/penpot-responsive.spec.ts",
+      "title": "contains supported workflows in both themes at 768x1024",
+      "projects": ["chromium-desktop", "chromium-mobile"],
+      "kind": "layout-assertion-and-capture",
+      "viewports": ["768x1024"],
+      "routes": ["/app/login", "/app/workspaces", "/app/projects/:projectId", "/app/tasks"],
+      "action": "Visit representative supported workflows with the Japanese fixture in both themes and verify containment."
+    },
+    {
+      "id": "japanese-themes-desktop-control",
+      "file": "tests/ui/penpot-responsive.spec.ts",
+      "title": "contains supported workflows in both themes at 1536x1024",
+      "projects": ["chromium-desktop", "chromium-mobile"],
+      "kind": "layout-assertion-and-capture",
+      "viewports": ["1536x1024"],
+      "routes": ["/app/login", "/app/workspaces", "/app/projects/:projectId", "/app/tasks"],
+      "action": "Run the existing wide desktop control in both themes. It does not substitute for 1440 px."
+    },
+    {
+      "id": "core-workflow-language-preference",
+      "file": "tests/ui/core-workflow-localization.spec.ts",
+      "title": "changes language through preferences across core workflows without translating supplied content or sending a draft",
+      "projects": ["chromium-desktop", "chromium-mobile"],
+      "kind": "interaction-assertion",
+      "viewports": ["1366x844", "320x844"],
+      "routes": ["/app/account", "/app/projects", "/app/tasks", "/app/messages", "/app/files"],
+      "action": "Switch Japanese and English through preferences, preserve supplied content and local drafts, and reload the preference."
+    },
+    {
+      "id": "workspace-scope-keyboard-preference",
+      "file": "tests/ui/angular-smoke.spec.ts",
+      "title": "switches Workspace with the keyboard and restores the scoped preference",
+      "projects": ["chromium-desktop"],
+      "kind": "interaction-assertion",
+      "viewports": ["project-default"],
+      "routes": ["/app/workspaces"],
+      "action": "Choose a different Workspace from the keyboard and preserve its tenant-and-actor preference through a reload."
+    },
+    {
+      "id": "workspace-route-beats-stored-scope",
+      "file": "tests/ui/angular-smoke.spec.ts",
+      "title": "gives a valid route Workspace precedence over the stored preference",
+      "projects": ["chromium-desktop"],
+      "kind": "interaction-assertion",
+      "viewports": ["project-default"],
+      "routes": ["/app/workspaces/:workspaceId/members"],
+      "action": "Open an authorized route with an alternate stored Workspace and check that the route wins."
+    },
+    {
+      "id": "workspace-stale-scope-clears",
+      "file": "tests/ui/angular-smoke.spec.ts",
+      "title": "discards a stale Workspace preference without selecting the first authorized row",
+      "projects": ["chromium-desktop"],
+      "kind": "interaction-assertion",
+      "viewports": ["project-default"],
+      "routes": ["/app/workspaces"],
+      "action": "Remove the revoked Workspace preference and keep the switcher unselected."
+    },
+    {
+      "id": "workspace-search-composition-focus",
+      "file": "tests/ui/student-council-shell.spec.ts",
+      "title": "preserves mobile search focus and text during composing Escape",
+      "projects": ["chromium-mobile"],
+      "kind": "interaction-assertion",
+      "viewports": ["320x800"],
+      "routes": ["/app/workspaces"],
+      "action": "Dispatch synthetic IME composition and Escape events without losing the mobile search field or its focus."
+    }
+  ],
+  "storybookReview": [
+    { "file": "frontend/src/app/layout/app-shell/app-shell.stories.ts", "exports": ["DefaultDesktop", "MobileDrawerOpen", "TabletCompact", "PermissionFilteredNavigation"] },
+    { "file": "frontend/src/app/shared/shared-states.stories.ts", "exports": ["LightTheme", "FocusVisible", "Empty", "Loading"] },
+    { "file": "frontend/src/app/shared/right-panel/right-panel.stories.ts", "exports": ["MembersDifferentScope", "PermissionDenied", "MobileDrawer"] }
+  ],
+  "openCoverage": [
+    "Approved modernization reference snapshots and reviewed per-surface tolerances remain restricted and pending.",
+    "The exact 1440 px candidate, zoom and touch actions, reduced motion, forced colors, and native IME evidence remain open.",
+    "Storybook static output and source exports do not attest that a visual comparison ran.",
+    "Project permission and workspace authority need the separate real-backend lane.",
+    "Firefox and WebKit evidence belongs to the existing browser compatibility lanes."
+  ]
+}
