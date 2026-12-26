@@ -34,7 +34,8 @@ test('requester confirms cancellation with the keyboard and status persists', as
   const request = await prepare(page);
   await page.getByRole('button', { name: 'Cancel export', exact: true }).press('Enter');
   await page.getByRole('group', { name: 'Cancel this export?' }).getByRole('button', { name: 'Confirm cancellation' }).press('Enter');
-  await expect(page.getByRole('status').filter({ hasText: 'Cancelled' })).toBeVisible();
+  const lifecycle = page.getByRole('status').filter({ hasText: 'Attempts 0' });
+  await expect(lifecycle).toContainText('Cancelled');
   await expect(page.getByRole('button', { name: 'Check and save CSV' })).toHaveCount(0);
   const status = await page.request.get(`/api/v1/core/presentation-feedback-exports/${request}`);
   expect(status.status()).toBe(200);

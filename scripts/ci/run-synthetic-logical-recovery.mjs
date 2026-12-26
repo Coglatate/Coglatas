@@ -5,16 +5,25 @@ import { dirname, isAbsolute, join, relative, resolve, sep, posix } from 'node:p
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { logicalTriggerCatalog, TRIGGER_CATALOG_SQL } from './synthetic-trigger-catalog.mjs';
 import { installRestoreList, planRestoreList } from './synthetic-restore-list.mjs';
-import { writeRecoveryReceipt } from './synthetic-logical-recovery-receipt.mjs';
+import { formatRecoveryStage, writeRecoveryReceipt } from './synthetic-logical-recovery-receipt.mjs';
 
 const ROOT = realpathSync(resolve(dirname(fileURLToPath(import.meta.url)), '../..'));
 const DOCKER = '/usr/bin/docker', GIT = '/usr/bin/git', SOCKET = '/var/run/docker.sock';
 const NODE_IMAGE = 'node@sha256:e7add2a490bb17d97b485b8641bd88455fff7839ade0f5eba493c3508124d413';
-const SDK_IMAGE = 'mcr.microsoft.com/dotnet/sdk:11.0.101@sha256:6a14ece77c00a311b43289dd63ba7ae5aec70242374648fb9c32e629a1434f7d';
+const SDK_IMAGE = 'mcr.microsoft.com/dotnet/sdk:11.0.101@sha256:d50f6bd1a60bcc7a16eb0ea542e5663a7ddba5308a35f106c53e5c4465873831';
 const BASE = 'infra/compose/test/real-backend-smoke.yml';
 const OVERLAY = 'infra/compose/test/acceptance/logical-recovery-source.yml';
 const TARGET = 'infra/compose/test/logical-recovery-target.yml';
 const MAX_BYTES = 128 * 1024 * 1024;
+
+export function runBoundedRecoveryCommand(executable, args, options) {
+  // The observed Docker client did not return after the soft timeout.
+  // Kill the client so the outer finally block can clean its owned resources.
+  const result = spawnSync(executable, args, { ...options, killSignal: 'SIGKILL' });
+  if (result.error?.code === 'ETIMEDOUT') reject('COMMAND_TIMEOUT');
+  return result;
+}
+
 const sha256 = value => createHash('sha256').update(value).digest('hex');
 const reject = code => { const error = new Error('Synthetic logical recovery failed.'); error.code = code; throw error; };
 const require = (condition, code) => { if (!condition) reject(code); };
@@ -57,7 +66,7 @@ export function beneath(root, path) {
   return path;
 }
 
-export function validateComposition(config, { target, image, project }) {
+export function validateComposition(config, { target, image, project, migrationBundle }) {
   const services = config?.services;
   require(services && typeof services === 'object' && services.app && services.postgres, 'COMPOSE');
   if (target) require(JSON.stringify(Object.keys(services).sort(compareCodeUnits)) === JSON.stringify(['app', 'postgres']), 'TARGET_SERVICES');
@@ -94,6 +103,12 @@ export function validateComposition(config, { target, image, project }) {
   } else {
     require(app.build?.context === ROOT && app.build.dockerfile === 'Dockerfile' &&
       ['true', 'false'].includes(String(settings.SecurityCiFixture__Enabled)), 'SOURCE_BUILD');
+    const migrate = services.migrate;
+    const [bundle] = migrate.volumes ?? [];
+    require(migrate.image === image && migrate.volumes?.length === 1 && bundle?.type === 'bind' &&
+      bundle.source === migrationBundle && bundle.target === '/recovery-tools/migrate' &&
+      bundle.read_only === true && bundle.bind?.create_host_path !== true &&
+      JSON.stringify(migrate.entrypoint) === JSON.stringify(['/recovery-tools/migrate']), 'SOURCE_MIGRATION_MOUNT');
   }
   return true;
 }
@@ -304,6 +319,15 @@ function runnerDirectory(path) {
   require(info.isDirectory() && !info.isSymbolicLink() && info.uid === process.getuid() && (info.mode & 0o022) === 0, 'PRIVATE_ROOT');
 }
 
+export function recoveryToolCachePath(runnerRoot, path) {
+  require(isAbsolute(path ?? '') && resolve(path) === path, 'PRIVATE_PATH');
+  beneath(runnerRoot, path);
+  const [name, directory, extra] = relative(runnerRoot, path).split(sep);
+  require(/^coglatas-recovery-tool-cache[.][A-Za-z0-9]{8}$/.test(name) &&
+    directory === 'packages' && extra === undefined, 'PRIVATE_PATH');
+  return path;
+}
+
 export async function runRecovery() {
   const identity = hostedContract(process.env);
   require(process.env.COGLATAS_RECOVERY_REUSE_MAIN_ARTIFACTS === 'false' &&
@@ -313,6 +337,8 @@ export async function runRecovery() {
   require(['/var/run/docker.sock', '/run/docker.sock'].includes(socketPath), 'LOCAL_DOCKER');
   const socket = lstatSync(socketPath); require(socket.isSocket() && socket.uid === 0, 'LOCAL_DOCKER');
   runnerDirectory(process.env.RUNNER_TEMP);
+  const packageCache = recoveryToolCachePath(process.env.RUNNER_TEMP, process.env.COGLATAS_RECOVERY_TOOL_CACHE);
+  runnerDirectory(packageCache);
   require(realpathSync(process.env.GITHUB_WORKSPACE ?? '') === ROOT, 'SOURCE');
   const nonce = randomBytes(6).toString('hex'), names = resourceNames(identity.runId, nonce);
   const privateRoot = mkdtempSync(join(process.env.RUNNER_TEMP, 'coglatas-logical-recovery-')); chmodSync(privateRoot, 0o700);
@@ -323,7 +349,13 @@ export async function runRecovery() {
     COGLATAS_RECOVERY_PRIVATE: privateRoot, COGLATAS_RECOVERY_FIXTURE_PASSWORD: password,
     COGLATAS_RECOVERY_SOURCE_SEED: 'true', COGLATAS_APP_IMAGE: 'coglatas-logical-recovery:' + nonce,
     SYNCFUSION_LICENSE: 'not-used-without-build' };
+  const migrationBundle = join(privateRoot, 'tools/migrate');
   const created = new Set(); let stage = 'source', sourceApp, sourceVolumes, sourceSnapshot;
+  const enterStage = next => {
+    const progress = formatRecoveryStage(next);
+    stage = next;
+    process.stdout.write(progress);
+  };
   const receipt = { schemaVersion: 1, kind: 'SYNTHETIC_LOGICAL_RECOVERY_MECHANISM', ...identity,
     receiptNonce: nonce, admittedSourceTree: process.env.COGLATAS_RECOVERY_SOURCE_TREE,
     githubJob: process.env.GITHUB_JOB, jobIdReconciliation: 'REQUIRES_PROVIDER_METADATA', trustedAttestation: 'UNVERIFIED',
@@ -337,7 +369,7 @@ export async function runRecovery() {
     technicalReleaseReady: false, studentCouncilPilot: 'RELEASE_NO_GO', seedFlags: {},
     privateEvidenceUploaded: false, corruptTargetQuarantined: false };
   const command = (executable, args, { input, allowFailure = false, timeout = 240000, commandEnv = env } = {}) => {
-    const result = spawnSync(executable, args, { cwd: ROOT, env: commandEnv, input,
+    const result = runBoundedRecoveryCommand(executable, args, { cwd: ROOT, env: commandEnv, input,
       encoding: null, maxBuffer: MAX_BYTES, timeout, windowsHide: true });
     require(!result.error && !result.signal && Number.isInteger(result.status), 'COMMAND_UNAVAILABLE');
     if (!allowFailure && result.status !== 0) {
@@ -360,7 +392,8 @@ export async function runRecovery() {
     '-X', '-q', '-A', '-t', '-v', 'ON_ERROR_STOP=1', '-U', 'coglatas_smoke', '-d', 'coglatas_smoke'], { input: sql }).stdout.toString('utf8').trim();
   const configuration = project => {
     const config = json(compose(project, ['config', '--format', 'json']));
-    validateComposition(config, { target: project !== names.source, image: env.COGLATAS_APP_IMAGE, project }); return config;
+    validateComposition(config, { target: project !== names.source, image: env.COGLATAS_APP_IMAGE, project, migrationBundle });
+    return config;
   };
   const initialAbsence = project => {
     require(!docker(['ps', '-aq', '--filter', 'label=com.docker.compose.project=' + project]).stdout.toString().trim() &&
@@ -455,6 +488,7 @@ export async function runRecovery() {
     restoreDatabaseOnce({ compose, psql, names, receipt }, project, bytes, expectedFailure, restoreList);
   let failure;
   try {
+    enterStage('source');
     require(Boolean(docker(['info', '--format', '{{.ID}}']).stdout.toString().trim()), 'LOCAL_DOCKER');
     require(git(['rev-parse', '--show-toplevel']) === ROOT && git(['rev-parse', 'HEAD']) === identity.sourceSha &&
       !git(['status', '--porcelain', '--untracked-files=all']), 'SOURCE');
@@ -462,17 +496,22 @@ export async function runRecovery() {
     require(/^[a-f0-9]{40}$/.test(receipt.testedCombinedTree) &&
       receipt.testedCombinedTree === receipt.admittedSourceTree, 'SOURCE');
     initialAbsence(names.source); configuration(names.source);
-    stage = 'build'; require(Boolean(process.env.SYNCFUSION_LICENSE), 'BUILD_LICENSE');
+    enterStage('build'); require(Boolean(process.env.SYNCFUSION_LICENSE), 'BUILD_LICENSE');
     compose(names.source, ['build', 'app'], { timeout: 1800000, commandEnv: { ...env, SYNCFUSION_LICENSE: process.env.SYNCFUSION_LICENSE } });
     const built = inspect(env.COGLATAS_APP_IMAGE).Id;
     require(/^sha256:[a-f0-9]{64}$/.test(built), 'APP_IDENTITY');
     env.COGLATAS_APP_IMAGE = built; receipt.appImage = built;
     mkdirSync(join(privateRoot, 'tools'), { mode: 0o700 });
     mkdirSync(join(privateRoot, 'tools/home'), { mode: 0o700 });
+    const migrationSource = join(privateRoot, 'migration-source');
+    mkdirSync(migrationSource, { mode: 0o700 });
+    // Export the admitted clean index so restore and bundle build cannot modify the source checkout.
+    git(['checkout-index', '--all', '--prefix=' + migrationSource + '/']);
     // Dependency preparation is separate from the subsequently internal-only
     // runtime network. It uses the existing pinned SDK and no production DSN.
-    const bundleArguments = ['run', '--rm', ...helperLabels, '--user', `${process.getuid()}:${process.getgid()}`,
-      '--mount', `type=bind,source=${ROOT},target=/src`, '--mount', `type=bind,source=${privateRoot}/tools,target=/tools`,
+    const bundleArguments = ['--rm', ...helperLabels, '--user', `${process.getuid()}:${process.getgid()}`,
+      '--mount', `type=bind,source=${migrationSource},target=/src`, '--mount', `type=bind,source=${privateRoot}/tools,target=/tools`,
+      '--mount', `type=bind,source=${packageCache},target=/tools/packages`,
       '--workdir', '/src', '--env', 'HOME=/tools/home', '--env', 'DOTNET_CLI_HOME=/tools/home', '--env', 'NUGET_PACKAGES=/tools/packages',
       '--env', 'ASPNETCORE_ENVIRONMENT=Test', '--env', 'ConnectionStrings__DefaultConnection=Host=127.0.0.1;Database=unused;Username=unused;Password=unused',
       '--entrypoint', '/usr/share/dotnet/dotnet', SDK_IMAGE];
@@ -482,32 +521,40 @@ export async function runRecovery() {
       ['migration-bundle-build', ['ef', 'migrations', 'bundle', '--project', 'src/Coglatas.Infrastructure', '--startup-project', 'src/Coglatas.Web',
         '--configuration', 'Release', '--output', '/tools/migrate']],
     ]) {
-      stage = preparationStage;
-      docker([...bundleArguments, ...args], { timeout: 1800000 });
+      enterStage(preparationStage);
+      const network = preparationStage === 'migration-tool-restore' ? ['--network', 'none'] : [];
+      docker(['run', ...network, ...bundleArguments, ...args], { timeout: 1800000 });
     }
-    receipt.migrationBundleSha256 = sha256(readFileSync(join(privateRoot, 'tools/migrate')));
-    stage = 'source-seed'; configuration(names.source);
+    require(lstatSync(migrationBundle).isFile(), 'SOURCE_MIGRATION_MOUNT');
+    chmodSync(migrationBundle, 0o555);
+    receipt.migrationBundleSha256 = sha256(readFileSync(migrationBundle));
+    enterStage('source-seed'); configuration(names.source);
+    enterStage('source-database-ready');
     compose(names.source, ['up', '-d', '--wait', '--wait-timeout', '180', 'postgres']);
     env.COGLATAS_RECOVERY_POSTGRES_IMAGE = inspect(compose(names.source, ['ps', '-q', 'postgres']).stdout.toString().trim()).Image;
     receipt.postgresImage = env.COGLATAS_RECOVERY_POSTGRES_IMAGE;
     receipt.postgresVersionNum = Number(psql(names.source, "SELECT current_setting('server_version_num');"));
     require(Math.trunc(receipt.postgresVersionNum / 10000) === 18, 'PG_VERSION');
+    enterStage('source-migrate');
     compose(names.source, ['run', '--rm', '--no-deps', 'migrate']);
+    enterStage('source-seeded-app-start');
     compose(names.source, ['up', '-d', '--no-build', '--no-deps', '--wait', '--wait-timeout', '180', 'app']);
     const seededEnvironment = inspect(appId(names.source)).Config.Env;
     require(seededEnvironment.includes('SecurityCiFixture__Enabled=true'), 'SOURCE_SEED');
     receipt.seedFlags.initialSourceFixture = true;
+    enterStage('source-seed-disabled-restart');
     // Freeze seed behavior before the original checkpoint/rollback container.
     stopped(names.source); disableSourceSeed(env);
     compose(names.source, ['up', '-d', '--no-build', '--no-deps', '--wait', '--wait-timeout', '180', 'app']);
     sourceApp = appId(names.source); sourceVolumes = mounts(names.source, sourceApp);
+    enterStage('source-probe');
     const actors = JSON.parse(psql(names.source, String.raw`SELECT json_agg(json_build_object('tenant',t."Slug",'email',u."Email",'userId',u."Id",'fileId',f."Id",'fileBytes',f."SizeBytes",'fileSha256',f."HashSha256",'denialMarkers',json_build_array(f."Id"::text,f."OriginalFileName",f."StorageKey",u."Email")) ORDER BY t."Slug") FROM public.file_objects f JOIN public.tenants t ON t."Id"=f."TenantId" JOIN public.users u ON u."Id"=f."UploadedByUserId" WHERE t."Slug" IN ('security-alpha','security-beta') AND f."StorageKey" LIKE '%/security-ci/%';`));
     const revoked = JSON.parse(psql(names.source, String.raw`SELECT json_build_object('tenant','security-alpha','email',"Email",'userId',"Id") FROM public.users WHERE "Email"='security-alpha-member@example.test';`));
     privateFile(privateRoot, 'probe-input.json', JSON.stringify({ password, actors, revoked }));
     probe(names.source, 'checkpoint');
     await awaitOutboxIdle(() => psql(names.source, OUTBOX_IDLE_SQL));
     stopped(names.source);
-    stage = 'checkpoint';
+    enterStage('checkpoint');
     // No active Outbox work may be hidden by app shutdown.
     const outboxColumns = psql(names.source, "SELECT string_agg(column_name,',' ORDER BY ordinal_position) FROM information_schema.columns WHERE table_schema='public' AND table_name='outbox_events';");
     require(outboxColumns.includes('Status'), 'OUTBOX_SCHEMA');
@@ -517,7 +564,7 @@ export async function runRecovery() {
     const dump = compose(names.source, ['exec', '-T', 'postgres', '/usr/local/bin/pg_dump', '-U', 'coglatas_smoke', '-d', 'coglatas_smoke',
       '--format=custom', '--no-owner', '--no-privileges']).stdout;
     privateFile(privateRoot, 'database.dump', dump); receipt.databaseDumpSha256 = sha256(dump);
-    stage = 'restore-list-plan';
+    enterStage('restore-list-plan');
     const originalList = compose(names.source, ['exec', '-T', 'postgres', '/usr/local/bin/pg_restore', '--list'], { input: dump }).stdout;
     privateFile(privateRoot, 'restore-original.list', originalList);
     const restoreList = planRestoreList(originalList);
@@ -529,16 +576,16 @@ export async function runRecovery() {
         '--entrypoint', '/bin/tar', NODE_IMAGE, '-cpf', '-', '-C', '/capture', '.']).stdout;
       validateTar(bytes); privateFile(privateRoot, index ? 'keys.tar' : 'uploads.tar', bytes); return bytes;
     });
-    stage = 'restore-target-prepare'; const targetVolumes = prepareTarget(names.target);
-    stage = 'restore-postgres'; restoreOnce(names.target, dump, false, restoreList.bytes);
-    stage = 'restore-version';
+    enterStage('restore-target-prepare'); const targetVolumes = prepareTarget(names.target);
+    enterStage('restore-postgres'); restoreOnce(names.target, dump, false, restoreList.bytes);
+    enterStage('restore-version');
     require(Number(psql(names.target, "SELECT current_setting('server_version_num');")) === receipt.postgresVersionNum, 'PG_VERSION');
-    restoreCheckpointArchives(docker, helperLabels, targetVolumes, archives, value => { stage = value; });
-    stage = 'restore-checkpoint';
+    restoreCheckpointArchives(docker, helperLabels, targetVolumes, archives, enterStage);
+    enterStage('restore-checkpoint');
     const beforeStart = snapshot(names.target, targetVolumes, 'target-before-start');
     receipt.strictCheckpointComparison = snapshotEquality(sourceSnapshot, beforeStart);
     assertSameSnapshot(sourceSnapshot, beforeStart); receipt.strictCheckpoint = 'PASS';
-    stage = 'startup'; compose(names.target, ['up', '-d', '--no-build', '--no-deps', '--wait', '--wait-timeout', '180', 'app']);
+    enterStage('startup'); compose(names.target, ['up', '-d', '--no-build', '--no-deps', '--wait', '--wait-timeout', '180', 'app']);
     stopped(names.target); const afterStart = snapshot(names.target, targetVolumes, 'target-after-start');
     receipt.startupCheckpointComparison = snapshotEquality(beforeStart, afterStart);
     receipt.startupDelta = { equalToCheckpoint: JSON.stringify(beforeStart) === JSON.stringify(afterStart),
@@ -546,19 +593,20 @@ export async function runRecovery() {
       schemaUnchanged: beforeStart.schema === afterStart.schema };
     assertSameSnapshot(beforeStart, afterStart, 'STARTUP_DATA_CHANGED');
     await started(appId(names.target));
-    stage = 'target-probes'; receipt.api = probe(names.target, 'verify'); stopped(names.target);
+    enterStage('target-probes'); receipt.api = probe(names.target, 'verify'); stopped(names.target);
     const targetAudit = new Map(audit(names.target));
     require(originalAudit.every(([id, digest]) => targetAudit.get(id) === digest) && targetAudit.size > originalAudit.length, 'AUDIT_CONTINUITY');
-    stage = 'fault'; prepareTarget(names.fault); restoreOnce(names.fault, corruptCopy(dump), true, restoreList.bytes);
+    enterStage('fault'); prepareTarget(names.fault); restoreOnce(names.fault, corruptCopy(dump), true, restoreList.bytes);
     receipt.corruptTargetQuarantined = true;
     assertSameSnapshot(sourceSnapshot, snapshot(names.source, sourceVolumes, 'source-after-fault'), 'FAULT_SOURCE_CHANGED');
     require(sha256(readFileSync(join(privateRoot, 'database.dump'))) === receipt.databaseDumpSha256, 'BACKUP_CHANGED');
     receipt.faultSourcePreserved = true;
-    stage = 'rollback';
+    enterStage('rollback');
     require(inspect(sourceApp).Image === receipt.appImage, 'ROLLBACK_IMAGE');
     await started(sourceApp); probe(names.source, 'rollback'); receipt.originalSourceRollback = true;
-    require(git(['rev-parse', 'HEAD']) === identity.sourceSha && git(['rev-parse', 'HEAD^{tree}']) === receipt.testedCombinedTree &&
-      !git(['status', '--porcelain', '--untracked-files=all']), 'SOURCE_CHANGED');
+    require(git(['rev-parse', 'HEAD']) === identity.sourceSha &&
+      git(['rev-parse', 'HEAD^{tree}']) === receipt.testedCombinedTree, 'SOURCE_REVISION_CHANGED');
+    require(!git(['status', '--porcelain', '--untracked-files=all']), 'SOURCE_WORKTREE_CHANGED');
     receipt.checkpointDigest = sha256(JSON.stringify(sourceSnapshot));
     receipt.componentDigests = Object.fromEntries(Object.entries(sourceSnapshot).map(([key, value]) =>
       [key, key === 'schema' ? value : sha256(JSON.stringify(value))]));
@@ -570,6 +618,7 @@ export async function runRecovery() {
     // A failed target never replaces or writes into the original source.
     // Cleanup only projects first observed absent and subsequently owned here.
     try {
+      process.stdout.write(formatRecoveryStage('cleanup'));
       cleanupOwnedProjects(created, names.source, { docker, inspect, compose });
       receipt.cleanup = true;
     } catch { receipt.cleanup = false; receipt.status = 'ERROR'; receipt.cleanupError = 'OWNED_CLEANUP_FAILED'; }

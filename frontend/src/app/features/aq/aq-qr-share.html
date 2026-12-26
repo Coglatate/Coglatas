@@ -10,7 +10,7 @@
   @if (suspended()) { <p role="status">{{ labels.suspended }}</p> }
   @if (loading()) { <p role="status">{{ labels.loading }}</p> }
   @if (unavailable()) {
-    <p role="alert">{{ program ? labels.programUnavailable : labels.targetUnavailable }}</p>
+    <p role="alert">{{ program ? labels.programUnavailable : workspaceSurveyId() ? labels.workspaceUnavailable : labels.targetUnavailable }}</p>
   }
   @if (share(); as current) {
     <p class="qr-title">{{ current.title }}</p>
@@ -23,6 +23,7 @@
       <button type="button" (click)="copyUrl()">{{ program ? labels.copyProgram : labels.copyTarget }}</button>
       <button type="button" [disabled]="sharing() || suspended()" (click)="shareUrl(urlField)">{{ labels.shareOnDevice }}</button>
       <button type="button" (click)="copyQr()">{{ labels.copyQr }}</button>
+      <button type="button" (click)="downloadQr()">{{ labels.downloadQr }}</button>
       <button type="button" (click)="showProjection(projection, projectionSurface)">{{ labels.showProjection }}</button>
       @if (projectId()) {
         <button #projectShareButton type="button" [disabled]="suspended()" [attr.aria-expanded]="projectShareOpen()"
@@ -46,9 +47,9 @@
     </dialog>
     @if (!program) {
       <fieldset class="qr-poster">
-        <legend>{{ labels.posterHeading }}</legend>
-        <p>{{ labels.posterDescription }}</p>
-        <label>{{ labels.logoLabel }}
+        <legend>{{ workspaceSurveyId() ? labels.workspacePosterHeading : labels.posterHeading }}</legend>
+        <p>{{ workspaceSurveyId() ? labels.workspacePosterDescription : labels.posterDescription }}</p>
+        <label>{{ workspaceSurveyId() ? labels.workspaceLogoLabel : labels.logoLabel }}
           <input type="file" accept="image/png,image/jpeg" [disabled]="printing()" (change)="selectLogo($event)">
         </label>
         @if (logoLoading()) { <p role="status">{{ labels.logoLoading }}</p> }

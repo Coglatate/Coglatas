@@ -77,9 +77,42 @@ public sealed record FeedbackQuestionSummary(string FieldKey, long Denominator,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Labels = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] FeedbackNumericStatistics? Statistics = null);
 
-public sealed record FeedbackSummary(long Responses, IReadOnlyList<FeedbackQuestionSummary> Questions);
+public sealed record FeedbackSummary(long Responses, IReadOnlyList<FeedbackQuestionSummary> Questions,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] FeedbackSummaryVersions? PublicationVersions = null);
 
-public sealed record FeedbackSummaryInput(long Count, IReadOnlyList<FeedbackValueSnapshot> Values);
+public sealed record FeedbackSummaryVersion(string VersionRef, DateTimeOffset PublishedAtUtc);
+public sealed record FeedbackSummaryVersions(IReadOnlyList<FeedbackSummaryVersion> Items, bool HasMore);
+
+public sealed record FeedbackSummaryInput(long Count, IReadOnlyList<FeedbackValueSnapshot> Values,
+    FeedbackSummaryVersions? PublicationVersions = null);
+
+public sealed record WorkspaceSurveyDay(DateOnly DateUtc, long Responses);
+public sealed record WorkspaceSurveySummaryInput(FeedbackSummaryInput Summary, IReadOnlyList<WorkspaceSurveyDay> Trend);
+
+public sealed record WorkspaceSurveyResponseSnapshot(Guid Id, DateTimeOffset SubmittedAt,
+    IReadOnlyList<FeedbackValueSnapshot> Answers);
+
+public sealed record WorkspaceResponseCatalogueQuery(Guid? VersionId, string Order,
+    DateTimeOffset? SubmittedFrom, DateTimeOffset? SubmittedBefore, string? Search, string? QuestionKey);
+
+public sealed record WorkspaceResponseCatalogueRow(Guid Id, DateTimeOffset SubmittedAt, Guid VersionId, int VersionNo);
+public sealed record WorkspaceResponseCatalogueSnapshot(
+    IReadOnlyList<WorkspaceResponseCatalogueRow> Items, long Total, long MatchingTotal);
+public sealed record WorkspaceResponseDetailSnapshot(
+    WorkspaceResponseCatalogueRow Response, IReadOnlyList<FeedbackValueSnapshot> Answers);
+
+public interface IWorkspaceSurveyResultsRepository
+{
+    Task<WorkspaceResponseCatalogueSnapshot> ReadWorkspaceResponseCatalogueAsync(
+        Guid tenantId, Guid publicationId, WorkspaceResponseCatalogueQuery query, FeedbackPagePosition? after,
+        int take, CancellationToken token);
+    Task<WorkspaceResponseDetailSnapshot?> ReadWorkspaceResponseDetailAsync(
+        Guid tenantId, Guid publicationId, Guid responseId, CancellationToken token);
+    Task<IReadOnlyList<WorkspaceSurveyResponseSnapshot>> ReadWorkspaceResponsesAsync(
+        Guid tenantId, Guid publicationId, Guid versionId, FeedbackPagePosition? after, int take, CancellationToken token);
+    Task<WorkspaceSurveySummaryInput> ReadWorkspaceSummaryAsync(
+        Guid tenantId, Guid publicationId, Guid versionId, DateTimeOffset? from, DateTimeOffset? before, CancellationToken token);
+}
 
 public interface ISurveyFeedbackRepository
 {
@@ -95,5 +128,5 @@ public interface ISurveyFeedbackRepository
     Task<IReadOnlyList<SurveyFeedbackSnapshot>> ReadAsync(Guid tenantId, Guid presentationId, string? fieldKey,
         string visibility, FeedbackPagePosition? after, int take, string? versionRef, CancellationToken cancellationToken);
     Task<FeedbackSummaryInput> ReadSummaryAsync(Guid tenantId, Guid presentationId, string? fieldKey,
-        string? versionRef, CancellationToken cancellationToken);
+        string? versionRef, CancellationToken cancellationToken, bool includeVersions = false, string? versionsAfter = null);
 }

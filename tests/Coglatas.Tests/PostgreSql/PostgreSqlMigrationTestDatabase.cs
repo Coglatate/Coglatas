@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Coglatas.Application.Common.Tenancy;
 using Coglatas.Domain.Entities;
 using Coglatas.Infrastructure.Persistence;
@@ -38,6 +39,59 @@ internal static class PostgreSqlMigrationTestDatabase
     public static Task WithTemporarySnapshotCloneAsync(string connectionString, string snapshotConnectionString,
         Func<string, Task> scenario)
     {
+        var snapshot = RequireTemporarySnapshot(connectionString, snapshotConnectionString);
+
+        // The caller closes the fixture host and its contexts before the snapshot.
+        ClearPool(snapshotConnectionString);
+        return WithTemporaryDatabaseCoreAsync(connectionString, snapshot.Database, scenario);
+    }
+
+    public static async Task WithTemporaryLogicalRestoreAsync(string connectionString, string snapshotConnectionString,
+        string postgresBin, Func<string, Task> scenario)
+    {
+        var snapshot = RequireTemporarySnapshot(connectionString, snapshotConnectionString);
+        if (snapshot.Host != "127.0.0.1")
+            throw new InvalidOperationException("Manual logical recovery requires an isolated loopback PostgreSQL instance.");
+
+        var directory = Directory.CreateTempSubdirectory("coglatas-logical-restore-");
+        var archive = Path.Combine(directory.FullName, "database.dump");
+        var sourceSchema = Path.Combine(directory.FullName, "source-schema.sql");
+        var targetSchema = Path.Combine(directory.FullName, "target-schema.sql");
+        // Keep pg_dump's generated wrapper token identical for this one comparison.
+        var restrictKey = "--restrict-key=" + Guid.NewGuid().ToString("N");
+        try
+        {
+            ClearPool(snapshotConnectionString);
+            await DumpSchemaAsync(snapshot, sourceSchema);
+            await RunPostgresToolAsync(postgresBin, "pg_dump", snapshot,
+                "--format=custom", "--file", archive);
+            await WithTemporaryDatabaseAsync(connectionString, async target =>
+            {
+                var restored = new NpgsqlConnectionStringBuilder(target);
+                await RunPostgresToolAsync(postgresBin, "pg_restore", restored,
+                    "--exit-on-error", "--single-transaction", archive);
+                await DumpSchemaAsync(restored, targetSchema);
+                var expected = await File.ReadAllBytesAsync(sourceSchema);
+                var actual = await File.ReadAllBytesAsync(targetSchema);
+                Assert.True(expected.AsSpan().SequenceEqual(actual),
+                    $"Logical restore schema-only dumps differ. Source bytes: {expected.Length}; restored bytes: {actual.Length}.");
+                await scenario(target);
+            });
+        }
+        finally
+        {
+            File.Delete(archive);
+            File.Delete(sourceSchema);
+            File.Delete(targetSchema);
+            directory.Delete();
+        }
+
+        Task DumpSchemaAsync(NpgsqlConnectionStringBuilder database, string path) =>
+            RunPostgresToolAsync(postgresBin, "pg_dump", database, "--schema-only", restrictKey, "--file", path);
+    }
+
+    private static NpgsqlConnectionStringBuilder RequireTemporarySnapshot(string connectionString, string snapshotConnectionString)
+    {
         var server = new NpgsqlConnectionStringBuilder(connectionString);
         var snapshot = new NpgsqlConnectionStringBuilder(snapshotConnectionString);
         var name = snapshot.Database;
@@ -48,10 +102,47 @@ internal static class PostgreSqlMigrationTestDatabase
         {
             throw new InvalidOperationException("The restore fixture must use this harness's temporary database.");
         }
+        return snapshot;
+    }
 
-        // The caller closes the fixture host and its contexts before the snapshot.
-        ClearPool(snapshotConnectionString);
-        return WithTemporaryDatabaseCoreAsync(connectionString, name, scenario);
+    private static async Task RunPostgresToolAsync(string postgresBin, string name, NpgsqlConnectionStringBuilder database,
+        params string[] arguments)
+    {
+        var executable = Path.Combine(Path.GetFullPath(postgresBin), OperatingSystem.IsWindows() ? name + ".exe" : name);
+        var start = new ProcessStartInfo(executable)
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            Environment = { ["PGPASSWORD"] = database.Password ?? string.Empty },
+        };
+        foreach (var argument in new[]
+        {
+            "--host", database.Host!, "--port", database.Port.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            "--username", database.Username!, "--dbname", database.Database!, "--no-password",
+        }.Concat(arguments))
+            start.ArgumentList.Add(argument);
+
+        using var process = Process.Start(start) ?? throw new InvalidOperationException($"Could not start {name}.");
+        var stdout = process.StandardOutput.BaseStream.CopyToAsync(Stream.Null);
+        var stderr = process.StandardError.BaseStream.CopyToAsync(Stream.Null);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+        try
+        {
+            await process.WaitForExitAsync(timeout.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            if (!process.HasExited)
+                process.Kill(entireProcessTree: true);
+            await process.WaitForExitAsync(CancellationToken.None);
+            throw new TimeoutException($"{name} did not complete within two minutes.");
+        }
+        finally
+        {
+            await Task.WhenAll(stdout, stderr);
+        }
+        Assert.True(process.ExitCode == 0, $"{name} failed with exit code {process.ExitCode}.");
     }
 
     /// <summary>

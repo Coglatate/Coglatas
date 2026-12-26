@@ -153,17 +153,32 @@ def account(root: Path, inventory: dict, recordings: list[dict], trx: bytes, now
         raise ValueError("Actual composed inventory required.")
     realtime = inventory["realtime"]
     event_catalogue = realtime.get("eventCatalogueGeneration", PRE_AQ_EVENT_CATALOGUE)
-    if event_catalogue not in (PRE_AQ_EVENT_CATALOGUE, AQ_EVENT_CATALOGUE):
+    catalogue_boundaries = {
+        PRE_AQ_EVENT_CATALOGUE: {},
+        AQ_EVENT_CATALOGUE: {AQ_EVENT: AQ_BOUNDARY},
+        "AQ_ADDITIVE_V3": {
+            AQ_EVENT: AQ_BOUNDARY,
+            "Forms.WorkspaceDraftInvalidated.v1": "CURRENT_SESSION_WORKSPACE_ROUTE_AND_CURRENT_SURVEY_DRAFT_EDIT_AUTHORITY_METADATA_ONLY",
+        },
+    }
+    catalogue_boundaries["AQ_ADDITIVE_V4"] = {
+        **catalogue_boundaries["AQ_ADDITIVE_V3"],
+        "Forms.SurveyCatalogueInvalidated.v1": "CURRENT_SESSION_WORKSPACE_ROUTE_AND_CURRENT_SURVEY_MANAGEMENT_AUTHORITY_METADATA_ONLY",
+    }
+    if event_catalogue not in catalogue_boundaries:
         raise ValueError("Unknown event catalogue generation requires review.")
     events = realtime["events"]
     event_types = [row["eventType"] for row in events]
-    additional_events = {AQ_EVENT} if event_catalogue == AQ_EVENT_CATALOGUE else set()
+    additional_boundaries = catalogue_boundaries[event_catalogue]
+    additional_events = set(additional_boundaries)
     if len(event_types) != len(set(event_types)) or set(event_types) != EVENT_TARGETS.keys() | additional_events:
         raise ValueError("Changed or incomplete event inventory requires review.")
-    if additional_events:
-        aq_event = next(row for row in events if row["eventType"] == AQ_EVENT)
-        payload_version = aq_event.get("payloadSchemaVersion")
-        if type(payload_version) is not int or payload_version != 1 or aq_event.get("observedDeliveryBoundary") != AQ_BOUNDARY:
+    for event in events:
+        boundary = additional_boundaries.get(event["eventType"])
+        if boundary is None:
+            continue
+        payload_version = event.get("payloadSchemaVersion")
+        if type(payload_version) is not int or payload_version != 1 or event.get("observedDeliveryBoundary") != boundary:
             raise ValueError("Changed AQ event inventory requires review.")
     subscriptions = realtime["subscriptionTypes"]
     if len(subscriptions) != len(set(subscriptions)) or set(subscriptions) != {"User", "Tenant", "Workspace", "Project", "Conversation"}:

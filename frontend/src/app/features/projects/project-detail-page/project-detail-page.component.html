@@ -15,9 +15,19 @@
         @if (vm.project.description) { <p class="project-detail-page__description">{{ vm.project.description }}</p> }
         <p class="project-detail-page__dates">{{ i18n.formatDateOnly(vm.project.startDate) || t('No start date') }} – {{ i18n.formatDateOnly(vm.project.dueDate) || t('No due date') }}</p>
       </div>
-      @if (vm.project.isOperational && vm.project.canCreateTask) {
+      @if (vm.project.workspaceId || (vm.project.isOperational && vm.project.canCreateTask)) {
         <div class="coglatas-action-toolbar">
-          <button type="button" class="coglatas-button coglatas-button--primary project-detail-page__create-task" data-testid="project-create-task" (click)="openCreateTask()">{{ t('Create Task') }}</button>
+          @if (vm.project.workspaceId; as workspaceId) {
+            <a class="coglatas-button coglatas-button--secondary" data-testid="project-surveys"
+              [routerLink]="['/workspaces', workspaceId, 'scoped-surveys', 'project', vm.project.id]">{{ t('Project surveys') }}</a>
+            @if (vm.project.groupId; as groupId) {
+              <a class="coglatas-button coglatas-button--secondary" data-testid="project-group-surveys"
+                [routerLink]="['/workspaces', workspaceId, 'scoped-surveys', 'group', groupId]">{{ t('Group surveys') }}</a>
+            }
+          }
+          @if (vm.project.isOperational && vm.project.canCreateTask) {
+            <button type="button" class="coglatas-button coglatas-button--primary project-detail-page__create-task" data-testid="project-create-task" (click)="openCreateTask()">{{ t('Create Task') }}</button>
+          }
         </div>
       }
     </header>

@@ -23,7 +23,8 @@ export default defineConfig({
   testDir: '.',
   testMatch: suite === 'authoring' || suite === 'cross-tenant' ? 'survey-authoring.spec.ts'
     : suite === 'protected' ? 'protected-feedback.spec.ts'
-      : suite === 'durable-export' ? 'durable-export.spec.ts' : 'public-survey.spec.ts',
+      : suite === 'durable-export' ? 'durable-export.spec.ts'
+        : suite === 'workspace-survey' ? 'workspace-survey.spec.ts' : 'public-survey.spec.ts',
   timeout: 45_000,
   workers: 1,
   forbidOnly: true,

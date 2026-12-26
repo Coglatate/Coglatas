@@ -41,6 +41,7 @@ public sealed partial class FeedbackCsvHostedPostgreSqlTests
                     [new Claim(ClaimTypes.NameIdentifier, host.Actor.Id.ToString("D")),
                      new Claim("session_id", sessionId.ToString("D"))], "Synthetic test authentication"))
             };
+            Guid issuedGrantId;
             try
             {
                 var tenant = services.GetRequiredService<CurrentTenantService>();
@@ -52,7 +53,8 @@ public sealed partial class FeedbackCsvHostedPostgreSqlTests
                 var audit = services.GetRequiredService<IAuditLogger>();
                 var redaction = services.GetRequiredService<IRedactionService>();
                 var storage = new FeedbackExportArtifactStorage(new FeedbackExportArtifactStorageTests.TestStorage(), clock);
-                var executor = new FeedbackExportWorkExecutor(source, new EfFeedbackExportExecutionStore(db, clock),
+                var executions = new EfFeedbackExportExecutionStore(db, clock);
+                var executor = new FeedbackExportWorkExecutor(source, executions,
                     new EfFeedbackExportReservationStore(db, clock), new FeedbackExportArtifactRenderer(redaction, clock), storage, clock);
                 Assert.True(await executor.TryQueueAuthorizedAsync(key, CancellationToken.None));
                 Assert.Equal(FeedbackExportAttemptOutcome.Ready,
@@ -65,6 +67,12 @@ public sealed partial class FeedbackCsvHostedPostgreSqlTests
                 Assert.True(first.IsSuccess, first.ErrorDetail?.Code);
                 Assert.Equal(first.Value, (await issuer.IssueAsync(
                     key, idempotencyKey, "replayed-receipt", CancellationToken.None)).Value);
+
+                issuedGrantId = first.Value!.Data.GrantId;
+                var delivery = new FeedbackExportStoredDelivery(source, executions,
+                    new EfFeedbackExportStoredDeliveryBoundary(db, clock, actor, source, audit), storage, clock);
+                var delivered = await delivery.DownloadAsync(key, issuedGrantId, SurveyFeedbackExportArtifactFormat.Csv, CancellationToken.None);
+                Assert.True(delivered.IsSuccess, delivered.ErrorDetail?.Code);
 
                 var capability = inspection.Set<CapabilityGrant>().Where(row => row.TenantId == key.TenantId &&
                     row.SubjectUserId == key.RequesterId && row.CapabilityKey == "feedback.export.detail");
@@ -93,5 +101,22 @@ public sealed partial class FeedbackCsvHostedPostgreSqlTests
             {
                 accessor.HttpContext = null;
             }
+
+            await GrantExportHistoryAccessAsync(database, host, project, aggregate: false);
+            await host.LoginAsync();
+            await ArchiveExportHistoryEventAsync(host.Client, activity.Id);
+            var history = await ReadExportHistoryDataAsync(host.Client, $"/api/v1/core/events/{activity.Id:D}/management-history");
+            var exports = history.GetProperty("items").EnumerateArray().Where(item =>
+                item.GetProperty("kind").GetString()!.StartsWith("feedback-export-", StringComparison.Ordinal)).ToArray();
+            string[] expectedExportHistoryKinds = ["feedback-export-delivery-authorized", "feedback-export-grant-issued", "feedback-export-requested"];
+            Assert.Equal(expectedExportHistoryKinds,
+                exports.Select(item => item.GetProperty("kind").GetString()).Order(StringComparer.Ordinal));
+            Assert.All(exports, item =>
+            {
+                Assert.Equal(presentationId, item.GetProperty("targetRef").GetGuid());
+                Assert.False(item.TryGetProperty("actorRef", out var actor) && actor.ValueKind != JsonValueKind.Null);
+            });
+            foreach (var secret in new[] { issuedGrantId.ToString("D"), key.ExportRequestId.ToString("D"), "answerValue", "fictional input" })
+                Assert.DoesNotContain(secret, history.GetRawText(), StringComparison.Ordinal);
         });
 }

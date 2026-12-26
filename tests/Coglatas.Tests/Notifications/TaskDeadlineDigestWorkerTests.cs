@@ -32,17 +32,49 @@ public sealed class TaskDeadlineDigestWorkerTests
         var logger = new RecordingLogger<TaskDeadlineDigestWorker>();
         var worker = CreateWorker(provider, logger, new TaskDeadlineDigestWorkerOptions
         {
-            TenantPageSize = 10
+            TenantPageSize = 10,
+            SchedulePageSize = 17
         });
 
         await worker.RunOnceAsync();
 
         Assert.Equal([failedTenantId, processingTenantId], state.SchedulerCalls.Select(call => call.TenantId));
+        Assert.All(state.SchedulerCalls, call => Assert.Equal(17, call.Settings.SchedulePageSize));
         Assert.Equal(
             new[] { failedClaim.JobId, succeedingClaim.JobId }.Order(),
             state.GenerationCalls.Select(call => call.JobId).Order());
-        Assert.Equal([failedClaim.JobId], state.FailureCalls.Select(call => call.JobId));
+        Assert.All(state.GenerationCalls, call => Assert.Equal(processingTenantId, call.TenantId));
+        var failure = Assert.Single(state.FailureCalls);
+        Assert.Equal(failedClaim.JobId, failure.JobId);
+        Assert.Equal(processingTenantId, failure.TenantId);
+        Assert.Equal(TaskDeadlineDigestErrorCodes.GenerationTimeout, failure.ErrorCode);
         Assert.Equal([succeedingClaim.JobId], state.SucceededGenerationJobIds);
+    }
+
+    [Fact]
+    public async Task CancellationDuringSchedulingPropagatesWithoutGeneratingOrLoggingFailure()
+    {
+        var tenantId = Guid.Parse("00000000-0000-0000-0000-000000000001");
+        using var cancellation = new CancellationTokenSource();
+        var state = new WorkerState
+        {
+            CancelDuringSchedulingTenantId = tenantId,
+            CancellationSource = cancellation
+        };
+        state.TenantIds.Add(tenantId);
+        state.ClaimsByTenant[tenantId] = [CreateClaim(tenantId)];
+        await using var provider = BuildProvider(state);
+        var logger = new RecordingLogger<TaskDeadlineDigestWorker>();
+        var worker = CreateWorker(provider, logger, new TaskDeadlineDigestWorkerOptions());
+
+        var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => worker.RunOnceAsync(cancellation.Token));
+
+        Assert.Equal(cancellation.Token, error.CancellationToken);
+        Assert.Equal(tenantId, Assert.Single(state.SchedulerCalls).TenantId);
+        Assert.Empty(state.GenerationCalls);
+        Assert.Empty(state.FailureCalls);
+        Assert.Empty(logger.Entries);
     }
 
     [Fact]
@@ -137,7 +169,7 @@ public sealed class TaskDeadlineDigestWorkerTests
         Assert.Equal(
             [(scheduleHeavyTenantId, 500), (scheduleHeavyTenantId, 1)],
             state.UpsertRequests);
-        Assert.Equal(101, state.ClaimRequests.Count);
+        Assert.Equal(tenantIds, state.ClaimRequests.Select(request => request.TenantId));
         Assert.All(state.ClaimRequests, request =>
         {
             Assert.Equal(100, request.BatchSize);
@@ -170,7 +202,7 @@ public sealed class TaskDeadlineDigestWorkerTests
 
         await worker.RunOnceAsync();
 
-        Assert.Equal(3, logger.Entries.Count);
+        Assert.Equal([LogLevel.Warning, LogLevel.Warning, LogLevel.Error], logger.Entries.Select(entry => entry.Level));
         Assert.All(logger.Entries, entry => Assert.Null(entry.Exception));
         var errorCodes = logger.Entries
             .SelectMany(entry => entry.Properties)
@@ -285,6 +317,11 @@ public sealed class TaskDeadlineDigestWorkerTests
             cancellationToken.ThrowIfCancellationRequested();
             var tenantId = currentTenant.TenantId;
             state.SchedulerCalls.Add(new SchedulerCall(tenantId, settings));
+            if (state.CancelDuringSchedulingTenantId == tenantId)
+            {
+                state.CancellationSource!.Cancel();
+                cancellationToken.ThrowIfCancellationRequested();
+            }
             if (state.SchedulerFailures.TryGetValue(tenantId, out var exception))
                 throw exception;
             return Task.FromResult(
@@ -511,6 +548,7 @@ public sealed class TaskDeadlineDigestWorkerTests
         public ConcurrentQueue<GenerationCall> GenerationCalls { get; } = [];
         public ConcurrentQueue<FailureCall> FailureCalls { get; } = [];
         public ConcurrentQueue<Guid> SucceededGenerationJobIds { get; } = [];
+        public Guid? CancelDuringSchedulingTenantId { get; init; }
         public Guid? CancelDuringGenerationJobId { get; init; }
         public CancellationTokenSource? CancellationSource { get; init; }
         public GenerationStartGate? GenerationStartGate { get; init; }

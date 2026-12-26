@@ -9,17 +9,35 @@ using Microsoft.Win32.SafeHandles;
 namespace Coglatas.Infrastructure.Files;
 
 /// <summary>
-/// Inactive single-host storage adapter. Both staging and cleanup must use
+/// Single-host storage adapter. Both staging and cleanup must use
 /// this adapter against the same dedicated, trusted local root. The permanent
 /// lock file is also the retirement marker, so retry or process termination
 /// cannot make a sealed claim writable again.
 /// </summary>
-public sealed class LocalFeedbackExportClaimStorage(IOptions<FileStorageOptions> options)
-    : IFileStorageService, IFeedbackExportClaimStorage
+public sealed class LocalFeedbackExportClaimStorage : IFileStorageService, IFeedbackExportClaimStorage
 {
     private const string LockName = ".claim-lock";
     internal const string DirectoryName = "aq-exports";
-    private readonly LocalFileStorageService _storage = new(options);
+    private readonly string _provider;
+    private readonly string _rootPath;
+    private readonly LocalFileStorageService _storage;
+
+    public LocalFeedbackExportClaimStorage(IOptions<FileStorageOptions> options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        var configured = options.Value;
+
+        // Pin the storage identity for the lifetime of this adapter. The
+        // lock, retirement marker and file operations must use the same
+        // root, even if the caller later mutates its configuration object.
+        _provider = configured.Provider;
+        _rootPath = configured.RootPath;
+        _storage = new LocalFileStorageService(Options.Create(new FileStorageOptions
+        {
+            Provider = _provider,
+            RootPath = _rootPath
+        }));
+    }
 
     public async Task<Result> SaveAsync(string storageKey, Stream stream, string contentType,
         CancellationToken cancellationToken = default)
@@ -71,7 +89,7 @@ public sealed class LocalFeedbackExportClaimStorage(IOptions<FileStorageOptions>
             if (claimLock.Length == 0)
                 claimLock.WriteByte(1);
             claimLock.Flush(flushToDisk: true);
-            SyncDirectoryChain(claimDirectory, Path.TrimEndingDirectorySeparator(Path.GetFullPath(options.Value.RootPath)));
+            SyncDirectoryChain(claimDirectory, Path.TrimEndingDirectorySeparator(Path.GetFullPath(_rootPath)));
 
             foreach (var artifactKey in keys)
             {
@@ -117,11 +135,11 @@ public sealed class LocalFeedbackExportClaimStorage(IOptions<FileStorageOptions>
     private string GetClaimDirectory(string artifactKey)
     {
         if (!OperatingSystem.IsLinux() ||
-            !string.Equals(options.Value.Provider, "LocalFileSystem", StringComparison.Ordinal) ||
-            !Path.IsPathFullyQualified(options.Value.RootPath))
+            !string.Equals(_provider, "LocalFileSystem", StringComparison.Ordinal) ||
+            !Path.IsPathFullyQualified(_rootPath))
             throw new NotSupportedException("Claim storage requires a dedicated Linux local filesystem.");
 
-        var root = Path.GetFullPath(options.Value.RootPath);
+        var root = Path.GetFullPath(_rootPath);
         var claimDirectory = Path.GetDirectoryName(Path.Combine(root, artifactKey))!;
         var mounts = DriveInfo.GetDrives();
         EnsureLocalMount(root, mounts);
@@ -130,12 +148,27 @@ public sealed class LocalFeedbackExportClaimStorage(IOptions<FileStorageOptions>
         if (new FileInfo(Path.Combine(root, artifactKey)).LinkTarget is not null)
             throw new NotSupportedException("Claim storage does not support filesystem links.");
 
-        for (DirectoryInfo? path = new(claimDirectory); path is not null; path = path.Parent)
+        EnsureNoDirectoryLinks(claimDirectory);
+        return claimDirectory;
+    }
+
+    public static void ValidateRoot(string root)
+    {
+        if (!OperatingSystem.IsLinux() || !Path.IsPathFullyQualified(root))
+            throw new NotSupportedException("Claim storage requires a dedicated Linux local filesystem.");
+
+        var fullPath = Path.GetFullPath(root);
+        EnsureLocalMount(fullPath, DriveInfo.GetDrives());
+        EnsureNoDirectoryLinks(fullPath);
+    }
+
+    private static void EnsureNoDirectoryLinks(string directory)
+    {
+        for (DirectoryInfo? path = new(directory); path is not null; path = path.Parent)
         {
             if (path.LinkTarget is not null)
                 throw new NotSupportedException("Claim storage does not support filesystem links.");
         }
-        return claimDirectory;
     }
 
     private static void EnsureLocalMount(string path, DriveInfo[] mounts)

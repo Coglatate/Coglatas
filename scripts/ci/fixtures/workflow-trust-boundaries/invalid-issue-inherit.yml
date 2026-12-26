@@ -1,0 +1,8 @@
+name: Invalid issue secret inheritance
+on: [issues]
+permissions:
+  contents: read
+jobs:
+  inspect:
+    uses: ./.github/workflows/absent.yml
+    secrets: inherit

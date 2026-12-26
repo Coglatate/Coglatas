@@ -22,7 +22,7 @@ public sealed class SurveyFeedbackComparisonService(
     IApprovedFeedbackComparisonPolicySource? policies = null)
 {
     public async Task<Result<FeedbackComparison>> CompareAsync(Guid eventId, string? comparisonRef,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, long? policyVersion = null)
     {
         var actor = await authorization.ReadActorAsync(cancellationToken);
         if (actor is null)
@@ -36,7 +36,7 @@ public sealed class SurveyFeedbackComparisonService(
         }
 
         var policy = policies is null ? null : await policies.ReadCurrentAsync(actor.TenantId, eventId, cancellationToken);
-        if (!SurveyFeedbackComparisonProjection.Matches(policy, actor.TenantId, eventId, comparisonRef))
+        if (!SurveyFeedbackComparisonProjection.Matches(policy, actor.TenantId, eventId, comparisonRef, policyVersion))
         {
             return Result<FeedbackComparison>.Success(new());
         }
@@ -66,6 +66,6 @@ public sealed class SurveyFeedbackComparisonService(
             cohorts.Add(SurveyFeedbackComparisonProjection.Project(policy, cohort, samples));
         }
 
-        return Result<FeedbackComparison>.Success(new(new(cohorts)));
+        return Result<FeedbackComparison>.Success(new(new(policy.ComparisonRef, policy.VersionNo, cohorts)));
     }
 }

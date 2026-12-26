@@ -289,6 +289,16 @@ decisions with the RLS workstream.
 
 The private `draft-rls-relation-catalogue-transition.json` captures both
 migration identities and the latest AQ native parent/guard identities.
+The Workspace header migration adds the UUID tenant-owned
+`survey_published_headers` relation with tenant-bound Form version and
+Workspace publication foreign keys. The Event header migration adds the
+tenant-bound published schema foreign key and enforces the exclusive
+Workspace or Event scope. The catalogue tests check these boundaries in
+both migration directions, the representation length check, and the absence
+of non-owner relation grants. The two fixture approvals bind separate
+publication identities to the same tenant's direct Workspace attachment and
+its exact source File version. Application and worker policy qualification
+for this relation remains unverified under the existing RLS draft scope.
 Historical operation and source-reference receipts retain their 114-table
 provenance. The current retained-table operation observation is written
 separately. The verification scope excludes operational roll-out.
@@ -824,6 +834,9 @@ and UI dependency copies and rejects unclassified product modules. Optional
 private copy-binding observations retain distinct loaded/original digests and
 instrumentation authenticity UNVERIFIED; they do not replace runtime attestation
 or change the six-assembly qualification scope.
+
+Staging retains the original relative paths of runtime-specific dependencies
+declared by the Web and test manifests, including native libraries.
 
 Only the selected actions own a test transaction and obtain transaction-local
 context after current authentication and membership validation. Controls observe

@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://coglatate.github.io/coglatas/labels/registry.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "status", "organizationInheritance", "namespacePolicies", "labels"],
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "status": {"enum": ["proposed", "active"]},
+    "organizationInheritance": {"enum": ["not-configured", "configured"]},
+    "namespacePolicies": {
+      "type": "object", "minProperties": 1,
+      "propertyNames": {"pattern": "^[a-z]+(?:-[a-z]+)*$"},
+      "additionalProperties": {"$ref": "#/$defs/namespacePolicy"}
+    },
+    "labels": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/label"}}
+  },
+  "$defs": {
+    "namespacePolicy": {
+      "type": "object", "additionalProperties": false,
+      "required": ["color", "appliesTo", "cardinality", "derived", "autoAssignable", "manualAssignable", "protected", "owner", "evidence"],
+      "properties": {
+        "color": {"type": "string", "pattern": "^[0-9A-F]{6}$"},
+        "appliesTo": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"enum": ["issue", "pull-request"]}},
+        "cardinality": {"enum": ["multiple", "at-most-one", "exactly-one-open"]},
+        "derived": {"type": "boolean"}, "autoAssignable": {"type": "boolean"},
+        "manualAssignable": {"type": "boolean"}, "protected": {"type": "boolean"},
+        "owner": {"type": "string", "minLength": 1}, "evidence": {"type": "string", "minLength": 1}
+      }
+    },
+    "label": {
+      "type": "object", "additionalProperties": false,
+      "required": ["name", "namespace", "description", "lifecycle", "aliases"],
+      "properties": {
+        "name": {"type": "string", "maxLength": 50, "pattern": "^[a-z]+(?:-[a-z]+)*: [a-z0-9]+(?:-[a-z0-9]+)*$"},
+        "namespace": {"type": "string", "pattern": "^[a-z]+(?:-[a-z]+)*$"},
+        "description": {"type": "string", "minLength": 1, "maxLength": 100},
+        "lifecycle": {"enum": ["proposed", "active", "deprecated"]},
+        "automationOwner": {"enum": ["initial-issue-triage", "review-request-attention", "review-thread-attention", "issue-type-classifier", "pr-path-classifier"]},
+        "automationOwners": {"type": "array", "minItems": 2, "maxItems": 2, "uniqueItems": true,
+          "items": {"enum": ["initial-issue-triage", "initial-pr-triage"]}},
+        "aliases": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1, "maxLength": 50}}
+      }
+    }
+  }
+}

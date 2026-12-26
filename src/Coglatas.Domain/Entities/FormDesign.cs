@@ -68,7 +68,10 @@ public sealed record FormDesignTheme(
     FormDesignMode Mode,
     FormDesignFont Font,
     FormDesignRadius Radius,
-    FormDesignSpacing Spacing);
+    FormDesignSpacing Spacing)
+{
+    public FormDesignLayer AsLayer() => new(Background, Text, ActionBackground, ActionText, Mode, Font, Radius, Spacing);
+}
 
 public sealed record FormDesignContrastIssue(
     FormDesignSetting Foreground, FormDesignSetting Background, double Ratio, double MinimumRatio);

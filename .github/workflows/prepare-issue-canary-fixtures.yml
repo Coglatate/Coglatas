@@ -1,0 +1,38 @@
+name: Prepare Issue Canary Fixtures
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: Enter prepare-reopened-and-edited-fixtures after approval
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: prepare-issue-canary-fixtures
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: >-
+      ${{ github.repository == 'Coglatate/Coglatas' && github.ref == 'refs/heads/main' &&
+          github.run_attempt == '1' && inputs.confirmation == 'prepare-reopened-and-edited-fixtures' &&
+          vars.INITIAL_ISSUE_TRIAGE_ENABLED == 'true' && vars.REOPENED_ISSUE_TRIAGE_ENABLED == 'false' &&
+          vars.EDITED_ISSUE_TRIAGE_ENABLED == 'false' && vars.REOPENED_ISSUE_TRIAGE_CANARY_NUMBER == '' &&
+          vars.EDITED_ISSUE_TRIAGE_CANARY_NUMBER == '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Prepare the fixed synthetic issue pair
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B scripts/review-lifecycle/prepare_issue_canary_fixtures.py

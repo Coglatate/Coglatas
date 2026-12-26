@@ -1,9 +1,41 @@
+using System.Globalization;
 using Coglatas.Application.SurveyFeedback;
+using FsCheck.Xunit;
 
 namespace Coglatas.Tests.Aq;
 
 public class FeedbackNumericStatisticsTests
 {
+    [Fact]
+    public void RepeatingTwoDistinctResponsesKeepsTheirPopulationDeviation() =>
+        RepeatingResponsesPreservesPopulationDeviationAndScalesFrequencies([], 0);
+
+    [Property(MaxTest = 40, EndSize = 16, Replay = "3255,3261")]
+    public void RepeatingResponsesPreservesPopulationDeviationAndScalesFrequencies(int[] values, int repeats)
+    {
+        // The two fixed values keep the spread nonzero even after shrinking.
+        var responses = values.Select(value => (value % 31).ToString(CultureInfo.InvariantCulture))
+            .Prepend("0")
+            .Prepend("1")
+            .Append("null")
+            .ToArray();
+        var copies = (int)((uint)repeats % 3) + 2;
+        var repeated = Enumerable.Repeat(responses, copies).SelectMany(group => group).ToArray();
+
+        var original = Summarize(responses);
+        var replicated = Summarize(repeated);
+        var originalStatistics = Assert.IsType<FeedbackNumericStatistics>(original.Statistics);
+        var replicatedStatistics = Assert.IsType<FeedbackNumericStatistics>(replicated.Statistics);
+
+        Assert.Equal(original.Denominator * copies, replicated.Denominator);
+        Assert.Equal(original.Mean, replicated.Mean);
+        Assert.Equal(originalStatistics.PopulationStandardDeviation, replicatedStatistics.PopulationStandardDeviation, 10);
+        Assert.Equal(originalStatistics.Frequencies.Select(frequency => frequency with
+        {
+            Responses = frequency.Responses * copies
+        }), replicatedStatistics.Frequencies);
+    }
+
     [Fact]
     public void NumericSummaryUsesValidValuesAndReportsTiedModes()
     {
@@ -36,6 +68,28 @@ public class FeedbackNumericStatisticsTests
         Assert.Equal(0, empty.Denominator);
         Assert.Null(empty.Mean);
         Assert.Null(empty.Statistics);
+    }
+
+    [Theory]
+    [InlineData("0,1,3,12,18,41")]
+    [InlineData("-9,-9,-2,1,1,9,20")]
+    [InlineData("-5,-5,-5,2,2,2")]
+    public void NegationExchangesQuartileBoundsAndReversesTheMedian(string fixture)
+    {
+        var values = fixture.Split(',');
+        var reflected = values.Reverse().Select(value =>
+            (-decimal.Parse(value, CultureInfo.InvariantCulture)).ToString(CultureInfo.InvariantCulture)).ToArray();
+
+        var original = Assert.IsType<FeedbackNumericStatistics>(Summarize(values).Statistics);
+        var negated = Assert.IsType<FeedbackNumericStatistics>(Summarize(reflected).Statistics);
+        var lower = decimal.Parse(original.LowerQuartile, CultureInfo.InvariantCulture);
+        var median = decimal.Parse(original.Median, CultureInfo.InvariantCulture);
+        var upper = decimal.Parse(original.UpperQuartile, CultureInfo.InvariantCulture);
+
+        Assert.InRange(median, lower, upper);
+        Assert.Equal(-upper, decimal.Parse(negated.LowerQuartile, CultureInfo.InvariantCulture));
+        Assert.Equal(-median, decimal.Parse(negated.Median, CultureInfo.InvariantCulture));
+        Assert.Equal(-lower, decimal.Parse(negated.UpperQuartile, CultureInfo.InvariantCulture));
     }
 
     [Theory]

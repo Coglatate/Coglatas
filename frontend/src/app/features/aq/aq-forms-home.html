@@ -1,0 +1,316 @@
+<div class="forms-home" [attr.lang]="i18n.localeTag()">
+  @let text = labels();
+  @let currentWorkspace = workspace();
+  @let catalogue = view();
+
+  <header class="forms-header">
+    <div>
+      <h1>{{ text.heading }}</h1>
+      <p>{{ text.summary }}</p>
+    </div>
+    @if (currentWorkspace && canOpenCatalogue()) {
+      <div class="forms-actions">
+        @if (canUseFullAuthoring()) {
+          <a class="coglatas-button coglatas-button--secondary"
+             [routerLink]="['/workspaces', currentWorkspace.id, 'survey-forms', 'new']" fragment="templates">
+            <svg lucideLibraryBig aria-hidden="true"></svg>{{ text.templates }}
+          </a>
+        }
+        <a class="coglatas-button coglatas-button--primary" data-testid="aq-create-form"
+           [routerLink]="['/workspaces', currentWorkspace.id, 'survey-forms', 'new']">
+          <svg lucidePlus aria-hidden="true"></svg>{{ text.create }}
+        </a>
+      </div>
+    }
+  </header>
+
+  <nav class="product-links" [attr.aria-label]="text.heading">
+    <a data-testid="aq-open-events" routerLink="/aq/manage">
+      <svg lucideCalendarDays aria-hidden="true"></svg>{{ text.events }}
+    </a>
+    <a routerLink="/aq/feedback">{{ text.feedback }}</a>
+    @if (currentWorkspace && canUseFullAuthoring()) {
+      <a [routerLink]="['/workspaces', currentWorkspace.id, 'survey-templates']">{{ text.personalTemplates }}</a>
+    }
+    @if (currentWorkspace) {
+      <a [routerLink]="['/workspaces', currentWorkspace.id, 'scoped-surveys']" data-testid="aq-scoped-surveys">
+        {{ text.scopedSurveys }}
+      </a>
+    }
+  </nav>
+
+  <section class="forms-catalogue" aria-labelledby="forms-catalogue-title">
+    <header class="catalogue-header">
+      <h2 #catalogueHeading id="forms-catalogue-title" tabindex="-1">{{ text.catalogue }}</h2>
+      @if (lifecycleStatus(); as status) {
+        <p role="status">{{ text[status] }}</p>
+      }
+      <dialog #lifecycleDialog aria-labelledby="forms-lifecycle-title"
+              (cancel)="changingLifecycle() ? $event.preventDefault() : undefined">
+        @if (lifecycleForm(); as selectedForm) {
+          @let restoring = selectedForm.state === 'archived';
+          <h3 id="forms-lifecycle-title">{{ restoring ? text.restore : text.archive }} · {{ selectedForm.title }}</h3>
+          <p>{{ restoring ? text.restorePrompt : text.archivePrompt }}</p>
+          <div class="forms-actions">
+            <button type="button" autofocus [disabled]="changingLifecycle()" (click)="lifecycleDialog.close()">{{ text.cancel }}</button>
+            <button type="button" [disabled]="changingLifecycle()"
+                    (click)="confirmLifecycle(lifecycleDialog, catalogueHeading)">
+              {{ restoring ? text.restore : text.archive }}
+            </button>
+          </div>
+        }
+      </dialog>
+      <div class="forms-actions">
+        @if (workspaceOptions().length) {
+          <label>
+            {{ text.workspace }}
+            <select #workspaceChoice data-testid="aq-forms-workspace" (change)="selectWorkspace(workspaceChoice)">
+              @if (!currentWorkspace) {
+                <option value="" disabled selected>{{ text.select }}</option>
+              }
+              @for (option of workspaceOptions(); track option.id) {
+                <option [value]="option.id" [selected]="option.id === currentWorkspace?.id">{{ option.displayName }}</option>
+              }
+            </select>
+          </label>
+        }
+        @if (currentWorkspace && canOpenCatalogue()) {
+          <a class="coglatas-button coglatas-button--secondary" data-testid="aq-open-catalogue"
+             [routerLink]="['/workspaces', currentWorkspace.id, 'survey-forms']">{{ text.openCatalogue }}</a>
+        }
+      </div>
+    </header>
+
+    @if (workspaceLoading()) {
+      <div class="forms-empty"><p role="status">{{ text.workspaceLoading }}</p></div>
+    } @else if (dashboard().status === 'error') {
+      <div class="forms-empty forms-empty--error">
+        <p role="alert">{{ text.workspaceError }}</p>
+        <button class="coglatas-button coglatas-button--secondary" type="button" (click)="reloadWorkspaces()">{{ text.retry }}</button>
+      </div>
+    } @else if (!currentWorkspace) {
+      <div class="forms-empty">
+        <p>{{ workspaceOptions().length ? text.choose : text.noWorkspace }}</p>
+        <a routerLink="/workspaces">{{ text.workspaces }}</a>
+      </div>
+    } @else if (catalogue?.status === 'denied') {
+      <div class="forms-empty">
+        <p role="alert">{{ text.denied }}</p>
+        <a routerLink="/aq/manage">{{ text.permissions }}</a>
+      </div>
+    } @else {
+      @if (recentForms().length && !hasFilters()) {
+        <section class="forms-recent" aria-labelledby="forms-recent-title">
+          <h3 id="forms-recent-title">{{ text.recent }}</h3>
+          <ul>
+            @for (form of recentForms(); track form.id) {
+              @let activity = form.lastEditedAtUtc ?? form.createdAtUtc;
+              <li>
+                <a [routerLink]="['/workspaces', currentWorkspace.id, 'survey-forms', form.id, 'edit']">
+                  <svg lucideFileText aria-hidden="true"></svg>
+                  <span>{{ form.title }}</span>
+                  @if (activity && formatDate(activity); as date) {
+                    <small>{{ form.lastEditedAtUtc ? text.editedOn : text.createdOn }} <time [attr.datetime]="activity">{{ date }}</time></small>
+                  }
+                </a>
+              </li>
+            }
+          </ul>
+        </section>
+      }
+      <form class="forms-toolbar" (submit)="applyFilters($event)">
+        <label class="forms-search">
+          {{ text.search }}
+          <input #searchInput type="search" maxlength="100" [value]="search()" (input)="search.set(searchInput.value)">
+        </label>
+        <label>
+          {{ text.state }}
+          <select #publicationChoice [value]="publication()" (change)="setPublication(publicationChoice.value)">
+            <option value="">{{ text.all }}</option>
+            <option value="draft">{{ text.draft }}</option>
+            <option value="published">{{ text.published }}</option>
+            <option value="archived">{{ text.archived }}</option>
+          </select>
+        </label>
+        @if (canFilterReception() && publication() !== 'archived') {
+          <label>{{ text.receptionFilter }}
+            <select #receptionChoice [value]="reception()" (change)="setReception(receptionChoice.value)">
+              <option value="">{{ text.allReception }}</option>
+              <option value="open">{{ text.reception.open }}</option>
+              <option value="manualStop">{{ text.reception.manualStop }}</option>
+              <option value="notStarted">{{ text.reception.notStarted }}</option>
+              <option value="windowExpired">{{ text.reception.windowExpired }}</option>
+              <option value="awaitingLink">{{ text.reception.awaitingLink }}</option>
+            </select>
+          </label>
+        }
+        <label>{{ text.creator }}
+          <select #creatorChoice [value]="createdByMe() ? 'me' : ''" (change)="createdByMe.set(creatorChoice.value === 'me')">
+            <option value="">{{ text.allCreators }}</option>
+            <option value="me">{{ text.createdByMe }}</option>
+          </select>
+        </label>
+        <button class="coglatas-button coglatas-button--secondary" type="submit">{{ text.apply }}</button>
+        @if (hasFilters()) {
+          <button class="coglatas-button coglatas-button--secondary" type="button" (click)="clearFilters()">{{ text.clear }}</button>
+        }
+      </form>
+
+      @if (!catalogue || catalogue.status === 'loading') {
+        <div class="forms-empty"><p role="status">{{ text.loading }}</p></div>
+      }
+      @if (catalogue?.status === 'error') {
+        <div class="forms-empty forms-empty--error">
+          <p role="alert">{{ text.error }}</p>
+          <button class="coglatas-button coglatas-button--secondary" type="button" (click)="retry()">{{ text.retry }}</button>
+        </div>
+      }
+      <div class="catalogue-options">
+        @if (catalogue?.page; as visiblePage) {
+          <span class="result-count" role="status">{{ countLabel(visiblePage.items.length) }}</span>
+        }
+        <label class="sort-control">{{ text.sort }}
+          <select #sortChoice [value]="sort()" (change)="setSort(sortChoice.value)">
+            <option value="">{{ text.defaultSort }}</option>
+            <option value="title-asc">{{ text.az }}</option>
+            <option value="title-desc">{{ text.za }}</option>
+            <option value="recently-edited">{{ text.recentlyEdited }}</option>
+          </select>
+        </label>
+        <div class="forms-layout" role="group" [attr.aria-label]="text.layout">
+          <button class="coglatas-button coglatas-button--secondary" type="button"
+                  [attr.aria-pressed]="layout() === 'cards'" (click)="setLayout('cards')">
+            <svg lucideLayoutGrid aria-hidden="true"></svg>{{ text.cards }}
+          </button>
+          <button class="coglatas-button coglatas-button--secondary" type="button"
+                  [attr.aria-pressed]="layout() === 'list'" (click)="setLayout('list')">
+            <svg lucideList aria-hidden="true"></svg>{{ text.list }}
+          </button>
+        </div>
+      </div>
+      @if (catalogue?.page; as page) {
+        @if (page.items.length) {
+          <ul class="forms-items" [class.forms-items--list]="layout() === 'list'">
+            @for (form of page.items; track form.id) {
+              <li class="forms-item">
+                <div class="forms-item-content">
+                  <div class="forms-item-heading">
+                    <svg lucideFileText aria-hidden="true"></svg>
+                    <h3>
+                      @if (form.state === 'archived') {
+                        {{ form.title }}
+                      } @else {
+                        <a [routerLink]="['/workspaces', currentWorkspace.id, 'survey-forms', form.id, 'edit']">{{ form.title }}</a>
+                      }
+                    </h3>
+                  </div>
+                  @if (form.description) { <p class="forms-description">{{ form.description }}</p> }
+                  <div class="forms-item-dates">
+                    @if (form.createdAtUtc && formatDate(form.createdAtUtc); as createdDate) {
+                      <span>{{ text.createdOn }} <time [attr.datetime]="form.createdAtUtc">{{ createdDate }}</time></span>
+                    }
+                    @if (form.lastEditedAtUtc && formatDate(form.lastEditedAtUtc); as editedDate) {
+                      <span>{{ text.editedOn }} <time [attr.datetime]="form.lastEditedAtUtc">{{ editedDate }}</time></span>
+                    }
+                    @if (form.createdByCurrentActor) { <span>{{ text.createdByMe }}</span> }
+                  </div>
+                </div>
+                <footer class="forms-item-meta">
+                  <div class="forms-states">
+                    <span class="forms-state" [class.forms-state--published]="form.state === 'published'">{{ text[form.state] }}</span>
+                    @if (form.state === 'published' && form.workspacePublicationState; as reception) {
+                      <span class="forms-state"
+                            [class.forms-state--open]="reception === 'open'"
+                            [class.forms-state--scheduled]="reception === 'notStarted'">{{ text.reception[reception] }}</span>
+                    }
+                  </div>
+                  <div class="forms-item-facts">
+                    @if (form.state !== 'draft' && form.versionNo; as revision) {
+                      <span>{{ text.revision }} {{ revision }}</span>
+                    }
+                    @if (form.state === 'published' && form.canReadWorkspaceResponses && form.workspaceSubmittedResponseCount !== undefined) {
+                      <span>{{ responseCountLabel(form.workspaceSubmittedResponseCount) }}</span>
+                    }
+                  </div>
+                  @if (form.state !== 'archived') {
+                    <details class="forms-item-actions" name="workspace-form-actions" #actions
+                             (keydown.escape)="closeActions($event, actions, actionTrigger)">
+                      <summary #actionTrigger class="coglatas-button coglatas-button--secondary"
+                               [attr.aria-label]="text.actions + ' · ' + form.title" [attr.title]="text.actions">
+                        <svg lucideEllipsis aria-hidden="true"></svg>
+                      </summary>
+                      <ul>
+                        <li>
+                          <a tabindex="0" [attr.aria-label]="text.preview + ' · ' + form.title"
+                             [routerLink]="['/workspaces', currentWorkspace.id, 'survey-forms', form.id, 'edit']"
+                             [queryParams]="{ view: 'preview' }">{{ text.preview }}</a>
+                        </li>
+                        @if (form.canReadHistory) {
+                          <li>
+                            <a tabindex="0" [attr.aria-label]="text.settings + ' · ' + form.title"
+                               [routerLink]="['/workspaces', currentWorkspace.id, 'survey-forms', form.id, 'edit']"
+                               [queryParams]="{ view: 'settings' }">{{ text.settings }}</a>
+                          </li>
+                        }
+                        @if (form.state === 'published') {
+                          @if (form.canReadHistory) {
+                            <li>
+                              <a tabindex="0" [attr.aria-label]="text.publication + ' · ' + form.title"
+                                 [routerLink]="['/workspaces', currentWorkspace.id, 'survey-forms', form.id, 'edit']"
+                                 [queryParams]="{ view: 'publication' }">{{ text.publication }}</a>
+                            </li>
+                          }
+                          @if (form.canReadWorkspaceResponses) {
+                            <li>
+                              <a tabindex="0" [attr.aria-label]="text.responses + ' · ' + form.title"
+                                 [routerLink]="['/workspaces', currentWorkspace.id, 'survey-forms', form.id, 'edit']"
+                                 [queryParams]="{ view: 'responses' }">{{ text.responses }}</a>
+                            </li>
+                            <li>
+                              <a tabindex="0" [attr.aria-label]="text.analytics + ' · ' + form.title"
+                                 [routerLink]="['/workspaces', currentWorkspace.id, 'survey-forms', form.id, 'edit']"
+                                 [queryParams]="{ view: 'analytics' }">{{ text.analytics }}</a>
+                            </li>
+                          }
+                          @if (canUseFullAuthoring()) {
+                            <li>
+                              <a tabindex="0" [attr.aria-label]="text.duplicate + ' · ' + form.title"
+                                 [routerLink]="['/workspaces', currentWorkspace.id, 'survey-forms', 'new']"
+                                 [queryParams]="{ from: form.id }">{{ text.duplicate }}</a>
+                            </li>
+                          }
+                        }
+                      </ul>
+                    </details>
+                  }
+                  @if (form.lifecycleRevision) {
+                    <button type="button" class="coglatas-button coglatas-button--secondary"
+                            [attr.aria-label]="(form.state === 'archived' ? text.restore : text.archive) + ' · ' + form.title"
+                            (click)="reviewLifecycle(form, lifecycleDialog)">
+                      {{ form.state === 'archived' ? text.restore : text.archive }}
+                    </button>
+                  }
+                </footer>
+                @if (form.state === 'archived' && form.canReadHistory) {
+                  <app-aq-form-history [formId]="form.id" [title]="form.title" [canReadArchivedResults]="form.canReadWorkspaceResponses === true" />
+                }
+              </li>
+            }
+          </ul>
+        } @else {
+          <div class="forms-empty">
+            <p>{{ hasFilters() ? text.noMatches : text.empty }}</p>
+            @if (!hasFilters()) {
+              <a class="coglatas-button coglatas-button--primary"
+                 [routerLink]="['/workspaces', currentWorkspace.id, 'survey-forms', 'new']">{{ text.create }}</a>
+            }
+          </div>
+        }
+        @if (page.nextCursor; as cursor) {
+          <button class="coglatas-button coglatas-button--secondary" type="button" [disabled]="catalogue?.status !== 'ready'"
+                  (click)="load(cursor)">{{ text.more }}</button>
+        }
+      }
+    }
+  </section>
+</div>
