@@ -233,6 +233,34 @@ class HistoricalMigrationTests(unittest.TestCase):
             build_plan(report, selected, self.registry, DISPOSITIONS, 'pull-request',
                        observe_js=lambda _: {**snapshot, 'paths': ['app.py']})
 
+        class JavascriptAPI(FakeGitHub):
+            def labels(self):
+                return [{'name': 'tech: javascript', 'color': definition['color'],
+                         'description': definition['description']}]
+
+            def issue(self, number):
+                current = super().issue(number)
+                current['_javascript'] = {**snapshot, 'labels': sorted(label['name'] for label in current['labels']),
+                                          'head': self.head, 'updatedAt': current['updated_at']}
+                return current
+
+        definition = {**next(label for label in self.registry['labels'] if label['name'] == 'tech: javascript'),
+                      'color': self.registry['namespacePolicies']['tech']['color']}
+        for drift in (False, True):
+            api = JavascriptAPI([item])
+            api.head = snapshot['head']
+
+            def emit(entry):
+                if drift and entry['event'] == 'write-started':
+                    api.head = '7' * 40
+
+            result = execute(plan, self.registry, DISPOSITIONS, api, plan['planSha256'], 0, 1, emit,
+                             verifier=verify_plan, allowed_labels={'tech: javascript'}, kind='pull-request',
+                             state='closed', item_matches=javascript_matches,
+                             post_matches=lambda unit, current: javascript_matches(unit, current, post=True))
+            self.assertEqual(result['status'], 'interrupted' if drift else 'complete')
+            self.assertEqual(api.writes, [] if drift else [4])
+
 
 if __name__ == '__main__':
     unittest.main()
