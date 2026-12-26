@@ -54,6 +54,26 @@ test('exact original static spec inventory is extracted from its source, not cop
 
 test('duplicate source selectors, arbitrary JS and unknown test files are rejected', () => {
   const runner = originalRunner();
+  const selected = extractStaticSpecFiles(runner);
+  assert.equal(selected.length, 24);
+  assert.equal(new Set(selected).size, 24);
+  const literal = "'" + selected[0] + "'";
+  assert.ok(runner.includes(literal));
+  for (const invalid of [
+    '../../outside-fixture.spec.ts',
+    '..\\..\\outside-fixture.spec.ts',
+    './subdir/../../outside-fixture.spec.ts',
+    'a/b/c/../../../..',
+    '..',
+    '../'
+  ]) {
+    const candidate = runner.replace(literal, "'" + invalid + "'");
+    assert.notEqual(candidate, runner);
+    assert.throws(
+      () => extractStaticSpecFiles(candidate),
+      /DISCOVERY_REFUSED:INVALID_STATIC_SELECTION/
+    );
+  }
   for (const mutated of [
     runner.replace("'tests/ui/app.spec.ts'", "'tests/ui/app.spec.ts',\n  'tests/ui/app.spec.ts'"),
     runner.replace("'tests/ui/app.spec.ts'", "'tests/ui/../app.spec.ts'"),

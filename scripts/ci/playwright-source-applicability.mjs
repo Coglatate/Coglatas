@@ -1,7 +1,7 @@
 /** Bounded AST interpretation only. No eval, VM, transpilation or source execution. */
 import ts from '../../frontend/node_modules/typescript/lib/typescript.js';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readOwnedRepositoryText } from './verify-sonar-node-coverage.mjs';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { hashPlaywrightTestId, constructSourceOnlyDiscovery } from '../../tests/ui/playwright-shard-evidence.mjs';
@@ -178,7 +178,9 @@ export function collectApplicability(root, sourceSha, config, suite) {
   const paths = [...selected, runner, 'playwright.config.ts'];
   const files = new Map(paths.map(file => [file, git(['show', sourceSha + ':' + file])]));
   const baselineFiles = new Map(paths.map(file => [file, git(['show', BASELINE + ':' + file])]));
-  for (const [file, text] of files) check(normalize(readFileSync(path.join(root, file), 'utf8')) === normalize(text));
+  for (const [file, text] of files) {
+    check(normalize(readOwnedRepositoryText(root, file)) === normalize(text));
+  }
   check(config.projects.length === 2 && config.projects.every(project =>
     (project.use.browserName ?? project.use.defaultBrowserType) === 'chromium' &&
     project.use.isMobile === (project.name === 'chromium-mobile')));
