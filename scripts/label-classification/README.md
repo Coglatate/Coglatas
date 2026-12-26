@@ -36,7 +36,9 @@ Classifications use the following repository evidence.
   rules include npm manifests and lockfiles. PostgreSQL rules cover the
   provider-specific migration and integration-test directories.
 - Scoped test files support unit, integration, architecture, acceptance,
-  browser end-to-end and visual candidates. A test-only work type requires
+  browser end-to-end and visual candidates. End-to-end candidates use exact
+  known real-backend journeys because the browser test tree also contains
+  mocked specs. A test-only work type requires
   every path in a complete file list to match a test category. Documentation-only
   work retains its separate whole-list check.
 - Hosted `src/Coglatas.Web/wwwroot/` output stays outside source-path rules.

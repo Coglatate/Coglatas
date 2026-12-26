@@ -74,7 +74,7 @@ class ClassificationTests(unittest.TestCase):
         self.assertTrue(result['needsInvestigation'])
 
     def test_test_only_work_type_requires_complete_dedicated_test_evidence(self):
-        paths = ['frontend/src/app/app.routes.spec.ts', 'tests/ui/angular-smoke.spec.ts',
+        paths = ['frontend/src/app/app.routes.spec.ts', 'tests/ui/real-backend-smoke.spec.ts',
                  'tests/visual/forms-editor.spec.ts']
         result = classify(paths, True, HUMAN, RULES)
         labels = {entry['name']: entry['evidencePaths'] for entry in result['candidates']}
@@ -83,10 +83,17 @@ class ClassificationTests(unittest.TestCase):
         self.assertEqual(labels['test: e2e'], paths[1:2])
         self.assertEqual(labels['test: visual'], paths[2:])
         for changed, complete in ((paths, False), (paths + ['frontend/src/app/app.routes.ts'], True),
-                                  (paths + ['tests/ui/a11y.ts'], True)):
+                                  (paths + ['tests/ui/penpot-responsive.spec.ts'], True)):
             with self.subTest(changed=changed, complete=complete):
                 self.assertNotIn('type: test', {entry['name'] for entry in
                                                 classify(changed, complete, HUMAN, RULES)['candidates']})
+
+    def test_mocked_ui_does_not_imply_real_backend_end_to_end_evidence(self):
+        mocked = 'tests/ui/penpot-responsive.spec.ts'
+        journey = 'tests/ui/real-backend-smoke.spec.ts'
+        labels = {entry['name']: entry['evidencePaths'] for entry in
+                  classify([mocked, journey], True, HUMAN, RULES)['candidates']}
+        self.assertEqual(labels['test: e2e'], [journey])
 
     def test_technology_uses_exact_files_and_suffixes_without_hosted_bundle_evidence(self):
         paths = ['Dockerfile', 'infra/docker/frontend-dev.Dockerfile', 'infra/compose/dev/db.yml',
