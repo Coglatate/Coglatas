@@ -62,6 +62,48 @@ describe('WorkspaceSearchComponent', () => {
     TestBed.inject(HttpTestingController).expectNone('/api/search');
   });
 
+  it.each(['ctrlKey', 'metaKey'] as const)('keeps focus in an active modal on %s+K', async (modifier) => {
+    const fixture = await createFixture();
+    const root = fixture.nativeElement as HTMLElement;
+    const modal = document.createElement('section');
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    const editor = document.createElement('input');
+    modal.append(editor);
+    root.append(modal);
+    editor.focus();
+    const reveal = vi.spyOn(fixture.componentInstance.shortcutFocusRequested, 'emit');
+    const shortcut = () => new KeyboardEvent('keydown', {
+      key: 'k', [modifier]: true, bubbles: true, cancelable: true
+    });
+
+    const modalShortcut = shortcut();
+    editor.dispatchEvent(modalShortcut);
+    expect(document.activeElement).toBe(editor);
+    expect(modalShortcut.defaultPrevented).toBe(false);
+    expect(reveal).not.toHaveBeenCalled();
+
+    modal.setAttribute('aria-modal', 'false');
+    editor.dispatchEvent(shortcut());
+    expect(document.activeElement).toBe(root.querySelector('[data-testid="workspace-search-input"]'));
+    expect(reveal).toHaveBeenCalledOnce();
+  });
+
+  it('honors a search shortcut already handled by the focused control', async () => {
+    const fixture = await createFixture();
+    const root = fixture.nativeElement as HTMLElement;
+    const editor = document.createElement('textarea');
+    root.append(editor);
+    editor.focus();
+    editor.addEventListener('keydown', (event) => event.preventDefault(), { once: true });
+    const reveal = vi.spyOn(fixture.componentInstance.shortcutFocusRequested, 'emit');
+
+    editor.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, cancelable: true }));
+
+    expect(document.activeElement).toBe(editor);
+    expect(reveal).not.toHaveBeenCalled();
+  });
+
   async function createPopulatedFixture() {
     const fixture = await createFixture();
     const component = fixture.componentInstance;
