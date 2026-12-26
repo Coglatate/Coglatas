@@ -8,7 +8,6 @@ import { BehaviorSubject } from 'rxjs';
 
 import { COGLATAS_AUTH_SESSION_MOCK, DEFAULT_AUTH_SESSION } from '../../core/auth/auth-session.facade';
 import { authSessionInterceptor } from '../../core/auth/auth-session.interceptor';
-import { FrontendFeatureFlagsService } from '../../core/feature-flags/frontend-feature-flags.service';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
 import {
   AppDataGridActionEvent,
@@ -878,7 +877,7 @@ describe('Admin audit and export mock UI', () => {
     httpMock.verify();
   });
 
-  it('renders the Audit Community grid with the legacy flag enabled', () => {
+  it('renders the Audit Community grid', () => {
     TestBed.configureTestingModule({
       imports: [AuditLogPageComponent],
       providers: [
@@ -887,16 +886,13 @@ describe('Admin audit and export mock UI', () => {
         { provide: COGLATAS_ADMIN_AUDIT_MOCK, useValue: AUDIT_LOG_SCENARIOS.default },
       ],
     });
-    const flags = TestBed.inject(FrontendFeatureFlagsService);
-    flags.setForTesting({ 'frontend.syncfusionGrid': true });
     const fixture = TestBed.createComponent(AuditLogPageComponent);
     fixture.detectChanges();
     TestBed.inject(HttpTestingController).verify();
 
     const grid = fixture.debugElement.query(By.directive(AppDataGridComponent));
-    expect(flags.syncfusionGridEnabled()).toBe(true);
     expect(grid).not.toBeNull();
-    expect(grid.componentInstance.syncfusionRequested()).toBe(false);
+    expect(grid.nativeElement.querySelector('app-syncfusion-data-grid')).toBeNull();
     expect(grid.nativeElement.querySelector('ag-grid-angular')).not.toBeNull();
   });
 

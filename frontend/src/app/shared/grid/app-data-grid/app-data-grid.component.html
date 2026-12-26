@@ -1,10 +1,5 @@
 <section class="app-data-grid" [attr.aria-label]="ariaLabel" data-testid="app-data-grid">
-  @if (syncfusionRequested()) {
-    @if (syncfusionLoadError()) {
-      <p class="app-data-grid__adapter-error" role="alert" data-testid="app-data-grid-adapter-error">{{ i18n.translate('grid.loadError') }}</p>
-    }
-    <ng-container #syncfusionHost />
-  } @else if (permissionDenied) {
+  @if (permissionDenied) {
     <p class="app-data-grid__adapter-error" role="alert" data-testid="app-data-grid-permission-denied">{{ i18n.translate('grid.permissionDenied') }}</p>
   } @else if (error) {
     <p class="app-data-grid__adapter-error" role="alert" data-testid="app-data-grid-error">{{ error }}</p>

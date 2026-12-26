@@ -2,20 +2,13 @@ import {
   AfterViewInit,
   ChangeDetectionStrategy,
   Component,
-  ComponentRef,
   EventEmitter,
   Input,
-  OnChanges,
-  OnDestroy,
-  OnInit,
   Output,
-  SimpleChanges,
   ViewChild,
-  ViewContainerRef,
   computed,
   effect,
   inject,
-  signal,
 } from '@angular/core';
 import { AgGridAngular } from 'ag-grid-angular';
 import {
@@ -33,7 +26,6 @@ import {
   type TextFilterModel,
 } from 'ag-grid-community';
 
-import { FrontendFeatureFlagsService } from '../../../core/feature-flags/frontend-feature-flags.service';
 import { I18nService } from '../../../core/i18n/i18n.service';
 import { bindGridActionKeyboard } from './app-data-grid-action-keyboard';
 import {
@@ -42,7 +34,6 @@ import {
   AppDataGridActionEvent,
   AppDataGridColumnDef,
   AppDataGridFilterChange,
-  AppDataGridMigrationTarget,
   AppDataGridPageChange,
   AppDataGridRowActivationEvent,
   AppDataGridSelectionChange,
@@ -50,7 +41,6 @@ import {
   AppDataGridSortChange,
   clampAppDataGridPageSize
 } from './app-data-grid.types';
-import type { SyncfusionDataGridComponent } from '../../ui/adapters/syncfusion/syncfusion-data-grid.component';
 
 ModuleRegistry.registerModules([AllCommunityModule]);
 
@@ -62,10 +52,8 @@ ModuleRegistry.registerModules([AllCommunityModule]);
   templateUrl: './app-data-grid.component.html',
   styleUrl: './app-data-grid.component.scss',
 })
-export class AppDataGridComponent<TData extends object> implements OnInit, AfterViewInit, OnChanges, OnDestroy {
-  private readonly flags = inject(FrontendFeatureFlagsService);
+export class AppDataGridComponent<TData extends object> implements AfterViewInit {
   protected readonly i18n = inject(I18nService);
-  @ViewChild('syncfusionHost', { read: ViewContainerRef }) private syncfusionHost?: ViewContainerRef;
   @ViewChild(AgGridAngular) private agGrid?: AgGridAngular<TData>;
 
   private sourceRows: readonly TData[] = [];
@@ -113,8 +101,6 @@ export class AppDataGridComponent<TData extends object> implements OnInit, After
   @Input() showPageLimit = true;
   @Input() rowIdField: keyof TData & string = 'id' as keyof TData & string;
   @Input({ required: true }) ariaLabel = '';
-  /** Target-limited internal migration switch; feature code remains vendor-neutral. */
-  @Input() migrationTarget?: AppDataGridMigrationTarget;
   @Input() selectionMode: AppDataGridSelectionMode = 'none';
   @Input() rowHeight?: number;
   /** Adapter-neutral request for a sticky header in long, in-page grids. */
@@ -130,15 +116,10 @@ export class AppDataGridComponent<TData extends object> implements OnInit, After
   @Output() sortChanged = new EventEmitter<AppDataGridSortChange>();
   @Output() filterChanged = new EventEmitter<AppDataGridFilterChange>();
 
-  readonly syncfusionRequested = signal(false);
-  readonly syncfusionLoadError = signal(false);
   readonly agGridLocaleText = computed(() => this.i18n.agGridLocaleText());
-  private syncfusionComponent?: ComponentRef<SyncfusionDataGridComponent<TData>>;
-  private viewReady = false;
   private communityPage?: AppDataGridPageChange;
-  private readonly localizedAdapterInputs = effect(() => {
+  private readonly refreshLocalizedGrid = effect(() => {
     this.i18n.locale();
-    this.updateSyncfusionInputs();
     this.refreshAgGridLocale();
   });
 
@@ -203,26 +184,8 @@ export class AppDataGridComponent<TData extends object> implements OnInit, After
 
   getRowId = (params: { data: TData }): string => String(params.data[this.rowIdField]);
 
-  ngOnInit(): void {
-    this.syncfusionRequested.set(
-      this.migrationTarget !== undefined && this.flags.syncfusionGridEnabled()
-    );
-  }
-
   ngAfterViewInit(): void {
-    this.viewReady = true;
     this.refreshAgGridLocale();
-    if (this.syncfusionRequested()) {
-      void this.loadSyncfusionAdapter();
-    }
-  }
-
-  ngOnChanges(_: SimpleChanges): void {
-    this.updateSyncfusionInputs();
-  }
-
-  ngOnDestroy(): void {
-    this.syncfusionComponent?.destroy();
   }
 
   handleCellClicked(event: CellClickedEvent<TData>): void {
@@ -293,7 +256,6 @@ export class AppDataGridComponent<TData extends object> implements OnInit, After
   /** Adapter-neutral imperative reset for feature-owned contextual toolbars. */
   clearSelection(): void {
     this.agGrid?.api.deselectAll();
-    this.syncfusionComponent?.instance.clearSelection();
   }
 
   /** Select every row currently rendered by the adapter. */
@@ -303,7 +265,6 @@ export class AppDataGridComponent<TData extends object> implements OnInit, After
     }
 
     this.agGrid?.api.selectAll();
-    this.syncfusionComponent?.instance.selectAllRows();
   }
 
   private renderActions(column: AppDataGridColumnDef<TData>, row: TData | undefined): HTMLElement | string {
@@ -344,59 +305,6 @@ export class AppDataGridComponent<TData extends object> implements OnInit, After
     }
 
     return container;
-  }
-
-  private async loadSyncfusionAdapter(): Promise<void> {
-    if (!this.viewReady || this.syncfusionComponent || !this.syncfusionHost) {
-      return;
-    }
-
-    try {
-      const { SyncfusionDataGridComponent } = await import('../../ui/adapters/syncfusion/syncfusion-data-grid.component');
-      if (!this.syncfusionHost) {
-        return;
-      }
-
-      const component = this.syncfusionHost.createComponent(SyncfusionDataGridComponent) as unknown as ComponentRef<SyncfusionDataGridComponent<TData>>;
-      this.syncfusionComponent = component;
-      this.syncfusionComponent.instance.actionInvoked.subscribe((event) => this.actionInvoked.emit(event));
-      this.syncfusionComponent.instance.rowActivated.subscribe((event) => this.rowActivated.emit(event));
-      this.syncfusionComponent.instance.selectionChanged.subscribe((event) => this.selectionChanged.emit(event));
-      this.syncfusionComponent.instance.pageChanged.subscribe((event) => this.pageChanged.emit(event));
-      this.syncfusionComponent.instance.sortChanged.subscribe((event) => this.sortChanged.emit(event));
-      this.syncfusionComponent.instance.filterChanged.subscribe((event) => this.filterChanged.emit(event));
-      this.updateSyncfusionInputs();
-    } catch {
-      // A flagged vendor adapter must never silently become the AG Grid fallback.
-      this.syncfusionLoadError.set(true);
-    }
-  }
-
-  private updateSyncfusionInputs(): void {
-    const component = this.syncfusionComponent;
-    if (!component) {
-      return;
-    }
-
-    component.setInput('rows', this.rows);
-    component.setInput('columns', this.columns);
-    component.setInput('loading', this.loading);
-    component.setInput('defaultPageSize', this.defaultPageSize);
-    component.setInput('maximumPageSize', this.maximumPageSize);
-    component.setInput('pagination', this.pagination);
-    component.setInput('rowIdField', this.rowIdField);
-    component.setInput('ariaLabel', this.ariaLabel);
-    component.setInput('selectionMode', this.selectionMode);
-    component.setInput('rowHeight', this.rowHeight);
-    component.setInput('stickyHeader', this.stickyHeader);
-    component.setInput('page', this.page);
-    component.setInput('error', this.error);
-    component.setInput('emptyState', this.emptyState);
-    component.setInput('permissionDenied', this.permissionDenied);
-    component.setInput('locale', this.i18n.syncfusionLocale());
-    component.setInput('loadingLabel', this.i18n.translate('grid.loading', { label: this.ariaLabel }));
-    component.setInput('permissionDeniedLabel', this.i18n.translate('grid.permissionDenied'));
-    component.setInput('emptyLabel', this.i18n.translate('grid.empty'));
   }
 
   private refreshAgGridLocale(): void {

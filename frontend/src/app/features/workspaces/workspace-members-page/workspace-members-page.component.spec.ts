@@ -20,7 +20,6 @@ import {
 import { WorkspaceMemberGridRow, WorkspaceMemberRole, WorkspaceMembersScenario } from '../members.types';
 import { WorkspaceMembersPageComponent } from './workspace-members-page.component';
 import { ActiveWorkspaceFacade } from '../../../core/workspace/active-workspace.facade';
-import { FrontendFeatureFlagsService } from '../../../core/feature-flags/frontend-feature-flags.service';
 import { I18nService } from '../../../core/i18n/i18n.service';
 import { WorkspaceMemberManagementFacade } from '../member-management.facade';
 import { WorkspaceMemberEditor } from '../member-management.types';
@@ -112,7 +111,7 @@ const queryAll = <T extends HTMLElement>(fixture: ComponentFixture<WorkspaceMemb
   Array.from((fixture.nativeElement as HTMLElement).querySelectorAll<T>(selector));
 
 describe('WorkspaceMembersPageComponent', () => {
-  it('uses the Community grid even when the other legacy grid targets are enabled', async () => {
+  it('uses the Community grid for Workspace Members', async () => {
     await TestBed.configureTestingModule({
       imports: [WorkspaceMembersPageComponent],
       providers: [
@@ -121,12 +120,11 @@ describe('WorkspaceMembersPageComponent', () => {
       ],
     }).compileComponents();
 
-    vi.spyOn(TestBed.inject(FrontendFeatureFlagsService), 'syncfusionGridEnabled').mockReturnValue(true);
     const fixture = TestBed.createComponent(WorkspaceMembersPageComponent);
     fixture.detectChanges();
 
     const grid = fixture.debugElement.query(By.directive(AppDataGridComponent));
-    expect(grid.componentInstance.syncfusionRequested()).toBe(false);
+    expect(grid.nativeElement.querySelector('app-syncfusion-data-grid')).toBeNull();
     expect(grid.nativeElement.querySelector('ag-grid-angular')).not.toBeNull();
   });
 

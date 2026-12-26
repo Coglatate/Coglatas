@@ -3,7 +3,6 @@ import { By } from '@angular/platform-browser';
 import { AgGridAngular } from 'ag-grid-angular';
 import type { CellClickedEvent, FilterChangedEvent, GridReadyEvent, PaginationChangedEvent, SortChangedEvent } from 'ag-grid-community';
 
-import { FrontendFeatureFlagsService } from '../../../core/feature-flags/frontend-feature-flags.service';
 import { AppDataGridComponent } from './app-data-grid.component';
 
 interface TestRow {
@@ -17,7 +16,6 @@ describe('AppDataGrid adapter options', () => {
   it('forwards Community user column events with stable IDs and explicit clears', async () => {
     await TestBed.configureTestingModule({
       imports: [AppDataGridComponent],
-      providers: [{ provide: FrontendFeatureFlagsService, useValue: { syncfusionGridEnabled: () => false } }],
     }).compileComponents();
     const fixture = TestBed.createComponent(AppDataGridComponent<TestRow>);
     fixture.componentRef.setInput('ariaLabel', 'Documents');
@@ -58,7 +56,6 @@ describe('AppDataGrid adapter options', () => {
   it('emits each Community page and size change once without echoing grid setup or row replacement', async () => {
     await TestBed.configureTestingModule({
       imports: [AppDataGridComponent],
-      providers: [{ provide: FrontendFeatureFlagsService, useValue: { syncfusionGridEnabled: () => false } }],
     }).compileComponents();
     const fixture = TestBed.createComponent(AppDataGridComponent<TestRow>);
     fixture.componentRef.setInput('ariaLabel', 'Documents');
@@ -93,9 +90,7 @@ describe('AppDataGrid adapter options', () => {
   });
 
   it('keeps the Community column and row inputs stable until their source inputs change', () => {
-    TestBed.configureTestingModule({
-      providers: [{ provide: FrontendFeatureFlagsService, useValue: { syncfusionGridEnabled: () => false } }],
-    });
+    TestBed.configureTestingModule({});
     const component = TestBed.runInInjectionContext(() => new AppDataGridComponent<TestRow>());
     const row = { id: 'file-row', label: 'Unicode notes' };
     component.columns = [{ headerName: 'File', actions: () => [{ id: 'preview', label: 'Preview', row }] }];
@@ -115,10 +110,8 @@ describe('AppDataGrid adapter options', () => {
     expect(component.rowData).toEqual([currentRow]);
   });
 
-  it.each(['Enter', ' '])('activates an enabled fallback action once with %s without grid interception', (key) => {
-    TestBed.configureTestingModule({
-      providers: [{ provide: FrontendFeatureFlagsService, useValue: { syncfusionGridEnabled: () => false } }],
-    });
+  it.each(['Enter', ' '])('activates an enabled Community action once with %s without grid interception', (key) => {
+    TestBed.configureTestingModule({});
     const component = TestBed.runInInjectionContext(() => new AppDataGridComponent<TestRow>());
     const row = { id: 'file-row', label: 'Unicode notes' };
     component.columns = [{ headerName: 'File', actions: () => [{ id: 'preview', label: 'Preview', row }] }];
@@ -151,9 +144,7 @@ describe('AppDataGrid adapter options', () => {
   });
 
   it('uses the bounded AG scroll surface and emits a row activation with its focus trigger', () => {
-    TestBed.configureTestingModule({
-      providers: [{ provide: FrontendFeatureFlagsService, useValue: { syncfusionGridEnabled: () => false } }],
-    });
+    TestBed.configureTestingModule({});
     const component = TestBed.runInInjectionContext(() => new AppDataGridComponent<TestRow>());
     component.stickyHeader = true;
     expect(component.pagination).toBe(true);
@@ -178,9 +169,7 @@ describe('AppDataGrid adapter options', () => {
   });
 
   it('does not activate a row when its disabled AG action is clicked', () => {
-    TestBed.configureTestingModule({
-      providers: [{ provide: FrontendFeatureFlagsService, useValue: { syncfusionGridEnabled: () => false } }],
-    });
+    TestBed.configureTestingModule({});
     const component = TestBed.runInInjectionContext(() => new AppDataGridComponent<TestRow>());
     const actions: unknown[] = [];
     const activations: unknown[] = [];
@@ -204,7 +193,6 @@ describe('AppDataGrid adapter options', () => {
   it('does not mount a Community grid with retained rows when its owner signals denial or an error', async () => {
     await TestBed.configureTestingModule({
       imports: [AppDataGridComponent],
-      providers: [{ provide: FrontendFeatureFlagsService, useValue: { syncfusionGridEnabled: () => false } }],
     }).compileComponents();
     const fixture = TestBed.createComponent(AppDataGridComponent<TestRow>);
     const host = fixture.nativeElement as HTMLElement;
@@ -228,7 +216,6 @@ describe('AppDataGrid adapter options', () => {
   it('uses the owner-provided empty message when the Community grid finishes loading without rows', async () => {
     await TestBed.configureTestingModule({
       imports: [AppDataGridComponent],
-      providers: [{ provide: FrontendFeatureFlagsService, useValue: { syncfusionGridEnabled: () => false } }],
     }).compileComponents();
     const fixture = TestBed.createComponent(AppDataGridComponent<TestRow>);
     const host = fixture.nativeElement as HTMLElement;

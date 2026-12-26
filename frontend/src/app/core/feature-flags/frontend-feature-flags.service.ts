@@ -4,7 +4,6 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 export interface FrontendRuntimeFlags {
   readonly 'aq.syntheticAttemptReferences'?: boolean;
   readonly 'frontend.designSystemV04'?: boolean;
-  readonly 'frontend.syncfusionGrid'?: boolean;
   readonly 'tasks.myTasksV1'?: boolean;
   readonly 'tasks.kanbanV1'?: boolean;
   readonly 'tasks.ganttV1'?: boolean;
@@ -24,8 +23,6 @@ export class FrontendFeatureFlagsService {
   private readonly values = signal<FrontendRuntimeFlags>(this.readRuntimeFlags());
   readonly aqSyntheticAttemptReferencesEnabled = computed(() => this.values()['aq.syntheticAttemptReferences'] === true);
   readonly designSystemV04Enabled = computed(() => this.values()['frontend.designSystemV04'] ?? true);
-  // The remaining Grid rollout changes only the adapter implementation.
-  readonly syncfusionGridEnabled = computed(() => this.values()['frontend.syncfusionGrid'] ?? false);
   readonly myTasksV1Enabled = computed(() => this.values()['tasks.myTasksV1'] ?? true);
   readonly kanbanV1Enabled = computed(() => this.values()['tasks.kanbanV1'] ?? true);
   readonly ganttV1Enabled = computed(() => this.values()['tasks.ganttV1'] ?? true);

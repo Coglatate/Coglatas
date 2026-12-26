@@ -5,7 +5,6 @@ import { By } from '@angular/platform-browser';
 
 import { I18nService } from '../../../core/i18n/i18n.service';
 import { AuthSessionFacade, COGLATAS_AUTH_SESSION_MOCK, DEFAULT_AUTH_SESSION } from '../../../core/auth/auth-session.facade';
-import { FrontendFeatureFlagsService } from '../../../core/feature-flags/frontend-feature-flags.service';
 import { COGLATAS_ACTIVE_WORKSPACE_MOCK } from '../../../core/workspace/active-workspace.facade';
 import { AppDataGridComponent } from '../../../shared/grid/app-data-grid/app-data-grid.component';
 import { AttachmentPickerDialogComponent } from '../attachment-picker-dialog/attachment-picker-dialog.component';
@@ -51,7 +50,6 @@ const renderMockFilesPage = async (page: FilesPageViewModel): Promise<ComponentF
 
 const renderLiveFilesPage = async (
   items: readonly unknown[] = [],
-  enableLegacyGrid = false,
 ): Promise<{ fixture: ComponentFixture<FilesPageComponent>; http: HttpTestingController }> => {
   await TestBed.configureTestingModule({
     imports: [FilesPageComponent],
@@ -66,9 +64,6 @@ const renderLiveFilesPage = async (
     ],
   }).compileComponents();
 
-  if (enableLegacyGrid) {
-    vi.spyOn(TestBed.inject(FrontendFeatureFlagsService), 'syncfusionGridEnabled').mockReturnValue(true);
-  }
   const fixture = TestBed.createComponent(FilesPageComponent);
   const http = TestBed.inject(HttpTestingController);
   fixture.detectChanges();
@@ -140,11 +135,11 @@ const flushAuthorizedImage = (http: HttpTestingController): void => {
 };
 
 describe('FilesPageComponent', () => {
-  it('uses the Community grid for the authorized server page when the legacy switch is enabled', async () => {
-    const { fixture } = await renderLiveFilesPage([backendFile], true);
+  it('uses the Community grid for the authorized server page', async () => {
+    const { fixture } = await renderLiveFilesPage([backendFile]);
 
     const grid = fixture.debugElement.query(By.directive(AppDataGridComponent));
-    expect(grid.componentInstance.syncfusionRequested()).toBe(false);
+    expect(grid.nativeElement.querySelector('app-syncfusion-data-grid')).toBeNull();
     expect(grid.componentInstance.pagination).toBe(false);
     expect(grid.nativeElement.querySelector('ag-grid-angular')).not.toBeNull();
   });

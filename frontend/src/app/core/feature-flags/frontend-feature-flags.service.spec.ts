@@ -13,17 +13,6 @@ describe('FrontendFeatureFlagsService', () => {
     expect(document.documentElement.dataset['coglatasDesignSystem']).toBe('legacy');
   });
 
-  it('keeps the legacy Grid disabled until its rollout flag is enabled', () => {
-    TestBed.configureTestingModule({});
-    const flags = TestBed.inject(FrontendFeatureFlagsService);
-
-    expect(flags.syncfusionGridEnabled()).toBe(false);
-
-    flags.setForTesting({ 'frontend.syncfusionGrid': true });
-
-    expect(flags.syncfusionGridEnabled()).toBe(true);
-  });
-
   it('uses tasks.kanbanV1 only as a reversible presentation rollout', () => {
     TestBed.configureTestingModule({});
     const flags = TestBed.inject(FrontendFeatureFlagsService);
