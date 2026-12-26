@@ -7,6 +7,15 @@ on:
       - '.github/workflows/backend-shard-trial.yml'
       - 'scripts/ci/run-backend-shard-trial.sh'
   workflow_dispatch:
+    inputs:
+      discovery_only:
+        description: Qualify native VSTest discovery on one exact shared build without executing tests
+        type: boolean
+        default: false
+      compare_native_coverage:
+        description: Compare original OpenCover sequence and branch coverage
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -25,9 +34,23 @@ jobs:
         with:
           global-json-file: global.json
       - name: Restore and build authoritative .NET graph
+        env:
+          COMPARE_NATIVE_COVERAGE: ${{ inputs.compare_native_coverage == true }}
         run: |
+          properties=()
+          if [[ "$COMPARE_NATIVE_COVERAGE" == true ]]; then
+            properties=(-p:ContinuousIntegrationBuild=true -p:DeterministicSourcePaths=true)
+          fi
           dotnet restore Coglatas.slnx --locked-mode --disable-parallel --verbosity minimal
-          dotnet build Coglatas.slnx --configuration Release --no-restore --disable-build-servers -m:1
+          dotnet build Coglatas.slnx --configuration Release --no-restore --disable-build-servers -m:1 "${properties[@]}"
+      - name: Prepare shared coverage test assembly
+        if: inputs.compare_native_coverage == true
+        run: |
+          set -euo pipefail
+          mapping=tests/Coglatas.Tests/bin/Release/net11.0/CoverletSourceRootsMapping_Coglatas.Tests
+          cp "$mapping" "$RUNNER_TEMP/backend-trial-source-roots"
+          dotnet build tests/Coglatas.Tests/Coglatas.Tests.csproj --configuration Release --no-restore --no-incremental --no-dependencies --disable-build-servers -m:1 -p:ContinuousIntegrationBuild=false -p:DeterministicSourcePaths=false
+          cp "$RUNNER_TEMP/backend-trial-source-roots" "$mapping"
       - name: Package exact-candidate build outputs
         run: |
           set -euo pipefail
@@ -46,11 +69,80 @@ jobs:
           retention-days: 1
           compression-level: 3
 
-  execute:
-    name: Backend shard trial (${{ matrix.lane }})
+  discover:
+    name: Reconcile native discovery identities
+    if: inputs.discovery_only == true
     needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:19.0@sha256:a3b48114862b375a73475637947e96ac529f8833eb805f85e9b3c7257e5f03e8 # Same pin as PR CI
+        env:
+          POSTGRES_DB: coglatas_ci
+          POSTGRES_USER: coglatas_ci
+          POSTGRES_PASSWORD: coglatas_ci_password
+          POSTGRES_INITDB_ARGS: >-
+            --set=log_error_verbosity=terse
+            --set=log_min_error_statement=panic
+            --set=log_parameter_max_length=0
+            --set=log_parameter_max_length_on_error=0
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U coglatas_ci -d coglatas_ci"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      ASPNETCORE_ENVIRONMENT: Test
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      COGLATAS_TEST_USE_MIGRATED_TEMPLATE: "true"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6
+        with:
+          global-json-file: global.json
+      - name: Download same-run build outputs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: shared-backend-trial-build
+          path: ${{ runner.temp }}/backend-trial-build
+      - name: Restore exact-candidate build outputs
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          archive="$RUNNER_TEMP/backend-trial-build/backend-trial-build.tar"
+          test "$(tar -xOf "$archive" artifacts/ci/dotnet-build-sha)" = "$GITHUB_SHA"
+          tar -xf "$archive" -C "$GITHUB_WORKSPACE"
+      - name: Restore consumer tools and NuGet packages
+        run: |
+          dotnet restore Coglatas.slnx --locked-mode --disable-parallel --verbosity minimal
+          dotnet tool restore
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: '26'
+      - name: Verify exact native discovery roster
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d "$RUNNER_TEMP/backend-native-discovery.XXXXXXXX")"
+          for lane in control provider architecture remaining; do
+            BACKEND_TRIAL_LANE="$lane" bash scripts/ci/run-backend-shard-trial.sh --list-tests > "$work/$lane.log"
+          done
+          node --test scripts/ci/reconcile-backend-shard-discovery.node-test.mjs
+          node scripts/ci/reconcile-backend-shard-discovery.mjs \
+            "$work/control.log" "$work/provider.log" "$work/architecture.log" "$work/remaining.log"
+
+  execute:
+    name: Backend shard trial (${{ matrix.lane }})
+    if: inputs.discovery_only != true
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${{ inputs.compare_native_coverage == true && 120 || 60 }}
     strategy:
       fail-fast: false
       matrix:
@@ -108,6 +200,7 @@ jobs:
       - name: Execute on an independent runner and database service
         env:
           POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+          BACKEND_TRIAL_COVERAGE: ${{ inputs.compare_native_coverage == true }}
           BACKEND_TRIAL_LANE: ${{ matrix.lane }}
         run: bash scripts/ci/run-backend-shard-trial.sh
       - name: Upload only the hashed result roster
@@ -118,11 +211,20 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+      - name: Retain original native report and provenance
+        if: inputs.compare_native_coverage == true && !cancelled()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: native-backend-coverage-${{ matrix.lane }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/backend-native-coverage/
+          if-no-files-found: ignore
+          retention-days: 7
+
   compare:
     name: Reconcile backend shard outcomes
     needs: execute
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: ${{ inputs.compare_native_coverage == true && 15 || 5 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -140,3 +242,14 @@ jobs:
           python3 -B scripts/ci/reconcile-backend-shard-results.py --compare-receipts \
             "$root/backend-trial-control/receipt.json" "$root/backend-trial-provider/receipt.json" \
             "$root/backend-trial-architecture/receipt.json" "$root/backend-trial-remaining/receipt.json"
+      - name: Download native reports from this attempt
+        if: inputs.compare_native_coverage == true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: native-backend-coverage-*-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/native-coverage
+      - name: Compare original OpenCover points
+        if: inputs.compare_native_coverage == true
+        run: |
+          python3 -B scripts/ci/test-backend-native-coverage.py
+          python3 -B scripts/ci/backend-native-coverage.py compare "$RUNNER_TEMP/native-coverage"
