@@ -31,12 +31,23 @@
         </div>
       }
     </header>
-    <nav class="project-detail-page__tabs" [attr.aria-label]="t('Project views')" role="tablist">
+    <nav appContextTabs class="project-detail-page__tabs" [attr.aria-label]="t('Project views')">
       @for (item of tabs(); track item.id) {
-        <button type="button" class="coglatas-button coglatas-button--quiet" role="tab" [attr.aria-selected]="tab() === item.id" (click)="tab.set(item.id)">{{ t(item.label) }}</button>
+        <button type="button" class="coglatas-button coglatas-button--quiet" role="tab"
+          [id]="'project-view-tab-' + item.id" [attr.aria-controls]="'project-view-panel-' + item.id"
+          [attr.aria-selected]="selectedTab() === item.id" [tabIndex]="selectedTab() === item.id ? 0 : -1"
+          (click)="tab.set(item.id)">{{ t(item.label) }}</button>
       }
     </nav>
-    @if (tab() === 'overview') {
+    @for (item of tabs(); track item.id) {
+      <div class="project-detail-page__tab-panel" role="tabpanel"
+        [id]="'project-view-panel-' + item.id" [attr.aria-labelledby]="'project-view-tab-' + item.id"
+        [hidden]="selectedTab() !== item.id" tabindex="0">
+        @if (selectedTab() === item.id) { <ng-container [ngTemplateOutlet]="activeProjectView" /> }
+      </div>
+    }
+    <ng-template #activeProjectView>
+    @if (selectedTab() === 'overview') {
       <section class="project-detail-page__overview" aria-labelledby="project-overview-title">
         <h2 id="project-overview-title">{{ t('Overview') }}</h2>
         <div #activationAnnouncement class="project-detail-page__activation-status" tabindex="-1" role="status" aria-live="polite">
@@ -101,7 +112,7 @@
         }
       </section>
     }
-    @if (tab() === 'tasks') {
+    @if (selectedTab() === 'tasks') {
       <section class="project-detail-page__kanban">
         <header><div><h2>{{ t('Tasks') }}</h2><p>{{ t('One authoritative Project board. Done shows {{days}} recent days unless older completed Tasks are included.', {days: i18n.formatNumber(vm.kanban.snapshot?.doneWindowDays ?? 30)}) }}</p></div></header>
         @if (vm.kanban.status === 'disabled') {
@@ -186,7 +197,7 @@
         }
       </section>
     }
-    @if (tab() === 'list') {
+    @if (selectedTab() === 'list') {
       <section class="project-detail-page__task-list">
         <h2>{{ t('Task list') }}</h2>
         @if (vm.taskListFeedback) {
@@ -198,7 +209,7 @@
         <app-task-table [rows]="vm.tasks" [defaultPageSize]="50" [maximumPageSize]="100" (actionInvoked)="openTask($event.row)" />
       </section>
     }
-    @if (tab() === 'schedule') {
+    @if (selectedTab() === 'schedule') {
       <section class="project-detail-page__schedule" data-testid="project-schedule">
         <header class="project-detail-page__schedule-header">
           <div>
@@ -263,7 +274,8 @@
         }
       </section>
     }
-    @if (tab() === 'workload') { <section><h2>{{ t('Workload') }}</h2>@if (vm.workload.length) { <ul class="project-detail-page__records">@for (item of vm.workload; track item.userId) { <li><strong>{{ item.displayName }}</strong><span>{{ i18n.translate('projects.copy.workloadSummary', { role: item.projectRole, assigned: i18n.formatNumber(item.assignedTaskCount), overdue: i18n.formatNumber(item.overdueTaskCount), estimated: i18n.formatNumber(item.estimatedHours), actual: i18n.formatNumber(item.actualHours) }) }}</span></li> }</ul> } @else { <app-empty-state [title]="t('No workload data')" [message]="t('No authorized workload projection was returned.')" /> }</section> }
-    @if (tab() === 'members') { <section><h2>{{ t('Members') }}</h2>@if (vm.members.length) { <ul class="project-detail-page__records">@for (member of vm.members; track member.userId) { <li><strong>{{ member.displayName }}</strong><span>{{ member.role }}</span></li> }</ul> } @else { <app-empty-state [title]="t('No members')" [message]="t('No authorized project members were returned.')" /> }</section> }
+    @if (selectedTab() === 'workload') { <section><h2>{{ t('Workload') }}</h2>@if (vm.workload.length) { <ul class="project-detail-page__records">@for (item of vm.workload; track item.userId) { <li><strong>{{ item.displayName }}</strong><span>{{ i18n.translate('projects.copy.workloadSummary', { role: item.projectRole, assigned: i18n.formatNumber(item.assignedTaskCount), overdue: i18n.formatNumber(item.overdueTaskCount), estimated: i18n.formatNumber(item.estimatedHours), actual: i18n.formatNumber(item.actualHours) }) }}</span></li> }</ul> } @else { <app-empty-state [title]="t('No workload data')" [message]="t('No authorized workload projection was returned.')" /> }</section> }
+    @if (selectedTab() === 'members') { <section><h2>{{ t('Members') }}</h2>@if (vm.members.length) { <ul class="project-detail-page__records">@for (member of vm.members; track member.userId) { <li><strong>{{ member.displayName }}</strong><span>{{ member.role }}</span></li> }</ul> } @else { <app-empty-state [title]="t('No members')" [message]="t('No authorized project members were returned.')" /> }</section> }
+    </ng-template>
   }
 </section>

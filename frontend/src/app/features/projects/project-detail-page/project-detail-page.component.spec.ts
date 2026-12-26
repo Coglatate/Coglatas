@@ -56,6 +56,78 @@ describe('ProjectDetailPageComponent canonical Kanban states', () => {
     expect(breadcrumb?.textContent?.trim()).toBe('プロジェクト');
   });
 
+  it('moves focus and selection together through the Project view tabs without loading another Project', async () => {
+    const { fixture, facade } = await render(kanbanView('ready'));
+    const host = fixture.nativeElement as HTMLElement;
+    const tabs = Array.from(host.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+    const overview = tabs[0];
+    const first = tabs[1];
+    const last = tabs[tabs.length - 1];
+    const expectSelection = (tab: HTMLButtonElement) => {
+      expect(tabs.filter((candidate) => candidate.tabIndex === 0)).toEqual([tab]);
+      expect(tabs.filter((candidate) => candidate.getAttribute('aria-selected') === 'true')).toEqual([tab]);
+      const panel = host.querySelector<HTMLElement>('[role="tabpanel"]:not([hidden])');
+      expect(panel?.getAttribute('aria-labelledby')).toBe(tab.id);
+      expect(panel?.id).toBe(tab.getAttribute('aria-controls'));
+      expect(panel?.tabIndex).toBe(0);
+      expect(Array.from(host.querySelectorAll('[role="tabpanel"][hidden]')).every((hidden) => hidden.childElementCount === 0)).toBe(true);
+    };
+    const press = (tab: HTMLButtonElement, key: string) => {
+      const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+      tab.dispatchEvent(event);
+      fixture.detectChanges();
+      expect(event.defaultPrevented).toBe(true);
+    };
+
+    overview.focus();
+    expectSelection(overview);
+    press(overview, 'ArrowLeft');
+    expect(document.activeElement).toBe(last);
+    expectSelection(last);
+    press(last, 'ArrowRight');
+    expect(document.activeElement).toBe(overview);
+    expectSelection(overview);
+    press(overview, 'ArrowRight');
+    expect(document.activeElement).toBe(first);
+    expectSelection(first);
+    press(first, 'End');
+    expectSelection(last);
+    press(last, 'Home');
+    expectSelection(overview);
+    expect(facade.load).toHaveBeenCalledOnce();
+    expect(facade.moveTask).not.toHaveBeenCalled();
+  });
+
+  it.each([{ isComposing: true }, { keyCode: 229 }])('leaves Project tab navigation to IME during composition (%o)', async (composition) => {
+    const { fixture } = await render(kanbanView('ready'));
+    const host = fixture.nativeElement as HTMLElement;
+    const tab = host.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]')!;
+    tab.focus();
+    const event = new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true, ...composition });
+    tab.dispatchEvent(event);
+    fixture.detectChanges();
+
+    expect(event.defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(tab);
+    expect(fixture.componentInstance.tab()).toBe('overview');
+  });
+
+  it('provides the Overview panel and tab stop when the selected view is withdrawn', async () => {
+    const { fixture, setView } = await render(kanbanView('ready'));
+    const host = fixture.nativeElement as HTMLElement;
+    fixture.componentInstance.tab.set('members');
+    fixture.detectChanges();
+    expect(host.querySelector('[role="tabpanel"]:not([hidden])')?.id).toBe('project-view-panel-members');
+
+    setView({ project: { ...fixture.componentInstance.page().project!, isOperational: false } });
+    fixture.detectChanges();
+    expect(host.querySelectorAll('[role="tab"]')).toHaveLength(1);
+    expect(host.querySelector<HTMLButtonElement>('[role="tab"]')?.tabIndex).toBe(0);
+    const panel = host.querySelector('[role="tabpanel"]:not([hidden])');
+    expect(panel?.id).toBe('project-view-panel-overview');
+    expect(panel?.textContent).toContain('Review the Project before activation');
+  });
+
   it('renders WIP, hierarchy, blocked, priority, recent-Done, and narrow-layout meaning as text', async () => {
     const { fixture } = await render(kanbanView('ready'));
     fixture.componentInstance.tab.set('tasks');

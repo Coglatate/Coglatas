@@ -1,6 +1,7 @@
 import { injectProjectsI18n } from '../../../core/i18n/providers/projects-i18n';
 import { projectPriorityText, projectUiText, ProjectUiCopy } from '../projects.i18n';
 import { BreakpointObserver } from '@angular/cdk/layout';
+import { NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, OnDestroy, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -10,6 +11,7 @@ import { AppEmptyStateComponent } from '../../../shared/empty-state/app-empty-st
 import { AppErrorBannerComponent } from '../../../shared/error/app-error-banner/app-error-banner.component';
 import { AppInlineLoadingComponent } from '../../../shared/loading/app-inline-loading/app-inline-loading.component';
 import { AppPermissionDeniedComponent } from '../../../shared/permission/app-permission-denied/app-permission-denied.component';
+import { ContextTabsDirective } from '../../../shared/ui/context-tabs/context-tabs.directive';
 import { CoglatasGanttComponent, CoglatasKanbanComponent } from '../../../shared/ui/adapters/syncfusion/coglatas-adapter-shells.components';
 import {
   CoglatasAdapterState,
@@ -36,7 +38,7 @@ import { TaskGridRow } from '../projects.types';
 import { TaskTableComponent } from '../task-table/task-table.component';
 import { ProjectArtifactsPanelComponent } from '../../artifacts/project-artifacts-panel/project-artifacts-panel.component';
 
-@Component({ selector: 'app-project-detail-page', standalone: true, imports: [RouterLink, AppEmptyStateComponent, AppErrorBannerComponent, AppInlineLoadingComponent, AppPermissionDeniedComponent, CoglatasKanbanComponent, CoglatasGanttComponent, TaskTableComponent, ProjectArtifactsPanelComponent], templateUrl: './project-detail-page.component.html', styleUrl: './project-detail-page.component.scss',
+@Component({ selector: 'app-project-detail-page', standalone: true, imports: [RouterLink, NgTemplateOutlet, AppEmptyStateComponent, AppErrorBannerComponent, AppInlineLoadingComponent, AppPermissionDeniedComponent, CoglatasKanbanComponent, CoglatasGanttComponent, TaskTableComponent, ProjectArtifactsPanelComponent, ContextTabsDirective], templateUrl: './project-detail-page.component.html', styleUrl: './project-detail-page.component.scss',
   changeDetection: ChangeDetectionStrategy.Eager,
 })
 export class ProjectDetailPageComponent implements OnDestroy {
@@ -67,6 +69,10 @@ export class ProjectDetailPageComponent implements OnDestroy {
     this.page().project?.isOperational === true
       ? this.operationalTabs
       : this.operationalTabs.slice(0, 1));
+  protected readonly selectedTab = computed(() => {
+    const requested = this.tab();
+    return this.tabs().some(({ id }) => id === requested) ? requested : 'overview';
+  });
   readonly canActivate = computed(() => {
     const vm = this.page();
     return vm.project?.canActivate === true &&
