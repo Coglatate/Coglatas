@@ -1,4 +1,4 @@
-const activeModal = '[role="dialog"][aria-modal="true"]:not([hidden], [inert], [aria-hidden="true"])';
+export const activeModal = '[role="dialog"][aria-modal="true"]:not([hidden], [inert], [aria-hidden="true"])';
 
 export function consumeModalEscape(event: KeyboardEvent, panel: HTMLElement | undefined, enabled = true): boolean {
   if (!panel || panel.querySelector(activeModal)) {

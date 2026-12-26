@@ -28,10 +28,12 @@
       [localeText]="agGridLocaleText()"
       [getRowId]="getRowId"
       [rowSelection]="rowSelection"
+      (gridReady)="handleCommunityGridReady($event)"
       (cellClicked)="handleCellClicked($event)"
       (selectionChanged)="handleSelectionChanged($event)"
       (sortChanged)="handleSortChanged($event)"
       (filterChanged)="handleFilterChanged($event)"
+      (paginationChanged)="handlePaginationChanged($event)"
     />
   }
   @if (showPageLimit) {

@@ -2,6 +2,7 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { effect, inject, Injectable, InjectionToken, signal } from '@angular/core';
 import { Subscription } from 'rxjs';
 
+import { normalizeApiError } from '../../core/api/api-error.adapter';
 import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
 
@@ -224,12 +225,13 @@ export class AdminFacade {
             row: this.toAuditGridRow(this.toAuditRecord(record)),
           });
         },
-        error: (error: { status?: number }) => {
+        error: (error: unknown) => {
           if (requestVersion !== this.auditDetailRequestVersion) {
             return;
           }
 
-          if (error.status === 404) {
+          const { httpStatus } = normalizeApiError(error);
+          if (httpStatus === 404) {
             this.auditDetailState.set({
               status: 'notFound',
               auditId,
@@ -239,11 +241,12 @@ export class AdminFacade {
             return;
           }
 
+          const permissionDenied = httpStatus === 401 || httpStatus === 403;
           this.auditDetailState.set({
-            status: error.status === 401 || error.status === 403 ? 'permissionDenied' : 'error',
+            status: permissionDenied ? 'permissionDenied' : 'error',
             auditId,
             row: null,
-            message: error.status === 401 || error.status === 403
+            message: permissionDenied
               ? 'Audit permission is required to view this event.'
               : 'The selected audit event could not be loaded.',
           });
@@ -314,14 +317,15 @@ export class AdminFacade {
             redactionApplied: response.redactionApplied,
           });
         },
-        error: (error: { status?: number }) => {
+        error: (error: unknown) => {
           if (requestVersion !== this.auditSensitiveMetadataRequestVersion) {
             return;
           }
 
-          const status = error.status === 401 || error.status === 403
+          const { httpStatus } = normalizeApiError(error);
+          const status = httpStatus === 401 || httpStatus === 403
             ? 'permissionDenied'
-            : error.status === 404
+            : httpStatus === 404
               ? 'notFound'
               : 'error';
           const message = status === 'permissionDenied'
@@ -391,19 +395,20 @@ export class AdminFacade {
               : undefined,
           });
         },
-        error: (error: { status?: number }) => {
+        error: (error: unknown) => {
           if (requestVersion !== this.auditLogRequestVersion) {
             return;
           }
 
           this.auditLogRequestInFlight = false;
-          const permissionDenied = error.status === 401 || error.status === 403;
+          const { httpStatus } = normalizeApiError(error);
+          const permissionDenied = httpStatus === 401 || httpStatus === 403;
           this.auditState.set({
             ...this.emptyAudit(
               permissionDenied ? 'permissionDenied' : 'error',
               filters,
             ),
-            canRetry: !permissionDenied && isRetryableAuditListError(error.status),
+            canRetry: !permissionDenied && isRetryableAuditListError(httpStatus),
             message:
               permissionDenied
                 ? 'Authentication or audit permission is required.'
@@ -654,8 +659,8 @@ function toAuditResult(value: unknown): AuditResultDisplay {
     : 'unclassified';
 }
 
-function isRetryableAuditListError(status: number | undefined): boolean {
-  return status === undefined || status === 0 || status === 408 || status === 429 || (status >= 500 && status <= 599);
+function isRetryableAuditListError(status: number): boolean {
+  return status === 0 || status === 408 || status === 429 || (status >= 500 && status <= 599);
 }
 
 function toJsonObject(value: unknown): Record<string, unknown> | null {
