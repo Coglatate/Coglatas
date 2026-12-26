@@ -14,6 +14,21 @@ public sealed class SecurityArchitectureRlsSurveyFixtureTests
                 var beta = await SecurityArchitectureRlsRowFixtures.SeedAsync(database, Guid.NewGuid());
                 foreach (var fixture in new[] { alpha, beta })
                 {
+                    var sharedLink = (SharedRegistrationLink)fixture.Entities["shared_registration_links"];
+                    Assert.Equal(fixture.Tenant, sharedLink.TenantId);
+                    Assert.Equal(((Workspace)fixture.Entities["workspaces"]).Id, sharedLink.WorkspaceId);
+                    Assert.Equal(((User)fixture.Entities["users"]).Id, sharedLink.IssuedByUserId);
+                    Assert.Equal(10, sharedLink.RegistrationLimit);
+                    Assert.Equal(0, sharedLink.RegistrationCount);
+                    Assert.Equal(1L, sharedLink.VersionNo);
+                    Assert.Equal(64, sharedLink.TokenHash.Length);
+                    Assert.Equal(1L, await PostgreSqlMigrationTestDatabase.ScalarAsync<long>(database, """
+                        SELECT count(*) FROM shared_registration_links link
+                        JOIN workspaces workspace ON workspace."Id" = link."WorkspaceId"
+                            AND workspace."TenantId" = link."TenantId"
+                        WHERE link."Id" = @link AND link."TenantId" = @tenant
+                        """, ("link", sharedLink.Id), ("tenant", fixture.Tenant)));
+
                     var surveyValue = (FormSubmissionValue)fixture.Entities["form_submission_values"];
                     var surveyCount = await PostgreSqlMigrationTestDatabase.ScalarAsync<long>(database, """
                         SELECT count(*)
@@ -57,6 +72,53 @@ public sealed class SecurityArchitectureRlsSurveyFixtureTests
                           AND submission."SurveyTargetId" IS NULL
                         """, ("answer", ordinary.Id), ("tenant", fixture.Tenant));
                     Assert.Equal(1, ordinaryCount);
+
+                    var workspacePublication = (WorkspaceSurveyPublication)fixture.Entities["workspace_survey_publications"];
+                    var workspaceCount = await PostgreSqlMigrationTestDatabase.ScalarAsync<long>(database, """
+                        SELECT count(*)
+                        FROM workspace_survey_publications AS publication
+                        JOIN form_versions AS version
+                          ON (version."Id", version."TenantId", version."FormDefinitionId") =
+                             (publication."FormVersionId", publication."TenantId", publication."FormDefinitionId")
+                        JOIN form_definitions AS definition
+                          ON definition."Id" = version."FormDefinitionId" AND definition."TenantId" = version."TenantId"
+                        WHERE publication."Id" = @publication AND publication."TenantId" = @tenant
+                          AND definition."WorkspaceId" = @workspace AND definition."ProjectId" IS NULL
+                        """, ("publication", workspacePublication.Id), ("tenant", fixture.Tenant),
+                        ("workspace", ((Workspace)fixture.Entities["workspaces"]).Id));
+                    Assert.Equal(1, workspaceCount);
+
+                    var headerBindings = await PostgreSqlMigrationTestDatabase.QueryAsync(database, """
+                        SELECT CASE WHEN header."WorkspaceSurveyPublicationId" IS NULL THEN 'event' ELSE 'workspace' END
+                        FROM survey_published_headers AS header
+                        JOIN file_versions AS source_version
+                          ON (source_version."Id", source_version."TenantId", source_version."FileObjectId") =
+                             (header."SourceFileVersionId", header."TenantId", header."SourceFileObjectId")
+                        JOIN file_objects AS source
+                          ON (source."Id", source."TenantId", source."WorkspaceId") =
+                             (header."SourceFileObjectId", header."TenantId", header."WorkspaceId")
+                        JOIN attachments AS attachment
+                          ON (attachment."FileObjectId", attachment."TenantId", attachment."WorkspaceId") =
+                             (source."Id", source."TenantId", source."WorkspaceId")
+                        LEFT JOIN workspace_survey_publications AS workspace_publication
+                          ON (workspace_publication."Id", workspace_publication."TenantId", workspace_publication."FormVersionId") =
+                             (header."WorkspaceSurveyPublicationId", header."TenantId", header."FormVersionId")
+                        LEFT JOIN survey_targets AS target
+                          ON (target."Id", target."TenantId", target."PublishedSchemaId") =
+                             (header."SurveyTargetId", header."TenantId", header."PublishedSurveySchemaId")
+                        WHERE header."TenantId" = @tenant AND header."WorkspaceId" = @workspace
+                          AND source_version."HashSha256" = header."SourceContentSha256"
+                          AND source."SharingVersion" = header."SourceSharingVersion"
+                          AND attachment."OwnerType" = 'Workspace' AND attachment."OwnerId" = header."WorkspaceId"
+                          AND attachment."ScanStatus" = 'Clean' AND attachment."OwnerUserId" = header."AuthorizedByUserId"
+                          AND header."RevokedAtUtc" IS NULL
+                          AND ((workspace_publication."Id" = @publication AND header."PublicationRevision" = workspace_publication."VersionNo")
+                            OR (target."Id" = @target AND header."PublicationRevision" = target."VersionNo"))
+                        ORDER BY 1
+                        """, reader => reader.GetString(0), ("tenant", fixture.Tenant),
+                        ("workspace", ((Workspace)fixture.Entities["workspaces"]).Id),
+                        ("publication", workspacePublication.Id), ("target", ((SurveyTarget)fixture.Entities["survey_targets"]).Id));
+                    Assert.Equal(new[] { "event", "workspace" }, headerBindings);
 
                     var feedbackCount = await PostgreSqlMigrationTestDatabase.ScalarAsync<long>(database, """
                         SELECT count(*)

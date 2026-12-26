@@ -584,7 +584,7 @@ class ExecutionEvidenceTests(unittest.TestCase):
         result = observe(fixture())
         self.assertEqual("PASS", result["outcome"])
         self.assertEqual(sum(evidence.EXPECTED.values()), result["observedCaseCount"])
-        self.assertEqual(355, result["observedCaseCount"])
+        self.assertEqual(361, result["observedCaseCount"])
         self.assertEqual([], result["missingMethods"])
         for row in result["cases"]:
             expected = {"method", "caseDigest", "outcome"} | ({"verifierCaseId"} if row["method"] in evidence.THEORY_CASES else set())
@@ -618,7 +618,10 @@ class ExecutionEvidenceTests(unittest.TestCase):
         root = fixture()
         for identity in ("SecurityArchitectureSignalRReadOnlyReconnectTests.ReadOnlyReconnectRetainsReadsButDeniesThreadWriteUntilCurrentRoleRestoration",
                          "SecurityArchitectureRlsSurveyFixtureTests.SeedBuildsSeparateValidSurveyAndOrdinaryFormGraphs",
-                         "SecurityArchitectureRlsSourceReferenceTests.CombinedPublicationAndExportCataloguePreservesEachMigrationBoundary"):
+                         "SecurityArchitectureRlsSourceReferenceTests.CombinedPublicationAndExportCataloguePreservesEachMigrationBoundary",
+                         "SharedRegistrationHttpTests.SharedLinkSupportsTwoSeparateCookieSessionsAndCurrentManagerSettings",
+                         "SharedRegistrationHttpTests.FreshSessionTenantBrowserRegistersWithScopedHintAndReceivesCookiesOnlyOnSuccess",
+                         "SharedRegistrationHttpTests.SharedSchoolNatAdmitsTwentyFourDistinctConcurrentAccountsWithinLinkCapacity"):
             with self.subTest(identity=identity):
                 method = evidence.PREFIX + identity
                 self.assertEqual(1, evidence.EXPECTED[method])
@@ -626,6 +629,37 @@ class ExecutionEvidenceTests(unittest.TestCase):
                 with patch.object(evidence, "EXPECTED", original_catalogue):
                     with self.assertRaisesRegex(ValueError, "Unclassified or duplicate SEC-ARCH test case"):
                         observe(root)
+
+    def test_shared_registration_requires_all_native_http_cases(self):
+        methods = evidence.CATALOG["SharedRegistrationHttpTests"]
+        self.assertEqual({
+            "SharedLinkSupportsTwoSeparateCookieSessionsAndCurrentManagerSettings": 1,
+            "FreshSessionTenantBrowserRegistersWithScopedHintAndReceivesCookiesOnlyOnSuccess": 1,
+            "SharedSchoolNatAdmitsTwentyFourDistinctConcurrentAccountsWithinLinkCapacity": 1,
+        }, methods)
+        for name in methods:
+            method = evidence.PREFIX + "SharedRegistrationHttpTests." + name
+            for mutation, outcome in (("missing", "UNVERIFIED"), ("NotExecuted", "UNVERIFIED"),
+                                      ("Failed", "FAIL"), ("Aborted", "ERROR")):
+                with self.subTest(method=name, mutation=mutation):
+                    root = fixture()
+                    definitions = root.find(Q + "TestDefinitions")
+                    definition = next(item for item in definitions if
+                        item.find(Q + "TestMethod").attrib["className"] + "." +
+                        item.find(Q + "TestMethod").attrib["name"] == method)
+                    results = root.find(Q + "Results")
+                    row = next(item for item in results if item.attrib["testId"] == definition.attrib["id"])
+                    if mutation == "missing":
+                        results.remove(row)
+                        definitions.remove(definition)
+                    else:
+                        row.attrib["outcome"] = mutation
+                    recalculate(root)
+                    result = observe(root)
+                    self.assertEqual(outcome, result["outcome"])
+                    self.assertEqual(361, result["requiredCaseCount"])
+                    if mutation == "missing":
+                        self.assertIn(method, result["missingMethods"])
 
     def test_combined_migration_boundary_requires_one_successful_native_case(self):
         method = evidence.PREFIX + "SecurityArchitectureRlsSourceReferenceTests.CombinedPublicationAndExportCataloguePreservesEachMigrationBoundary"
@@ -659,7 +693,7 @@ class ExecutionEvidenceTests(unittest.TestCase):
                 else:
                     result = observe(root)
                     self.assertEqual(expected, result["outcome"])
-                    self.assertEqual(355, result["requiredCaseCount"])
+                    self.assertEqual(361, result["requiredCaseCount"])
                     if mutation == "missing":
                         self.assertIn(method, result["missingMethods"])
                     else:
@@ -687,7 +721,7 @@ class ExecutionEvidenceTests(unittest.TestCase):
                 recalculate(root)
                 result = observe(root)
                 self.assertEqual(expected, result["outcome"])
-                self.assertEqual(355, result["requiredCaseCount"])
+                self.assertEqual(361, result["requiredCaseCount"])
                 if outcome == "missing":
                     self.assertIn(method, result["missingMethods"])
                 else:

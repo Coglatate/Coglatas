@@ -29,7 +29,7 @@ public sealed class AqCsrfResponseContractTests
         builder.Services.AddControllers().ConfigureApplicationPartManager(manager =>
         {
             manager.ApplicationParts.Clear();
-            manager.ApplicationParts.Add(new ProgramCodeControllerPart());
+            manager.ApplicationParts.Add(new SurveyControllerPart());
         });
 
         await using var host = builder.Build();
@@ -51,6 +51,23 @@ public sealed class AqCsrfResponseContractTests
         await AssertSurveyRejectionAsync(client, HttpMethod.Post, malformedResource);
         await AssertSurveyRejectionAsync(client, HttpMethod.Put, $"{route}/malformed-resource-id/reception-notice-subscription");
         await AssertSurveyRejectionAsync(client, HttpMethod.Put, $"{route}/malformed-resource-id/survey-appearance");
+        await AssertSurveyRejectionAsync(client, HttpMethod.Post, $"{route}/{Guid.NewGuid():D}/publish");
+        await AssertSurveyRejectionAsync(client, HttpMethod.Post, $"{route}/malformed-resource-id/publish");
+
+        await AssertSurveyRejectionAsync(client, HttpMethod.Patch, $"{route}/malformed-resource-id/lifecycle");
+        await AssertSurveyRejectionAsync(client, HttpMethod.Patch, $"{route}/{Guid.NewGuid():D}/forms/malformed-resource-id/lifecycle");
+        await AssertSurveyRejectionAsync(client, HttpMethod.Patch, $"/api/v1/core/workspaces/{Guid.NewGuid():D}/scoped-survey-forms/malformed-resource-id/lifecycle");
+
+        var presence = $"/api/v1/core/workspaces/{Guid.NewGuid():D}/survey-forms";
+        await AssertSurveyRejectionAsync(client, HttpMethod.Put, $"{presence}/{Guid.NewGuid():D}/editor-presence");
+        await AssertSurveyRejectionAsync(client, HttpMethod.Put, $"{presence}/malformed-resource-id/editor-presence");
+        await AssertSurveyRejectionAsync(client, HttpMethod.Patch, $"{presence}/{Guid.NewGuid():D}/lifecycle");
+        await AssertSurveyRejectionAsync(client, HttpMethod.Patch, $"{presence}/malformed-resource-id/lifecycle");
+
+        var targetPresence = $"/api/v1/core/workspaces/{Guid.NewGuid():D}/survey-targets";
+        await AssertSurveyRejectionAsync(client, HttpMethod.Put, $"{targetPresence}/{Guid.NewGuid():D}/editor-presence");
+        await AssertSurveyRejectionAsync(client, HttpMethod.Put, $"{targetPresence}/malformed-resource-id/editor-presence");
+        await AssertSurveyRejectionAsync(client, HttpMethod.Put, $"/api/v1/core/workspaces/malformed-resource-id/survey-targets/{Guid.NewGuid():D}/editor-presence");
 
         using var unrelated = await client.PostAsync("/api/v1/core/forms/unmarked-probe", content: null);
         Assert.Equal(HttpStatusCode.Forbidden, unrelated.StatusCode);
@@ -84,9 +101,14 @@ public sealed class AqCsrfResponseContractTests
         Assert.False(error.GetProperty("redactionApplied").GetBoolean());
     }
 
-    private sealed class ProgramCodeControllerPart : ApplicationPart, IApplicationPartTypeProvider
+    private sealed class SurveyControllerPart : ApplicationPart, IApplicationPartTypeProvider
     {
-        public override string Name => "AQ program code controller";
-        public IEnumerable<TypeInfo> Types => [typeof(AqSurveyEntryCodesController).GetTypeInfo()];
+        public override string Name => "AQ survey controllers";
+        public IEnumerable<TypeInfo> Types =>
+        [
+            typeof(AqSurveyEntryCodesController).GetTypeInfo(),
+            typeof(AqSurveyManagementController).GetTypeInfo(),
+            typeof(AqWorkspaceEditorPresenceController).GetTypeInfo()
+        ];
     }
 }

@@ -1,0 +1,26 @@
+.aq-draft-editor {
+  container: aq-draft / inline-size;
+  min-inline-size: 0;
+}
+
+.aq-editor-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .75rem 1rem;
+  padding-block-end: 1rem;
+  border-block-end: 1px solid var(--coglatas-color-border-default);
+}
+
+.aq-editor-heading h2 {
+  font-size: clamp(1.2rem, 4cqi, 1.65rem);
+  line-height: 1.3;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.aq-editor-heading button {
+  border: 1px solid var(--coglatas-color-border-default);
+  background: var(--coglatas-color-bg-control);
+  color: inherit;
+}

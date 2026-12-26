@@ -1,0 +1,93 @@
+name: Label Migration Dry Run
+
+on:
+  pull_request:
+    paths:
+      - 'scripts/label-registry/**'
+      - 'scripts/label-governance/capture-inventory.py'
+      - 'scripts/label-governance/verify-inventory.py'
+      - '.github/workflows/label-migration-dry-run.yml'
+  merge_group:
+    types: [checks_requested]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+
+concurrency:
+  group: label-migration-dry-run-${{ github.event.pull_request.number || github.event.merge_group.head_sha || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6
+        with:
+          python-version: '3.12'
+      - name: Install registry validator
+        run: python -m pip install -r scripts/label-registry/requirements.txt
+      - name: Test registry and proposal engines
+        run: python -B -m unittest discover -s scripts/label-registry -p 'test_*.py' -v
+
+  dry-run:
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6
+        with:
+          python-version: '3.12'
+      - name: Install registry validator
+        run: python -m pip install -r scripts/label-registry/requirements.txt
+      - name: Capture inventory and prepare proposal
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo_id="$(gh api "repos/$GITHUB_REPOSITORY" --jq '.id')"
+          [[ "$repo_id" =~ ^[0-9]+$ ]]
+          capture_dir="$(mktemp -d "$RUNNER_TEMP/label-capture.XXXXXX")"
+          python -B scripts/label-governance/capture-inventory.py --repo "$GITHUB_REPOSITORY" --output "$capture_dir"
+          python -B scripts/label-registry/plan_verified_capture.py --directory "$capture_dir" \
+            --repo "$GITHUB_REPOSITORY" --repo-id "$repo_id" > "$RUNNER_TEMP/label-proposal.json"
+          cp "$capture_dir/labels-manifest.json" "$RUNNER_TEMP/labels-manifest.json"
+          cp "$capture_dir/issues-manifest.json" "$RUNNER_TEMP/issues-manifest.json"
+      - name: Summarize proposal
+        env:
+          PROPOSAL_PATH: ${{ runner.temp }}/label-proposal.json
+        run: |
+          python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json, os
+          with open(os.environ['PROPOSAL_PATH'], encoding='utf-8') as stream:
+              report = json.load(stream)
+          counts = report['itemProposal']['counts']
+          print('## Read-only label proposal')
+          print(f"- Proposal SHA-256: `{report['proposalSha256']}`")
+          print(f"- Items processed: {report['itemProposal']['itemsProcessed']}")
+          print(f"- Items with candidates: {counts.get('items-with-candidates', 0)}")
+          print(f"- Items needing investigation: {counts.get('items-needing-investigation', 0)}")
+          print(f"- Proposed label creations: {len(report['registryProposal']['create'])}")
+          print('- Proposal only; no GitHub labels were modified. Capture is non-atomic and requires independent coverage checks.')
+          PY
+      - name: Retain projected proposal and manifests
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: label-migration-proposal
+          path: |
+            ${{ runner.temp }}/label-proposal.json
+            ${{ runner.temp }}/labels-manifest.json
+            ${{ runner.temp }}/issues-manifest.json
+          if-no-files-found: error
+          retention-days: 7

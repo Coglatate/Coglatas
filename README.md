@@ -1,7 +1,6 @@
 # Coglatas
 
 [![Main CI](https://github.com/Coglatate/Coglatas/actions/workflows/main-build-artifacts.yml/badge.svg)](https://github.com/Coglatate/Coglatas/actions/workflows/main-build-artifacts.yml)
-[![CodeQL Advanced](https://github.com/Coglatate/Coglatas/actions/workflows/codeql.yml/badge.svg)](https://github.com/Coglatate/Coglatas/actions/workflows/codeql.yml)
 [![API Performance](https://github.com/Coglatate/Coglatas/actions/workflows/performance-api.yml/badge.svg)](https://github.com/Coglatate/Coglatas/actions/workflows/performance-api.yml)
 
 > [!IMPORTANT]

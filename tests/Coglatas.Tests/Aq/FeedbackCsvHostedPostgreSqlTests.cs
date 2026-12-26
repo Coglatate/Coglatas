@@ -3,6 +3,7 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using System.Xml.Linq;
+using Coglatas.Application.Forms.SurveyManagement;
 using Coglatas.Application.SurveyFeedback.Csv;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
@@ -122,6 +123,52 @@ public sealed partial class FeedbackCsvHostedPostgreSqlTests
             using var stalePdf = await host.Client.GetAsync(delivery + "?format=pdf");
             Assert.Equal(HttpStatusCode.Gone, stalePdf.StatusCode);
             Assert.NotEqual("application/pdf", stalePdf.Content.Headers.ContentType?.MediaType);
+
+            await GrantExportHistoryAccessAsync(database, host, project, aggregate: true);
+            using (var aggregate = await PostAsync(host.Client, requestRoute, "native-aggregate-history",
+                new FeedbackCsvRequest("aggregate", ["questionLabel", "responseCount"])))
+                Assert.Equal(HttpStatusCode.Accepted, aggregate.StatusCode);
+
+            var reviewed = await ArchiveExportHistoryEventAsync(host.Client, activity.Id);
+            Assert.Equal(activity.Title, reviewed.Title);
+            Assert.Equal("published", reviewed.State);
+            Assert.Equal(project.WorkspaceId, reviewed.WorkspaceId);
+
+            var historyRoute = $"/api/v1/core/events/{activity.Id:D}/management-history";
+            var history = await ReadExportHistoryDataAsync(host.Client, historyRoute);
+            var historyPage = Assert.IsType<AqManagementPage<AqEventManagementHistoryItem>>(
+                history.Deserialize<AqManagementPage<AqEventManagementHistoryItem>>(JsonSerializerOptions.Web));
+            var exports = historyPage.Items.Where(row => row.Kind.StartsWith("feedback-export-", StringComparison.Ordinal)).ToArray();
+            Assert.Equal(2, exports.Count(item => item.Kind == "feedback-export-requested"));
+            Assert.Single(exports, item => item.Kind == "feedback-export-grant-issued");
+            Assert.Equal(4, exports.Count(item => item.Kind == "feedback-export-delivery-authorized"));
+            Assert.All(exports, item =>
+            {
+                Assert.Equal(presentationId, item.TargetRef);
+                Assert.Null(item.ActorRef);
+                Assert.NotEqual(default, item.RecordedAtUtc);
+                Assert.Equal(TimeSpan.Zero, item.RecordedAtUtc.Offset);
+            });
+            Assert.Equal(exports.OrderByDescending(item => item.RecordedAtUtc), exports);
+            foreach (var secret in new[] { requestId.ToString("D"), grantId.ToString("D"), "fictional input", "answerValue" })
+                Assert.DoesNotContain(secret, history.GetRawText(), StringComparison.Ordinal);
+
+            var firstHistoryPage = await ReadExportHistoryDataAsync(host.Client, historyRoute + "?pageSize=1");
+            var cursor = firstHistoryPage.GetProperty("nextCursor").GetString()!;
+            await using (var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database))
+            {
+                var detailGrant = await db.Set<CapabilityGrant>().SingleAsync(row =>
+                    row.SubjectUserId == host.Actor.Id && row.CapabilityKey == "feedback.export.detail");
+                detailGrant.RevokedAt = DateTimeOffset.UtcNow;
+                await db.SaveChangesAsync();
+            }
+
+            var aggregateOnly = await ReadExportHistoryDataAsync(host.Client, historyRoute);
+            var available = Assert.Single(aggregateOnly.GetProperty("items").EnumerateArray(), row =>
+                row.GetProperty("kind").GetString()!.StartsWith("feedback-export-", StringComparison.Ordinal));
+            Assert.Equal("feedback-export-requested", available.GetProperty("kind").GetString());
+            using var staleHistory = await host.Client.GetAsync(historyRoute + "?cursor=" + Uri.EscapeDataString(cursor));
+            Assert.Equal(HttpStatusCode.BadRequest, staleHistory.StatusCode);
         });
 
     [PostgreSqlFact]
@@ -271,6 +318,49 @@ public sealed partial class FeedbackCsvHostedPostgreSqlTests
         db.Add(submission);
         await db.SaveChangesAsync();
         return (presentation.Id, Assert.Single(submission.Values).Id);
+    }
+
+    private static async Task GrantExportHistoryAccessAsync(string database, AdmissionHost host, Project project, bool aggregate)
+    {
+        await AqOperatorHostedPostgreSqlTests.GrantOperatorAsync(database, host, project);
+        await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+        string[] capabilities = aggregate ? ["feedback.read.managed", "feedback.export.aggregate"] : ["feedback.read.managed"];
+        foreach (var capability in capabilities)
+        {
+            db.Add(new CapabilityGrant
+            {
+                TenantId = project.TenantId, SubjectUserId = host.Actor.Id, GrantedByUserId = host.Actor.Id,
+                ScopeType = CapabilityScopeType.Workspace, ScopeId = project.WorkspaceId, CapabilityKey = capability,
+                GrantedAt = DateTimeOffset.UtcNow.AddMinutes(-1)
+            });
+        }
+        await db.SaveChangesAsync();
+    }
+
+    private static async Task<AqEventLifecycle> ArchiveExportHistoryEventAsync(HttpClient client, Guid eventId)
+    {
+        var lifecycle = $"/api/v1/core/events/{eventId:D}/lifecycle";
+        var payload = await ReadExportHistoryDataAsync(client, lifecycle);
+        var reviewed = Assert.IsType<AqEventLifecycle>(
+            payload.Deserialize<AqEventLifecycle>(JsonSerializerOptions.Web));
+        Assert.False(string.IsNullOrWhiteSpace(reviewed.Revision));
+        using var bootstrap = await client.GetAsync("/api/security/csrf-token");
+        bootstrap.EnsureSuccessStatusCode();
+        var token = Assert.IsType<CsrfTokenResponse>(await bootstrap.Content.ReadFromJsonAsync<CsrfTokenResponse>());
+        using var archive = new HttpRequestMessage(HttpMethod.Patch, lifecycle);
+        archive.Headers.Add(SecurityOptions.CsrfHeaderName, token.Token);
+        archive.Content = JsonContent.Create(new AqChangeEventLifecycleRequest("archived", reviewed.Revision));
+        using var archived = await client.SendAsync(archive);
+        Assert.Equal(HttpStatusCode.OK, archived.StatusCode);
+        return reviewed;
+    }
+
+    private static async Task<JsonElement> ReadExportHistoryDataAsync(HttpClient client, string route)
+    {
+        using var response = await client.GetAsync(route);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var payload = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        return payload.RootElement.GetProperty("data").Clone();
     }
 
     private static async Task<HttpResponseMessage> PostAsync(

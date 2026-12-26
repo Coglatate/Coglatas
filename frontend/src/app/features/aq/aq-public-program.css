@@ -1,0 +1,55 @@
+.aq-public-program .aq-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  justify-content: space-between;
+  gap: .75rem 1.5rem;
+  padding-block-end: 1.125rem;
+}
+
+.aq-public-program h1 {
+  flex: 1 1 20rem;
+  min-inline-size: 0;
+  margin: 0;
+}
+
+.aq-public-program .aq-program-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  align-items: end;
+  padding: 1rem;
+  margin-block: 1.25rem;
+}
+
+.aq-program-filters label {
+  font-weight: 600;
+}
+
+.aq-program-filters input {
+  min-inline-size: 0;
+  font-weight: 400;
+}
+
+.aq-program-filter-actions,
+.aq-program-filters [role=alert] {
+  grid-column: 1 / -1;
+}
+
+.aq-program-list > li {
+  padding: .875rem 1rem;
+}
+
+.aq-program-list .aq-program-link {
+  font-size: 1.0625rem;
+  text-underline-offset: .2em;
+}
+
+.aq-program-list p {
+  color: var(--coglatas-color-text-secondary);
+}
+
+@media (max-width: 32rem) {
+  .aq-public-program h1 {
+    flex-basis: 100%;
+  }
+}

@@ -5,3 +5,16 @@
   font-weight: 650;
 }
 .aq-presentation-title { font-weight: 650; }
+
+/* Keep Event row actions inside their row when localized labels wrap. */
+:host ::ng-deep .aq-presentation-data-grid .app-grid-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: center;
+  gap: 0.25rem;
+}
+
+:host ::ng-deep .aq-presentation-data-grid .app-grid-actions__button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

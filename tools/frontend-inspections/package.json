@@ -9,14 +9,14 @@
   "devDependencies": {
     "@eslint/js": "10.0.1",
     "@microsoft/eslint-formatter-sarif": "3.1.0",
-    "angular-eslint": "22.8.0",
-    "eslint": "10.16.0",
+    "angular-eslint": "22.9.0",
+    "eslint": "10.17.0",
     "postcss-scss": "4.0.9",
     "stylelint": "17.16.0",
     "stylelint-config-standard-scss": "17.0.0",
     "typescript": "6.0.3",
-    "typescript-eslint": "8.75.0",
-    "globals": "17.15.0"
+    "typescript-eslint": "8.77.0",
+    "globals": "17.15.1"
   },
   "scripts": {
     "lint": "node run.mjs",

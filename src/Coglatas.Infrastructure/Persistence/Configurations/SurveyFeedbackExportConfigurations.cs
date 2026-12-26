@@ -12,10 +12,15 @@ public sealed class SurveyFeedbackExportRequestConfiguration : IEntityTypeConfig
         {
             table.HasCheckConstraint("ck_survey_feedback_export_requests_mode", "\"Mode\"::text = ANY(ARRAY['aggregate'::text, 'detail'::text])");
             table.HasCheckConstraint(FeedbackExportExecutionColumns.CheckName, FeedbackExportExecutionColumns.CheckSql);
+            table.HasCheckConstraint("CK_survey_feedback_export_requests_source", """
+                ("PresentationId" IS NOT NULL AND "WorkspaceSurveyPublicationId" IS NULL AND "FormDefinitionId" IS NULL AND "FormVersionId" IS NULL) OR
+                ("PresentationId" IS NULL AND "WorkspaceSurveyPublicationId" IS NOT NULL AND "FormDefinitionId" IS NOT NULL AND "FormVersionId" IS NOT NULL)
+                """);
         });
         builder.ConfigureAuditableEntity();
         builder.Property(item => item.Mode).HasMaxLength(16).IsRequired();
         builder.Property(item => item.ColumnsJson).HasMaxLength(240).IsRequired();
+        builder.Property(item => item.PublicationVersionRef).HasMaxLength(128);
         builder.Property(item => item.SourceDigest).HasMaxLength(64).IsRequired();
         builder.Property(item => item.ReceiptRequestId).HasMaxLength(128).IsRequired();
         builder.HasAlternateKey(item => new { item.Id, item.TenantId, item.RequesterId });
@@ -35,6 +40,14 @@ public sealed class SurveyFeedbackExportRequestConfiguration : IEntityTypeConfig
         builder.HasOne<Presentation>().WithMany()
             .HasForeignKey(item => new { item.PresentationId, item.TenantId })
             .HasPrincipalKey(item => new { item.Id, item.TenantId })
+            .OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<WorkspaceSurveyPublication>().WithMany()
+            .HasForeignKey(item => new { item.WorkspaceSurveyPublicationId, item.TenantId, item.FormDefinitionId })
+            .HasPrincipalKey(item => new { item.Id, item.TenantId, item.FormDefinitionId })
+            .OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<FormVersion>().WithMany()
+            .HasForeignKey(item => new { item.FormVersionId, item.TenantId, item.FormDefinitionId })
+            .HasPrincipalKey(item => new { item.Id, item.TenantId, item.FormDefinitionId })
             .OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<User>().WithMany()
             .HasForeignKey(item => item.RequesterId)

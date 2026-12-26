@@ -35,3 +35,33 @@ names, values and fixed labels, invalid-receipt rejection and empty health.
 No production wiring, thresholds, timing, performance benchmark, new package
 or migration. Numerical assurance remains NOT_EVALUATED under #1128.
 Fresh CI must qualify this candidate. RELEASE_NO_GO.
+
+## Explicit maintenance host connection
+
+`FeedbackExportMaintenanceHosting.Add` optionally creates a single, host-owned
+meter when `recordOperationalMetrics` is true. The default is false; normal
+application startup, collector configuration and production activation are
+unchanged. Existing registrations cannot silently replace this meter.
+
+The maintenance cycle records a validated page only after acknowledging its
+continuation and receiving the completed, disposed page scope. It records
+completed scope receipts through the existing reconciliation, cleanup and
+queue instruments, and counts unavailable requester scopes separately without
+fabricating empty health observations. A malformed page, cancellation before
+acknowledgment or unknown work failure does not publish that page.
+
+| Instrument | Fixed outcome labels |
+| --- | --- |
+| coglatas.aq.export.maintenance.page.observed | completed |
+| coglatas.aq.export.maintenance.scope.observed | completed, unavailable |
+| coglatas.aq.export.maintenance.cycle.observed | sweep_completed, authority_unavailable, page_budget_exhausted |
+
+The cycle instrument counts returned cycle outcomes, not durable jobs or
+proof that every request was processed. A telemetry exception after page
+acknowledgment propagates to the host failure policy without reversing the
+in-memory continuation or durable writes; partial observations are not a
+transaction or a delivery receipt. No tenant/requester identifiers, cursor,
+source, storage key, arbitrary labels or failure details are emitted. New
+regressions exercise the actual cycle and the opt-in DI registration. No
+collector, alert thresholds, production activation or new schema/route.
+Fresh hosted CI is required.

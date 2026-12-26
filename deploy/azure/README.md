@@ -1,7 +1,7 @@
 # AQ Azure VM continuous deployment
 
 This opt-in pipeline deploys the exact licensed runtime produced by a successful
-current Main CI push. It does not build the Angular or runtime image on the VM,
+current Main CI push (or a Qodana-only failed run under the explicit synthetic-data test exception described below). It does not build the Angular or runtime image on the VM,
 publish the licensed image publicly, silently enable any AQ feature flags or
 certify the release. It does not supersede the existing AQ acceptance decision. Keep
 AQ_AZURE_CD_ENABLED unset until the owner approves the applicable deployment
@@ -41,6 +41,13 @@ in-place migration of existing Sakura or GCP volumes.
 - Repository variable AQ_AZURE_CD_ENABLED=true is the explicit CD opt-in.
   Unset it to stop new automatic and manual deployment jobs. This does not
   cancel an already running VM operation or withdraw the existing route.
+- Repository variable `AQ_AZURE_CD_TEST_ONLY=true` permits deployment to the
+  owner-designated synthetic-data test target when the completed Main CI run
+  failed only in the two named Qodana jobs. All non-Qodana failures still block
+  deployment; required runtime, build, frontend, security, specification and
+  functional checks must succeed. Unset this variable before admitting real
+  users. The protected environment, reviewer approval, OIDC and release gates
+  are unchanged; Main CI itself still reports Qodana failures.
 
 ## Host configuration
 
@@ -59,6 +66,43 @@ Keep the default tenant slug stable.
 AQ_ENABLE_PUBLIC_SURVEYS defaults to false and maps to the runtime setting
 AQ__EnablePublicSurveys. Only set it true after separate owner approval and
 the public-route checks in docs/verification/aq-restricted-pilot-admission.md.
+
+### Recover a published survey returning HTTP 404
+
+A successful page load is not evidence of public API admission. Check the
+nonsecret setting on the actual application container using the existing
+deployment project and release files:
+
+```sh
+sudo docker ps --filter label=com.docker.compose.project=coglatas-aq \
+  --filter label=com.docker.compose.service=app --format '{{.ID}}'
+# For the uniquely identified running application container:
+sudo docker exec <container-id> printenv AQ__EnablePublicSurveys
+```
+
+If the service was approved for public survey intake but the flag is missing
+or false, the authorized operator should correct only
+`AQ_ENABLE_PUBLIC_SURVEYS=true` in the root-only host deploy.env, retain the
+existing database, tenant slug and keys, and dispatch the normal protected
+Azure CD against an admitted exact Main candidate. Do not regenerate survey
+codes or recreate volumes. If the flag is already true, investigate the
+current publication/code binding, active tenant and workspace, and live
+runtime identity instead of changing the switch. Use a separately approved
+synthetic entry for read-and-submit smoke tests; never submit test data to a
+live participant survey. New deployments verify the container setting matches
+the rendered configuration and retain only the boolean in
+`public-surveys-setting` alongside the root-only release evidence. This does
+not itself prove public response availability or authorize activation.
+
+
+`AQ_ENABLE_WORKSPACE_SURVEY_EXPORTS` defaults to `false`. An admitted test
+deployment can set it to `true` to use the Workspace Survey CSV routes with
+the production application runtime. The setting uses a dedicated subdirectory
+in the persistent uploads volume. Its Linux filesystem must support the
+durable claim adapter. The operator starts generation or retries it from the
+export status panel. Verify download with synthetic data and an authorized
+Workspace account. Monitor storage consumption and use the approved durable
+export retention procedure for stored artifacts.
 The deployment does not grant access to held features or imply release GO.
 The optional initial admin seed uses the
 existing supported bootstrap contract; set its three account fields and enable
@@ -79,12 +123,12 @@ probe adaptation before enabling CD.
 ## First deployment and updates
 
 After merging the deployment PR, configure the environment and VM. Confirm the
-current Main CI completed successfully and its main-build-artifacts artifact
+current Main CI completed and satisfies the admission policy above, and its main-build-artifacts artifact
 is available (currently retained seven days). Enable the repository variable
 and run AQ Azure CD manually from main, approving the environment job. Later Main pushes start a read-only gate that polls the exact push's Main CI
-run (up to three hours) and deploys only on success. A failed or superseded
-run does not deploy; if the failed CI is subsequently rerun successfully,
-manually dispatch AQ Azure CD from main. A failed CI, superseded
+run (up to three hours) and deploys only if the admission policy passes.
+A non-eligible or superseded run does not deploy; if CI is subsequently rerun
+and becomes eligible, manually dispatch AQ Azure CD from main. A non-eligible CI, superseded
 Main, mismatched producer SHA, invalid transfer hash, mismatched Docker image
 ID, failed migration or failed readiness/security probe must not receive an
 AQ_DEPLOY_OK acknowledgement.
@@ -132,7 +176,8 @@ Run bash deploy/azure/test-contract.sh on a Docker Compose v2 host. The
 independent unprivileged contract workflow does not contact Azure or request
 secrets. It checks shell syntax and the rendered Compose boundary; live
 Azure, Cloudflare, migration and authenticated browser verification are
-separate.
+separate. The contract also tests the shared candidate checker with synthetic
+GitHub API responses; the test does not contact GitHub or Azure.
 
 References:
 - https://learn.microsoft.com/azure/developer/github/connect-from-azure-openid-connect
