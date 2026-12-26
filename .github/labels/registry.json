@@ -326,14 +326,14 @@
       "name": "type: refactor",
       "namespace": "type",
       "description": "Work type: refactor",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "type: maintenance",
       "namespace": "type",
       "description": "Work type: maintenance",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
@@ -347,294 +347,294 @@
       "name": "type: documentation",
       "namespace": "type",
       "description": "Work type: documentation",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "type: research",
       "namespace": "type",
       "description": "Work type: research",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "type: design",
       "namespace": "type",
       "description": "Work type: design",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "type: test",
       "namespace": "type",
       "description": "Work type: test",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "type: security-fix",
       "namespace": "type",
       "description": "Work type: security fix",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "type: question",
       "namespace": "type",
       "description": "Work type: question",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "type: infrastructure",
       "namespace": "type",
       "description": "Work type: infrastructure",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "type: governance",
       "namespace": "type",
       "description": "Work type: governance",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "area: core",
       "namespace": "area",
       "description": "Product area: core",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "area: tenant",
       "namespace": "area",
       "description": "Product area: tenant",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "area: workspace",
       "namespace": "area",
       "description": "Product area: workspace",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "area: project",
       "namespace": "area",
       "description": "Product area: project",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "area: project-ide",
       "namespace": "area",
       "description": "Product area: project ide",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "area: task",
       "namespace": "area",
       "description": "Product area: task",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "area: forms",
       "namespace": "area",
       "description": "Product area: forms",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "area: iam",
       "namespace": "area",
       "description": "Product area: iam",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "area: conversation",
       "namespace": "area",
       "description": "Product area: conversation",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "area: files",
       "namespace": "area",
       "description": "Product area: files",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "area: notification",
       "namespace": "area",
       "description": "Product area: notification",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "area: workflow",
       "namespace": "area",
       "description": "Product area: workflow",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "area: search",
       "namespace": "area",
       "description": "Product area: search",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "area: reporting",
       "namespace": "area",
       "description": "Product area: reporting",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "area: integration",
       "namespace": "area",
       "description": "Product area: integration",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "area: administration",
       "namespace": "area",
       "description": "Product area: administration",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "area: simulation",
       "namespace": "area",
       "description": "Product area: simulation",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "area: billing",
       "namespace": "area",
       "description": "Product area: billing",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "area: school-pack",
       "namespace": "area",
       "description": "Product area: school pack",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "layer: frontend",
       "namespace": "layer",
       "description": "Architecture layer: frontend",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "layer: backend",
       "namespace": "layer",
       "description": "Architecture layer: backend",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "layer: database",
       "namespace": "layer",
       "description": "Architecture layer: database",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "layer: api",
       "namespace": "layer",
       "description": "Architecture layer: api",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "layer: infrastructure",
       "namespace": "layer",
       "description": "Architecture layer: infrastructure",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "layer: runtime",
       "namespace": "layer",
       "description": "Architecture layer: runtime",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "layer: shared",
       "namespace": "layer",
       "description": "Architecture layer: shared",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "component: authentication",
       "namespace": "component",
       "description": "Component: authentication",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "component: authorization",
       "namespace": "component",
       "description": "Component: authorization",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "component: reauthorization",
       "namespace": "component",
       "description": "Component: reauthorization",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "component: field-access-policy",
       "namespace": "component",
       "description": "Component: field access policy",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "component: grants",
       "namespace": "component",
       "description": "Component: grants",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "component: participants",
       "namespace": "component",
       "description": "Component: participants",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "component: read-receipts",
       "namespace": "component",
       "description": "Component: read receipts",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "component: data-classification",
       "namespace": "component",
       "description": "Component: data classification",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
@@ -657,546 +657,546 @@
       "name": "component: audit-log",
       "namespace": "component",
       "description": "Component: audit log",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "component: health-check",
       "namespace": "component",
       "description": "Component: health check",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "priority: p0",
       "namespace": "priority",
       "description": "Scheduling priority: p0",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "priority: p1",
       "namespace": "priority",
       "description": "Scheduling priority: p1",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "priority: p2",
       "namespace": "priority",
       "description": "Scheduling priority: p2",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "priority: p3",
       "namespace": "priority",
       "description": "Scheduling priority: p3",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "priority: p4",
       "namespace": "priority",
       "description": "Scheduling priority: p4",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "severity: critical",
       "namespace": "severity",
       "description": "Defect impact severity: critical",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "severity: major",
       "namespace": "severity",
       "description": "Defect impact severity: major",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "severity: moderate",
       "namespace": "severity",
       "description": "Defect impact severity: moderate",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "severity: minor",
       "namespace": "severity",
       "description": "Defect impact severity: minor",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "quality: security",
       "namespace": "quality",
       "description": "Quality attribute: security",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "quality: privacy",
       "namespace": "quality",
       "description": "Quality attribute: privacy",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "quality: performance",
       "namespace": "quality",
       "description": "Quality attribute: performance",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "quality: accessibility",
       "namespace": "quality",
       "description": "Quality attribute: accessibility",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "quality: reliability",
       "namespace": "quality",
       "description": "Quality attribute: reliability",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "quality: availability",
       "namespace": "quality",
       "description": "Quality attribute: availability",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "quality: scalability",
       "namespace": "quality",
       "description": "Quality attribute: scalability",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "quality: data-integrity",
       "namespace": "quality",
       "description": "Quality attribute: data integrity",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "quality: compatibility",
       "namespace": "quality",
       "description": "Quality attribute: compatibility",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "quality: maintainability",
       "namespace": "quality",
       "description": "Quality attribute: maintainability",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "quality: observability",
       "namespace": "quality",
       "description": "Quality attribute: observability",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "quality: usability",
       "namespace": "quality",
       "description": "Quality attribute: usability",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "quality: interoperability",
       "namespace": "quality",
       "description": "Quality attribute: interoperability",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "quality: recoverability",
       "namespace": "quality",
       "description": "Quality attribute: recoverability",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "quality: testability",
       "namespace": "quality",
       "description": "Quality attribute: testability",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "test: unit",
       "namespace": "test",
       "description": "Testing category: unit",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "test: integration",
       "namespace": "test",
       "description": "Testing category: integration",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "test: e2e",
       "namespace": "test",
       "description": "Testing category: e2e",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "test: contract",
       "namespace": "test",
       "description": "Testing category: contract",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "test: regression",
       "namespace": "test",
       "description": "Testing category: regression",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "test: fuzzing",
       "namespace": "test",
       "description": "Testing category: fuzzing",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "test: property-based",
       "namespace": "test",
       "description": "Testing category: property based",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "test: mutation",
       "namespace": "test",
       "description": "Testing category: mutation",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "test: load",
       "namespace": "test",
       "description": "Testing category: load",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "test: stress",
       "namespace": "test",
       "description": "Testing category: stress",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "test: recovery",
       "namespace": "test",
       "description": "Testing category: recovery",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "test: architecture",
       "namespace": "test",
       "description": "Testing category: architecture",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "test: visual",
       "namespace": "test",
       "description": "Testing category: visual",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "test: security",
       "namespace": "test",
       "description": "Testing category: security",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "test: chaos",
       "namespace": "test",
       "description": "Testing category: chaos",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "test: acceptance",
       "namespace": "test",
       "description": "Testing category: acceptance",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "test: smoke",
       "namespace": "test",
       "description": "Testing category: smoke",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "test: compatibility",
       "namespace": "test",
       "description": "Testing category: compatibility",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "test: accessibility",
       "namespace": "test",
       "description": "Testing category: accessibility",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "test: performance",
       "namespace": "test",
       "description": "Testing category: performance",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "test: qualification",
       "namespace": "test",
       "description": "Testing category: qualification",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "ci: optimization",
       "namespace": "ci",
       "description": "CI and delivery category: optimization",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "ci: migration",
       "namespace": "ci",
       "description": "CI and delivery category: migration",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "ci: runner",
       "namespace": "ci",
       "description": "CI and delivery category: runner",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "ci: pipeline",
       "namespace": "ci",
       "description": "CI and delivery category: pipeline",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "ci: quality-gate",
       "namespace": "ci",
       "description": "CI and delivery category: quality gate",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "ci: merge-queue",
       "namespace": "ci",
       "description": "CI and delivery category: merge queue",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "ci: cache",
       "namespace": "ci",
       "description": "CI and delivery category: cache",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "ci: artifact",
       "namespace": "ci",
       "description": "CI and delivery category: artifact",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "ci: deployment",
       "namespace": "ci",
       "description": "CI and delivery category: deployment",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "ci: build",
       "namespace": "ci",
       "description": "CI and delivery category: build",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "ci: workflow-maintenance",
       "namespace": "ci",
       "description": "CI and delivery category: workflow maintenance",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "ci: observability",
       "namespace": "ci",
       "description": "CI and delivery category: observability",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "ci: cost-optimization",
       "namespace": "ci",
       "description": "CI and delivery category: cost optimization",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "tech: dotnet",
       "namespace": "tech",
       "description": "Technology: dotnet",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "tech: angular",
       "namespace": "tech",
       "description": "Technology: angular",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "tech: typescript",
       "namespace": "tech",
       "description": "Technology: typescript",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "tech: javascript",
       "namespace": "tech",
       "description": "Technology: javascript",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "tech: postgresql",
       "namespace": "tech",
       "description": "Technology: postgresql",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "tech: docker",
       "namespace": "tech",
       "description": "Technology: docker",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "tech: docker-compose",
       "namespace": "tech",
       "description": "Technology: docker compose",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "tech: github-actions",
       "namespace": "tech",
       "description": "Technology: github actions",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "architecture: breaking-change",
       "namespace": "architecture",
       "description": "Architecture topic: breaking change",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "architecture: technical-debt",
       "namespace": "architecture",
       "description": "Architecture topic: technical debt",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "architecture: cross-cutting",
       "namespace": "architecture",
       "description": "Architecture topic: cross cutting",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "architecture: dependency-boundary",
       "namespace": "architecture",
       "description": "Architecture topic: dependency boundary",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "architecture: data-model",
       "namespace": "architecture",
       "description": "Architecture topic: data model",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "architecture: migration",
       "namespace": "architecture",
       "description": "Architecture topic: migration",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "architecture: adr",
       "namespace": "architecture",
       "description": "Architecture topic: adr",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "architecture: modularization",
       "namespace": "architecture",
       "description": "Architecture topic: modularization",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "architecture: integration",
       "namespace": "architecture",
       "description": "Architecture topic: integration",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "architecture: extensibility",
       "namespace": "architecture",
       "description": "Architecture topic: extensibility",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
@@ -1211,105 +1211,105 @@
       "name": "status: needs-design",
       "namespace": "status",
       "description": "Work status: needs design",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "status: needs-investigation",
       "namespace": "status",
       "description": "Work status: needs investigation",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "status: needs-decision",
       "namespace": "status",
       "description": "Work status: needs decision",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "status: needs-verification",
       "namespace": "status",
       "description": "Work status: needs verification",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "status: blocked",
       "namespace": "status",
       "description": "Work status: blocked",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "status: on-hold",
       "namespace": "status",
       "description": "Work status: on hold",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "status: needs-information",
       "namespace": "status",
       "description": "Work status: needs information",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "release: release-blocker",
       "namespace": "release",
       "description": "Release category: release blocker",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "release: hotfix",
       "namespace": "release",
       "description": "Release category: hotfix",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "release: backport",
       "namespace": "release",
       "description": "Release category: backport",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "release: deployment",
       "namespace": "release",
       "description": "Release category: deployment",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "risk: critical",
       "namespace": "risk",
       "description": "Proposed change risk: critical",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "risk: high",
       "namespace": "risk",
       "description": "Proposed change risk: high",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "risk: medium",
       "namespace": "risk",
       "description": "Proposed change risk: medium",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "risk: low",
       "namespace": "risk",
       "description": "Proposed change risk: low",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
@@ -1337,70 +1337,70 @@
       "name": "automation: codex",
       "namespace": "automation",
       "description": "Verified automation provenance: codex",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "automation: dependabot",
       "namespace": "automation",
       "description": "Verified automation provenance: dependabot",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "automation: generated",
       "namespace": "automation",
       "description": "Verified automation provenance: generated",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "resolution: duplicate",
       "namespace": "resolution",
       "description": "Resolution category: duplicate",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "resolution: invalid",
       "namespace": "resolution",
       "description": "Resolution category: invalid",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "resolution: wontfix",
       "namespace": "resolution",
       "description": "Resolution category: wontfix",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "resolution: superseded",
       "namespace": "resolution",
       "description": "Resolution category: superseded",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "compat: legacy",
       "namespace": "compat",
       "description": "Temporary migration metadata: legacy",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "compat: needs-migration",
       "namespace": "compat",
       "description": "Temporary migration metadata: needs migration",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "compat: needs-classification",
       "namespace": "compat",
       "description": "Temporary migration metadata: needs classification",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
@@ -1566,56 +1566,56 @@
       "name": "review-type: technical",
       "namespace": "review-type",
       "description": "Review category: technical",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "review-type: architecture",
       "namespace": "review-type",
       "description": "Review category: architecture",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "review-type: security",
       "namespace": "review-type",
       "description": "Review category: security",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "review-type: documentation",
       "namespace": "review-type",
       "description": "Review category: documentation",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "review-type: maintainer",
       "namespace": "review-type",
       "description": "Review category: maintainer",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "review-type: codeowner",
       "namespace": "review-type",
       "description": "Review category: codeowner",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "review-type: release",
       "namespace": "review-type",
       "description": "Review category: release",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "review-type: compliance",
       "namespace": "review-type",
       "description": "Review category: compliance",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     }
   ]
