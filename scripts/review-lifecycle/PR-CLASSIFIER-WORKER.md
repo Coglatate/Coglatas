@@ -15,7 +15,10 @@ Only the first lexicographically ordered, supported candidate with an active,
 unprotected, auto-assignable approved owner is considered per delivery. The
 existing classifier independently re-fetches all native file/label evidence,
 checks the live definition and owner, and repeats the evidence after intent.
-Existing classifications in a target namespace are preserved. No title or
+Existing classifications are preserved. A supported component or technology
+candidate can coexist with an existing label only when the registry allows
+multiple values and each existing label in that namespace has exact active
+canonical definitions and current path support. No title or
 body authorizes a classification. A delivery with no active candidate writes
 nothing. Further candidates need another qualified event or future scheduled
 repair; this integration does not claim complete classification coverage.

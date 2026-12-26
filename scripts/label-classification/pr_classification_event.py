@@ -4,11 +4,10 @@ The caller must authenticate the original bytes, persist the projection and
 delivery digest, serialize writes, and fence uncertain outcomes. This module is
 not a webhook receiver and does not establish those properties on its own.
 """
-import re
 from copy import deepcopy
 from datetime import datetime, timezone
 
-from apply_pr_classification import DEPENDABOT_ID, digest, reconcile, snapshot
+from apply_pr_classification import DEPENDABOT_ID, classification_conflicts, digest, reconcile, snapshot
 from classify import classify
 
 
@@ -50,7 +49,9 @@ def reconcile_projection(api, registry, rules, projection, *, event_evidence,
                 and before['authorLogin'] == 'dependabot[bot]')
     author = {'metadata_verified': verified, 'type': before['authorType'], 'login': before['authorLogin']}
     proposal = classify(before['paths'], True, author, rules)
-    names = {x['name'] for x in proposal['candidates']} | set(proposal['provenanceCandidates'])
+    path_candidates = {x['name'] for x in proposal['candidates']}
+    names = path_candidates | set(proposal['provenanceCandidates'])
+    existing = {name.casefold() for name in before['labels']}
     eligible = []
     for entry in registry.get('labels', []):
         name, namespace = entry.get('name'), entry.get('namespace')
@@ -59,8 +60,8 @@ def reconcile_projection(api, registry, rules, projection, *, event_evidence,
         if (isinstance(namespace, str) and name in names and entry.get('lifecycle') == 'active' and entry.get('automationOwner') == owner
                 and policy.get('protected') is False and policy.get('autoAssignable') is True
                 and 'pull-request' in policy.get('appliesTo', [])
-                and not any(re.match(r'^' + re.escape(namespace) + r'\s*:', label.strip(), re.IGNORECASE)
-                            for label in before['labels'])):
+                and name.casefold() not in existing
+                and not classification_conflicts(registry, namespace, name, before['labels'], path_candidates)):
             eligible.append(name)
     if not eligible:
         if paused() is not False or current_revision(expected_main) is not True:

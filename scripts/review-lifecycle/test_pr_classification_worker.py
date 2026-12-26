@@ -14,6 +14,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts/label-classification'))
+import test_apply_pr_classification as fixtures
 import review_webhook_worker as worker
 import pr_classification_event as bridge
 from test_apply_pr_classification import FakeGitHub, registry, REPO, REPO_ID, HEAD, RULES
@@ -263,3 +264,12 @@ class ClassificationWorkerTests(unittest.TestCase):
                             process=lambda *a, **k: [], now=time.time(), token_provider=Token(), writer_gate=lambda: None,
                             classify_apply=True, classifier_api=self.api))
         self.assertEqual(self.api.writes, [(17, 'layer: frontend')])
+
+    def test_authenticated_projection_can_add_a_second_supported_component(self):
+        self.api, reg, rules, target, peer = fixtures.multiple_classification_fixture('component')
+        self.registry.write_text(json.dumps(reg), encoding='utf-8')
+        self.rules.write_text(json.dumps(rules), encoding='utf-8')
+        self.assertTrue(self.run_worker())
+        self.assertEqual(self.api.writes, [(17, target)])
+        self.assertEqual({item['name'] for item in self.api.labels}, {'manual', target, peer})
+        self.assertEqual(self.status(), 'done')
