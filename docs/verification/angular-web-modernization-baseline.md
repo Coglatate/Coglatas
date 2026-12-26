@@ -10,6 +10,8 @@ The existing records cover route paths, component and state ownership, and avail
 
 ## Vendor and artifact inventory
 
+The [license and asset inventory](angular-web-ui-license-inventory.md) records package notices, lockfile classifications, embedded assets and reproducible evidence for #3720.
+
 | Baseline consumer | Exact direct dependency | Evidence and migration issue |
 | --- | --- | --- |
 | Project Gantt | `@syncfusion/ej2-angular-gantt@34.2.8` | Lazy adapter behind the canonical Gantt contract. Preserve server scheduling authority and both pointer and keyboard edit paths. [#3737](https://github.com/Coglatate/Coglatas/issues/3737) |
