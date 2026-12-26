@@ -2,6 +2,7 @@
 import copy
 import unittest
 from datetime import datetime, timedelta, timezone
+from functools import partial
 from unittest.mock import Mock, patch
 
 import ordinary_pr_labels as runner
@@ -24,7 +25,7 @@ class FakeRepository:
         self.remaining = 500
         self.base_ref = 'main'
         self.pr_numbers = [81]
-        self.event_time = '2026-12-26T15:00:00Z'
+        self.event_time = WHEN.strftime('%Y-%m-%dT%H:%M:%SZ')
 
     def read(self, endpoint):
         if endpoint == 'rate_limit':
@@ -173,6 +174,11 @@ class Tier1Tests(unittest.TestCase):
                                   additions or [LABEL], frozenset({LABEL}), self.registry, self.rules,
                                   self.dispositions, guard, context={}, output=self.output.append, clock=clock)
 
+    def apply_canary(self, **options):
+        write_batch = partial(runner.write_batch, clock=lambda: WHEN)
+        with patch.object(runner, 'write_batch', write_batch):
+            self.run_mode('canary', **options)
+
     def test_addition_is_exact_observed_and_idempotent(self):
         self.assertEqual(self.write(), 'applied-and-verified')
         self.assertEqual(self.api.writes, [(81, [LABEL])])
@@ -283,13 +289,21 @@ class Tier1Tests(unittest.TestCase):
             with self.subTest(outcome=outcome), patch.object(runner, 'write_batch', return_value=outcome):
                 with self.assertRaisesRegex(ValueError, 'did not produce a verified mutation'):
                     self.run_mode('canary', **apply_options)
-        self.api.event_time = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
-        self.run_mode('canary', **apply_options)
+        self.apply_canary(**apply_options)
         self.assertEqual(self.api.writes, [(81, [LABEL])])
         self.assertEqual(self.output[-2]['status'], 'applied-and-verified')
         self.assertEqual(self.output[-2]['canaryRunNumber'], 1)
         self.assertEqual(self.output[-2]['canaryConfigSha256'],
                          configuration_sha(self.registry, self.rules, self.policy))
+
+    def test_canary_rejects_new_native_event_from_before_write_checkpoint(self):
+        self.configure_canary()
+        preflight = self.run_mode('dry-run', preflight=True, dispatched_canary=True)
+        self.api.event_time = (WHEN - timedelta(seconds=1)).strftime('%Y-%m-%dT%H:%M:%SZ')
+        with self.assertRaisesRegex(ValueError, r'did not produce a verified mutation \(write-outcome-uncertain\)'):
+            self.apply_canary(canary_prestate=preflight['prestate'], canary_config_sha=preflight['config-sha256'])
+        self.assertEqual(self.api.writes, [(81, [LABEL])])
+        self.assertEqual(self.output[-1]['status'], 'write-outcome-uncertain')
 
     def test_canary_preflight_rejects_stale_live_metadata_and_head(self):
         self.configure_canary()
