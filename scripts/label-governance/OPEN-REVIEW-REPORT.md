@@ -24,6 +24,17 @@ These observations can inform exact execution plans. Revalidate them before any
 approved write, including when a request ends or the native decision changes.
 The collector does not propose removals or infer which required reviewer is missing.
 
+Commit lineage is evaluated conservatively. A current latest opinionated review
+from a non-author with native repository push access can qualify only when its
+reviewed commit is the direct parent of the current single-parent head and
+their Git trees differ. A verified approval in that case supports
+`review-attention: stale-approval`. With a native `CHANGES_REQUESTED` decision,
+if every current change-request review qualifies on that parent, the report
+proposes `review: re-review-required` in place of `review-attention: awaiting-author`.
+A partial latest-review connection or a moved, missing, or merge head does not
+support commit-lineage proposals. Push access is a conservative reviewer
+screen and does not establish CODEOWNERS satisfaction or merge eligibility.
+
 ```sh
 python3 -B scripts/label-governance/report-open-reviews.py \
   --repo Coglatate/Coglatas --output open-review-report.json

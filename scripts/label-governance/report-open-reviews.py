@@ -22,7 +22,17 @@ QUERY = '''query($owner:String!, $name:String!, $cursor:String) {
     pullRequests(first:25,states:OPEN,after:$cursor) {
       totalCount pageInfo { hasNextPage endCursor }
       nodes {
-        number isDraft reviewDecision
+        number isDraft reviewDecision headRefOid
+        author { login }
+        headRef {
+          target {
+            ... on Commit { oid tree { oid } parents(first:2) { totalCount nodes { oid } } }
+          }
+        }
+        latestOpinionatedReviews(first:50) {
+          totalCount pageInfo { hasNextPage }
+          nodes { state authorCanPushToRepository author { login } commit { oid tree { oid } } }
+        }
         reviewRequests(first:100) { totalCount pageInfo { hasNextPage } nodes { requestedReviewer { __typename } } }
         reviewThreads(first:100) { totalCount pageInfo { hasNextPage } nodes { isResolved } }
       }
@@ -50,6 +60,55 @@ def fetch_page(owner, name, cursor):
         if attempt < 2:
             time.sleep(2 ** attempt)
     raise RuntimeError('api-request-failed')
+
+
+def valid_oid(value):
+    return isinstance(value, str) and re.fullmatch(r'[0-9a-f]{40}', value) is not None
+
+
+def changed_review_evidence(pr):
+    """Project only when native latest reviews refer to the verified changed parent."""
+    try:
+        head = pr['headRef']['target']
+        parent_nodes = head['parents']['nodes']
+        tree = head['tree']['oid']
+        author = pr['author']['login']
+        if (not valid_oid(head['oid']) or head['oid'] != pr['headRefOid'] or not valid_oid(tree)
+                or head['parents']['totalCount'] != 1 or len(parent_nodes) != 1
+                or not isinstance(author, str) or not author):
+            return False, False
+        parent = parent_nodes[0]['oid']
+        if not valid_oid(parent) or parent == head['oid']:
+            return False, False
+        connection = pr['latestOpinionatedReviews']
+        reviews = connection['nodes']
+        if (not isinstance(reviews, list) or type(connection['totalCount']) is not int
+                or connection['totalCount'] != len(reviews)
+                or connection['pageInfo']['hasNextPage'] is not False):
+            return False, False
+        reviewers, changes = set(), []
+        stale = False
+        for review in reviews:
+            state = review['state']
+            if state not in ('APPROVED', 'CHANGES_REQUESTED', 'DISMISSED'):
+                return False, False
+            reviewer = review['author']['login']
+            if not isinstance(reviewer, str) or not reviewer or reviewer.casefold() in reviewers:
+                return False, False
+            reviewers.add(reviewer.casefold())
+            if state == 'DISMISSED':
+                continue
+            commit = review['commit']
+            changed = (reviewer.casefold() != author.casefold() and review['authorCanPushToRepository'] is True
+                       and isinstance(commit, dict) and commit['oid'] == parent
+                       and valid_oid(commit['tree']['oid']) and commit['tree']['oid'] != tree)
+            if state == 'CHANGES_REQUESTED':
+                changes.append(changed)
+            elif changed:
+                stale = True
+        return bool(changes) and all(changes), stale
+    except (KeyError, TypeError, IndexError):
+        return False, False
 
 
 def collect(repository, fetch=fetch_page, max_pages=50):
@@ -109,12 +168,15 @@ def collect(repository, fetch=fetch_page, max_pages=50):
                 )
                 proposals = []
                 if not pr['isDraft'] and not nested_incomplete and supported_requests:
+                    rereview, stale = changed_review_evidence(pr)
                     if decision == 'CHANGES_REQUESTED':
-                        proposals.append('review-attention: awaiting-author')
+                        proposals.append('review: re-review-required' if rereview else 'review-attention: awaiting-author')
                     elif decision == 'REVIEW_REQUIRED':
                         proposals.append('review-attention: required-review-missing')
                         if request['totalCount']:
                             proposals.extend(('review: pending', 'review-attention: awaiting-reviewer'))
+                    if stale:
+                        proposals.append('review-attention: stale-approval')
                 rows.append({'number': number, 'draft': pr['isDraft'], 'requests': request['totalCount'],
                              'unresolvedThreadsObserved': unresolved, 'nestedIncomplete': nested_incomplete})
                 if proposals:
