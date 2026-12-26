@@ -120,4 +120,43 @@ describe('AppDataGrid adapter options', () => {
     expect(activations).toEqual([]);
     action.remove();
   });
+
+  it('does not mount a Community grid with retained rows when its owner signals denial or an error', async () => {
+    await TestBed.configureTestingModule({
+      imports: [AppDataGridComponent],
+      providers: [{ provide: FrontendFeatureFlagsService, useValue: { syncfusionGridEnabled: () => false } }],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(AppDataGridComponent<TestRow>);
+    const host = fixture.nativeElement as HTMLElement;
+    fixture.componentRef.setInput('ariaLabel', 'Documents');
+    fixture.componentRef.setInput('rows', [{ id: 'known', label: 'Previous projection' }]);
+    fixture.componentRef.setInput('columns', [{ field: 'label', headerName: 'Name' }]);
+    fixture.componentRef.setInput('permissionDenied', true);
+    fixture.componentRef.setInput('error', 'Documents could not be loaded.');
+    fixture.detectChanges();
+
+    expect(host.querySelector('[data-testid="app-data-grid-permission-denied"]')?.getAttribute('role')).toBe('alert');
+    expect(host.querySelector('ag-grid-angular')).toBeNull();
+    expect(host.textContent).not.toContain('Previous projection');
+
+    fixture.componentRef.setInput('permissionDenied', false);
+    fixture.detectChanges();
+    expect(host.querySelector('[data-testid="app-data-grid-error"]')?.textContent).toContain('Documents could not be loaded.');
+    expect(host.querySelector('ag-grid-angular')).toBeNull();
+  });
+
+  it('uses the owner-provided empty message when the Community grid finishes loading without rows', async () => {
+    await TestBed.configureTestingModule({
+      imports: [AppDataGridComponent],
+      providers: [{ provide: FrontendFeatureFlagsService, useValue: { syncfusionGridEnabled: () => false } }],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(AppDataGridComponent<TestRow>);
+    const host = fixture.nativeElement as HTMLElement;
+    fixture.componentRef.setInput('ariaLabel', 'Documents');
+    fixture.componentRef.setInput('emptyState', 'No documents match.');
+    fixture.detectChanges();
+
+    expect(host.querySelector('[data-testid="app-data-grid-empty"]')?.textContent).toContain('No documents match.');
+    expect(host.querySelector('ag-grid-angular')).toBeNull();
+  });
 });
