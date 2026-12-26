@@ -1423,7 +1423,7 @@
       "name": "review: in-progress",
       "namespace": "review",
       "description": "Evidence shows review work is in progress",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
@@ -1451,7 +1451,7 @@
       "name": "review: completed",
       "namespace": "review",
       "description": "The review lifecycle is completed with supporting evidence",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
@@ -1465,21 +1465,21 @@
       "name": "review: not-required",
       "namespace": "review",
       "description": "An authorized policy exemption makes review unnecessary",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "review-attention: unassigned",
       "namespace": "review-attention",
       "description": "Evidence-supported review attention: unassigned",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "review-attention: awaiting-reviewer",
       "namespace": "review-attention",
       "description": "Evidence-supported review attention: awaiting reviewer",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
@@ -1530,28 +1530,28 @@
       "name": "review-attention: codeowner-review-missing",
       "namespace": "review-attention",
       "description": "Evidence-supported review attention: codeowner review missing",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "review-attention: reviewer-unavailable",
       "namespace": "review-attention",
       "description": "Evidence-supported review attention: reviewer unavailable",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "review-attention: decision-required",
       "namespace": "review-attention",
       "description": "Evidence-supported review attention: decision required",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
       "name": "review-attention: reconciliation-required",
       "namespace": "review-attention",
       "description": "Evidence-supported review attention: reconciliation required",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
