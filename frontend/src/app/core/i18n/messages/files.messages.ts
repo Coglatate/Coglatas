@@ -372,7 +372,6 @@ export const FILES_ENGLISH_MESSAGES = {
   'files.selection.overflow': 'More than {{count}} authorized files match. Refine the search before selecting all results.',
   'files.selection.empty': 'No currently authorized files remained to select.',
   'files.selection.capturedCount': 'Authorized search results captured for this batch action ({{count}}).',
-  'files.selection.pluralSuffix': 's',
 } as const;
 
 export const FILES_JAPANESE_MESSAGES: Record<keyof typeof FILES_ENGLISH_MESSAGES, string> = {
@@ -719,5 +718,4 @@ export const FILES_JAPANESE_MESSAGES: Record<keyof typeof FILES_ENGLISH_MESSAGES
   'files.selection.overflow': '現在閲覧できるファイルが{{count}}件を超えています。すべてを選択する前に検索条件を絞り込んでください。',
   'files.selection.empty': '選択できるファイルはありません。',
   'files.selection.capturedCount': '現在閲覧できる検索結果{{count}}件を、この一括操作用に選択しました。',
-  'files.selection.pluralSuffix': '',
 };
