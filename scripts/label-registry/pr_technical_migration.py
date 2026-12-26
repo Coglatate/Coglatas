@@ -37,7 +37,7 @@ def check_number(number):
 def _validate_native(native, number, state):
     if (state not in ('open', 'closed') or not isinstance(native, dict) or set(native) != NATIVE_FIELDS
             or type(native['number']) is not int or native['number'] != number or native['state'] != state
-            or native['draft'] is not False or not all(full_sha(native[key]) for key in ('head', 'base'))
+            or type(native['draft']) is not bool or not all(full_sha(native[key]) for key in ('head', 'base'))
             or type(native['fileCount']) is not int or not 1 <= native['fileCount'] < 3000
             or not isinstance(native['paths'], list) or not native['fileCount'] <= len(native['paths']) <= 2 * native['fileCount']
             or any(not valid_path(path) for path in native['paths']) or sorted(set(native['paths'])) != native['paths']

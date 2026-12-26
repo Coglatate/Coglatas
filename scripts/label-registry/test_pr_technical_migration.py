@@ -60,6 +60,12 @@ class TechnicalMigrationTests(unittest.TestCase):
         self.native['paths'] = ['docs/readme.md']
         self.assertEqual(self.candidates(), {})
 
+    def test_operator_preserves_native_draft_state_without_assigning_review_status(self):
+        self.native['draft'] = True
+        item = plan_item(81, self.add, self.native, 'open', self.registry, self.dispositions, self.rules)
+        self.assertIs(item['native']['draft'], True)
+        self.assertEqual(item['add'], self.add)
+
     def test_held_prs_and_incomplete_files_are_ineligible(self):
         with self.assertRaisesRegex(ValueError, 'held'):
             eligible(self.native, 245, 'closed', self.registry, self.dispositions, self.rules)
