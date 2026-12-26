@@ -135,3 +135,17 @@ experiment rejects the original target #3680 and quarantined attention
 targets #1399, #2596 and #3647. The write permission exception still requires
 review and the built-in token's read endpoints need qualification before
 enabling apply. Keep apply disabled until these prerequisites are verified.
+
+## Offline source compatibility
+
+`python3 -B scripts/review-lifecycle/scheduled_pr_projection.py COMMIT_SHA`
+reports a versioned source fingerprint for a local Git commit. It includes a
+fixed dependency inventory covering the read-only observer, protected canary,
+competing workflow definitions, registry and supporting code. Missing or
+nonregular entries fail the report. The commit identity is recorded separately,
+so unrelated changes can preserve the fingerprint. Review the inventory when
+adding dependencies or expanding the operation scope.
+
+The report does not verify runtime dependencies, effective permissions,
+artifact authenticity, current native evidence, or writer exclusion.
+It is an offline diagnostic and grants no write authorization.
