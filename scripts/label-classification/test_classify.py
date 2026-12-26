@@ -38,6 +38,51 @@ class ClassificationTests(unittest.TestCase):
         self.assertNotIn('component: export', {entry['name'] for entry in
                          classify([adjacent], True, HUMAN, RULES)['candidates']})
 
+    def test_dedicated_component_paths_are_independently_classified(self):
+        expected = {
+            'component: authorization': ['src/Coglatas.Application/Common/ScopeAuthorizationEvaluator.cs'],
+            'component: reauthorization': [
+                'src/Coglatas.Infrastructure/Persistence/CanonicalCurrentAuthorizationTargetResolver.cs'],
+            'component: field-access-policy': [
+                'src/Coglatas.Application/StudentRecords/StudentRecordAccessPolicy.cs'],
+            'component: data-classification': [
+                'src/Coglatas.Application/StudentRecords/StudentRecordDataPolicy.cs'],
+            'component: participants': ['frontend/src/app/features/aq/aq-event-participants.html'],
+            'component: read-receipts': [
+                'frontend/src/app/features/messaging/conversation-read-action/conversation-read-action.component.ts'],
+        }
+        paths = [path for matches in expected.values() for path in matches]
+        result = classify(paths, True, HUMAN, RULES)
+        components = {item['name']: item['evidencePaths'] for item in result['candidates']
+                      if item['name'].startswith('component: ')}
+        self.assertEqual(components, expected)
+
+    def test_shared_files_and_similarly_named_paths_do_not_imply_components(self):
+        paths = ['src/Coglatas.Web/Program.cs', 'src/Coglatas.Application/Forms/SurveyManagement/AqEventCapacityHealth.cs',
+                 'src/Coglatas.Application/StudentRecords/StudentRecordService.cs',
+                 'src/Coglatas.Application/Security/Redaction/IRedactionService.cs',
+                 'frontend/src/app/features/messaging/messaging.facade.ts',
+                 'frontend/src/app/features/aq/aq-api.ts', 'docs/examples/StudentRecordDataPolicy.cs']
+        result = classify(paths, True, HUMAN, RULES)
+        self.assertFalse(any(entry['name'].startswith('component: ') for entry in result['candidates']))
+
+    def test_ci_categories_and_test_categories_require_separate_dedicated_evidence(self):
+        paths = ['.github/workflows/setup-main-merge-queue.yml', 'scripts/ci/configure-persistent-caches.sh',
+                 'scripts/ci/install-self-hosted-runner-pool.sh', 'scripts/ci/restore-main-build-artifacts.sh',
+                 'tests/ui/audit-accessibility.spec.ts', 'tests/ui/angular-smoke.spec.ts',
+                 'tests/ui/mobile-compatibility.spec.ts', '.github/workflows/mobile-compatibility.yml',
+                 'src/Coglatas.Application/Artifacts/ArtifactService.cs']
+        labels = {item['name']: item['evidencePaths'] for item in classify(paths, True, HUMAN, RULES)['candidates']}
+        self.assertEqual(labels['ci: merge-queue'], paths[:1])
+        self.assertEqual(labels['ci: cache'], paths[1:2])
+        self.assertEqual(labels['ci: runner'], paths[2:3])
+        self.assertEqual(labels['ci: artifact'], paths[3:4])
+        self.assertEqual(labels['test: accessibility'], paths[4:5])
+        self.assertEqual(labels['test: smoke'], paths[5:6])
+        self.assertEqual(labels['test: compatibility'], paths[6:7])
+        self.assertNotIn('type: test', labels)
+        self.assertNotIn('ci', labels)
+
     def test_product_areas_report_only_the_matching_module_paths(self):
         expected = {
             'area: administration': ['frontend/src/app/features/admin/audit-log-page/audit-log-page.component.ts'],
