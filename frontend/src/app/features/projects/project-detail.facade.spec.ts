@@ -14,6 +14,8 @@ import {
   RealtimeFacade
 } from '../../core/realtime/realtime.facade';
 import { DurableRealtimeEvent } from '../../core/realtime/realtime.models';
+import { WorktileRightEndResize } from '../../shared/ui/adapters/worktile/worktile-gantt-resize';
+import type { CoglatasGanttContract } from '../../shared/ui/contracts/coglatas-complex-adapter.contracts';
 import { CoglatasKanbanMoveRequest } from '../../shared/ui/contracts/coglatas-complex-adapter.contracts';
 import { ContinueWorkingHistoryService } from '../../shared/continue-working/continue-working-history.service';
 import { ProjectKanbanCard } from './project-kanban.models';
@@ -293,6 +295,49 @@ describe('ProjectDetailFacade canonical Kanban', () => {
         version: 4
       })
     );
+  });
+
+  it('routes one completed Worktile resize through the schedule command and none after cancellation', () => {
+    flushLoad();
+    const snapshot = facade.view().schedule.snapshot!;
+    const contract: CoglatasGanttContract<object> = {
+      ...snapshot, ariaLabel: 'Schedule', presentation: 'desktop', state: 'ready', timezone: snapshot.calendar.timeZone,
+      scheduledItems: snapshot.scheduledItems, canonicalMilestones: snapshot.milestones,
+      tasks: [], taskIdentity: () => '', taskLabel: () => '', milestones: [], readOnly: false
+    };
+    const resize = new WorktileRightEndResize();
+    const window = { start: '2026-07-01', end: '2026-07-31' };
+    const canceled = { id: 'task-1', start: new Date(2026, 6, 1), end: new Date(2026, 6, 10) };
+    expect(resize.begin(contract, window, canceled)).toBe(true);
+    facade.setScheduleInteractionActive(true);
+    resize.cancel();
+    facade.setScheduleInteractionActive(false);
+    canceled.end = new Date(2026, 6, 11);
+    expect(resize.end(contract, window, canceled)).toBeNull();
+    http.expectNone({ method: 'PATCH', url: '/api/tasks/task-1/schedule' });
+
+    const completed = { id: 'task-1', start: new Date(2026, 6, 1), end: new Date(2026, 6, 10) };
+    expect(resize.begin(contract, window, completed)).toBe(true);
+    facade.setScheduleInteractionActive(true);
+    completed.end = new Date(2026, 6, 12);
+    const intent = resize.end(contract, window, completed);
+    expect(intent).not.toBeNull();
+    facade.applyGanttEdit(intent!);
+    facade.setScheduleInteractionActive(false);
+    const request = http.expectOne({ method: 'PATCH', url: '/api/tasks/task-1/schedule' });
+    expect(request.request.body).toEqual({
+      plannedStartDate: '2026-07-01', plannedEndDate: '2026-07-12', milestoneDate: null, expectedVersion: 3
+    });
+    request.flush({
+      taskId: 'task-1', kind: 'Task', plannedStartDate: '2026-07-01', plannedEndDate: '2026-07-12',
+      milestoneDate: null, progressPercent: 25, version: 4, warnings: []
+    });
+    http.expectOne({ method: 'GET', url: '/api/projects/project-1/gantt' }).flush(
+      withGanttTask(ganttSnapshotDto(), 'task-1', { plannedEndDate: '2026-07-12', version: 4 })
+    );
+    expect(facade.view().schedule.snapshot?.scheduledItems[0]).toMatchObject({ plannedEndDate: '2026-07-12', version: 4 });
+    expect(resize.end(contract, window, completed)).toBeNull();
+    http.expectNone({ method: 'PATCH', url: '/api/tasks/task-1/schedule' });
   });
 
   it('reconciles mixed Task and dependency command warnings before the authoritative refetch', () => {

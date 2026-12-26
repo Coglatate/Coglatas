@@ -49,13 +49,14 @@ describe('Worktile Gantt visual projection', () => {
     const milestone = task('release', { kind: 'milestone', milestoneDate: '2031-03-20', plannedStartDate: null, plannedEndDate: null });
     const chart = projectWorktileChart({
       ...contract,
-      scheduledItems: [task('parent'), task('child'), task('legacy'), task('partial', { plannedStartDate: null }),
+      scheduledItems: [task('parent', { progressIsDerived: true }), task('child'), task('legacy'), task('partial', { plannedStartDate: null }),
         task('clipped', { plannedStartDate: '2031-02-27' })],
       canonicalMilestones: [milestone],
       dependencies: [dependency('child'), dependency('legacy', 'startToStart'), dependency('partial'), dependency('clipped')]
     }, window);
 
     expect(chart?.items[0]).toMatchObject({ draggable: false, itemDraggable: false, linkable: false, links: [{ link: 'child', type: GanttLinkType.fs }] });
+    expect(chart?.items[1]).toMatchObject({ draggable: true, itemDraggable: false, linkable: false });
     const renderedMilestone = chart?.items.at(-1);
     expect(renderedMilestone).toMatchObject({ type: 'custom', start: new Date(2031, 2, 20), end: new Date(2031, 2, 20) });
     if (renderedMilestone) {renderedMilestone.start = new Date(2031, 2, 21);}

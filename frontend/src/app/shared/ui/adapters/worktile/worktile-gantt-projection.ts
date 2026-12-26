@@ -1,17 +1,13 @@
 import { GanttItemType, GanttLinkType, type GanttItem } from '@worktile/gantt';
 
 import type { CoglatasGanttContract, CoglatasGanttItem } from '../../contracts/coglatas-complex-adapter.contracts';
+import { civilDate, type CivilDate, type WorktileDateWindow } from './worktile-gantt-civil-date';
+import { canResizeWorktileItem, worktileParentIds } from './worktile-gantt-resize';
 
 const maximumItems = 500;
 const maximumDependencies = 2_000;
 const maximumWindowDays = 90;
-const millisecondsPerDay = 86_400_000;
 const visibleStates = new Set(['ready', 'empty', 'degraded', 'conflict', 'rollback']);
-
-export interface WorktileDateWindow {
-  readonly start: string;
-  readonly end: string;
-}
 
 interface ChartWindow {
   readonly start: Date;
@@ -36,7 +32,8 @@ export function projectWorktileChart(contract: CoglatasGanttContract<object>, wi
   const canonical = [...(contract.scheduledItems ?? []), ...(contract.unscheduledItems ?? []), ...(contract.canonicalMilestones ?? [])];
   if (canonical.length > maximumItems || (contract.dependencies?.length ?? 0) > maximumDependencies) {return null;}
 
-  const projected = canonical.map((item) => ({ item, chart: projectItem(item, start, end) }));
+  const parents = worktileParentIds(canonical);
+  const projected = canonical.map((item) => ({ item, chart: projectItem(item, start, end, canResizeWorktileItem(contract, item, parents)) }));
   const rendered = new Map(projected.map(({ item, chart }) => [item.taskId, chart]));
   if (rendered.size !== canonical.length) {return null;}
 
@@ -59,7 +56,7 @@ export function projectWorktileChart(contract: CoglatasGanttContract<object>, wi
   return { start: start.date, end: end.date, items: roots };
 }
 
-function projectItem(item: CoglatasGanttItem, windowStart: CivilDate, windowEnd: CivilDate): ProjectedItem {
+function projectItem(item: CoglatasGanttItem, windowStart: CivilDate, windowEnd: CivilDate, canResize: boolean): ProjectedItem {
   const row: GanttItem = {
     id: item.taskId,
     title: item.title,
@@ -83,6 +80,7 @@ function projectItem(item: CoglatasGanttItem, windowStart: CivilDate, windowEnd:
   return {
     row: {
       ...row,
+      draggable: canResize && showsStart && showsEnd,
       start: showsStart ? start.date : new Date(windowStart.date.getTime()),
       end: showsEnd ? end.date : new Date(windowEnd.date.getTime()),
       type: item.kind === 'milestone' ? GanttItemType.custom : GanttItemType.bar
@@ -90,25 +88,4 @@ function projectItem(item: CoglatasGanttItem, windowStart: CivilDate, windowEnd:
     showsStart,
     showsEnd
   };
-}
-
-interface CivilDate {
-  readonly date: Date;
-  readonly ordinal: number;
-}
-
-function civilDate(value: string | null): CivilDate | null {
-  const parts = value?.match(/^(\d{4})-(\d{2})-(\d{2})$/u);
-  if (!parts) {return null;}
-  const year = Number(parts[1]);
-  const month = Number(parts[2]) - 1;
-  const day = Number(parts[3]);
-  const date = new Date(0);
-  date.setFullYear(year, month, day);
-  date.setHours(0, 0, 0, 0);
-  if (year < 1 || date.getFullYear() !== year || date.getMonth() !== month || date.getDate() !== day) {return null;}
-
-  const utc = new Date(0);
-  utc.setUTCFullYear(year, month, day);
-  return { date, ordinal: utc.getTime() / millisecondsPerDay };
 }
