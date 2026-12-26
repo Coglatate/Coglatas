@@ -316,11 +316,11 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
       if (parsed.origin !== new URL(baseURL).origin || parsed.pathname !== '/app/register/invite' ||
           parsed.search || parsed.hash !== '#shared=' + token)
         throw new Error('Invalid shared URL projection.');
+      observation.beginShareAccessObservation();
       checkpoint('manager-share-qr-projection');
       if (data.share) {
         if (data.share.url !== sharedUrl) throw new Error('QR and shared URL differ.');
         const image = panel.getByTestId('shared-registration-qr');
-        observation.beginShareAccessObservation();
         checkpoint('manager-share-qr-visible');
         await expect(image).toBeVisible();
         checkpoint('manager-share-qr-decoded');
@@ -328,13 +328,13 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
       } else if (['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname)) {
         throw new Error('Approved loopback issuance lacked QR material.');
       }
-      observation.stop();
       checkpoint('manager-share-dismiss-click');
       const dismiss = panel.getByTestId('shared-registration-dismiss');
       const dismissObserver = await observeDismissClick(page);
       try {
         await dismiss.click();
       } catch (error) {
+        observation.stop();
         const failurePhase = await dismissButtonFailurePhase(dismiss);
         dismissEvidence = await dismissObserver?.evaluate(observer => observer.read()).catch(() => undefined);
         checkpoint(failurePhase, undefined, { dismissEvidence });
@@ -347,6 +347,7 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
       await expect(urlInput).toHaveCount(0);
       checkpoint('manager-share-dismiss-qr');
       await expect(panel.getByTestId('shared-registration-qr')).toHaveCount(0);
+      observation.stop();
       hostDetach?.stop();
 
       phase = 'separate-browser-registrations';

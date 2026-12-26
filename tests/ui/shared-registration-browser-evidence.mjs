@@ -315,10 +315,13 @@ export function validDismissEvidence(phase, value) {
     ['panel-absent', 'manage-opener', 'share-present', 'panel-other'].includes(value.after);
 }
 
+function isShareAccessFailurePhase(phase) {
+  return dismissFailurePhases.has(phase) || ['manager-share-qr-visible', 'manager-share-qr-decoded',
+    'manager-share-dismiss-url', 'manager-share-dismiss-qr'].includes(phase);
+}
+
 export function isSharePanelFailurePhase(phase) {
-  return dismissFailurePhases.has(phase) || ['manager-share-url', 'manager-share-qr-projection',
-    'manager-share-qr-visible', 'manager-share-qr-decoded', 'manager-share-dismiss-url',
-    'manager-share-dismiss-qr'].includes(phase);
+  return phase === 'manager-share-url' || phase === 'manager-share-qr-projection' || isShareAccessFailurePhase(phase);
 }
 
 export function validSharePanelEvidence(phase, value) {
@@ -331,7 +334,7 @@ export function validSharePanelEvidence(phase, value) {
 export function validShareAccessEvidence(phase, value) {
   const keys = ['pendingAtUrlProjection', 'dispatchedBeforeDetachReport', 'dispatchedAfterDetachReport',
     'dispatchedWithUnknownDetachState'];
-  return (phase === 'manager-share-qr-visible' || phase === 'manager-share-qr-decoded') &&
+  return isShareAccessFailurePhase(phase) &&
     value && typeof value === 'object' && Object.keys(value).length === keys.length &&
     keys.every(key => Object.hasOwn(value, key) && typeof value[key] === 'boolean');
 }
