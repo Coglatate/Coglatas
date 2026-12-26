@@ -23,6 +23,7 @@ MAX_ITEMS = 10
 MAX_REPO_LABEL_PAGES = 10
 MAX_ISSUE_LABEL_PAGES = 5
 MIN_CORE_REMAINING = 120
+TRUSTED_REVISION_PAUSE = 'trusted-revision-unavailable-or-changed'
 
 
 def policy(registry):
@@ -202,6 +203,11 @@ class GitHub:
             raise RuntimeError('write failed or outcome is uncertain')
 
 
+def write_intent(item):
+    return {'event': 'write-started', 'number': item['number'], 'nodeId': item['preState']['nodeId'],
+            'beforeLabels': list(item['preState']['labels']), 'intendedAdditions': list(item['add'])}
+
+
 def execute(plan, registry, dispositions, api, approved_hash, after, max_items, emit, stop_requested=lambda: False,
             *, verifier=verify_plan, allowed_labels=MINIMUM, kind='issue', state='open', item_matches=None, post_matches=None):
     plan, registry, dispositions = deepcopy(plan), deepcopy(registry), deepcopy(dispositions)
@@ -274,19 +280,27 @@ def execute(plan, registry, dispositions, api, approved_hash, after, max_items, 
         except (OSError, ValueError, RuntimeError, KeyError, TypeError, subprocess.SubprocessError):
             emit({'event': 'read-failed', 'number': number})
             return {'status': 'interrupted', 'resumeAfter': completed}
-        emit({'event': 'write-started', 'number': number, 'nodeId': item['preState']['nodeId'],
-              'beforeLabels': list(item['preState']['labels']), 'intendedAdditions': list(item['add'])})
+        emit(write_intent(item))
         try:
             api.repository()
             current_labels = plan_sync(selected_registry, dispositions, api.labels())
             if (current_labels['create'] or current_labels['update'] or current_labels['conflicts']
-                    or not item_matches(item, api.issue(number)) or stop_requested()
-                    or api.revision() != initial_revision):
+                    or not item_matches(item, api.issue(number)) or stop_requested()):
                 emit({'event': 'write-not-attempted', 'number': number})
                 return {'status': 'interrupted', 'resumeAfter': completed}
         except (OSError, ValueError, RuntimeError, KeyError, TypeError, subprocess.SubprocessError):
             emit({'event': 'write-not-attempted', 'number': number})
             return {'status': 'interrupted', 'resumeAfter': completed}
+        try:
+            revision_is_current = api.revision() == initial_revision
+        except (OSError, ValueError, RuntimeError, KeyError, TypeError, subprocess.SubprocessError):
+            revision_is_current = False
+        if not revision_is_current:
+            emit({'event': 'write-not-attempted', 'number': number})
+            result = {'status': 'partial', 'resumeAfter': completed, 'applied': applied, 'skipped': skipped,
+                      'planSha256': approved_hash, 'stopReason': TRUSTED_REVISION_PAUSE}
+            emit({'event': 'batch-end', **result})
+            return result
         try:
             api.add(number, list(item['add']))
             current = api.issue(number)
@@ -332,11 +346,14 @@ def resume_cursor(records, plan, approved_hash):
     numbers = [item['number'] for item in plan['items']]
     if start['after'] and start['after'] not in numbers:
         raise ValueError('prior receipt cursor is not in the plan')
-    if type(end.get('applied')) is not int or type(end.get('skipped')) is not int:
+    if any(type(end.get(field)) is not int for field in ('applied', 'skipped', 'resumeAfter')):
         raise ValueError('prior receipt has invalid outcome counts')
     processed = end['applied'] + end['skipped']
+    revision_pause = end.get('stopReason') == TRUSTED_REVISION_PAUSE
     if (end['applied'] < 0 or end['skipped'] < 0 or processed > start['items']
-            or (processed < start['items'] and end.get('stopReason') not in ('rate-budget-low', 'operator-stop'))):
+            or (revision_pause and processed == start['items'])
+            or (processed < start['items'] and end.get('stopReason') not in
+                ('rate-budget-low', 'operator-stop', TRUSTED_REVISION_PAUSE))):
         raise ValueError('prior receipt has incomplete batch evidence')
     pending = [number for number in numbers if number > start['after']]
     expected = pending[:processed]
@@ -355,9 +372,7 @@ def resume_cursor(records, plan, approved_hash):
             index += 1
         elif events[index].get('event') == 'write-started':
             item = plan_items[number]
-            if (events[index].get('nodeId') != item['preState']['nodeId']
-                    or events[index].get('beforeLabels') != item['preState']['labels']
-                    or events[index].get('intendedAdditions') != item['add']):
+            if any(events[index].get(key) != value for key, value in write_intent(item).items()):
                 raise ValueError('prior write evidence does not match the approved item')
             index += 1
             if index >= len(events) or events[index].get('event') != 'write-accepted-and-observed' or events[index].get('number') != number:
@@ -368,6 +383,15 @@ def resume_cursor(records, plan, approved_hash):
             index += 1
         else:
             raise ValueError('prior receipt contains an uncertain item')
+    if revision_pause:
+        number = pending[processed]
+        envelope = {'recordedAtUtc', 'executionId', 'runId'}
+        checkpoint = {'event', 'status', 'resumeAfter', 'applied', 'skipped', 'planSha256', 'stopReason'}
+        tail = [{key: value for key, value in record.items() if key not in envelope} for record in events[index:]]
+        if (set(end) - envelope != checkpoint or any(type(record.get('number')) is not int for record in tail)
+                or tail != [write_intent(plan_items[number]), {'event': 'write-not-attempted', 'number': number}]):
+            raise ValueError('prior receipt lacks the exact revision-pause nonattempt evidence')
+        index += 2
     if index != len(events) or end.get('applied') != applied or end.get('skipped') != skipped:
         raise ValueError('prior receipt outcome counts do not match')
     return end['resumeAfter']
