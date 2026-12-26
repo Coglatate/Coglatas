@@ -1,6 +1,5 @@
 import { A11yModule } from '@angular/cdk/a11y';
 import {
-  AfterViewChecked,
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
@@ -26,6 +25,8 @@ import { MobileHeaderComponent } from '../mobile-header/mobile-header.component'
 import { TopBarComponent } from '../top-bar/top-bar.component';
 import { AppShellFacade } from './app-shell.facade';
 
+const NARROW_SHELL = '(max-width: 860px)';
+
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-shell',
@@ -42,7 +43,7 @@ import { AppShellFacade } from './app-shell.facade';
   templateUrl: './app-shell.component.html',
   styleUrl: './app-shell.component.scss',
 })
-export class AppShellComponent implements AfterViewChecked {
+export class AppShellComponent {
   private readonly destroyRef = inject(DestroyRef);
   private readonly router = inject(Router);
   private readonly authSession = inject(AuthSessionFacade);
@@ -76,7 +77,6 @@ export class AppShellComponent implements AfterViewChecked {
   readonly logoutError = computed(() => this.logoutFailed() ? this.i18n.translate('shell.logoutFailed') : '');
   readonly rightPanelReturnFocus = signal<HTMLElement | null>(null);
   private mobileDrawerReturnFocus: HTMLElement | null = null;
-  private mobileDrawerFocused = false;
 
   constructor() {
     this.router.events
@@ -147,7 +147,6 @@ export class AppShellComponent implements AfterViewChecked {
   openMobileDrawer(): void {
     const activeElement = document.activeElement;
     this.mobileDrawerReturnFocus = activeElement instanceof HTMLElement ? activeElement : null;
-    this.mobileDrawerFocused = false;
     this.mobileDrawerOpen.set(true);
   }
 
@@ -157,7 +156,6 @@ export class AppShellComponent implements AfterViewChecked {
     }
 
     this.mobileDrawerOpen.set(false);
-    this.mobileDrawerFocused = false;
 
     if (returnFocus) {
       const target = this.mobileDrawerReturnFocus;
@@ -165,6 +163,22 @@ export class AppShellComponent implements AfterViewChecked {
     }
 
     this.mobileDrawerReturnFocus = null;
+  }
+
+  @HostListener('window:resize')
+  closeMobileDrawerForDesktop(): void {
+    if (!this.mobileDrawerOpen() || this.isTabletOrMobile()) {
+      return;
+    }
+    const focused = document.activeElement;
+    // The browser may already have blurred a control hidden by the desktop layout.
+    const needsFocusDestination = focused === document.body ||
+      focused === this.mobileDrawerReturnFocus ||
+      this.mobileDrawer()?.nativeElement.contains(focused);
+    this.closeMobileDrawer(false);
+    if (needsFocusDestination) {
+      document.getElementById('app-shell-main-content')?.focus({ preventScroll: true });
+    }
   }
 
   toggleRightPanelFromTopBar(trigger: HTMLElement): void {
@@ -178,19 +192,6 @@ export class AppShellComponent implements AfterViewChecked {
     this.facade.toggleRightPanel();
   }
 
-  ngAfterViewChecked(): void {
-    if (!this.mobileDrawerOpen() || this.mobileDrawerFocused) {
-      return;
-    }
-
-    const drawer = this.mobileDrawer()?.nativeElement;
-    const firstFocusable = drawer?.querySelector<HTMLElement>(
-      'a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])'
-    );
-    (firstFocusable ?? drawer)?.focus();
-    this.mobileDrawerFocused = true;
-  }
-
   @HostListener('document:keydown.escape', ['$event'])
   closeMobileDrawerFromEscape(event: KeyboardEvent): void {
     if (!this.mobileDrawerOpen()) {
@@ -202,6 +203,6 @@ export class AppShellComponent implements AfterViewChecked {
   }
 
   private isTabletOrMobile(): boolean {
-    return typeof window !== 'undefined' && window.matchMedia('(max-width: 860px)').matches;
+    return typeof window !== 'undefined' && window.matchMedia(NARROW_SHELL).matches;
   }
 }
