@@ -23,6 +23,18 @@ def page(nodes, total, more=False, cursor=None):
         'pullRequests': {'totalCount': total, 'pageInfo': {'hasNextPage': more, 'endCursor': cursor}, 'nodes': nodes}}}}
 
 
+def review_history(item, *states):
+    item.update(headRefOid='a' * 40, author={'login': 'author'}, headRef={'target': {
+        'oid': 'a' * 40, 'tree': {'oid': 'd' * 40},
+        'parents': {'totalCount': 1, 'nodes': [{'oid': 'b' * 40}]},
+    }}, latestOpinionatedReviews=connection([
+        {'state': state, 'author': {'login': f'reviewer{index}'}, 'authorCanPushToRepository': True,
+         'commit': {'oid': 'b' * 40, 'tree': {'oid': 'c' * 40}}}
+        for index, state in enumerate(states)
+    ]))
+    return item
+
+
 class ReviewReportTests(unittest.TestCase):
     def test_counts_and_only_affected_prs(self):
         value = report.collect('org/repo', lambda owner, name, cursor: page([pr(1, 1), pr(2, unresolved=2, draft=True), pr(3)], 3))
@@ -89,6 +101,38 @@ class ReviewReportTests(unittest.TestCase):
         self.assertEqual([row['number'] for row in value['affectedPullRequests']], [1, 3, 4, 5])
         self.assertEqual(set(value['affectedPullRequests'][0]),
                          {'number', 'draft', 'requests', 'unresolvedThreadsObserved', 'nestedIncomplete'})
+
+    def test_direct_parent_content_change_projects_rereview_and_stale_approval(self):
+        item = review_history(pr(1, decision='CHANGES_REQUESTED'), 'CHANGES_REQUESTED', 'APPROVED')
+        value = report.collect('org/repo', lambda *args: page([item], 1))
+        self.assertEqual(value['reviewLabelProposals'], [
+            {'number': 1, 'labels': ['review: re-review-required', 'review-attention: stale-approval']},
+        ])
+
+    def test_rereview_requires_every_effective_change_request_to_be_superseded(self):
+        item = review_history(pr(1, decision='CHANGES_REQUESTED'), 'CHANGES_REQUESTED', 'CHANGES_REQUESTED')
+        item['latestOpinionatedReviews']['nodes'][1]['commit'] = {'oid': 'a' * 40, 'tree': {'oid': 'd' * 40}}
+        value = report.collect('org/repo', lambda *args: page([item], 1))
+        self.assertEqual(value['reviewLabelProposals'], [{'number': 1, 'labels': ['review-attention: awaiting-author']}])
+
+    def test_unknown_or_unchanged_review_lineage_never_qualifies(self):
+        cases = {
+            'dismissed': lambda item, review: review.update(state='DISMISSED'),
+            'unknown-eligibility': lambda item, review: review.update(authorCanPushToRepository=None),
+            'self-review': lambda item, review: review.update(author={'login': 'AUTHOR'}),
+            'missing-commit': lambda item, review: review.update(commit=None),
+            'unchanged-tree': lambda item, review: review['commit']['tree'].update(oid='d' * 40),
+            'nonancestor-review': lambda item, review: review['commit'].update(oid='e' * 40),
+            'head-drift': lambda item, review: item.update(headRefOid='e' * 40),
+            'multiple-parents': lambda item, review: item['headRef']['target']['parents'].update(totalCount=2),
+            'incomplete-history': lambda item, review: item['latestOpinionatedReviews']['pageInfo'].update(hasNextPage=True),
+        }
+        for case, update in cases.items():
+            with self.subTest(case=case):
+                item = review_history(pr(1, decision='APPROVED'), 'APPROVED')
+                update(item, item['latestOpinionatedReviews']['nodes'][0])
+                value = report.collect('org/repo', lambda *args: page([item], 1))
+                self.assertEqual(value['reviewLabelProposals'], [])
 
     def test_native_automated_reviewer_request_is_recognized(self):
         item = pr(1, requests=1, decision='REVIEW_REQUIRED')
