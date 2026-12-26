@@ -87,7 +87,8 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
 
                 var accessRoute = $"/api/v1/core/forms/workspace-access?workspaceId={workspaceId:D}";
                 var catalogue = $"/api/v1/core/workspaces/{workspaceId:D}/survey-forms";
-                var create = new AqCreateFormRequest(new("workspace", workspaceId), "survey", "Synthetic first form", null);
+                const string description = "Synthetic instructions for the first survey";
+                var create = new AqCreateFormRequest(new("workspace", workspaceId), "survey", "Synthetic first form", description);
                 Assert.False((await GetAsync(owner, accessRoute)).GetProperty("canOpenCatalogue").GetBoolean());
                 Assert.Empty((await GetAsync(owner, grants)).EnumerateArray());
                 using (var denied = await SendAsync(owner, HttpMethod.Post, forms, create))
@@ -97,16 +98,43 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                     new GrantCapabilityRequest(actorId, "survey.questions.edit", CapabilityScopeType.Workspace, workspaceId, null));
                 Assert.Equal(actorId, edit.GetProperty("subjectUserId").GetGuid());
                 Assert.Equal(workspaceId, edit.GetProperty("scopeId").GetGuid());
-                Assert.True((await GetAsync(owner, accessRoute)).GetProperty("canOpenCatalogue").GetBoolean());
+                var catalogueAccess = await GetAsync(owner, accessRoute);
+                Assert.True(catalogueAccess.GetProperty("canOpenCatalogue").GetBoolean());
+                Assert.False(catalogueAccess.TryGetProperty("canManageWorkspaceTemplates", out _));
+                Assert.False(catalogueAccess.TryGetProperty("canManageTenantTemplates", out _));
+                var access = Assert.IsType<AqWorkspaceSurveyAccess>(
+                    catalogueAccess.Deserialize<AqWorkspaceSurveyAccess>(JsonSerializerOptions.Web));
+                Assert.True(access.CanOpenCatalogue);
+                Assert.False(access.CanManageWorkspaceTemplates);
+                Assert.False(access.CanManageTenantTemplates);
                 Assert.Empty((await GetAsync(owner, catalogue)).GetProperty("items").EnumerateArray());
 
+                using (var oversized = await SendAsync(owner, HttpMethod.Post, forms, create with { Description = new string('a', 4001) }))
+                    Assert.Equal(HttpStatusCode.BadRequest, oversized.StatusCode);
                 var created = await WriteAsync(owner, HttpMethod.Post, forms, create, HttpStatusCode.Created);
-                var formId = created.GetProperty("id").GetGuid();
+                Assert.Equal(["id", "state", "versionNo"],
+                    created.EnumerateObject().Select(property => property.Name).OrderBy(name => name, StringComparer.Ordinal));
+                var createdDraft = Assert.IsType<AqFormCreated>(created.Deserialize<AqFormCreated>(JsonSerializerOptions.Web));
+                Assert.NotEqual(Guid.Empty, createdDraft.Id);
+                Assert.Equal("draft", createdDraft.State);
+                Assert.Equal(1, createdDraft.VersionNo);
+                var listed = Assert.Single((await GetAsync(owner, catalogue)).GetProperty("items").EnumerateArray());
+                Assert.Equal(description, listed.GetProperty("description").GetString());
+                var formId = createdDraft.Id;
+                var workspaceFormRoute = catalogue + "/" + formId.ToString("D");
+                var authorizedDraft = await GetAsync(owner, workspaceFormRoute);
+                Assert.Equal(formId, authorizedDraft.GetProperty("id").GetGuid());
+                Assert.Equal(description, authorizedDraft.GetProperty("description").GetString());
+                Assert.False(authorizedDraft.GetProperty("canPublishFirstVersion").GetBoolean());
+                using (var wrongWorkspace = await owner.GetAsync(
+                    $"/api/v1/core/workspaces/{host.Workspace.Id:D}/survey-forms/{formId:D}"))
+                    Assert.Equal(HttpStatusCode.NotFound, wrongWorkspace.StatusCode);
+
                 var formRoute = forms + "/" + formId.ToString("D");
                 var question = new AqFormField("first", "Synthetic first question", "text", true, null, null);
                 var draft = await WriteAsync(owner, HttpMethod.Put, formRoute + "/question-draft",
                     new AqReplaceQuestionDraftRequest(0, [question]));
-                var publish = new AqPublishQuestionVersionRequest(created.GetProperty("versionNo").GetInt64(),
+                var publish = new AqPublishQuestionVersionRequest(createdDraft.VersionNo,
                     "publish", null, null, null, ExpectedDraftRevision: draft.GetProperty("revision").GetInt64());
                 using (var denied = await SendAsync(owner, HttpMethod.Post, formRoute + "/versions", publish))
                     Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);

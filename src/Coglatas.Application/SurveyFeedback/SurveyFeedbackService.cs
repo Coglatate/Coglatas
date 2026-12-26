@@ -53,7 +53,7 @@ public sealed class SurveyFeedbackService(
     }
 
     public async Task<Result<FeedbackSummary>> SummaryAsync(
-        Guid presentationId, string? fieldKey, string? versionRef, CancellationToken cancellationToken)
+        Guid presentationId, string? fieldKey, string? versionRef, CancellationToken cancellationToken, bool includeVersions = false, string? versionsAfter = null)
     {
         var actor = await authorization.ReadActorAsync(cancellationToken);
         if (actor is null)
@@ -67,13 +67,19 @@ public sealed class SurveyFeedbackService(
             return NotFound<FeedbackSummary>();
         }
 
-        if (!ValidVersionRef(versionRef))
+        if (!ValidVersionRef(versionRef) || !ValidVersionRef(versionsAfter) || (versionsAfter is not null && !includeVersions))
         {
             return Invalid<FeedbackSummary>();
         }
 
-        var input = await repository.ReadSummaryAsync(actor.TenantId, presentationId, fieldKey, versionRef, cancellationToken);
-        return Result<FeedbackSummary>.Success(SurveyFeedbackAggregation.Summarize(input));
+        var input = await repository.ReadSummaryAsync(actor.TenantId, presentationId, fieldKey, versionRef, cancellationToken, includeVersions, versionsAfter);
+        if (includeVersions && (await authorization.ReadActorAsync(cancellationToken) != actor ||
+            await authorization.ReadAccessAsync(actor, presentationId, cancellationToken) is not { CanRead: true }))
+            return NotFound<FeedbackSummary>();
+        return Result<FeedbackSummary>.Success(SurveyFeedbackAggregation.Summarize(input) with
+        {
+            PublicationVersions = input.PublicationVersions,
+        });
     }
 
     public async Task<Result<FeedbackPage<FeedbackRow>>> FeedbackAsync(Guid presentationId, string? cursor,
@@ -121,8 +127,8 @@ public sealed class SurveyFeedbackService(
             row => new FeedbackPagePosition(row.SubmittedAt, row.Id)));
     }
 
-    private static bool ValidVersionRef(string? versionRef) =>
-        versionRef is null || versionRef.Length <= 128 && !string.IsNullOrWhiteSpace(versionRef);
+    internal static bool ValidVersionRef(string? versionRef) =>
+        versionRef is null || versionRef.Length <= 128 && !string.IsNullOrWhiteSpace(versionRef) && !versionRef.Contains('\0');
 
     private bool TryReadPosition(string? cursor, FeedbackCursorScope scope, out FeedbackPagePosition? position)
     {
@@ -146,13 +152,15 @@ public sealed class SurveyFeedbackService(
         new(scope.Id, scope.EventId, scope.Title, scope.StartsAtUtc, scope.EndsAtUtc, scope.Venue);
 
     internal static FeedbackRow ToRow(SurveyFeedbackSnapshot source, bool canModerate) =>
-        new(source.Id, source.PresentationId, source.SubmittedAt, source.Answers.Select(answer =>
-        {
-            var value = answer.IsHidden ? (JsonElement?)null : JsonSerializer.Deserialize<JsonElement>(answer.ValueJson);
-            return new FeedbackAnswer(answer.Id, answer.FieldKey, answer.IsHidden ? "hidden" : "visible",
-                value, canModerate ? answer.VisibilityVersionNo : null, answer.Label,
-                value is { } visible ? FeedbackHistoricalLabels.ForAnswer(answer, visible) : null);
-        }).ToArray());
+        new(source.Id, source.PresentationId, source.SubmittedAt, source.Answers.Select(answer => ToAnswer(answer, canModerate)).ToArray());
+
+    internal static FeedbackAnswer ToAnswer(FeedbackValueSnapshot answer, bool canModerate)
+    {
+        var value = answer.IsHidden ? (JsonElement?)null : JsonSerializer.Deserialize<JsonElement>(answer.ValueJson);
+        return new FeedbackAnswer(answer.Id, answer.FieldKey, answer.IsHidden ? "hidden" : "visible",
+            value, canModerate ? answer.VisibilityVersionNo : null, answer.Label,
+            value is { } visible ? FeedbackHistoricalLabels.ForAnswer(answer, visible) : null);
+    }
 
     internal static Result<T> AuthenticationRequired<T>() =>
         Result<T>.Failure(new ApplicationErrorDetail("AuthenticationRequired", "Authentication is required."));

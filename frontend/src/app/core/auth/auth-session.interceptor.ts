@@ -11,6 +11,7 @@ import { catchError, map, Observable, switchMap, throwError } from 'rxjs';
 
 import { normalizeApiError } from '../api/api-error.adapter';
 import { HTTP_REQUEST_DISPATCH_SIGNAL } from '../api/http-request-dispatch.context';
+import { HTTP_CURRENT_REQUEST_GUARD } from '../api/http-current-request.context';
 import { AuthSessionFacade } from './auth-session.facade';
 import { CsrfTokenService } from './csrf-token.service';
 
@@ -27,6 +28,7 @@ export const authSessionInterceptor: HttpInterceptorFn = (request, next) => {
     return next(request);
   }
 
+  if (!requestIsCurrent(request)) return obsoleteRequest();
   const cookieRequest = request.clone({ withCredentials: true });
 
   if (!isUnsafeMethod(cookieRequest.method)) {
@@ -59,11 +61,15 @@ function handleApiError(
   authSession: AuthSessionFacade,
   csrfTokens: CsrfTokenService,
 ): Observable<HttpEvent<unknown>> {
+  // A late failure from a discarded guarded request must not change the
+  // new actor's session, clear its CSRF cache or repeat the old mutation.
+  if (!requestIsCurrent(request)) return obsoleteRequest();
   const normalized = normalizeApiError(error);
 
   if (normalized.httpStatus === 401) {
     return authSession.refreshCurrentUser().pipe(
       switchMap((snapshot) => {
+        if (!requestIsCurrent(request)) return obsoleteRequest();
         if (snapshot?.isAuthenticated) {
           return throwError(() => normalized);
         }
@@ -81,7 +87,8 @@ function handleApiError(
   ) {
     csrfTokens.clearToken();
 
-    if (isUnsafeMethod(request.method) && !request.context.get(RETRIED_CSRF_FAILURE)) {
+    if (isUnsafeMethod(request.method) && !request.context.get(RETRIED_CSRF_FAILURE) &&
+        !request.context.get(HTTP_CURRENT_REQUEST_GUARD)) {
       return csrfTokens.ensureToken(authSession.csrfCacheKey()).pipe(
         map((csrfToken) =>
           request.clone({
@@ -104,6 +111,7 @@ function dispatchAfterTransportSubscription(
   request: HttpRequest<unknown>,
   next: HttpHandlerFn,
 ): Observable<HttpEvent<unknown>> {
+  if (!requestIsCurrent(request)) return obsoleteRequest();
   const signal = request.context.get(HTTP_REQUEST_DISPATCH_SIGNAL);
   if (!signal) {
     return next(request);
@@ -113,6 +121,18 @@ function dispatchAfterTransportSubscription(
     signal.notify();
     return next(request).subscribe(subscriber);
   });
+}
+
+function requestIsCurrent(request: HttpRequest<unknown>): boolean {
+  const guard = request.context.get(HTTP_CURRENT_REQUEST_GUARD);
+  try { return !guard || guard(); } catch { return false; }
+}
+
+function obsoleteRequest(): Observable<never> {
+  return throwError(() => normalizeApiError({
+    code: 'ObsoleteRequestContext',
+    message: 'The request context is no longer current.'
+  }));
 }
 
 function isUnsafeMethod(method: string): boolean {

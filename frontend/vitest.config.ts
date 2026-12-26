@@ -1,8 +1,6 @@
 import { defineConfig } from 'vitest/config';
 import { fileURLToPath } from 'node:url';
 
-const isCi = process.env['CI'] === 'true' || process.env['GITHUB_ACTIONS'] === 'true';
-
 export default defineConfig({
   test: {
     server: {
@@ -13,11 +11,8 @@ export default defineConfig({
         inline: [/@syncfusion\/ej2-angular-/u],
       },
     },
-    // GitHub Actions has a finite per-job log budget. The default Vitest reporter
-    // emits one verbose line for every spec file, which is excessive for this
-    // 1,000+ test suite. Keep local output unchanged while CI uses the compact
-    // dot reporter; failures and the final summary are still printed.
-    reporters: isCi ? ['dot'] : ['default'],
+    // Print individual test results in CI and locally.
+    reporters: ['verbose'],
     coverage: {
       // The scanner's project root is the repository, one level above Angular.
       // Emit resolvable frontend/src paths without changing any coverage counts.

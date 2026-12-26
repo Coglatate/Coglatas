@@ -12,8 +12,10 @@ import { AqQuestionSettingChange, AqQuestionSettings } from './aq-question-setti
         (input)="labelChanged.emit($any($event.target).value)">
     </label>
     <ng-content />
-    <app-aq-question-settings [attr.lang]="settingsLanguage()" [language]="settingsLanguage()" [field]="field()" [busy]="busy()"
-      (changed)="settingChanged.emit($event)" />
+    @if (showSettings()) {
+      <app-aq-question-settings [attr.lang]="settingsLanguage()" [language]="settingsLanguage()" [field]="field()" [busy]="busy()"
+        (changed)="settingChanged.emit($event)" />
+    }
   `,
   styles: `
     :host, label { display: block; min-inline-size: 0; }
@@ -36,6 +38,7 @@ export class AqCommonQuestionRow {
   readonly label = input.required<string>();
   readonly field = input.required<SurveyField>();
   readonly busy = input(false);
+  readonly showSettings = input(true);
   readonly settingsLanguage = input<AppLocale>('ja');
   readonly labelChanged = output<string>();
   readonly settingChanged = output<AqQuestionSettingChange>();

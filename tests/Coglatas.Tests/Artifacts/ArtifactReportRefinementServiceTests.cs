@@ -86,8 +86,11 @@ public sealed class ArtifactReportRefinementServiceTests
         Assert.Equal(oldUntouched.Text, newUntouched.Text);
         Assert.Equal(oldUntouched.Evidence.Count, newUntouched.Evidence.Count);
         Assert.Contains(newTarget.Evidence, evidence =>
-            evidence.SourceKind == ArtifactEvidenceSourceKind.FileAttachment &&
-            evidence.VerificationStatus == ArtifactEvidenceVerificationStatus.Verified &&
+            evidence is
+            {
+                SourceKind: ArtifactEvidenceSourceKind.FileAttachment,
+                VerificationStatus: ArtifactEvidenceVerificationStatus.Verified
+            } &&
             evidence.PassageSnapshot.Contains("basalt", StringComparison.OrdinalIgnoreCase));
 
         var activity = await fixture.Context.ActivityLogs.AsNoTracking().SingleAsync();

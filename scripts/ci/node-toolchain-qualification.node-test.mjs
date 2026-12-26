@@ -82,7 +82,7 @@ await test('the actual guard rejects mismatched Actions, unpinned Docker, and np
 
   const dockerTarget = join(directory, 'Dockerfile');
   const dockerContent = readFileSync(dockerTarget, 'utf8');
-  const unpinned = dockerContent.replace(/^FROM node:26@sha256:[a-f0-9]{64} AS frontend-deps/m, 'FROM node:26 AS frontend-deps');
+  const unpinned = dockerContent.replace(/^(FROM node:26(?:\.[0-9]+\.[0-9]+)?)@sha256:[a-f0-9]{64}( AS frontend-deps)$/m, '$1$2');
   assert.notEqual(unpinned, dockerContent, 'The fixture must replace the real pinned Node base.');
   writeFileSync(dockerTarget, unpinned);
   const wrongDocker = run();
@@ -97,4 +97,10 @@ await test('the actual guard rejects mismatched Actions, unpinned Docker, and np
   const wrongNpm = run();
   assert.equal(wrongNpm.status, 1);
   assert.match(wrongNpm.stderr, /frontend\/package\.json packageManager is npm@11\.17\.1/);
+});
+
+await test('Node security floor rejects vulnerable or unsupported versions', async () => {
+  const { isApprovedNodeRuntime } = await import('./verify-node-toolchain.mjs');
+  for (const version of ['26.12.1', '26.12.2', '26.13.0', '26.15.0']) assert.equal(isApprovedNodeRuntime(version), true, version);
+  for (const version of ['26.12.0', '26.11.99', '24.22.1', '27.0.0', '26.12.1-rc.1', '26', 'invalid']) assert.equal(isApprovedNodeRuntime(version), false, version);
 });

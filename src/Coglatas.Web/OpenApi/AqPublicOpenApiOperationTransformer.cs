@@ -38,6 +38,12 @@ public sealed class AqPublicOpenApiOperationTransformer : IOpenApiOperationTrans
             return Task.CompletedTask;
         }
 
+        if (path == "api/v1/public/surveys/{code}/header/{headerId}")
+        {
+            operation.OperationId = "getPublishedSurveyHeaderImage";
+            return Task.CompletedTask;
+        }
+
         if (path != "api/v1/public/surveys/{code}/submissions" ||
             !string.Equals(context.Description.HttpMethod, HttpMethods.Post, StringComparison.OrdinalIgnoreCase))
         {

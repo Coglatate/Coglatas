@@ -144,6 +144,7 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 $"{core}/presentations/{presentationId:D}/feedback-export", new
                 {
                     mode = "aggregate",
+                    versionRef = version,
                     columns = new[] { "questionKey", "questionLabel", "responseCount", "eligibleDenominator", "numericMean" }
                 }, HttpStatusCode.Accepted, "basic-legacy-export");
             Assert.Equal("queued", queued.GetProperty("state").GetString());

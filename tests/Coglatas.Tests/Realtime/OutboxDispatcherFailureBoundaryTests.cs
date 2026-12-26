@@ -157,6 +157,36 @@ public sealed class OutboxDispatcherFailureBoundaryTests
     }
 
     [Fact]
+    public async Task HostedShutdownWhileClaimingEndsTheLoopWithoutRecordingFailure()
+    {
+        await using var fixture = new Fixture();
+        var claimStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Repository.ClaimOverride = async token =>
+        {
+            claimStarted.SetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            return [];
+        };
+
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await fixture.StartAsync(deadline.Token);
+        try
+        {
+            await claimStarted.Task.WaitAsync(deadline.Token);
+        }
+        finally
+        {
+            await fixture.StopAsync(deadline.Token);
+        }
+
+        Assert.True(fixture.Execution.IsCompletedSuccessfully);
+        Assert.Equal(0, fixture.Diagnostics.Snapshot().DispatcherFailureCount);
+        fixture.AssertNoDelivery();
+        Assert.Empty(fixture.Repository.Failures);
+        Assert.Empty(fixture.Repository.Releases);
+    }
+
+    [Fact]
     public async Task UnrelatedCancellationIsRetryableWhileTheHostIsStillRunning()
     {
         await using var fixture = new Fixture();
@@ -295,6 +325,10 @@ public sealed class OutboxDispatcherFailureBoundaryTests
             }
         }
 
+        public Task StartAsync(CancellationToken token) => _dispatcher.StartAsync(token);
+        public Task StopAsync(CancellationToken token) => _dispatcher.StopAsync(token);
+        public Task Execution => _dispatcher.ExecuteTask ?? throw new InvalidOperationException("Dispatcher was not started.");
+
         public async Task DispatchAsync(CancellationToken token = default)
         {
             if (token == CancellationToken.None) {token = _lifetime.Token;}
@@ -372,11 +406,14 @@ public sealed class OutboxDispatcherFailureBoundaryTests
         public List<string?> Delivered { get; } = [];
         public List<DateTimeOffset> Releases { get; } = [];
         public Exception? AcknowledgementException { get; set; }
+        public Func<CancellationToken, Task<IReadOnlyList<OutboxEvent>>>? ClaimOverride { get; set; }
         public Task<IReadOnlyList<OutboxEvent>> ClaimDueAsync(string lockOwner, DateTimeOffset now, int batchSize,
             TimeSpan lockTimeout, CancellationToken cancellationToken = default)
         {
             Assert.True(Context.IsPlatformScope); Assert.False(Context.IsAvailable);
             Assert.False(string.IsNullOrWhiteSpace(lockOwner)); Assert.True(batchSize > 0); Assert.True(lockTimeout > TimeSpan.Zero);
+            if (ClaimOverride is { } claim)
+                return claim(cancellationToken);
             Assert.Equal(Token, cancellationToken);
             _claimedId = item.Id; _claimedTenant = item.TenantId; _claimedToken = item.LockToken;
             return Task.FromResult<IReadOnlyList<OutboxEvent>>([item]);

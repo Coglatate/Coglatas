@@ -205,11 +205,13 @@ public sealed class EfFeedbackLifecycleRepository(AppDbContext dbContext) : IFee
             .OrderBy(report => report.CreatedAt).ThenBy(report => report.Id)
             .FirstOrDefaultAsync(cancellationToken);
 
-    private IQueryable<FeedbackReportCase> ScopedReports(Guid tenantId) =>
-        from report in dbContext.Set<FeedbackReportCase>()
-        join answer in dbContext.Set<FormSubmissionValue>() on report.FormSubmissionValueId equals answer.Id
-        join submission in dbContext.Set<FormSubmission>() on answer.FormSubmissionId equals submission.Id
-        join target in dbContext.Set<SurveyTarget>() on submission.SurveyTargetId equals target.Id
+    private IQueryable<FeedbackReportCase> ScopedReports(Guid tenantId) => ScopedReports(dbContext, tenantId);
+
+    internal static IQueryable<FeedbackReportCase> ScopedReports(AppDbContext context, Guid tenantId) =>
+        from report in context.Set<FeedbackReportCase>()
+        join answer in context.Set<FormSubmissionValue>() on report.FormSubmissionValueId equals answer.Id
+        join submission in context.Set<FormSubmission>() on answer.FormSubmissionId equals submission.Id
+        join target in context.Set<SurveyTarget>() on submission.SurveyTargetId equals target.Id
         where report.TenantId == tenantId && answer.TenantId == tenantId &&
             submission.TenantId == tenantId && target.TenantId == tenantId &&
             target.PresentationId == report.PresentationId && !target.ResultsStopped

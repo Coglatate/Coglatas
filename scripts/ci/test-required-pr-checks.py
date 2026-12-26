@@ -37,6 +37,8 @@ def registry_for_contexts(*contexts: str) -> dict[str, Any]:
 
 
 BUILD_REGISTRY = registry_for_contexts("build-test")
+BUILD_REGISTRY["checks"][0]["prerequisites"] = ["dotnet-build"]
+BUILD_REGISTRY["checks"][0].pop("conditional_prerequisites", None)
 
 
 def dual_registry(context: str = "build-test-v2") -> dict[str, Any]:
@@ -125,6 +127,22 @@ class RegistryTests(unittest.TestCase):
 
 
 class StaticTopologyTests(unittest.TestCase):
+    def test_real_backend_cancellation_contract_rejects_gate_or_producer_condition_drift(self) -> None:
+        workflow = ".github/workflows/ci.yml"
+        text = (guard.ROOT / workflow).read_text(encoding="utf-8")
+        registry = registry_for_contexts("build-test")
+        self.assertEqual([], guard.required_check_errors(workflow, text, registry))
+        for job, old, new in (
+            ("backend-execution", "${{ !cancelled() }}", "${{ always() }}"),
+            ("build-test", "${{ always() }}", "${{ !cancelled() }}"),
+        ):
+            with self.subTest(job=job):
+                prefix, block = text.split(f"\n  {job}:\n", 1)
+                self.assertEqual(f"    if: {old}", block.splitlines()[1])
+                changed = f"{prefix}\n  {job}:\n" + block.replace(f"    if: {old}\n", f"    if: {new}\n", 1)
+                errors = guard.required_check_errors(workflow, changed, registry)
+                self.assertTrue(any("must not use job-level if" in error for error in errors), errors)
+
     def routed_workflow(self, condition: str = "always()", route: str = "needs.route.outputs.required == 'true'") -> str:
         return f"""
 on:

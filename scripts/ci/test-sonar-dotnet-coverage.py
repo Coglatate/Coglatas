@@ -42,6 +42,95 @@ class CoverageTests(unittest.TestCase):
         ET.SubElement(points, "SequencePoint", fileid="1", vc="0")
         ET.ElementTree(document).write(self.report, encoding="utf-8")
 
+    def write_points(self, name: str, *, sequence: tuple[int, ...], branches: tuple[int, ...]) -> Path:
+        report = self.root / f"{name}.xml"
+        document = ET.Element("CoverageSession")
+        module = ET.SubElement(ET.SubElement(document, "Modules"), "Module")
+        ET.SubElement(module, "ModuleName").text = "App"
+        files = ET.SubElement(module, "Files")
+        ET.SubElement(files, "File", uid="1", fullPath="/_/src/App/Logic.cs")
+        cls = ET.SubElement(ET.SubElement(module, "Classes"), "Class")
+        ET.SubElement(cls, "FullName").text = "App.Logic"
+        method = ET.SubElement(ET.SubElement(cls, "Methods"), "Method")
+        ET.SubElement(method, "Name").text = "App.Logic::Run()"
+        seq = ET.SubElement(method, "SequencePoints")
+        for index, visits in enumerate(sequence):
+            ET.SubElement(seq, "SequencePoint", fileid="1", vc=str(visits), sl=str(index + 1),
+                          sc="1", el=str(index + 1), ec="8", ordinal=str(index), uspid=str(index + 1))
+        branch = ET.SubElement(method, "BranchPoints")
+        ET.SubElement(method, "FileRef", uid="1")
+        for index, visits in enumerate(branches):
+            ET.SubElement(branch, "BranchPoint", vc=str(visits), sl="2", offset="0",
+                          offsetend=str(index + 1), path=str(index), ordinal=str(index))
+        ET.ElementTree(document).write(report, encoding="utf-8")
+        return report
+
+    def test_shard_hit_union_matches_control_without_rewriting_native_bytes(self) -> None:
+        control = self.write_points("control", sequence=(1, 0), branches=(0, 3))
+        first = self.write_points("first", sequence=(2, 0), branches=(0, 0))
+        second = self.write_points("second", sequence=(0, 0), branches=(0, 7))
+        original = [path.read_bytes() for path in (control, first, second)]
+        result = MODULE.compare_coverage_shards(control, [first, second], self.root, {"src/App/Logic.cs"})
+        self.assertEqual(result["SequencePoint"], {"total": 2, "visited": 1})
+        self.assertEqual(result["BranchPoint"], {"total": 2, "visited": 1})
+        self.assertEqual(original, [path.read_bytes() for path in (control, first, second)])
+
+    def test_shard_comparison_rejects_point_drift_even_when_covered_totals_match(self) -> None:
+        control = self.write_points("control", sequence=(1, 0), branches=(0, 3))
+        first = self.write_points("first", sequence=(1, 0), branches=(0, 0))
+        second = self.write_points("second", sequence=(0, 0), branches=(3, 0))
+        with self.assertRaisesRegex(ValueError, "0 missing, 0 extra, 2 changed hit states") as failure:
+            MODULE.compare_coverage_shards(control, [first, second], self.root, {"src/App/Logic.cs"})
+        examples = json.loads(str(failure.exception).split("changed hit examples: ", 1)[1])
+        self.assertEqual(examples, [
+            {"source": "src/App/Logic.cs", "coordinates": [2, 0, 1, 0, 0], "kind": "BranchPoint",
+             "controlVisited": False, "shardsVisited": True},
+            {"source": "src/App/Logic.cs", "coordinates": [2, 0, 2, 1, 1], "kind": "BranchPoint",
+             "controlVisited": True, "shardsVisited": False},
+        ])
+
+    def test_shard_comparison_limits_hit_examples(self) -> None:
+        control = self.write_points("control", sequence=(1,) * 12, branches=(1,))
+        first = self.write_points("first", sequence=(0,) * 12, branches=(1,))
+        second = self.write_points("second", sequence=(0,) * 12, branches=(1,))
+        with self.assertRaisesRegex(ValueError, "0 missing, 0 extra, 12 changed hit states") as failure:
+            MODULE.compare_coverage_shards(control, [first, second], self.root, {"src/App/Logic.cs"})
+        examples = json.loads(str(failure.exception).split("changed hit examples: ", 1)[1])
+        self.assertEqual([example["coordinates"][0] for example in examples], list(range(1, 9)))
+
+    def test_shard_comparison_rejects_missing_and_added_points(self) -> None:
+        control = self.write_points("control", sequence=(1, 0), branches=(0, 3))
+        first = self.write_points("first", sequence=(1,), branches=(0, 3, 0))
+        second = self.write_points("second", sequence=(0,), branches=(0, 0))
+        with self.assertRaisesRegex(ValueError, "1 missing, 1 extra, 0 changed hit states"):
+            MODULE.compare_coverage_shards(control, [first, second], self.root, {"src/App/Logic.cs"})
+
+    def test_shard_comparison_rejects_duplicate_reports_and_untracked_sources(self) -> None:
+        control = self.write_points("control", sequence=(1,), branches=(1,))
+        first = self.write_points("first", sequence=(1,), branches=(1,))
+        second = self.write_points("second", sequence=(0,), branches=(0,))
+        with self.assertRaisesRegex(ValueError, "distinct reports"):
+            MODULE.compare_coverage_shards(control, [first, first], self.root, {"src/App/Logic.cs"})
+        with self.assertRaisesRegex(ValueError, "Untracked production coverage source"):
+            MODULE.compare_coverage_shards(control, [first, second], self.root, set())
+
+    def test_native_coverage_maps_only_the_recorded_linux_checkout(self):
+        report = self.write_points("native", sequence=(1,), branches=(0,))
+        original = report.read_bytes()
+        prefix = "/home/runner/work/Coglatas/Coglatas"
+        native = original.replace(b"/_/", prefix.encode() + b"/")
+        report.write_bytes(native)
+        tracked = {"src/App/Logic.cs"}
+
+        observed = MODULE.native_production_points(report, self.root, tracked, report_root=prefix)
+        self.assertEqual(len(observed), 2)
+        self.assertEqual(report.read_bytes(), native)
+
+        for path in (prefix + "-other/src/App/Logic.cs", prefix + "/../src/App/Logic.cs"):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                report.write_bytes(original.replace(b"/_/src/App/Logic.cs", path.encode()))
+                MODULE.native_production_points(report, self.root, tracked, report_root=prefix)
+
     def test_visited_and_unvisited_production_points_are_retained(self) -> None:
         self.write_report()
         result = MODULE.verify_report(self.report, self.root)

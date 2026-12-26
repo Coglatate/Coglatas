@@ -1,6 +1,7 @@
 using System.Text;
 using Coglatas.Application.Common;
 using Coglatas.Application.Common.Interfaces;
+using Coglatas.Application.Forms.SurveyManagement;
 using Coglatas.Application.Projects;
 using Coglatas.Application.Security.Redaction;
 using Coglatas.Application.SurveyFeedback;
@@ -48,6 +49,29 @@ public sealed class FeedbackCsvLifecycleTests
         var stopped = await service.DownloadAsync(id, grant.Value.Data.GrantId, CancellationToken.None);
         Assert.Equal("NotFound", stopped.ErrorDetail!.Code);
         Assert.Null(stopped.Value);
+    }
+
+    [Fact]
+    public async Task PublicationSelectionSurvivesLegacyRequestGrantAndDeliveryAndBindsReplay()
+    {
+        var fixture = new Fixture();
+        var service = fixture.CreateService();
+        var input = new FeedbackCsvRequest("detail", ["answerValue"], "historic-version");
+        var created = await service.RequestAsync(fixture.Scope.Id, input, "pinned-request", "request", CancellationToken.None);
+        Assert.True(created.IsSuccess);
+        Assert.Equal("historic-version", Assert.Single(fixture.Requests).PublicationVersionRef);
+
+        var changed = await service.RequestAsync(fixture.Scope.Id, input with { VersionRef = "another-version" },
+            "pinned-request", "replay", CancellationToken.None);
+        Assert.Equal("IdempotencyConflict", changed.ErrorDetail!.Code);
+
+        var id = created.Value!.Data.ExportRequestId;
+        var grant = await service.GrantAsync(id, "pinned-grant", "grant", CancellationToken.None);
+        Assert.True(grant.IsSuccess);
+        var file = await service.DownloadAsync(id, grant.Value!.Data.GrantId, CancellationToken.None);
+        Assert.True(file.IsSuccess);
+        Assert.NotEmpty(fixture.ReadVersions);
+        Assert.All(fixture.ReadVersions, version => Assert.Equal("historic-version", version));
     }
 
     [Fact]
@@ -323,7 +347,7 @@ public sealed class FeedbackCsvLifecycleTests
 
     private sealed class Fixture : ICurrentTenant, ICurrentUser, IClock, IProjectAuthorizationService,
         ITenantRepository, IWorkspaceRepository, ICapabilityGrantEvaluator, ISurveyFeedbackRepository, IFeedbackCsvRepository,
-        ISessionRepository, ICreateIdempotencyCoordinator, IUnitOfWork, IAuditLogger
+        ISessionRepository, ICreateIdempotencyCoordinator, IUnitOfWork, IAuditLogger, IAqLinkedSurveyPrivacy
     {
         private readonly Dictionary<(string Operation, string Key), CreateIdempotencyContext> _claims = [];
         private readonly Guid _requester = Guid.NewGuid();
@@ -348,6 +372,7 @@ public sealed class FeedbackCsvLifecycleTests
         public bool GrantOnly { get; set; }
         public bool IsLegacyRequest { get; set; } = true;
         public int SourceReads { get; private set; }
+        public List<string?> ReadVersions { get; } = [];
         public Action? OnRead { get; set; }
         public Action? OnLegacyLookup { get; set; }
         public List<AuditLogEntry> Audits { get; } = [];
@@ -366,8 +391,12 @@ public sealed class FeedbackCsvLifecycleTests
         public DateTimeOffset UtcNow { get; set; } = DateTimeOffset.UnixEpoch.AddYears(50);
 
         public FeedbackCsvService CreateService() =>
-            new(new SurveyFeedbackAuthorization(this, this, this, this, this, this, this, this),
+            new(new SurveyFeedbackAuthorization(this, this, this, this, this, this, this, this, this),
                 this, this, this, this, this, this, new CanonicalRedactionService(), this);
+
+        public Task<bool> AllowsLinkedFeedbackAsync(
+            Guid tenantId, Guid actor, Guid workspaceId, Guid eventId, Guid? presentationId, CancellationToken token) =>
+            Task.FromResult(true);
 
         public Task<TenantUser?> GetTenantUserAsync(Guid tenantId, Guid userId, CancellationToken cancellationToken) =>
             Task.FromResult(tenantId == TenantId
@@ -398,12 +427,19 @@ public sealed class FeedbackCsvLifecycleTests
             Task.FromResult(sessionId == Session.Id ? Session : null);
 
         public Task<Result<FeedbackCsvSnapshot>> ReadVisibleAsync(PresentationFeedbackScope scope, int maximum,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken, string? versionRef = null)
         {
             SourceReads++;
+            ReadVersions.Add(versionRef);
             OnRead?.Invoke();
             return Task.FromResult(Result<FeedbackCsvSnapshot>.Success(Snapshot));
         }
+
+        public Task<Result<FeedbackCsvSnapshot>> ReadWorkspaceVisibleAsync(WorkspaceSurveyExportScope scope, int maximum,
+            CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<IReadOnlyList<FeedbackCsvHistoryRow>> ReadWorkspaceHistoryAsync(WorkspaceSurveyExportScope scope,
+            Guid requesterId, IReadOnlyList<string> modes, int take, CancellationToken cancellationToken) => throw new NotSupportedException();
 
         public Task<SurveyFeedbackExportRequest?> FindRequestAsync(Guid tenantId, Guid requesterId, Guid requestId,
             CancellationToken cancellationToken) =>
@@ -480,7 +516,7 @@ public sealed class FeedbackCsvLifecycleTests
             string visibility, FeedbackPagePosition? after, int take, string? versionRef,
             CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<FeedbackSummaryInput> ReadSummaryAsync(Guid tenantId, Guid presentationId, string? fieldKey,
-            string? versionRef, CancellationToken cancellationToken) => throw new NotSupportedException();
+            string? versionRef, CancellationToken cancellationToken, bool includeVersions = false, string? versionsAfter = null) => throw new NotSupportedException();
         public Task AddAsync(Session session, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<bool> RevokeAsync(Guid sessionId, DateTimeOffset revokedAt, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task StagePasswordChangeInvalidationsAsync(Guid userId, IClock clock, CancellationToken cancellationToken) =>

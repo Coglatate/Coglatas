@@ -123,8 +123,18 @@ def production_runtime_identity(image: dict, dockerfile: str, packages: str) -> 
     if theme_check in tail and (not normalized or tail.count(theme_check) != 1
                                 or tail.index(theme_check) <= tail.index(permission_check)):
         raise PerformanceContractError("production theme permission check is misplaced")
+    native_directory_check = "RUN find /app/runtimes -type d -exec chgrp app {} + -exec chmod 0750 {} +"
+    native_asset_check = ('RUN set -eu;      for library in /app/runtimes/linux-*/native/libSkiaSharp.so; do        '
+                          'test -s "$library"; test -r "$library"; test ! -w "$library";      done')
+    if (native_directory_check in tail) != (native_asset_check in tail):
+        raise PerformanceContractError("production native-directory normalization and asset check must be paired")
+    if native_directory_check in tail and (not normalized or tail.count(native_directory_check) != 1
+            or tail.count(native_asset_check) != 1 or tail.index(native_directory_check) >= tail.index("USER $APP_UID")
+            or tail.index(native_asset_check) <= tail.index(permission_check)):
+        raise PerformanceContractError("production native asset permission check is misplaced")
     if any(line.split()[0].upper() not in {"ENV", "EXPOSE", "ENTRYPOINT", "CMD", "USER", "LABEL", "STOPSIGNAL"}
-           and not (normalized and line in {permission_check, static_directory_check, theme_check}) for line in tail):
+           and not (normalized and line in {permission_check, static_directory_check, theme_check,
+                                            native_directory_check, native_asset_check}) for line in tail):
         raise PerformanceContractError("filesystem instruction after application layer")
     layers = image.get("RootFS", {}).get("Layers")
     if (not isinstance(layers, list) or len(layers) < 2
