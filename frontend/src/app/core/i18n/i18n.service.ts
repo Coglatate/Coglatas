@@ -7,6 +7,7 @@ import type { MESSAGING_ENGLISH_MESSAGES } from './messages/messaging.messages';
 import type { PROJECT_EXECUTION_ENGLISH_MESSAGES } from './messages/project-execution.messages';
 import type { PROJECT_FEEDBACK_ENGLISH_MESSAGES } from './messages/project-feedback.messages';
 import type { FILES_ENGLISH_MESSAGES } from './messages/files.messages';
+import type { LOGIN_ENGLISH_MESSAGES } from './messages/login.messages';
 
 import type { WorkStatus } from '../../shared/ui/work-status/work-status';
 
@@ -264,16 +265,9 @@ const ENGLISH_TRANSLATIONS = {
   'nav.invites': 'Invites',
   'nav.projects': 'Projects',
   'nav.my-tasks': 'My Tasks',
-  'login.eyebrow': 'Account',
   'login.title': 'Sign in',
   'login.email': 'Email address',
-  'login.emailRequired': 'Enter your email address.',
-  'login.emailInvalid': 'Enter a valid email address.',
   'login.password': 'Password',
-  'login.passwordRequired': 'Enter your password.',
-  'login.submit': 'Sign in',
-  'login.submitting': 'Signing in…',
-  'login.failure': 'The email address or password is incorrect.',
   'common.cancel': 'Cancel',
   'common.close': 'Close',
   'common.confirm': 'Confirm',
@@ -358,7 +352,8 @@ export type TranslationKey = BaseTranslationKey
   | keyof typeof MESSAGING_ENGLISH_MESSAGES
   | keyof typeof PROJECT_EXECUTION_ENGLISH_MESSAGES
   | keyof typeof PROJECT_FEEDBACK_ENGLISH_MESSAGES
-  | keyof typeof FILES_ENGLISH_MESSAGES;
+  | keyof typeof FILES_ENGLISH_MESSAGES
+  | keyof typeof LOGIN_ENGLISH_MESSAGES;
 
 const JAPANESE_TRANSLATIONS: Record<BaseTranslationKey, string> = {
   'sharedRegistration.title': "アカウントを作成",
@@ -599,16 +594,9 @@ const JAPANESE_TRANSLATIONS: Record<BaseTranslationKey, string> = {
   'nav.invites': '招待',
   'nav.projects': 'プロジェクト',
   'nav.my-tasks': '自分のタスク',
-  'login.eyebrow': 'アカウント',
   'login.title': 'ログイン',
   'login.email': 'メールアドレス',
-  'login.emailRequired': 'メールアドレスを入力してください。',
-  'login.emailInvalid': '有効なメールアドレスを入力してください。',
   'login.password': 'パスワード',
-  'login.passwordRequired': 'パスワードを入力してください。',
-  'login.submit': 'ログイン',
-  'login.submitting': 'ログイン中…',
-  'login.failure': 'メールアドレスまたはパスワードを確認してください。',
   'common.cancel': 'キャンセル',
   'common.close': '閉じる',
   'common.confirm': '確認',

@@ -1,9 +1,11 @@
 import { TestBed } from '@angular/core/testing';
 
 import { injectFilesI18n } from './providers/files-i18n';
+import { injectLoginI18n } from './providers/login-i18n';
 import { injectMessagingI18n } from './providers/messaging-i18n';
 import { I18nService, TranslationKey } from './i18n.service';
 import { FILES_ENGLISH_MESSAGES, FILES_JAPANESE_MESSAGES } from './messages/files.messages';
+import { LOGIN_ENGLISH_MESSAGES, LOGIN_JAPANESE_MESSAGES } from './messages/login.messages';
 import { MESSAGING_ENGLISH_MESSAGES, MESSAGING_JAPANESE_MESSAGES } from './messages/messaging.messages';
 import { PROJECTS_ENGLISH_MESSAGES, PROJECTS_JAPANESE_MESSAGES } from './messages/projects.messages';
 import { PROJECT_EXECUTION_ENGLISH_MESSAGES, PROJECT_EXECUTION_JAPANESE_MESSAGES } from './messages/project-execution.messages';
@@ -22,7 +24,8 @@ const catalogs: readonly MessageCatalog[] = [
   { name: 'messaging', en: MESSAGING_ENGLISH_MESSAGES, ja: MESSAGING_JAPANESE_MESSAGES },
   { name: 'project execution', en: PROJECT_EXECUTION_ENGLISH_MESSAGES, ja: PROJECT_EXECUTION_JAPANESE_MESSAGES },
   { name: 'project feedback', en: PROJECT_FEEDBACK_ENGLISH_MESSAGES, ja: PROJECT_FEEDBACK_JAPANESE_MESSAGES },
-  { name: 'files', en: FILES_ENGLISH_MESSAGES, ja: FILES_JAPANESE_MESSAGES }
+  { name: 'files', en: FILES_ENGLISH_MESSAGES, ja: FILES_JAPANESE_MESSAGES },
+  { name: 'login', en: LOGIN_ENGLISH_MESSAGES, ja: LOGIN_JAPANESE_MESSAGES }
 ];
 
 describe('Core workflow message catalogs', () => {
@@ -48,6 +51,20 @@ describe('Core workflow message catalogs', () => {
     expect(service.translate('messaging.composer.send')).toBe('送信');
     expect(TestBed.runInInjectionContext(injectMessagingI18n)).toBe(service);
     expect(service.translate('messaging.composer.send')).toBe('送信');
+  });
+
+  it('keeps shared sign-in labels available before registering the Login route catalog', () => {
+    const service = TestBed.inject(I18nService);
+    const keys = ['login.title', 'login.email', 'login.password'] as const;
+    expect(keys.map((key) => service.translate(key))).toEqual(['Sign in', 'Email address', 'Password']);
+    service.setLocale('ja');
+    expect(keys.map((key) => service.translate(key))).toEqual(['ログイン', 'メールアドレス', 'パスワード']);
+    expect(service.translate('login.emailInvalid')).toBe('login.emailInvalid');
+
+    expect(TestBed.runInInjectionContext(injectLoginI18n)).toBe(service);
+    expect(service.translate('login.emailInvalid')).toBe('有効なメールアドレスを入力してください。');
+    service.setLocale('en');
+    expect(service.translate('login.emailInvalid')).toBe('Enter a valid email address.');
   });
 
   it('loads Files route copy on demand while keeping shared download and upload labels available', () => {
