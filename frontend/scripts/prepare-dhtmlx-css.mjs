@@ -14,7 +14,7 @@ const vendorSha256 = 'a65e43bb5bf06c6543ffffa9788ee58056c2b87997fd19e3fa9ff12a5b
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const source = readFileSync(vendor);
 assert.equal(sha256(source), vendorSha256, 'Qualify DHTMLX CSS before changing the pinned distribution.');
-assert.equal(sha256(readFileSync(notice)), '2227d175570548d6b0ea3c286878dd11225b0eaec6f6eb5e125f6b0465fdb717');
+assert.equal(sha256(readFileSync(notice)), 'acdb45fbc7d5335697a2d328bdab0b6285ea398e1532720a5b7be897ec70628f');
 const stylesheet = parse(source.toString('utf8'), { from: vendor });
 
 const removedFaces = { Inter: 0, 'dhx-gantt-icons': 0 };

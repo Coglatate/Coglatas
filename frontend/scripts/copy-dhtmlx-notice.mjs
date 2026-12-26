@@ -9,6 +9,6 @@ const name = 'dhtmlx-gantt.MIT.txt';
 const source = join(frontend, '.angular/dhtmlx-gantt', name);
 const target = join(frontend, 'dist/coglatas-web/licenses', name);
 const sha256 = createHash('sha256').update(readFileSync(source)).digest('hex');
-assert.equal(sha256, '2227d175570548d6b0ea3c286878dd11225b0eaec6f6eb5e125f6b0465fdb717');
+assert.equal(sha256, 'acdb45fbc7d5335697a2d328bdab0b6285ea398e1532720a5b7be897ec70628f');
 mkdirSync(dirname(target), { recursive: true });
 copyFileSync(source, target);

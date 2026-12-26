@@ -66,7 +66,7 @@ if (control) {
   }
   const notice = await readFile(join(outputRoot, 'licenses/dhtmlx-gantt.MIT.txt'));
   const noticeHash = createHash('sha256').update(notice).digest('hex');
-  if (noticeHash !== '2227d175570548d6b0ea3c286878dd11225b0eaec6f6eb5e125f6b0465fdb717') {
+  if (noticeHash !== 'acdb45fbc7d5335697a2d328bdab0b6285ea398e1532720a5b7be897ec70628f') {
     throw new Error('The emitted DHTMLX MIT notice differs from the verified package notice.');
   }
 }
