@@ -8,7 +8,7 @@ import { ChangeDetectionStrategy, Component, Input } from '@angular/core';
     @if (messages.length > 0) {
       <div class="field-error" [attr.id]="id" role="alert">
         <ul class="field-error__list">
-          @for (message of messages; track message) {
+          @for (message of messages; track $index) {
             <li>{{ message }}</li>
           }
         </ul>
