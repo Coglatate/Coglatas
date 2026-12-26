@@ -119,7 +119,7 @@ class Ledger:
 
     @contextmanager
     def connect(self):
-        db = sqlite3.connect(str(self.path), timeout=10)
+        db = sqlite3.connect(self.path.as_uri() + '?mode=rw', uri=True, timeout=10)
         try:
             db.execute('PRAGMA synchronous=FULL')
             db.execute('PRAGMA foreign_keys=ON')

@@ -98,6 +98,13 @@ class DeliveryTests(unittest.TestCase):
 
 
 class LedgerTests(unittest.TestCase):
+    def test_claim_does_not_recreate_missing_ledger(self):
+        self.enqueue()
+        self.path.unlink()
+        with self.assertRaises(sqlite3.OperationalError):
+            self.ledger.claim(NOW)
+        self.assertFalse(self.path.exists())
+
     def test_native_observation_uses_fresh_state_without_writes(self):
         for number, state, draft, decision, expected, proposed in (
             (11, 'OPEN', False, None, 'unknown', None),
