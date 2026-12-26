@@ -1,8 +1,6 @@
-import { BreakpointObserver, BreakpointState } from '@angular/cdk/layout';
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
-import { BehaviorSubject } from 'rxjs';
 
 import {
   COGLATAS_AUTH_SESSION_MOCK,
@@ -61,6 +59,7 @@ describe('AppShellComponent', () => {
   afterEach(() => {
     window.localStorage.removeItem('coglatas.locale');
     TestBed.resetTestingModule();
+    vi.unstubAllGlobals();
   });
 
   it('separates Projects and My Tasks into Pinned for normal users with projects:view', async () => {
@@ -195,11 +194,17 @@ describe('AppShellComponent', () => {
   it.each(['drawer', 'skip link'] as const)('releases mobile navigation when the viewport widens with focus on the %s', async (focusOwner) => {
     setCapabilities();
     const query = '(max-width: 860px)';
-    const widths = new BehaviorSubject<BreakpointState>({ matches: true, breakpoints: { [query]: true } });
-    const observe = vi.fn(() => widths);
-    TestBed.overrideProvider(BreakpointObserver, { useValue: { observe } });
+    const viewport = new EventTarget();
+    const matchMedia = vi.fn(() => viewport);
+    const addListener = vi.spyOn(viewport, 'addEventListener');
+    const removeListener = vi.spyOn(viewport, 'removeEventListener');
+    vi.stubGlobal('matchMedia', matchMedia);
+    const changeViewport = (matches: boolean) => {
+      viewport.dispatchEvent(Object.assign(new Event('change'), { matches }));
+    };
     const fixture = TestBed.createComponent(AppShellComponent);
     fixture.detectChanges();
+    expect(addListener).not.toHaveBeenCalled();
     const shell = fixture.nativeElement as HTMLElement;
     document.body.appendChild(shell);
     const drawer = shell.querySelector<HTMLElement>('[data-testid="mobile-navigation"]')!;
@@ -220,7 +225,7 @@ describe('AppShellComponent', () => {
     expect(document.activeElement).toBe(focusedBeforeResize);
 
     drawer.style.removeProperty('display');
-    widths.next({ matches: false, breakpoints: { [query]: false } });
+    changeViewport(false);
     fixture.detectChanges();
     await fixture.whenStable();
 
@@ -229,9 +234,11 @@ describe('AppShellComponent', () => {
     expect(drawer.getAttribute('aria-hidden')).toBe('true');
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
     expect(document.activeElement).toBe(focusOwner === 'drawer' ? main : skipLink);
-    expect(observe).toHaveBeenCalledWith(query);
+    expect(matchMedia).toHaveBeenCalledWith(query);
+    expect(addListener).toHaveBeenCalledExactlyOnceWith('change', expect.any(Function));
+    expect(removeListener).toHaveBeenCalledExactlyOnceWith('change', addListener.mock.calls[0][1]);
 
-    widths.next({ matches: true, breakpoints: { [query]: true } });
+    changeViewport(true);
     fixture.detectChanges();
     expect(fixture.componentInstance.mobileDrawerOpen()).toBe(false);
     expect(drawer.hasAttribute('inert')).toBe(true);

@@ -1,5 +1,4 @@
 import { A11yModule } from '@angular/cdk/a11y';
-import { BreakpointObserver } from '@angular/cdk/layout';
 import {
   AfterViewChecked,
   ChangeDetectionStrategy,
@@ -81,6 +80,12 @@ export class AppShellComponent implements AfterViewChecked {
   readonly rightPanelReturnFocus = signal<HTMLElement | null>(null);
   private mobileDrawerReturnFocus: HTMLElement | null = null;
   private mobileDrawerFocused = false;
+  private mobileDrawerViewport?: MediaQueryList;
+  private readonly onDrawerViewportChange = ({ matches }: MediaQueryListEvent) => {
+    if (!matches) {
+      this.closeMobileDrawerForDesktop();
+    }
+  };
 
   constructor() {
     this.router.events
@@ -92,13 +97,7 @@ export class AppShellComponent implements AfterViewChecked {
         this.closeMobileDrawer(false);
       });
 
-    inject(BreakpointObserver).observe(NARROW_SHELL)
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe(({ matches }) => {
-        if (!matches && this.mobileDrawerOpen()) {
-          this.closeMobileDrawerForDesktop();
-        }
-      });
+    this.destroyRef.onDestroy(() => this.closeMobileDrawer(false));
   }
 
   selectWorkspace(workspaceId: string): void {
@@ -157,10 +156,15 @@ export class AppShellComponent implements AfterViewChecked {
   }
 
   openMobileDrawer(): void {
+    if (this.mobileDrawerOpen()) {
+      return;
+    }
     const activeElement = document.activeElement;
     this.mobileDrawerReturnFocus = activeElement instanceof HTMLElement ? activeElement : null;
     this.mobileDrawerFocused = false;
     this.mobileDrawerOpen.set(true);
+    this.mobileDrawerViewport = window.matchMedia?.(NARROW_SHELL);
+    this.mobileDrawerViewport?.addEventListener('change', this.onDrawerViewportChange);
   }
 
   closeMobileDrawer(returnFocus = true): void {
@@ -170,6 +174,8 @@ export class AppShellComponent implements AfterViewChecked {
 
     this.mobileDrawerOpen.set(false);
     this.mobileDrawerFocused = false;
+    this.mobileDrawerViewport?.removeEventListener('change', this.onDrawerViewportChange);
+    this.mobileDrawerViewport = undefined;
 
     if (returnFocus) {
       const target = this.mobileDrawerReturnFocus;
