@@ -152,6 +152,9 @@ class WorkflowTrustValidator
                           'group' => 'ordinary-pr-labels-main', 'cancel-in-progress' => 'false'
                         } &&
                         job['permissions']&.to_data == { 'contents' => 'read', 'pull-requests' => 'write' } &&
+                        job['concurrency']&.to_data == {
+                          'group' => 'coglatas-main-pr-label-apply', 'cancel-in-progress' => 'false'
+                        } &&
                         job['needs']&.scalar == 'observe' &&
                         job['if']&.scalar.to_s.split.join(' ') == guard
 

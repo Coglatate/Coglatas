@@ -39,6 +39,16 @@ Set the repository write switch explicitly to `false` and drain its active runs
 before an overlapping operator batch. Drain active operator batches before enabling
 Canary or normal mode.
 
+The ordinary and initial PR triage Canary apply jobs share an Actions
+concurrency group. Their observation and planning jobs keep their existing
+workflow-level controls. The group protects running apply jobs from
+cancellation by each other. A newer queued job can replace an existing pending
+job, so check both outcomes before restarting a canceled Canary. Review
+attention batches and review-thread Canaries retain their existing per-PR
+coordination. An Actions concurrency group coordinates its participating jobs
+only. Operator, human, unknown App, and older in-flight workflow activity can
+still overlap and must be accounted for separately.
+
 The initial reviewed allowlist is empty. Record integration evidence for exact
 names in a reviewed policy change. Reverify checked-in workflow and vendor
 selectors, confirm sole-writer scope, and finish the rule's positive and negative
@@ -102,10 +112,14 @@ review and substantiate changes with actual throughput and retry evidence.
 
 The executor verifies complete native changed paths, corroborates current
 label peers including legacy mappings, checks exact live label definitions and
-reads the PR again immediately before the additive POST. GitHub's endpoint
+rechecks native label activity and the PR after the final write guard, before the
+additive POST. Recent label or unlabel events prevent the POST even when the
+current label set has returned to its prior state. GitHub's endpoint
 provides no conditional update on PR head or current labels. Postconditions
 require exact expected label state, stable evidence, unchanged live label
-definitions and native label events.
+definitions, and native label events for this batch only. Any additional label
+activity during verification leaves the write outcome uncertain even if the final
+label set matches expectations.
 Any uncertainty or detected drift stops writes for the run. Recovery preserves
 human changes. The job token has repository contents read and pull requests
 write. GitHub documents that this token's label mutations do not initiate

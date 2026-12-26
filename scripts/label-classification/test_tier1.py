@@ -217,6 +217,35 @@ class Tier1Tests(unittest.TestCase):
         self.assertEqual(self.write(), 'postcondition-drift')
         self.assertIn('another-human-label', self.api.labels)
 
+    def test_concurrent_edit_in_final_guard_prevents_post(self):
+        final_check = iter((False, True))
+
+        def check():
+            if next(final_check):
+                self.api.labels.append('another-human-label')
+
+        self.assertEqual(self.write(guard=check), 'skipped-evidence-drift')
+        self.assertFalse(self.api.writes)
+
+    def transient_label_activity(self):
+        for kind in ('labeled', 'unlabeled'):
+            self.api.events.append({
+                'event': kind, 'label': {'name': 'temporary-label'}, 'id': len(self.api.events) + 1,
+                'actor': {'id': 2, 'login': 'other-writer'}, 'created_at': self.api.event_time,
+            })
+
+    def test_recent_native_mutations_prevent_post_even_if_label_state_matches(self):
+        self.assertEqual(self.write(guard=self.transient_label_activity), 'skipped-evidence-drift')
+        self.assertFalse(self.api.writes)
+        self.assertEqual(self.api.labels, ['manual'])
+
+    def test_transient_concurrent_native_label_activity_is_not_verified(self):
+        self.api.after_write = self.transient_label_activity
+        self.assertEqual(self.write(), 'write-outcome-uncertain')
+        self.assertEqual(self.api.writes, [(81, [LABEL])])
+        self.assertEqual(self.api.labels, ['manual', LABEL])
+        self.assertEqual(self.output[-1]['status'], 'write-outcome-uncertain')
+
     def test_uncertain_post_halts_later_targets_and_never_retries(self):
         self.prepare_native_receipt()
         self.api.pr_numbers = [81, 82]

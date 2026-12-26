@@ -10,8 +10,8 @@ from apply_pr_classification import (
     GitHub, REPO, REPO_ID, _pages, _rate_and_repository, definition_allowed, digest, snapshot,
 )
 from ordinary_canary_receipt import (
-    configuration_sha, event_snapshot, is_sha, public_actions, public_read, reviewed_canary, verified_events,
-    verify_receipt,
+    configuration_sha, event_snapshot, is_sha, new_label_events, public_actions, public_read,
+    reviewed_canary, verified_events, verify_receipt,
 )
 from tier1_qualification import ROOT, inputs, load, records
 
@@ -92,6 +92,11 @@ def write_batch(api, number, before, additions, allowed, registry, rules, dispos
              'beforeLabels': current['labels'], 'additions': additions, 'evidenceSha256': digest(current), **context}
     output({'status': 'write-intent', **audit})
     guard()
+    if new_label_events(event_snapshot(api, number), events.keys()):
+        return 'skipped-evidence-drift'
+    final = snapshot(api, number, required_base_ref='main')
+    if final != current:
+        return 'skipped-evidence-drift'
     if not 0 <= (clock() - started).total_seconds() <= 60:
         return 'skipped-evidence-expired'
     try:
