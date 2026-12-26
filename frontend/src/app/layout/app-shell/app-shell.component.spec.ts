@@ -195,10 +195,16 @@ describe('AppShellComponent', () => {
     setCapabilities();
     const query = '(max-width: 860px)';
     let narrow = true;
-    const matchMedia = vi.fn(() => ({ matches: narrow }));
+    const matchMedia = vi.fn((media: string) => Object.assign(new EventTarget(), {
+      matches: narrow,
+      media,
+      addListener: vi.fn(),
+      removeListener: vi.fn()
+    }));
     vi.stubGlobal('matchMedia', matchMedia);
     const fixture = TestBed.createComponent(AppShellComponent);
     fixture.detectChanges();
+    matchMedia.mockClear();
     window.dispatchEvent(new Event('resize'));
     expect(matchMedia).not.toHaveBeenCalledWith(query);
     const shell = fixture.nativeElement as HTMLElement;
