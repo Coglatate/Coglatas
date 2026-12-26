@@ -98,6 +98,13 @@ class DeliveryTests(unittest.TestCase):
 
 
 class LedgerTests(unittest.TestCase):
+    def test_claim_does_not_recreate_missing_ledger(self):
+        self.enqueue()
+        self.path.unlink()
+        with self.assertRaises(sqlite3.OperationalError):
+            self.ledger.claim(NOW)
+        self.assertFalse(self.path.exists())
+
     def test_native_observation_uses_fresh_state_without_writes(self):
         for number, state, draft, decision, expected, proposed in (
             (11, 'OPEN', False, None, 'unknown', None),
@@ -400,9 +407,10 @@ class LedgerTests(unittest.TestCase):
                 self.assertRegex(intent['evidenceSha256'], r'^[0-9a-f]{64}$')
                 self.assertTrue(any(row.get('event') == 'write-cancelled-before-post' for row in rows))
                 self.pause.unlink(missing_ok=True)
-                # Clear the test-only uncertain row after inspecting it so the next scenario can run.
-                with self.ledger.connect() as db:
-                    db.execute("UPDATE deliveries SET status='failed' WHERE digest=?", (digest,))
+                self.assertEqual(self.status(digest), 'failed')
+        followup = 'f' * 64
+        self.enqueue(followup, 11, 'followup')
+        self.assertEqual(self.ledger.claim(NOW), (followup, 11))
 
     def test_complete_evidence_and_durable_intent_allow_guarded_addition(self):
         self.enqueue()
@@ -418,6 +426,30 @@ class LedgerTests(unittest.TestCase):
         with self.ledger.connect() as db:
             rows = [json.loads(row[0]) for row in db.execute('SELECT entry FROM journal')]
         self.assertTrue(any(row.get('event') == 'before-write' and row.get('evidenceSha256') for row in rows))
+
+    def test_repeated_guarded_call_cannot_post_or_clear_first_attempt(self):
+        self.enqueue()
+        registry = approved_registry()
+        self.registry.write_text(json.dumps(registry), encoding='utf-8')
+        raw = FakeThreadAPI()
+
+        def process(number, registry, apply, emit, *, thread_api, request_api):
+            thread_api.threads(number, None)
+            emit({'event': 'before-write', 'kind': 'threads', 'number': number,
+                  'nodeId': thread_api.initial['id'], 'head': thread_api.initial['head'],
+                  'beforeLabels': thread_api.initial_labels,
+                  'unresolvedThreads': sum(not resolved for _, resolved in thread_api.initial['threads']),
+                  'intendedAdditions': [worker.review_batch_item.threads.LABEL]})
+            thread_api.add(number)
+            thread_api.add(number)
+
+        with patch.object(worker, 'REGISTRY', self.registry):
+            worker.process_one(self.ledger, self.pause, True, lambda: 'a' * 40, process, NOW,
+                               FakeToken(), thread_api=raw, writer_gate=lambda: None)
+        self.assertEqual(raw.writes, 1)
+        self.assertEqual(self.status(), 'uncertain')
+        self.enqueue('b' * 64, 11, 'followup')
+        self.assertIsNone(self.ledger.claim(NOW))
 
     def test_stale_and_uncertain_block_only_the_affected_pr(self):
         self.enqueue(now=NOW - worker.MAX_AGE_SECONDS - 1)
