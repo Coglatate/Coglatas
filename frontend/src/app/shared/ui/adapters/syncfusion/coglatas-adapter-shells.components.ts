@@ -42,7 +42,7 @@ import {
   CoglatasTreeGridContract
 } from '../../contracts/coglatas-complex-adapter.contracts';
 import { CoglatasAdapterShellComponent } from './coglatas-adapter-shell.component';
-import type { SyncfusionGanttComponent } from './syncfusion-gantt.component';
+import type { DhtmlxGanttComponent } from '../dhtmlx/dhtmlx-gantt.component';
 
 @Directive()
 abstract class CoglatasAdapterShellInput {
@@ -616,7 +616,7 @@ export class CoglatasGanttComponent extends CoglatasAdapterShellInput implements
   private readonly host: ElementRef<HTMLElement> = inject(ElementRef);
   private readonly injector = inject(Injector);
   private vendorHost?: ViewContainerRef;
-  private vendorComponent?: ComponentRef<SyncfusionGanttComponent>;
+  private vendorComponent?: ComponentRef<DhtmlxGanttComponent>;
   private vendorLoading = false;
   private vendorInteractionActive = false;
   private interactionActive = false;
@@ -1065,10 +1065,10 @@ export class CoglatasGanttComponent extends CoglatasAdapterShellInput implements
     if (this.destroyed || !this.vendorEligible || !this.vendorHost || this.vendorComponent || this.vendorLoading || this.vendorLoadError()) {return;}
     this.vendorLoading = true;
     try {
-      const { SyncfusionGanttComponent } = await import('./syncfusion-gantt.component');
+      const { DhtmlxGanttComponent } = await import('../dhtmlx/dhtmlx-gantt.component');
       if (this.destroyed || !this.vendorEligible || !this.vendorHost) {return;}
       this.vendorHost.clear();
-      const component = this.vendorHost.createComponent(SyncfusionGanttComponent);
+      const component = this.vendorHost.createComponent(DhtmlxGanttComponent);
       this.vendorComponent = component;
       component.instance.editRequested.subscribe((intent) => this.dispatchEdit(intent));
       component.instance.interactionActiveChange.subscribe((active) => {
