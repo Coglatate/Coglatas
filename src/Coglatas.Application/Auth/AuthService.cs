@@ -540,7 +540,7 @@ public sealed class AuthService(
 
     public async Task<Result<LoginResponse>> ChangePasswordAsync(ChangePasswordRequest request, CancellationToken cancellationToken = default)
     {
-        if (currentUser.UserId is not Guid userId)
+        if (currentUser.UserId is not { } userId)
         {
             return Result<LoginResponse>.Failure("Authentication is required.");
         }
