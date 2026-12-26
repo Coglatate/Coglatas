@@ -77,15 +77,30 @@ class ReviewReportTests(unittest.TestCase):
         pending['reviewRequests']['nodes'][0]['requestedReviewer']['__typename'] = 'Team'
         items = [pending, pr(2, decision='CHANGES_REQUESTED'),
                  pr(3, requests=1, decision='APPROVED'), pr(4, requests=1),
-                 pr(5, requests=1, draft=True, decision='REVIEW_REQUIRED')]
+                 pr(5, requests=1, draft=True, decision='REVIEW_REQUIRED'),
+                 pr(6, decision='REVIEW_REQUIRED')]
         value = report.collect('org/repo', lambda *args: page(items, len(items)))
         self.assertEqual(value['reviewLabelProposals'], [
-            {'number': 1, 'labels': ['review: pending']},
+            {'number': 1, 'labels': ['review-attention: required-review-missing',
+                                      'review: pending', 'review-attention: awaiting-reviewer']},
             {'number': 2, 'labels': ['review-attention: awaiting-author']},
+            {'number': 6, 'labels': ['review-attention: required-review-missing']},
         ])
         self.assertEqual([row['number'] for row in value['affectedPullRequests']], [1, 3, 4, 5])
         self.assertEqual(set(value['affectedPullRequests'][0]),
                          {'number', 'draft', 'requests', 'unresolvedThreadsObserved', 'nestedIncomplete'})
+
+    def test_native_automated_reviewer_request_is_recognized(self):
+        item = pr(1, requests=1, decision='REVIEW_REQUIRED')
+        item['reviewRequests']['nodes'][0]['requestedReviewer']['__typename'] = 'Bot'
+        value = report.collect('org/repo', lambda *args: page([item], 1))
+        self.assertIn('review-attention: awaiting-reviewer', value['reviewLabelProposals'][0]['labels'])
+
+    def test_unsupported_reviewer_suppresses_request_proposals(self):
+        item = pr(1, requests=1, decision='REVIEW_REQUIRED')
+        item['reviewRequests']['nodes'][0]['requestedReviewer'] = None
+        value = report.collect('org/repo', lambda *args: page([item], 1))
+        self.assertEqual(value['reviewLabelProposals'], [])
 
     def test_incomplete_inventory_suppresses_proposals(self):
         items = [pr(1, requests=1, decision='REVIEW_REQUIRED')]

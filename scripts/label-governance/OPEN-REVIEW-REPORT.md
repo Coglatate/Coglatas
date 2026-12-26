@@ -15,6 +15,15 @@ observations and must not be presented as complete. Review request history,
 policy requirements, codeowner coverage and historical outcomes are outside the
 report's scope.
 
+For open, non-draft PRs with complete evidence, GitHub's native
+`REVIEW_REQUIRED` decision supports `review-attention: required-review-missing`.
+An outstanding native request to a user, team or bot with that same decision also
+supports `review: pending` and `review-attention: awaiting-reviewer`. A native
+`CHANGES_REQUESTED` decision supports `review-attention: awaiting-author`.
+These observations can inform exact execution plans. Revalidate them before any
+approved write, including when a request ends or the native decision changes.
+The collector does not propose removals or infer which required reviewer is missing.
+
 ```sh
 python3 -B scripts/label-governance/report-open-reviews.py \
   --repo Coglatate/Coglatas --output open-review-report.json
