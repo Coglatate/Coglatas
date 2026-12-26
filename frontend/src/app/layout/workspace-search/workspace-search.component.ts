@@ -18,6 +18,8 @@ import {
 import { Router } from '@angular/router';
 import { Observable, Subscription, forkJoin } from 'rxjs';
 
+import { activeModal } from '../../shared/dialog/modal-escape';
+
 interface WorkspaceSearchApiResponse {
   readonly items?: unknown;
 }
@@ -356,6 +358,10 @@ export class WorkspaceSearchComponent implements OnChanges, OnDestroy {
 
     if (scopedEscape) {
       this.dismissResults();
+      return;
+    }
+
+    if (event.defaultPrevented || (event.target instanceof Element && event.target.closest(`dialog:modal, ${activeModal}`))) {
       return;
     }
 
