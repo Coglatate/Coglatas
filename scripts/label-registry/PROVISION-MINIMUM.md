@@ -36,7 +36,8 @@ manual-only definitions and binds the proposal to main and the registry.
 Before activation, record which repository, organization and integration
 consumers enforce the existing selectors. Keep those selectors and their
 behavior in place. Creation requires reviewed registry activation, a fresh
-exact plan and explicit approval of its fingerprint. The operator tool only
+exact plan and explicit approval of its fingerprint. Save the plan and receipt outside
+the worktree so the clean checkout can be verified. The operator tool only
 creates definitions. Applying a control to an item or changing merge
 enforcement requires separate authorized work.
 

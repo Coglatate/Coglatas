@@ -15,6 +15,10 @@ import time
 from pathlib import Path
 from datetime import datetime, timezone
 
+if __name__ == '__main__':
+    # Keep a clean trusted checkout clean during command-line execution.
+    sys.dont_write_bytecode = True
+
 from plan_sync import plan_sync
 from validate import LABEL_DIR, read_json, validate
 
