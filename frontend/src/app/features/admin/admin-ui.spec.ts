@@ -2,11 +2,13 @@ import { Component, EnvironmentProviders, EventEmitter, Input, Output, Provider 
 import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
 import { BehaviorSubject } from 'rxjs';
 
 import { COGLATAS_AUTH_SESSION_MOCK, DEFAULT_AUTH_SESSION } from '../../core/auth/auth-session.facade';
 import { authSessionInterceptor } from '../../core/auth/auth-session.interceptor';
+import { FrontendFeatureFlagsService } from '../../core/feature-flags/frontend-feature-flags.service';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
 import {
   AppDataGridActionEvent,
@@ -874,6 +876,28 @@ describe('Admin audit and export mock UI', () => {
     expect(facade.getAuditSensitiveMetadata().auditId).toBe('audit-second');
     expect(facade.getAuditSensitiveMetadata().formattedJson).toContain('SecondOnly');
     httpMock.verify();
+  });
+
+  it('renders the Audit Community grid with the legacy flag enabled', () => {
+    TestBed.configureTestingModule({
+      imports: [AuditLogPageComponent],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: COGLATAS_ADMIN_AUDIT_MOCK, useValue: AUDIT_LOG_SCENARIOS.default },
+      ],
+    });
+    const flags = TestBed.inject(FrontendFeatureFlagsService);
+    flags.setForTesting({ 'frontend.syncfusionGrid': true });
+    const fixture = TestBed.createComponent(AuditLogPageComponent);
+    fixture.detectChanges();
+    TestBed.inject(HttpTestingController).verify();
+
+    const grid = fixture.debugElement.query(By.directive(AppDataGridComponent));
+    expect(flags.syncfusionGridEnabled()).toBe(true);
+    expect(grid).not.toBeNull();
+    expect(grid.componentInstance.syncfusionRequested()).toBe(false);
+    expect(grid.nativeElement.querySelector('ag-grid-angular')).not.toBeNull();
   });
 
   it.each(['Enter', ' '])('activates the Community summary button exactly once with %s and restores focus', async (key) => {
