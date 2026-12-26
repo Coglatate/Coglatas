@@ -2299,11 +2299,13 @@ test.describe('MVP0 real backend browser smoke', () => {
         timeout: 10_000
       }).toMatchObject({ state: 'waiting', statusCode: 200 });
 
-      const deniedRefreshResponse = page.waitForResponse((response) =>
-        response.request().method() === 'GET' &&
-        new URL(response.url()).pathname === gatedKanbanPath &&
-        response.status() === 404
-      );
+      let childRevalidationRequests = 0;
+      const observeChildRead = (request: PlaywrightRequest) => {
+        if (request.method() === 'GET' && new URL(request.url()).pathname === gatedKanbanPath) {
+          childRevalidationRequests += 1;
+        }
+      };
+      page.on('request', observeChildRead);
       const projectDetailPath = `/api/projects/${evidence.projectId}`;
       const deniedProjectDetailResponse = page.waitForResponse((response) =>
         response.request().method() === 'GET' &&
@@ -2311,7 +2313,7 @@ test.describe('MVP0 real backend browser smoke', () => {
       );
       const firstRevocationObservationPromise = Promise.race([
         protectedDataClear,
-        deniedRefreshResponse.then(() => 'denial-response' as const)
+        deniedProjectDetailResponse.then(() => 'denial-response' as const)
       ]);
       const revoke = await requestWithCsrf(
         ownerPage,
@@ -2324,16 +2326,6 @@ test.describe('MVP0 real backend browser smoke', () => {
       const firstRevocationObservation = await firstRevocationObservationPromise;
       expect(firstRevocationObservation, 'protected board DOM is cleared before the denial response arrives')
         .toBe('protected-data-cleared');
-      const deniedResponse = await deniedRefreshResponse;
-      const deniedText = await deniedResponse.text();
-      evidence.steps.push({
-        name: 'pr05-authorization-state-safe-kanban-denial',
-        method: 'GET',
-        path: new URL(deniedResponse.url()).pathname,
-        status: deniedResponse.status(),
-        bodyPreview: preview(deniedText)
-      });
-      expectCanonicalKanbanDenial(deniedText, 'KANBAN_NOT_FOUND');
       const deniedProjectResponse = await deniedProjectDetailResponse;
       const deniedProjectText = await deniedProjectResponse.text();
       const expectedProjectDetailDenial: SmokeFailedApiResponse = {
@@ -2353,7 +2345,7 @@ test.describe('MVP0 real backend browser smoke', () => {
         ...Object.values(pr05TaskTitles)
       ]);
       expect(deniedProjectResponse.status(), 'revoked Project detail uses the established safe denial contract')
-        .toBe(400);
+        .toBe(404);
       expect(evidence.failedApiResponses).toContainEqual(expectedProjectDetailDenial);
       await expect(page.getByRole('status', {
         name: 'Project access was denied during reconnect. Protected Project data was cleared.',
@@ -2418,6 +2410,8 @@ test.describe('MVP0 real backend browser smoke', () => {
         'the stale authorized 200 must not repopulate protected board DOM'
       ).toBe(false);
       await expect(page.locator('[data-kanban-card-id]')).toHaveCount(0);
+      page.off('request', observeChildRead);
+      expect(childRevalidationRequests, 'revoked Project does not revalidate its board').toBe(0);
 
       const subsequentDenial = await fetchFromPage(page, `/api/projects/${evidence.projectId}/kanban`);
       evidence.steps.push({
@@ -2440,8 +2434,8 @@ test.describe('MVP0 real backend browser smoke', () => {
         projectDetailDenialCode: String(deniedProjectBody.code),
         staleAuthorizedResponseUrl: staleAuthorizedResponse.url(),
         responseGateStatusCode: 200,
-        denialUrl: deniedResponse.url(),
-        denialStatus: deniedResponse.status(),
+        denialUrl: new URL(gatedKanbanPath, page.url()).href,
+        denialStatus: subsequentDenial.status,
         subsequentDenialStatus: subsequentDenial.status,
         protectedDataClearedBeforeRevalidation: firstRevocationObservation === 'protected-data-cleared',
         protectedDataRestoredByStaleResponse
@@ -3209,11 +3203,13 @@ test.describe('MVP0 real backend browser smoke', () => {
         timeout: 10_000
       }).toMatchObject({ state: 'waiting', statusCode: 200 });
 
-      const deniedRefreshResponse = page.waitForResponse((response) =>
-        response.request().method() === 'GET' &&
-        new URL(response.url()).pathname === ganttPath &&
-        response.status() === 404
-      );
+      let childRevalidationRequests = 0;
+      const observeChildRead = (request: PlaywrightRequest) => {
+        if (request.method() === 'GET' && new URL(request.url()).pathname === ganttPath) {
+          childRevalidationRequests += 1;
+        }
+      };
+      page.on('request', observeChildRead);
       const projectDetailPath = `/api/projects/${evidence.projectId}`;
       const deniedProjectDetailResponse = page.waitForResponse((response) =>
         response.request().method() === 'GET' &&
@@ -3221,7 +3217,7 @@ test.describe('MVP0 real backend browser smoke', () => {
       );
       const firstRevocationObservationPromise = Promise.race([
         protectedDataClear,
-        deniedRefreshResponse.then(() => 'denial-response' as const)
+        deniedProjectDetailResponse.then(() => 'denial-response' as const)
       ]);
       const revoke = await requestWithCsrf(
         ownerPage,
@@ -3234,16 +3230,6 @@ test.describe('MVP0 real backend browser smoke', () => {
       expect(firstRevocationObservation,
         'protected schedule DOM is cleared before the authoritative denial response is delivered')
         .toBe('protected-data-cleared');
-      const deniedResponse = await deniedRefreshResponse;
-      const deniedText = await deniedResponse.text();
-      evidence.steps.push({
-        name: 'pr06-authorization-state-safe-gantt-denial',
-        method: 'GET',
-        path: new URL(deniedResponse.url()).pathname,
-        status: deniedResponse.status(),
-        bodyPreview: preview(deniedText)
-      });
-      expectCanonicalGanttDenial(deniedText, 'GANTT_PROJECT_NOT_FOUND');
       const deniedProjectResponse = await deniedProjectDetailResponse;
       const deniedProjectText = await deniedProjectResponse.text();
       const expectedProjectDetailDenial: SmokeFailedApiResponse = {
@@ -3263,7 +3249,7 @@ test.describe('MVP0 real backend browser smoke', () => {
         ...Object.values(pr06TaskTitles), pr06MilestoneTitle
       ]);
       expect(deniedProjectResponse.status(), 'revoked Project detail uses the established safe denial contract')
-        .toBe(400);
+        .toBe(404);
       expect(evidence.failedApiResponses).toContainEqual(expectedProjectDetailDenial);
       await expect(page.locator('[data-gantt-item-id]')).toHaveCount(0);
       await expect(page.locator('[data-gantt-dependency-id]')).toHaveCount(0);
@@ -3316,6 +3302,8 @@ test.describe('MVP0 real backend browser smoke', () => {
       expect(protectedDataRestoredByStaleResponse,
         'the held authorized Gantt 200 must not restore protected schedule data').toBe(false);
       await expect(page.locator('[data-gantt-item-id]')).toHaveCount(0);
+      page.off('request', observeChildRead);
+      expect(childRevalidationRequests, 'revoked Project does not revalidate its schedule').toBe(0);
 
       const subsequentDenial = await fetchFromPage(page, ganttPath);
       evidence.steps.push({
@@ -3337,7 +3325,7 @@ test.describe('MVP0 real backend browser smoke', () => {
         overlappingRefreshStatus: staleAuthorizedResponse.status(),
         projectDetailDenialStatus: deniedProjectResponse.status(),
         projectDetailDenialCode: String(deniedProjectBody.code),
-        denialStatus: deniedResponse.status(),
+        denialStatus: subsequentDenial.status,
         subsequentDenialStatus: subsequentDenial.status,
         protectedDataClearedBeforeRevalidation: firstRevocationObservation === 'protected-data-cleared',
         protectedDataRestoredByStaleResponse,
@@ -5710,13 +5698,21 @@ function expectSafeProjectDetailDenial(
   text: string,
   protectedValues: readonly string[]
 ): Record<string, unknown> {
-  const body = parseJson(text) as Record<string, unknown>;
-  expect(body).toMatchObject({ code: 'BadRequest', message: 'Project not found.' });
+  const body = parseJson(text) as { requestId?: string; traceId?: string; status?: number; error: Record<string, unknown> };
+  expect(body.status).toBe(404);
+  expect(body.error).toMatchObject({
+    code: 'NotFound',
+    message: 'The request could not be completed.',
+    target: null,
+    details: [],
+    redactionApplied: true
+  });
+  expect(typeof body.requestId, 'safe Project denial requestId').toBe('string');
   expect(typeof body.traceId, 'safe Project denial traceId').toBe('string');
   for (const protectedValue of protectedValues) {
     expect(text, 'safe Project denial must not expose protected Project data').not.toContain(protectedValue);
   }
-  return body;
+  return body.error;
 }
 
 function expectOnlyExpectedSyntheticHubConsoleErrors(
