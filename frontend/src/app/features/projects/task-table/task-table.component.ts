@@ -157,7 +157,7 @@ export class TaskStageCategoryCellComponent {
                       [attr.aria-disabled]="action.disabled"
                       [attr.title]="action.disabledReason ?? null"
                       [attr.data-testid]="'task-' + action.id + '-' + row.id + '-mobile'"
-                      (click)="invokeCardAction(row, action, $event)"
+                      (click)="invokeAction(row, action, $event)"
                     >
                       {{ action.id === 'openDetail' ? t('Open') : action.label }}
                     </button>
@@ -324,7 +324,7 @@ export class TaskTableComponent {
     }).format(parsed);
   }
 
-  invokeCardAction(row: TaskGridRow, action: TaskRowAction, event: Event): void {
+  invokeAction(row: TaskGridRow, action: TaskRowAction, event: Event): void {
     if (action.disabled) {
       return;
     }
@@ -405,6 +405,14 @@ export class TaskTableComponent {
       button.textContent = action.id === 'openDetail' ? this.t('Open') : action.label;
       button.disabled = action.disabled;
       button.setAttribute('aria-disabled', String(action.disabled));
+      button.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') { return; }
+        event.preventDefault();
+        event.stopPropagation();
+        if (!event.repeat && !event.isComposing && event.keyCode !== 229) {
+          this.invokeAction(row, action, event);
+        }
+      });
       if (action.disabledReason) {
         button.title = action.disabledReason;
       }
