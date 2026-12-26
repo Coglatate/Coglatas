@@ -439,6 +439,37 @@ class ReleaseAssuranceAdvisoryTests(unittest.TestCase):
         with self.assertRaises(advisory.AdvisoryError):
             advisory.check_native(self.args)
 
+    def test_native_gate_cli_keeps_promotion_independent_of_advisory_failure(self):
+        command = [sys.executable, str(ROOT / 'scripts/ci/release_assurance_advisory.py'),
+                   '--expected-repository-sha', SHA, '--expected-subject', SUBJECT,
+                   '--expected-platform', 'linux/amd64',
+                   '--expected-run-identity', RUN, '--sbom-directory', str(self.root),
+                   '--scan-directory', str(self.root), '--policy', str(self.native.policy),
+                   '--now', native_fixture.NOW]
+        zap_path = self.add_zap()
+        zap = self.read(zap_path)
+        zap['status'] = 'scanner-failed'
+        self.write(zap_path, zap)
+        observations = ['--open-api', self.args.open_api, '--zap-metadata', str(zap_path)]
+        advisory_run = subprocess.run(command + observations + ['--out-directory', str(self.out)],
+                                      capture_output=True, text=True, check=False)
+        self.assertEqual(advisory_run.returncode, 1, advisory_run.stderr)
+        report = self.read(self.out / 'release-assurance-advisory.json')
+        self.assertEqual(report['nativeVulnerabilityDecision'], 'pass')
+        native_command = command + observations + ['--check-native']
+        allowed = subprocess.run(native_command, capture_output=True, text=True, check=False)
+        self.assertEqual(allowed.returncode, 0, allowed.stderr)
+
+        self.add_high()
+        blocked = subprocess.run(native_command, capture_output=True, text=True, check=False)
+        self.assertEqual(blocked.returncode, 1, blocked.stderr)
+        self.assertEqual(blocked.stderr, '')
+
+        self.documents['trivyReport'].unlink()
+        missing = subprocess.run(native_command, capture_output=True, text=True, check=False)
+        self.assertEqual(missing.returncode, 1, missing.stderr)
+        self.assertIn('evidence error', missing.stderr)
+
     def test_high_no_fix_remains_blocked_without_exception(self):
         self.add_high()
         code, report = self.run_adapter()
