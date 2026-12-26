@@ -135,3 +135,12 @@ experiment rejects the original target #3680 and quarantined attention
 targets #1399, #2596 and #3647. The write permission exception still requires
 review and the built-in token's read endpoints need qualification before
 enabling apply. Keep apply disabled until these prerequisites are verified.
+# Scheduled observation evidence
+
+`scheduled_pr_observation_evidence.py` reads the authenticated GitHub Actions run
+metadata, artifact metadata and retained ZIP. It verifies the successful first
+scheduled attempt, provider archive digest, repository, workflow and candidate
+identity. Its output is observation evidence for a future admission controller.
+That controller still needs fresh native evidence, current authorization and
+compatibility checks, and a durable writer claim before a write can occur.
+
