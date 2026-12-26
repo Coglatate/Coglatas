@@ -1,4 +1,4 @@
-"""Bridge an authenticated PR projection to one guarded classification.
+"""Bridge an authenticated PR projection to guarded classification.
 
 The caller must authenticate the original bytes, persist the projection and
 delivery digest, serialize writes, and fence uncertain outcomes. This module is
@@ -7,18 +7,19 @@ not a webhook receiver and does not establish those properties on its own.
 from copy import deepcopy
 from datetime import datetime, timezone
 
-from apply_pr_classification import DEPENDABOT_ID, classification_conflicts, digest, reconcile, snapshot
+from apply_pr_classification import DEPENDABOT_ID, classification_conflicts, digest, reconcile, reconcile_batch, snapshot
 from classify import classify
 
 
 def reconcile_projection(api, registry, rules, projection, *, event_evidence,
                          expected_main, revision_is_current, paused,
-                         record_intent, apply=False, now=None):
-    """Select at most one approved candidate from fresh native evidence.
+                         record_intent, apply=False, now=None, batch=None):
+    """Verify a caller-approved batch or select one candidate for legacy callers.
 
     The validated projection must be bound to an authenticated delivery by the
     caller. No title or body is used. A new delivery or repair is required for
-    additional candidates.
+    additional single-label candidates. Batch selection and quota admission are
+    bound to the trusted caller; the event does not supply either.
     """
     if not all(callable(x) for x in (event_evidence, revision_is_current, paused)):
         raise ValueError('trusted controls required')
@@ -41,6 +42,15 @@ def reconcile_projection(api, registry, rules, projection, *, event_evidence,
 
     if paused() is not False or current_revision(expected_main) is not True:
         raise ValueError('worker paused or trusted revision changed')
+    if batch is not None:
+        if not isinstance(batch, dict) or set(batch) != {'additions', 'permitted_labels', 'max_labels'}:
+            raise ValueError('exact classification batch policy required')
+        return reconcile_batch(
+            api, registry, rules, subject, batch['additions'], permitted_labels=batch['permitted_labels'],
+            max_labels=batch['max_labels'], admit_operation=record_intent, apply=apply,
+            expected_main=expected_main, expected_registry=registry_sha, expected_rules=rules_sha,
+            revision_is_current=current_revision, paused=paused, expected_draft=source['draft'])
+
     before = snapshot(api, subject['number'])
     if (before['id'] != subject['id'] or before['head'] != subject['head']
             or before['draft'] != source['draft']):

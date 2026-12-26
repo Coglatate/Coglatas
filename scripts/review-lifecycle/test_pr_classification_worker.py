@@ -70,6 +70,34 @@ class ClassificationWorkerTests(unittest.TestCase):
         self.assertEqual(self.api.writes, [])
         self.assertEqual(self.status(), 'uncertain')
 
+    def test_guarded_projection_batch_needs_exact_scope_and_fresh_event_after_intent(self):
+        api, policy, rules, target, _ = fixtures.multiple_classification_fixture('component')
+        api.files.append({'filename': 'frontend/src/app.ts', 'status': 'modified'})
+        api.pr['changed_files'] = len(api.files)
+        api.labels = [{'name': 'manual'}]
+        original = event()['pull_request']
+        additions = (target, 'layer: frontend')
+        event_current = True
+        posts = []
+
+        def event_evidence(_event, _now):
+            if not event_current:
+                raise ValueError('event expired')
+            return original
+
+        def admit(_entry):
+            nonlocal event_current
+            event_current = False
+            return True
+
+        api.add_many = lambda *args: posts.append(args)
+        with self.assertRaisesRegex(ValueError, 'event expired'):
+            bridge.reconcile_projection(
+                api, policy, rules, event(), event_evidence=event_evidence, expected_main='a' * 40,
+                revision_is_current=lambda _: True, paused=lambda: False, record_intent=admit, apply=True,
+                batch={'additions': additions, 'permitted_labels': frozenset(additions), 'max_labels': 2})
+        self.assertEqual(posts, [])
+
     def test_classifier_rejects_missing_writer_gate(self):
         with self.assertRaises(ValueError):
             self.run_worker(gate=None)
