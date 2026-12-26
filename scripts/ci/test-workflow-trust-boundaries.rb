@@ -138,6 +138,29 @@ class WorkflowTrustBoundaryTests < Minitest::Test
     assert_includes result, 'interpolates event or dispatch input into shell'
   end
 
+  def test_ordinary_pr_writer_requires_exact_schedule_guard_and_permissions
+    name = 'ordinary-pr-labels.yml'
+    source = ROOT.join('.github/workflows', name).read(encoding: 'UTF-8')
+    validator = WorkflowTrustValidator.new(ROOT)
+    admitted = lambda do |workflow|
+      doc = WorkflowYamlParser.parse_text(workflow, name)
+      validator.send(:ordinary_pr_scheduled_write?, doc, doc['jobs']['apply'])
+    end
+    assert admitted.call(source)
+
+    [
+      ["github.ref == 'refs/heads/main' &&", "github.ref != 'refs/heads/main' &&"],
+      ['cancel-in-progress: false', 'cancel-in-progress: true'],
+      ['pull-requests: write', 'issues: write'],
+      ['ref: ${{ github.sha }}', 'ref: ${{ inputs.mode }}'],
+      ['ordinary_pr_labels.py', 'different-writer.py']
+    ].each do |before, after|
+      altered = source.gsub(before, after)
+      refute_equal source, altered
+      refute admitted.call(altered)
+    end
+  end
+
   def test_issue_event_reusable_workflow_cannot_inherit_secrets
     result = messages(validate('invalid-issue-inherit.yml'))
     assert_includes result, 'must not pass secrets'
