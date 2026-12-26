@@ -101,6 +101,8 @@ class PRClassificationTests(unittest.TestCase):
     def batch_fixture(self):
         self.api, self.registry, self.rules, target, peer = multiple_classification_fixture('component')
         self.api.labels = [{'name': 'manual'}]
+        self.api.files.append({'filename': 'frontend/src/app.ts', 'status': 'modified'})
+        self.api.pr['changed_files'] = len(self.api.files)
         return (target, 'layer: frontend'), peer
 
     def run_batch(self, additions, admission, **overrides):
