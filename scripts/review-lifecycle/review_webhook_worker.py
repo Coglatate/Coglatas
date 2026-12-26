@@ -119,7 +119,7 @@ class Ledger:
 
     @contextmanager
     def connect(self):
-        db = sqlite3.connect(str(self.path), timeout=10)
+        db = sqlite3.connect(self.path.as_uri() + '?mode=rw', uri=True, timeout=10)
         try:
             db.execute('PRAGMA synchronous=FULL')
             db.execute('PRAGMA foreign_keys=ON')
@@ -445,11 +445,12 @@ class GuardedAPI:
         return hashlib.sha256(body).hexdigest()
 
     def _write(self, number, method):
+        if number != self.number or self.intent is None:
+            raise ValueError('durable intent missing')
+        intent, self.intent = self.intent, None
         try:
-            if number != self.number or self.intent is None:
-                raise ValueError('durable intent missing')
             current, labels = self._capture()
-            if (current, labels) != self.intent:
+            if (current, labels) != intent:
                 raise ValueError('native evidence or labels changed after intent')
             desired = next(x for x in self.registry['labels'] if x['name'] == self.module.LABEL)
             policy = self.registry['namespacePolicies'][desired['namespace']]
@@ -491,6 +492,7 @@ def process_one(ledger, pause, apply, revision=verify_revision, process=review_b
         return False
     digest, number = item
     write_started = False
+    attention_intents = {}
     try:
         check_pause(pause)
         if apply or pr_apply or native_observe or classify_apply:
@@ -582,6 +584,7 @@ def process_one(ledger, pause, apply, revision=verify_revision, process=review_b
         def before_post(kind, cancelled=False):
             if cancelled:
                 ledger.record(digest, {'event': 'write-cancelled-before-post', 'kind': kind, 'number': number})
+                attention_intents[kind] = False
                 return
             check_pause(pause)
             if apply:
@@ -597,8 +600,10 @@ def process_one(ledger, pause, apply, revision=verify_revision, process=review_b
                                          number, registry, before_post)}
 
         def emit(entry):
-            nonlocal write_started
             if entry.get('event') == 'before-write':
+                kind = entry['kind']
+                if kind in attention_intents:
+                    raise ValueError('attention intent already retained for delivery')
                 check_pause(pause)
                 if revision() != commit or hashlib.sha256(REGISTRY.read_bytes()).hexdigest() != registry_hash:
                     raise ValueError('trusted policy revision changed')
@@ -606,14 +611,14 @@ def process_one(ledger, pause, apply, revision=verify_revision, process=review_b
                 # Commit before the adapter can POST; a DB failure stops the write.
                 ledger.record(digest, {'commit': commit, 'registryFileSha256': registry_hash,
                                        'evidenceSha256': evidence_sha, **entry})
-                write_started = True
+                attention_intents[kind] = True
             else:
                 ledger.record(digest, entry)
         failures = process(number, registry, apply, emit, thread_api=guards['threads'], request_api=guards['requests'])
-        ledger.finish(digest, 'uncertain' if failures and write_started else 'failed' if failures else 'done')
+        ledger.finish(digest, 'uncertain' if failures and (write_started or any(attention_intents.values())) else 'failed' if failures else 'done')
     except Exception as error:
         ledger.record(digest, {'event': 'worker-failure', 'errorClass': type(error).__name__})
-        ledger.finish(digest, 'uncertain' if write_started else 'failed')
+        ledger.finish(digest, 'uncertain' if write_started or any(attention_intents.values()) else 'failed')
     return True
 
 
