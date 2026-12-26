@@ -104,15 +104,17 @@ def collect(repository, fetch=fetch_page, max_pages=50):
                 supported_requests = all(
                     isinstance(node, dict)
                     and isinstance(node.get('requestedReviewer'), dict)
-                    and node['requestedReviewer'].get('__typename') in ('User', 'Team')
+                    and node['requestedReviewer'].get('__typename') in ('Bot', 'EnterpriseTeam', 'Team', 'User')
                     for node in request['nodes']
                 )
                 proposals = []
                 if not pr['isDraft'] and not nested_incomplete and supported_requests:
                     if decision == 'CHANGES_REQUESTED':
                         proposals.append('review-attention: awaiting-author')
-                    elif decision == 'REVIEW_REQUIRED' and request['totalCount']:
-                        proposals.append('review: pending')
+                    elif decision == 'REVIEW_REQUIRED':
+                        proposals.append('review-attention: required-review-missing')
+                        if request['totalCount']:
+                            proposals.extend(('review: pending', 'review-attention: awaiting-reviewer'))
                 rows.append({'number': number, 'draft': pr['isDraft'], 'requests': request['totalCount'],
                              'unresolvedThreadsObserved': unresolved, 'nestedIncomplete': nested_incomplete})
                 if proposals:
