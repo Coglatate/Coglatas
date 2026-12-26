@@ -327,7 +327,7 @@ export class CoglatasKanbanComponent extends CoglatasAdapterShellInput implement
             {{ contract.readOnly ? i18n.translate('projects.copy.scheduleIsReadOnlyForTheCurrentActor') : i18n.translate('projects.copy.authorizedManualScheduleChangesAreAvailable') }}
           </p>
 
-          @if (vendorEligible) {
+          @if (vendorEligible && !vendorLoadError()) {
             <section class="coglatas-gantt__visual" [attr.aria-label]="i18n.translate('projects.copy.optionalVisualTimeline')">
               <h3>{{ i18n.translate('projects.copy.timelineChart') }}</h3>
               <ng-container #syncfusionGanttHost />
@@ -1062,7 +1062,7 @@ export class CoglatasGanttComponent extends CoglatasAdapterShellInput implements
   }
 
   private async loadVendor(): Promise<void> {
-    if (this.destroyed || !this.vendorEligible || !this.vendorHost || this.vendorComponent || this.vendorLoading) {return;}
+    if (this.destroyed || !this.vendorEligible || !this.vendorHost || this.vendorComponent || this.vendorLoading || this.vendorLoadError()) {return;}
     this.vendorLoading = true;
     try {
       const { SyncfusionGanttComponent } = await import('./syncfusion-gantt.component');
@@ -1076,22 +1076,24 @@ export class CoglatasGanttComponent extends CoglatasAdapterShellInput implements
         this.updateInteractionActive();
       });
       component.instance.vendorFailed.subscribe(() => {
-        this.vendorLoadError.set('projects.copy.theVisualTimelineCouldNotBeLoadedTheCompleteScheduleListAndFormsRemainAvailable');
-        this.vendorFailed.emit();
-        this.destroyVendor(false);
+        if (this.vendorComponent === component) {this.failVendor();}
       });
       component.setInput('contract', this.contract);
       component.changeDetectorRef.detectChanges();
-      this.vendorLoadError.set(null);
     } catch {
-      if (!this.destroyed) {
-        this.vendorLoadError.set('projects.copy.theVisualTimelineCouldNotBeLoadedTheCompleteScheduleListAndFormsRemainAvailable');
-        this.vendorFailed.emit();
-        this.destroyVendor(false);
-      }
+      this.failVendor();
     } finally {
       this.vendorLoading = false;
     }
+  }
+
+  private failVendor(): void {
+    if (this.destroyed || !this.vendorEligible || this.vendorLoadError()) {return;}
+    // A degraded publication still qualifies for the visual timeline. Keep this
+    // failure until input changes take the shell out of eligibility.
+    this.vendorLoadError.set('projects.copy.theVisualTimelineCouldNotBeLoadedTheCompleteScheduleListAndFormsRemainAvailable');
+    this.vendorFailed.emit();
+    this.destroyVendor(false);
   }
 
   private updateVendorInput(): void {
