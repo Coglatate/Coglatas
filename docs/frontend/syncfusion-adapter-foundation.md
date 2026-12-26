@@ -1,13 +1,18 @@
 # Syncfusion adapter foundation (v0.4 PR02)
 
-Status: `PENDING_VENDOR_CONFIRMATION` for package adoption; license activation path implemented
+This page records the original v0.4 foundation. The active Files feature now
+uses the native uploader with no vendor rollout key. Grid and Gantt still have
+vendor paths tracked by the [Web UI modernization epic](https://github.com/Coglatate/Coglatas/issues/3718).
+
+The original package adoption status was `PENDING_VENDOR_CONFIRMATION`.
+The license activation path was implemented at that stage.
 
 This foundation keeps complex UI contracts owned by Coglatas. Feature code uses
 the contracts in `frontend/src/app/shared/ui/contracts/`; only future code in
 `frontend/src/app/shared/ui/adapters/syncfusion/` or
 `frontend/src/app/shared/vendor/syncfusion/` may import Syncfusion packages.
 
-## Current safe behavior
+## Original safe behavior
 
 - Every complex adapter resolves to its Coglatas fallback shell.
 - `frontend.syncfusionGrid` and `frontend.syncfusionUploader` default to
@@ -35,14 +40,13 @@ npm run build:licensed
 The activation script validates that `SYNCFUSION_LICENSE` is non-empty before
 calling `npx syncfusion-license activate`. The browser bootstrap, Angular
 environment files, dependency injection, and JSON configuration never receive
-the key. `frontend.syncfusionGrid` and `frontend.syncfusionUploader` remain
-rollout controls only; they do not suppress activation failure for a licensed
-build.
+the key. The remaining `frontend.syncfusionGrid` rollout key selects a Grid
+adapter and has no effect on licensed-build activation.
 
 See [the license runbook](../SYNCFUSION_LICENSE_RUNBOOK.md) for local, CI,
 Docker, and deployment handling.
 
-Before enabling either rollout key, record the confirmed Community/education
+Before enabling a vendor rollout, record the confirmed Community/education
 or commercial license basis for the actual organization and intended
 deployment. This document does not assert eligibility.
 
