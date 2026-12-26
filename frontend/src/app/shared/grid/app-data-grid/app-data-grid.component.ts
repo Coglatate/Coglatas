@@ -61,8 +61,39 @@ export class AppDataGridComponent<TData extends object> implements OnInit, After
   @ViewChild('syncfusionHost', { read: ViewContainerRef }) private syncfusionHost?: ViewContainerRef;
   @ViewChild(AgGridAngular) private agGrid?: AgGridAngular<TData>;
 
-  @Input() rows: readonly TData[] = [];
-  @Input() columns: readonly AppDataGridColumnDef<TData>[] = [];
+  private sourceRows: readonly TData[] = [];
+  private sourceColumns: readonly AppDataGridColumnDef<TData>[] = [];
+  rowData: TData[] = [];
+  columnDefs: ColDef<TData>[] = [];
+
+  // Refresh the grid only when its inputs change. Unrelated host updates
+  // should leave rendered action controls mounted and focused.
+  @Input()
+  set rows(rows: readonly TData[]) {
+    this.sourceRows = rows;
+    this.rowData = [...rows];
+  }
+  get rows(): readonly TData[] { return this.sourceRows; }
+
+  @Input()
+  set columns(columns: readonly AppDataGridColumnDef<TData>[]) {
+    this.sourceColumns = columns;
+    this.columnDefs = columns.map((column) => ({
+      ...column,
+      valueGetter: column.valueGetter
+        ? (params) => column.valueGetter?.({ data: params.data })
+        : undefined,
+      valueFormatter: column.valueFormatter
+        ? (params) => column.valueFormatter?.({ data: params.data, value: params.value })
+        : undefined,
+      // Feature-owned renderers take precedence over the shared action renderer.
+      cellRenderer: column.cellRenderer ?? (column.actions
+        ? (params: { data?: TData }) => this.renderActions(column, params.data)
+        : undefined)
+    })) as unknown as ColDef<TData>[];
+  }
+  get columns(): readonly AppDataGridColumnDef<TData>[] { return this.sourceColumns; }
+
   @Input() loading = false;
   @Input() defaultPageSize = APP_DATA_GRID_DEFAULT_PAGE_SIZE;
   @Input() maximumPageSize = APP_DATA_GRID_MAXIMUM_PAGE_SIZE;
@@ -134,24 +165,6 @@ export class AppDataGridComponent<TData extends object> implements OnInit, After
     return this.stickyHeader ? this.stickyHeaderGridOptions : this.autoHeightGridOptions;
   }
 
-  get columnDefs(): ColDef<TData>[] {
-    return this.columns.map((column) => ({
-      ...column,
-      valueGetter: column.valueGetter
-        ? (params) => column.valueGetter?.({ data: params.data })
-        : undefined,
-      valueFormatter: column.valueFormatter
-        ? (params) => column.valueFormatter?.({ data: params.data, value: params.value })
-        : undefined,
-      // Existing feature-owned renderers remain authoritative. The generic
-      // vendor-neutral action renderer is only the fallback for columns that
-      // declare action metadata without their own renderer (Files #337).
-      cellRenderer: column.cellRenderer ?? (column.actions
-        ? (params: { data?: TData }) => this.renderActions(column, params.data)
-        : undefined)
-    })) as unknown as ColDef<TData>[];
-  }
-
   get rowSelection(): GridOptions<TData>['rowSelection'] {
     if (this.selectionMode === 'none') {
       return undefined;
@@ -160,10 +173,6 @@ export class AppDataGridComponent<TData extends object> implements OnInit, After
     return this.selectionMode === 'multiple'
       ? { mode: 'multiRow', checkboxes: true, headerCheckbox: true, enableClickSelection: false }
       : { mode: 'singleRow', checkboxes: true, enableClickSelection: false };
-  }
-
-  get rowData(): TData[] {
-    return [...this.rows];
   }
 
   get boundedPageSize(): number {
