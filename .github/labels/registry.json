@@ -1416,7 +1416,7 @@
       "name": "review: pending",
       "namespace": "review",
       "description": "A review request is outstanding",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
@@ -1437,7 +1437,7 @@
       "name": "review: re-review-required",
       "namespace": "review",
       "description": "Policy or evidence requires another review",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
@@ -1494,7 +1494,7 @@
       "name": "review-attention: awaiting-author",
       "namespace": "review-attention",
       "description": "Evidence-supported review attention: awaiting author",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
@@ -1508,7 +1508,7 @@
       "name": "review-attention: stale-approval",
       "namespace": "review-attention",
       "description": "Evidence-supported review attention: stale approval",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
@@ -1523,7 +1523,7 @@
       "name": "review-attention: required-review-missing",
       "namespace": "review-attention",
       "description": "Evidence-supported review attention: required review missing",
-      "lifecycle": "proposed",
+      "lifecycle": "active",
       "aliases": []
     },
     {
