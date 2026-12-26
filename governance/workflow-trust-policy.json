@@ -37,8 +37,8 @@
       "workflow": ".github/workflows/initial-pr-triage-canary.yml",
       "jobs": ["apply"],
       "events": ["workflow_dispatch"],
-      "permissions": ["issues:write"],
-      "reason": "Permit the disabled-by-default main-only manual PR canary apply job to add one approved label under a pre-consumed authorization reservation."
+      "permissions": ["pull-requests:write"],
+      "reason": "Permit only the protected, main-only manual PR canary apply job to qualify PR-scoped authorization for one additive label POST under a separate pre-consumed reservation."
     },
     {
       "workflow": ".github/workflows/issue-type-event.yml",

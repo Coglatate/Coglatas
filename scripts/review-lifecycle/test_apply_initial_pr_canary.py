@@ -1,3 +1,4 @@
+import json
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -74,3 +75,21 @@ class CanaryGateTests(unittest.TestCase):
         self.assertIn('GH_TOKEN: ${{ github.token }}', apply)
         self.assertNotIn('actions: write', apply)
         self.assertNotIn('PR_CANARY_GATE_TOKEN', workflow)
+
+    def test_alternate_pr_grant_is_apply_only_and_uses_new_pin(self):
+        root = Path(__file__).resolve().parents[2]
+        workflow_path = '.github/workflows/initial-pr-triage-canary.yml'
+        workflow = (root / workflow_path).read_text(encoding='utf-8')
+        plan, apply = workflow.split('\n  apply:\n', 1)
+        permissions = apply.split('    permissions:\n', 1)[1].split('    steps:\n', 1)[0]
+        self.assertEqual({line.strip() for line in permissions.splitlines()},
+                         {'actions: read', 'contents: read', 'pull-requests: write'})
+        self.assertNotIn(': write', plan)
+        self.assertIn('secrets.PR_CANARY_PR_WRITE_REGISTER_SHA', apply)
+        self.assertNotIn('secrets.PR_CANARY_REGISTER_SHA', workflow)
+        trust = json.loads((root / 'governance/workflow-trust-policy.json').read_text(encoding='utf-8'))
+        entries = [entry for entry in trust['write_permissions'] if entry['workflow'] == workflow_path]
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(entries[0]['jobs'], ['apply'])
+        self.assertEqual(entries[0]['events'], ['workflow_dispatch'])
+        self.assertEqual(entries[0]['permissions'], ['pull-requests:write'])

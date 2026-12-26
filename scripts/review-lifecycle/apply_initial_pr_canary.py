@@ -80,7 +80,7 @@ def main():
     if (envelope.get('mainSha') != main_sha or not isinstance(retained, dict)
             or retained.get('number') != required_number(os.environ.get('TARGET_PR'))):
         raise ValueError('retained artifact does not match dispatch')
-    register_sha = os.environ.get('PR_CANARY_REGISTER_SHA')
+    register_sha = os.environ.get('PR_CANARY_PR_WRITE_REGISTER_SHA')
     run_id = required_number(os.environ.get('GITHUB_RUN_ID'))
     attempt = required_number(os.environ.get('GITHUB_RUN_ATTEMPT'))
     approval = partial(require_review, gh, run_id, required_number(os.environ.get('PR_CANARY_ENVIRONMENT_ID')),
