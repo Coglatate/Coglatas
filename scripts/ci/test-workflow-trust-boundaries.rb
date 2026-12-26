@@ -148,9 +148,15 @@ class WorkflowTrustBoundaryTests < Minitest::Test
     end
     assert admitted.call(source)
 
+    initial = ROOT.join('.github/workflows/initial-pr-triage-canary.yml')
+    ordinary_apply = WorkflowYamlParser.parse_text(source, name)['jobs']['apply']
+    initial_apply = WorkflowYamlParser.parse_text(initial.read(encoding: 'UTF-8'), initial.to_s)['jobs']['apply']
+    assert_equal ordinary_apply['concurrency'].to_data, initial_apply['concurrency'].to_data
+
     [
       ["github.ref == 'refs/heads/main' &&", "github.ref != 'refs/heads/main' &&"],
       ['cancel-in-progress: false', 'cancel-in-progress: true'],
+      ['group: coglatas-main-pr-label-apply', 'group: unrelated-writer'],
       ['pull-requests: write', 'issues: write'],
       ['pull-requests: read', 'pull-requests: write'],
       ['ref: ${{ github.sha }}', 'ref: ${{ inputs.mode }}'],

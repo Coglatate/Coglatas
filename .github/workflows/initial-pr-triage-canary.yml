@@ -65,6 +65,9 @@ jobs:
 
   apply:
     needs: plan
+    concurrency:
+      group: coglatas-main-pr-label-apply
+      cancel-in-progress: false
     if: >-
       ${{ github.repository == 'Coglatate/Coglatas' && github.ref == 'refs/heads/main' &&
           github.event_name == 'workflow_dispatch' && github.run_attempt == 1 && inputs.request_apply &&

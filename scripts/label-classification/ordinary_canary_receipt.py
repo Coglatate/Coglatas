@@ -65,6 +65,8 @@ def event_snapshot(api, number):
         event_id = row['id']
         if not positive_integer(event_id) or event_id in events:
             raise ValueError('invalid or duplicate native event identity')
+        if not isinstance(row.get('event'), str) or not row['event']:
+            raise ValueError('invalid native event kind')
         events[event_id] = row
     return events
 
@@ -73,14 +75,17 @@ def utc_timestamp(value):
     return datetime.strptime(value, '%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=timezone.utc)
 
 
+def new_label_events(events, prior_ids):
+    return {identifier: event for identifier, event in events.items()
+            if identifier not in prior_ids and event.get('event') in ('labeled', 'unlabeled')}
+
+
 def verified_events(events, prior_ids, additions, started, *, completed=None):
     found = {}
-    for identifier, event in events.items():
-        if identifier in prior_ids or event.get('event') != 'labeled':
-            continue
+    for identifier, event in new_label_events(events, prior_ids).items():
         name = (event.get('label') or {}).get('name')
-        if name not in additions:
-            continue
+        if event['event'] != 'labeled' or name not in additions:
+            raise ValueError('concurrent native label activity found during write verification')
         actor = event.get('actor') or {}
         at = utc_timestamp(event['created_at'])
         if (name in found or actor.get('id') != BOT_ID or actor.get('login') != 'github-actions[bot]'

@@ -10,8 +10,8 @@ from apply_pr_classification import (
     GitHub, REPO, REPO_ID, _pages, _rate_and_repository, definition_allowed, digest, snapshot,
 )
 from ordinary_canary_receipt import (
-    configuration_sha, event_snapshot, is_sha, public_actions, public_read, reviewed_canary, verified_events,
-    verify_receipt,
+    configuration_sha, event_snapshot, is_sha, new_label_events, public_actions, public_read,
+    reviewed_canary, verified_events, verify_receipt,
 )
 from tier1_qualification import ROOT, inputs, load, records
 
@@ -92,6 +92,11 @@ def write_batch(api, number, before, additions, allowed, registry, rules, dispos
              'beforeLabels': current['labels'], 'additions': additions, 'evidenceSha256': digest(current), **context}
     output({'status': 'write-intent', **audit})
     guard()
+    if new_label_events(event_snapshot(api, number), events.keys()):
+        return 'skipped-evidence-drift'
+    final = snapshot(api, number, required_base_ref='main')
+    if final != current:
+        return 'skipped-evidence-drift'
     if not 0 <= (clock() - started).total_seconds() <= 60:
         return 'skipped-evidence-expired'
     try:
@@ -186,7 +191,7 @@ def run(api, mode, number, policy, registry, rules, dispositions, *, guard, outp
     attempts = 0
     planned_posts = 0
     observed = 0
-    uncertain = False
+    stop_reason = None
     for pr in numbers:
         before, names = predicted(api, potential if mode == 'dry-run' else allowed, pr, registry, rules, dispositions)
         observed += 1
@@ -207,14 +212,15 @@ def run(api, mode, number, policy, registry, rules, dispositions, *, guard, outp
                              guard, context=context, output=output)
         if result.startswith('skipped'):
             output({'status': result, 'number': pr, **context})
-        uncertain = result in ('postcondition-drift', 'write-outcome-uncertain')
-        if attempts == limit or uncertain:
+        if result != 'applied-and-verified':
+            stop_reason = result
+        if attempts == limit or stop_reason:
             break
     output({'status': 'summary', 'mode': mode, 'sampleSize': observed, 'windowSize': len(numbers),
             'attempts': attempts, 'plannedPosts': planned_posts, 'qualifiedLabelCount': len(allowed),
             'ownedPathCandidateCount': len(potential), **context})
-    if uncertain:
-        raise ValueError('unverified write stopped the run; audit native state and label events before resuming')
+    if stop_reason:
+        raise ValueError(f'unverified write stopped the run ({stop_reason}); audit native state and label events before resuming')
 
 
 def main():

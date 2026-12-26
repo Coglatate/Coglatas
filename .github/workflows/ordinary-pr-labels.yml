@@ -68,6 +68,9 @@ jobs:
 
   apply:
     needs: observe
+    concurrency:
+      group: coglatas-main-pr-label-apply
+      cancel-in-progress: false
     if: >-
       github.repository == 'Coglatate/Coglatas' &&
       github.ref == 'refs/heads/main' &&
