@@ -7,7 +7,42 @@ permissions:
   contents: read
 
 jobs:
+  verify-dispatch-policy:
+    runs-on: ubuntu-24.04
+    permissions: {}
+    timeout-minutes: 3
+    steps:
+      - name: Require the protected main deployment policy
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == refs/heads/main ]]
+          [[ "$GITHUB_REPOSITORY" == Coglatate/Coglatas ]]
+          # Public metadata only. Never check out the candidate or request a token.
+          endpoint=https://api.github.com/repos/Coglatate/Coglatas/environments/public-https-gate
+          read_policy() {
+            curl --disable --fail --silent --show-error --max-time 20 --max-filesize 262144 \
+              --proto '=https' --header 'Accept: application/vnd.github+json' "$1"
+          }
+          read_policy "$endpoint" | jq -es '
+            length == 1 and (.[0] |
+              .name == "public-https-gate" and
+              .deployment_branch_policy.custom_branch_policies == true and
+              .deployment_branch_policy.protected_branches == false and
+              any(.protection_rules[]; .type == "branch_policy"))
+          ' >/dev/null
+          read_policy "$endpoint/deployment-branch-policies?per_page=100" | jq -es '
+            length == 1 and (.[0] |
+              .total_count == 1 and (.branch_policies | type == "array" and length == 1) and
+              .branch_policies[0].type == "branch" and .branch_policies[0].name == "main")
+          ' >/dev/null
+          echo "Verified a single main branch deployment policy."
+
   public-https-production-gate:
+    needs: verify-dispatch-policy
+    # Defense in depth for this reviewed workflow. The public-https-gate
+    # environment must independently allow deployments only from the main branch.
+    if: github.ref == 'refs/heads/main'
     # The protected environment owns all fixture values. It must be approved
     # after deployment and configured with the dedicated synthetic account.
     environment: public-https-gate
@@ -16,19 +51,6 @@ jobs:
     concurrency:
       group: coglatas-public-https-deployment-gate
       cancel-in-progress: false
-    env:
-      COGLATAS_PUBLIC_HTTPS_SMOKE: '1'
-      COGLATAS_PUBLIC_SMOKE_SYNTHETIC_FIXTURE: '1'
-      COGLATAS_PUBLIC_SMOKE_URL: ${{ secrets.COGLATAS_PUBLIC_SMOKE_URL }}
-      COGLATAS_PUBLIC_SMOKE_EMAIL: ${{ secrets.COGLATAS_PUBLIC_SMOKE_EMAIL }}
-      COGLATAS_PUBLIC_SMOKE_PASSWORD: ${{ secrets.COGLATAS_PUBLIC_SMOKE_PASSWORD }}
-      COGLATAS_PUBLIC_SMOKE_WORKSPACE_ID: ${{ secrets.COGLATAS_PUBLIC_SMOKE_WORKSPACE_ID }}
-      COGLATAS_PUBLIC_SMOKE_PROJECT_ID: ${{ secrets.COGLATAS_PUBLIC_SMOKE_PROJECT_ID }}
-      COGLATAS_PUBLIC_SMOKE_TASK_ID: ${{ secrets.COGLATAS_PUBLIC_SMOKE_TASK_ID }}
-      COGLATAS_PUBLIC_SMOKE_UNAUTHORIZED_WORKSPACE_ID: ${{ secrets.COGLATAS_PUBLIC_SMOKE_UNAUTHORIZED_WORKSPACE_ID }}
-      COGLATAS_PUBLIC_SMOKE_UNAUTHORIZED_PROJECT_ID: ${{ secrets.COGLATAS_PUBLIC_SMOKE_UNAUTHORIZED_PROJECT_ID }}
-      COGLATAS_PUBLIC_SMOKE_UNAUTHORIZED_TASK_ID: ${{ secrets.COGLATAS_PUBLIC_SMOKE_UNAUTHORIZED_TASK_ID }}
-      COGLATAS_PUBLIC_SMOKE_REVOKED_FILE_ID: ${{ secrets.COGLATAS_PUBLIC_SMOKE_REVOKED_FILE_ID }}
 
     steps:
       - name: Checkout deployed candidate source
@@ -50,6 +72,19 @@ jobs:
 
       - name: Verify protected deployment-gate configuration
         shell: bash
+        env:
+          COGLATAS_PUBLIC_HTTPS_SMOKE: '1'
+          COGLATAS_PUBLIC_SMOKE_SYNTHETIC_FIXTURE: '1'
+          COGLATAS_PUBLIC_SMOKE_URL: ${{ secrets.COGLATAS_PUBLIC_SMOKE_URL }}
+          COGLATAS_PUBLIC_SMOKE_EMAIL: ${{ secrets.COGLATAS_PUBLIC_SMOKE_EMAIL }}
+          COGLATAS_PUBLIC_SMOKE_PASSWORD: ${{ secrets.COGLATAS_PUBLIC_SMOKE_PASSWORD }}
+          COGLATAS_PUBLIC_SMOKE_WORKSPACE_ID: ${{ secrets.COGLATAS_PUBLIC_SMOKE_WORKSPACE_ID }}
+          COGLATAS_PUBLIC_SMOKE_PROJECT_ID: ${{ secrets.COGLATAS_PUBLIC_SMOKE_PROJECT_ID }}
+          COGLATAS_PUBLIC_SMOKE_TASK_ID: ${{ secrets.COGLATAS_PUBLIC_SMOKE_TASK_ID }}
+          COGLATAS_PUBLIC_SMOKE_UNAUTHORIZED_WORKSPACE_ID: ${{ secrets.COGLATAS_PUBLIC_SMOKE_UNAUTHORIZED_WORKSPACE_ID }}
+          COGLATAS_PUBLIC_SMOKE_UNAUTHORIZED_PROJECT_ID: ${{ secrets.COGLATAS_PUBLIC_SMOKE_UNAUTHORIZED_PROJECT_ID }}
+          COGLATAS_PUBLIC_SMOKE_UNAUTHORIZED_TASK_ID: ${{ secrets.COGLATAS_PUBLIC_SMOKE_UNAUTHORIZED_TASK_ID }}
+          COGLATAS_PUBLIC_SMOKE_REVOKED_FILE_ID: ${{ secrets.COGLATAS_PUBLIC_SMOKE_REVOKED_FILE_ID }}
         run: |
           required=(
             COGLATAS_PUBLIC_SMOKE_URL
@@ -74,4 +109,17 @@ jobs:
         # No Playwright artifacts are uploaded. The public-gate configuration
         # disables trace, screenshots, video, HTML, and JUnit output so tokens,
         # cookies, credentials, and protected metadata cannot enter artifacts.
+        env:
+          COGLATAS_PUBLIC_HTTPS_SMOKE: '1'
+          COGLATAS_PUBLIC_SMOKE_SYNTHETIC_FIXTURE: '1'
+          COGLATAS_PUBLIC_SMOKE_URL: ${{ secrets.COGLATAS_PUBLIC_SMOKE_URL }}
+          COGLATAS_PUBLIC_SMOKE_EMAIL: ${{ secrets.COGLATAS_PUBLIC_SMOKE_EMAIL }}
+          COGLATAS_PUBLIC_SMOKE_PASSWORD: ${{ secrets.COGLATAS_PUBLIC_SMOKE_PASSWORD }}
+          COGLATAS_PUBLIC_SMOKE_WORKSPACE_ID: ${{ secrets.COGLATAS_PUBLIC_SMOKE_WORKSPACE_ID }}
+          COGLATAS_PUBLIC_SMOKE_PROJECT_ID: ${{ secrets.COGLATAS_PUBLIC_SMOKE_PROJECT_ID }}
+          COGLATAS_PUBLIC_SMOKE_TASK_ID: ${{ secrets.COGLATAS_PUBLIC_SMOKE_TASK_ID }}
+          COGLATAS_PUBLIC_SMOKE_UNAUTHORIZED_WORKSPACE_ID: ${{ secrets.COGLATAS_PUBLIC_SMOKE_UNAUTHORIZED_WORKSPACE_ID }}
+          COGLATAS_PUBLIC_SMOKE_UNAUTHORIZED_PROJECT_ID: ${{ secrets.COGLATAS_PUBLIC_SMOKE_UNAUTHORIZED_PROJECT_ID }}
+          COGLATAS_PUBLIC_SMOKE_UNAUTHORIZED_TASK_ID: ${{ secrets.COGLATAS_PUBLIC_SMOKE_UNAUTHORIZED_TASK_ID }}
+          COGLATAS_PUBLIC_SMOKE_REVOKED_FILE_ID: ${{ secrets.COGLATAS_PUBLIC_SMOKE_REVOKED_FILE_ID }}
         run: npm run test:ui:public-https

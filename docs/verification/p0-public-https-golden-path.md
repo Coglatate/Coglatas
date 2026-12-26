@@ -21,6 +21,22 @@ probe permits the browser test to start; it is never a pass condition by
 itself. An unavailable endpoint fails as `BLOCKED` rather than producing a
 synthetic pass.
 
+## Deployment branch restriction
+
+Before provisioning any fixture, configure the GitHub environment
+`public-https-gate` with **Selected branches and tags** and exactly one
+branch rule for `main`. Do not allow tags or patterns. Keep fixture values
+in that environment alone. GitHub enforces this restriction independently of
+the workflow selected for dispatch.
+
+The unprivileged first job checks the dispatch ref and reads public GitHub
+environment metadata. Missing, inaccessible, malformed or broader policies
+block the protected job. This check does not create an environment, apply
+rules, or authorize a deployment. Keep the gate blocked until the external
+configuration and a fixture-free deployment denial have been verified.
+Run `python3 scripts/ci/test-required-check-workflow-gates.py PublicHttpsDispatchTests`
+to exercise the actual guard with synthetic metadata and no fixture access.
+
 ## Fixture contract
 
 The protected `public-https-gate` GitHub environment supplies the following
