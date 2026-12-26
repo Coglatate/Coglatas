@@ -3107,10 +3107,29 @@ test.describe('MVP0 real backend browser smoke', () => {
         focusRestored: true
       };
 
-      const reloadSnapshotResponse = waitForSuccessfulApiResponse(page, 'GET', ganttPath);
-      await page.reload();
+      ownerContext = await browser.newContext({ baseURL: evidence.baseURL });
+      const ownerPage = await ownerContext.newPage();
+      const ownerEvidence: SmokeEvidence = {
+        baseURL: evidence.baseURL,
+        email: smokeEmail,
+        steps: [],
+        pageErrors: [],
+        consoleErrors: [],
+        failedApiResponses: []
+      };
+      ownerPage.on('pageerror', (error) => ownerEvidence.pageErrors.push(error.message));
+      ownerPage.on('console', (message) => {
+        if (message.type() === 'error') {ownerEvidence.consoleErrors.push(message.text());}
+      });
+      ownerPage.on('response', (response) => recordFailedApiResponse(response, ownerEvidence));
+
+      const [reloadSnapshotResponse] = await Promise.all([
+        waitForSuccessfulApiResponse(page, 'GET', ganttPath),
+        page.reload(),
+        loginAndVerifySession(ownerPage, ownerEvidence)
+      ]);
       snapshot = await recordOkJson(
-        await reloadSnapshotResponse,
+        reloadSnapshotResponse,
         evidence,
         'pr06-reload-persistence',
         isPr06GanttSnapshot
@@ -3131,44 +3150,10 @@ test.describe('MVP0 real backend browser smoke', () => {
         removedDependencyAbsent: true
       };
 
-      const protectedDataClear = page.evaluate((protectedTitles) =>
-        new Promise<'protected-data-cleared'>((resolve) => {
-          const isClear = () => {
-            const text = document.body.innerText;
-            return document.querySelectorAll('[data-gantt-item-id]').length === 0 &&
-              protectedTitles.every((title) => !text.includes(title));
-          };
-          if (isClear()) {
-            resolve('protected-data-cleared');
-            return;
-          }
-          const observer = new MutationObserver(() => {
-            if (!isClear()) {return;}
-            observer.disconnect();
-            resolve('protected-data-cleared');
-          });
-          observer.observe(document.body, { childList: true, subtree: true, characterData: true });
-        }), [...Object.values(pr06TaskTitles), pr06MilestoneTitle]);
-
-      ownerContext = await browser.newContext({ baseURL: evidence.baseURL });
-      const ownerPage = await ownerContext.newPage();
-      const ownerEvidence: SmokeEvidence = {
-        baseURL: evidence.baseURL,
-        email: smokeEmail,
-        steps: [],
-        pageErrors: [],
-        consoleErrors: [],
-        failedApiResponses: []
-      };
-      ownerPage.on('pageerror', (error) => ownerEvidence.pageErrors.push(error.message));
-      ownerPage.on('console', (message) => {
-        if (message.type() === 'error') {ownerEvidence.consoleErrors.push(message.text());}
-      });
-      ownerPage.on('response', (response) => recordFailedApiResponse(response, ownerEvidence));
-      await loginAndVerifySession(ownerPage, ownerEvidence);
       expect(ownerEvidence.userId, 'the revoking Owner is a distinct authenticated user').not.toBe(evidence.userId);
       expect(ownerEvidence.userId).not.toBe(viewerEvidence.userId);
       expect(members.map(({ userId }) => userId)).toContain(ownerEvidence.userId);
+      await expect(page.getByTestId('realtime-connection-state')).toContainText('Realtime updates connected.', { timeout: 30_000 });
 
       const responseGateId = randomUUID().replaceAll('-', '');
       const gateArm = await requestWithCsrf(
@@ -3203,6 +3188,26 @@ test.describe('MVP0 real backend browser smoke', () => {
         timeout: 10_000
       }).toMatchObject({ state: 'waiting', statusCode: 200 });
 
+      await expect(pr06GanttItemLocator(page, conflictAfter.taskId)).toBeVisible();
+      await page.evaluate((protectedTitles) => {
+        const isClear = () => {
+          const text = document.body.innerText;
+          return !document.querySelector('[data-gantt-item-id], [data-gantt-dependency-id]') &&
+            protectedTitles.every((title) => !text.includes(title));
+        };
+        if (isClear()) { throw new Error('Protected schedule cleared before the membership change'); }
+
+        const cleared = new Promise<'protected-data-cleared'>((resolve) => {
+          const observer = new MutationObserver(() => {
+            if (!isClear()) { return; }
+            observer.disconnect();
+            resolve('protected-data-cleared');
+          });
+          observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+        });
+        (window as Window & { __pr06ProtectedClear?: typeof cleared }).__pr06ProtectedClear = cleared;
+      }, [...Object.values(pr06TaskTitles), pr06MilestoneTitle]);
+
       let childRevalidationRequests = 0;
       const observeChildRead = (request: PlaywrightRequest) => {
         if (request.method() === 'GET' && new URL(request.url()).pathname === ganttPath) {
@@ -3216,7 +3221,9 @@ test.describe('MVP0 real backend browser smoke', () => {
         new URL(response.url()).pathname === projectDetailPath
       );
       const firstRevocationObservationPromise = Promise.race([
-        protectedDataClear,
+        page.evaluate(() => (window as Window & {
+          __pr06ProtectedClear?: Promise<'protected-data-cleared'>;
+        }).__pr06ProtectedClear),
         deniedProjectDetailResponse.then(() => 'denial-response' as const)
       ]);
       const revoke = await requestWithCsrf(
