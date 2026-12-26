@@ -1,6 +1,8 @@
+import { BreakpointObserver, BreakpointState } from '@angular/cdk/layout';
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
+import { BehaviorSubject } from 'rxjs';
 
 import {
   COGLATAS_AUTH_SESSION_MOCK,
@@ -188,6 +190,51 @@ describe('AppShellComponent', () => {
     fixture.detectChanges();
 
     expect(fixture.componentInstance.mobileDrawerOpen()).toBe(false);
+  });
+
+  it.each(['drawer', 'skip link'] as const)('releases mobile navigation when the viewport widens with focus on the %s', async (focusOwner) => {
+    setCapabilities();
+    const query = '(max-width: 860px)';
+    const widths = new BehaviorSubject<BreakpointState>({ matches: true, breakpoints: { [query]: true } });
+    const observe = vi.fn(() => widths);
+    TestBed.overrideProvider(BreakpointObserver, { useValue: { observe } });
+    const fixture = TestBed.createComponent(AppShellComponent);
+    fixture.detectChanges();
+    const shell = fixture.nativeElement as HTMLElement;
+    document.body.appendChild(shell);
+    const drawer = shell.querySelector<HTMLElement>('[data-testid="mobile-navigation"]')!;
+    const toggle = shell.querySelector<HTMLButtonElement>('[data-testid="mobile-nav-toggle"]')!;
+    const skipLink = shell.querySelector<HTMLAnchorElement>('a[href="#app-shell-main-content"]')!;
+    const main = shell.querySelector('main#app-shell-main-content');
+
+    // jsdom does not apply the narrow viewport media rule when the breakpoint mock emits.
+    drawer.style.display = 'block';
+    toggle.focus();
+    toggle.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(drawer.getAttribute('aria-hidden')).toBe('false');
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    const focusedBeforeResize = focusOwner === 'drawer' ? drawer : skipLink;
+    focusedBeforeResize.focus();
+    expect(document.activeElement).toBe(focusedBeforeResize);
+
+    drawer.style.removeProperty('display');
+    widths.next({ matches: false, breakpoints: { [query]: false } });
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(fixture.componentInstance.mobileDrawerOpen()).toBe(false);
+    expect(drawer.hasAttribute('inert')).toBe(true);
+    expect(drawer.getAttribute('aria-hidden')).toBe('true');
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(focusOwner === 'drawer' ? main : skipLink);
+    expect(observe).toHaveBeenCalledWith(query);
+
+    widths.next({ matches: true, breakpoints: { [query]: true } });
+    fixture.detectChanges();
+    expect(fixture.componentInstance.mobileDrawerOpen()).toBe(false);
+    expect(drawer.hasAttribute('inert')).toBe(true);
   });
 
   it('shows the Workspace context and separate global actions without a fake search control', async () => {

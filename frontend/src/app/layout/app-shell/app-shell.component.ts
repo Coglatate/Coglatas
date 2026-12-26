@@ -1,4 +1,5 @@
 import { A11yModule } from '@angular/cdk/a11y';
+import { BreakpointObserver } from '@angular/cdk/layout';
 import {
   AfterViewChecked,
   ChangeDetectionStrategy,
@@ -26,6 +27,8 @@ import { MobileHeaderComponent } from '../mobile-header/mobile-header.component'
 import { TopBarComponent } from '../top-bar/top-bar.component';
 import { AppShellFacade } from './app-shell.facade';
 
+const NARROW_SHELL = '(max-width: 860px)';
+
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-shell',
@@ -50,6 +53,7 @@ export class AppShellComponent implements AfterViewChecked {
   readonly realtime = inject(RealtimeFacade);
   readonly facade = inject(AppShellFacade);
   private readonly mobileDrawer = viewChild<ElementRef<HTMLElement>>('mobileDrawer');
+  private readonly mainContent = viewChild<ElementRef<HTMLElement>>('mainContent');
 
   readonly viewModel = this.facade.viewModel;
   readonly mobileDrawerOpen = signal(false);
@@ -86,6 +90,14 @@ export class AppShellComponent implements AfterViewChecked {
       )
       .subscribe(() => {
         this.closeMobileDrawer(false);
+      });
+
+    inject(BreakpointObserver).observe(NARROW_SHELL)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(({ matches }) => {
+        if (!matches && this.mobileDrawerOpen()) {
+          this.closeMobileDrawerForDesktop();
+        }
       });
   }
 
@@ -167,6 +179,18 @@ export class AppShellComponent implements AfterViewChecked {
     this.mobileDrawerReturnFocus = null;
   }
 
+  private closeMobileDrawerForDesktop(): void {
+    const focused = document.activeElement;
+    // The browser may already have blurred a control hidden by the desktop layout.
+    const needsFocusDestination = focused === document.body ||
+      focused === this.mobileDrawerReturnFocus ||
+      this.mobileDrawer()?.nativeElement.contains(focused);
+    this.closeMobileDrawer(false);
+    if (needsFocusDestination) {
+      this.mainContent()?.nativeElement.focus({ preventScroll: true });
+    }
+  }
+
   toggleRightPanelFromTopBar(trigger: HTMLElement): void {
     this.rightPanelReturnFocus.set(trigger);
     if (this.isTabletOrMobile()) {
@@ -202,6 +226,6 @@ export class AppShellComponent implements AfterViewChecked {
   }
 
   private isTabletOrMobile(): boolean {
-    return typeof window !== 'undefined' && window.matchMedia('(max-width: 860px)').matches;
+    return typeof window !== 'undefined' && window.matchMedia(NARROW_SHELL).matches;
   }
 }
