@@ -1,3 +1,4 @@
+import type { AqPublicBranchSnapshot } from './aq-public-branch-path';
 import type { AqSurveyTheme } from './aq-survey-theme';
 import { HttpBackend, HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
@@ -7,6 +8,14 @@ import type { AppLocale } from '../../core/i18n/i18n.service';
 
 export type AnswerValue = string | number | boolean | string[];
 export type SurveyLabelTranslations = Partial<Record<AppLocale, string>>;
+export interface WorkspaceSurveyContentSettings {
+  defaultLanguage: AppLocale;
+  instructionsJa?: string | null;
+  instructionsEn?: string | null;
+}
+export interface WorkspaceSurveyLocalizedContent extends WorkspaceSurveyContentSettings {
+  defaultInstructions?: string | null;
+}
 export interface SurveySection {
   sectionKey: string;
   label: string;
@@ -43,6 +52,13 @@ export interface PublicSurveyAttempt {
   expiresAtUtc: string;
 }
 export interface PublicSurvey {
+  branchSnapshot?: AqPublicBranchSnapshot;
+  headerImage?: {
+    id: string;
+    isDecorative: boolean;
+    alternativeText?: string | null;
+    placement: 'start' | 'center' | 'end';
+  } | null;
   attempt?: PublicSurveyAttempt;
   title: string;
   versionRef: string;
@@ -56,6 +72,7 @@ export interface PublicSurvey {
   localMarkerKey: string;
   notice: string;
   descriptionMarkdown?: string;
+  contentLocalization?: WorkspaceSurveyLocalizedContent;
   theme?: AqSurveyTheme;
 }
 export interface ProgramEntry {
@@ -80,6 +97,11 @@ export interface Program {
   presentations: ProgramEntry[];
   nextCursor?: string;
 }
+export interface PublicSurveyReceipt {
+  accepted: true;
+  confirmationMessage?: string | null;
+}
+
 export interface Submission {
   attemptReference?: string;
   versionRef: string;
@@ -89,7 +111,28 @@ export interface Submission {
   accountOptIn?: boolean;
 }
 export interface Page<T> { items: T[]; nextCursor?: string }
+
+export const AQ_FEEDBACK_WORKSPACES_PAGE_SIZE = '100';
+export interface AqFeedbackWorkspaceRef {
+  presentation: { id: string; eventId: string; title: string };
+  capabilities?: { exportAggregate: boolean; exportDetail: boolean };
+}
 interface Envelope<T> { data: T }
+export interface AqEventScope {
+  relatedScope?: { workspaceId?: string };
+  id?: string;
+  projectId?: string;
+  status?: string | number;
+  canManage?: boolean;
+  title?: string;
+  description?: string | null;
+  location?: string | null;
+  startsAt?: string;
+  endsAt?: string;
+}
+
+export type AqEventDetailsPatch = Partial<Pick<AqEventScope, 'title' | 'description' | 'location' | 'startsAt' | 'endsAt'>>;
+
 export interface ManageableEventCandidate {
   id: string;
   title: string;
@@ -104,10 +147,11 @@ export function aqSegment(value: string): string {
 
 export const AQ_PRESENTATION_FEEDBACK_TEMPLATE = 'presentation-feedback-v1';
 
-export function surveyFormCreateBody(scopeType: 'workspace' | 'project', scopeId: string, title: string,
-  standardTemplateVersion?: string) {
+export function surveyFormCreateBody(scopeType: 'workspace' | 'project' | 'group', scopeId: string, title: string,
+  standardTemplateVersion?: string, description?: string) {
   return { owner: { scopeType, scopeId }, purpose: 'survey', title,
-    ...(standardTemplateVersion ? { standardTemplateVersion } : {}) };
+    ...(standardTemplateVersion ? { standardTemplateVersion } : {}),
+    ...(description ? { description } : {}) };
 }
 
 @Injectable({ providedIn: 'root' })
@@ -130,10 +174,10 @@ export class AqApi {
     }).pipe(map(response => response.data));
   }
 
-  submit(code: string, body: Submission, key: string): Observable<{ accepted: true }> {
+  submit(code: string, body: Submission, key: string): Observable<PublicSurveyReceipt> {
     const url = '/api/v1/public/surveys/' + aqSegment(code) + '/submissions';
     const post = () => this.csrf.ensureToken('aq-public').pipe(
-      switchMap(csrf => this.publicHttp.post<Envelope<{ accepted: true }>>(url, body, {
+      switchMap(csrf => this.publicHttp.post<Envelope<PublicSurveyReceipt>>(url, body, {
         withCredentials: true,
         headers: { [csrf.headerName]: csrf.token, 'Idempotency-Key': key },
       })),
@@ -155,12 +199,29 @@ export class AqApi {
     );
   }
 
-  events(page: number): Observable<EventListPage> {
-    return this.http.get<EventListPage>('/api/events', { params: { page, pageSize: 25 } });
+  events(page: number, archived = false): Observable<EventListPage> {
+    return this.http.get<EventListPage>('/api/events', {
+      params: { page, pageSize: 25, ...(archived ? { status: 'Archived' } : {}) },
+    });
   }
 
-  eventScope(id: string): Observable<{ projectId?: string }> {
-    return this.http.get<{ projectId?: string }>('/api/events/' + aqSegment(id));
+  eventScope(id: string): Observable<AqEventScope> {
+    return this.http.get<AqEventScope>('/api/events/' + aqSegment(id));
+  }
+
+  updateEventDetails(id: string, body: AqEventDetailsPatch): Observable<AqEventScope> {
+    return this.http.patch<AqEventScope>('/api/events/' + aqSegment(id), body).pipe(map(receipt => {
+      if (receipt?.id !== id) throw new Error('The Event update receipt did not match the request.');
+      return receipt;
+    }));
+  }
+
+  publishDraftEvent(id: string, projectId: string): Observable<void> {
+    return this.command<{ id: string; projectId: string; status: string }>('POST',
+      'events/' + aqSegment(id) + '/publish', {}).pipe(map(receipt => {
+      if (receipt?.id !== id || receipt.projectId !== projectId || receipt.status !== 'published')
+        throw new Error('The Event publication receipt did not match the request.');
+    }));
   }
 
   projectWorkspaceMembers(projectId: string): Observable<{ userId: string; displayName: string }[]> {
@@ -175,7 +236,7 @@ export class AqApi {
     return this.http.get<Envelope<T>>('/api/v1/core/' + path, { params }).pipe(map(response => response.data));
   }
 
-  command<T>(method: 'POST' | 'PATCH' | 'PUT', path: string, body: unknown, key?: string): Observable<T> {
+  command<T>(method: 'POST' | 'PATCH' | 'PUT' | 'DELETE', path: string, body: unknown, key?: string): Observable<T> {
     return this.http.request<Envelope<T>>(method, '/api/v1/core/' + path, {
       body,
       headers: key ? { 'Idempotency-Key': key } : {},

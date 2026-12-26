@@ -62,19 +62,19 @@ test('Linux database ownership accepts official tagged and digest-pinned Postgre
     /Ubuntu job that directly owns/u);
 });
 
-test('CI PostgreSQL services use the reviewed immutable PostgreSQL 18.7 image', async () => {
-  const qualifiedImage = 'image: postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328 # PostgreSQL 18.7';
+test('CI PostgreSQL services use the reviewed immutable PostgreSQL 19.0 image', async () => {
+  const qualifiedImage = 'image: postgres:19.0@sha256:a3b48114862b375a73475637947e96ac529f8833eb805f85e9b3c7257e5f03e8';
   const paths = [
     '.github/workflows/ci.yml',
     '.github/workflows/main-validation.yml',
     '.github/workflows/sec17-deep.yml',
     '.github/workflows/sec17-file-policy.yml',
-    '.github/workflows/sonarcloud-ci.yml',
+    '.github/workflows/coverage-quality.yml',
   ];
   for (const path of paths) {
     const source = await readFile(path, 'utf8');
     const imageLines = source.split('\n')
-      .map((line) => line.trim())
+      .map((line) => line.trim().replace(/\s+#.*$/u, ''))
       .filter((line) => line.startsWith('image: postgres'));
     assert.deepEqual(imageLines, [qualifiedImage], `Unqualified PostgreSQL service image in ${path}`);
   }

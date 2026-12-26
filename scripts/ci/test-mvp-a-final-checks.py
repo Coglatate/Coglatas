@@ -90,8 +90,8 @@ class LatestRequiredCheckTests(unittest.TestCase):
         # Relevant check names, IDs and outcomes from exact main cdf7, not PR aliases.
         main_sha = "cdf7ee0709da722b83e3cb7f52cf56a0d9abc806"
         observed = [
-            ("Main Test / Frontend / Security / Main Test", 111319854417, "success"),
-            ("Main Test / Frontend / Security / Main Frontend", 111319854442, "success"),
+            ("Main Backend validation / Main Test", 111319854417, "success"),
+            ("Main Frontend validation / Main Frontend", 111319854442, "success"),
             ("Main Test / Frontend / Security / Main Security", 111319854466, "success"),
             ("Real-backend E2E from main artifacts / licensed-real-backend", 111319854581, "failure"),
             ("SBOM image scan from main artifacts / sbom-image-trusted", 111319854591, "success"),
@@ -112,8 +112,8 @@ class LatestRequiredCheckTests(unittest.TestCase):
 
     def test_bare_legacy_pr_checks_cannot_satisfy_main_obligations(self) -> None:
         legacy = {
-            "Main Test / Frontend / Security / Main Test": "build-test",
-            "Main Test / Frontend / Security / Main Frontend": "frontend-test",
+            "Main Backend validation / Main Test": "build-test",
+            "Main Frontend validation / Main Frontend": "frontend-test",
             "Main Test / Frontend / Security / Main Security": "security-scan",
             "Real-backend E2E from main artifacts / licensed-real-backend": "licensed-real-backend",
             "SBOM image scan from main artifacts / sbom-image-trusted": "sbom-image-trusted",
@@ -126,7 +126,7 @@ class LatestRequiredCheckTests(unittest.TestCase):
         self.assertEqual(5, len(failures))
 
     def test_latest_nested_failure_or_pending_cannot_use_old_or_bare_green(self) -> None:
-        main_name = "Main Test / Frontend / Security / Main Frontend"
+        main_name = "Main Frontend validation / Main Frontend"
         for status, conclusion in (("completed", "failure"), ("queued", None), ("in_progress", None)):
             with self.subTest(status=status, conclusion=conclusion):
                 checks = successful_evidence()
@@ -139,12 +139,12 @@ class LatestRequiredCheckTests(unittest.TestCase):
 
     def test_newer_queued_check_without_timestamps_cannot_be_masked_by_old_success(self) -> None:
         checks = successful_evidence()
-        old = next(check for check in checks if check["name"] == "Main Test / Frontend / Security / Main Test")
+        old = next(check for check in checks if check["name"] == "Main Backend validation / Main Test")
         old["id"] = 2000
         old["completed_at"] = "2026-09-06T06:00:00Z"
         checks.append(
             check_run(
-                "Main Test / Frontend / Security / Main Test",
+                "Main Backend validation / Main Test",
                 2001,
                 status="queued",
                 conclusion=None,
@@ -155,8 +155,8 @@ class LatestRequiredCheckTests(unittest.TestCase):
 
         failures, summary = self.evaluate(checks)
 
-        self.assertFalse(summary["Main Test / Frontend / Security / Main Test"])
-        self.assertTrue(any("Main Test / Frontend / Security / Main Test: latest trusted check" in failure for failure in failures))
+        self.assertFalse(summary["Main Backend validation / Main Test"])
+        self.assertTrue(any("Main Backend validation / Main Test: latest trusted check" in failure for failure in failures))
 
     def test_newer_in_progress_check_cannot_be_masked_by_old_success_finishing_later(self) -> None:
         checks = successful_evidence()
@@ -216,11 +216,11 @@ class LatestRequiredCheckTests(unittest.TestCase):
 
     def test_newer_success_replaces_old_failure(self) -> None:
         checks = successful_evidence()
-        current = next(check for check in checks if check["name"] == "Main Test / Frontend / Security / Main Frontend")
+        current = next(check for check in checks if check["name"] == "Main Frontend validation / Main Frontend")
         current["id"] = 4001
         checks.append(
             check_run(
-                "Main Test / Frontend / Security / Main Frontend",
+                "Main Frontend validation / Main Frontend",
                 4000,
                 conclusion="failure",
                 completed_at="2026-09-06T08:00:00Z",
@@ -229,20 +229,20 @@ class LatestRequiredCheckTests(unittest.TestCase):
 
         failures, summary = self.evaluate(checks)
 
-        self.assertTrue(summary["Main Test / Frontend / Security / Main Frontend"])
-        self.assertFalse(any(failure.startswith("Main Test / Frontend / Security / Main Frontend:") for failure in failures))
+        self.assertTrue(summary["Main Frontend validation / Main Frontend"])
+        self.assertFalse(any(failure.startswith("Main Frontend validation / Main Frontend:") for failure in failures))
 
     def test_invalid_check_run_id_fails_closed(self) -> None:
         checks = successful_evidence()
-        build = next(check for check in checks if check["name"] == "Main Test / Frontend / Security / Main Test")
+        build = next(check for check in checks if check["name"] == "Main Backend validation / Main Test")
         build.pop("id")
 
         failures, summary = self.evaluate(checks)
 
-        self.assertFalse(summary["Main Test / Frontend / Security / Main Test"])
+        self.assertFalse(summary["Main Backend validation / Main Test"])
         self.assertTrue(
             any(
-                "Main Test / Frontend / Security / Main Test: trusted check run has an invalid or missing id" == failure
+                "Main Backend validation / Main Test: trusted check run has an invalid or missing id" == failure
                 for failure in failures
             )
         )

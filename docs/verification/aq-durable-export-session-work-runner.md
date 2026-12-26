@@ -28,3 +28,22 @@ empty replay, durable ready states and absence of grants. It uses the existing
 synthetic Kestrel/PostgreSQL Test host. Fresh hosted CI is required; no local
 execution is claimed. Session-independent authority, production activation,
 storage topology, rollout compatibility and release acceptance remain separate.
+
+## Exact single-export execution
+
+`RunSingleAsync` reuses the same protected anchor lookup, live tenant,
+requester and session binding, HTTP request cancellation, isolated attempt
+scope, final authorization check and mutual exclusion as page execution.
+It invokes the fenced executor for exactly the authorized stored export,
+without pending-work discovery or advancing other requests. An unknown
+attempt outcome fails rather than returning an observation. The existing
+Test-only single-attempt fixture now uses this common boundary without
+changing its success, not-found or conflict response contract.
+
+A native hosted regression creates two queued exports and attempts only
+one. The other must remain queued with zero attempts and no reservations;
+replay of the completed request and an attempt after cancellation must not
+consume another claim or create a grant. Detached and missing-anchor
+requests are denied. Existing page and durable HTTP regressions remain.
+This does not add a production route, grant authority to a background
+identity, enable enrollment or claim release readiness.

@@ -57,6 +57,13 @@ public sealed partial class FeedbackCsvHostedPostgreSqlTests
                 var replay = await exports.CancelStoredAsync(key.ExportRequestId, boundary, CancellationToken.None);
                 Assert.Equal(cancelled, replay);
 
+                await GrantExportHistoryAccessAsync(database, host, project, aggregate: false);
+                var history = await ReadExportHistoryDataAsync(host.Client, $"/api/v1/core/events/{activity.Id:D}/management-history");
+                var cancellationAudit = Assert.Single(history.GetProperty("items").EnumerateArray(),
+                    row => row.GetProperty("kind").GetString() == "feedback-export-cancelled");
+                Assert.Equal(presentationId, cancellationAudit.GetProperty("targetRef").GetGuid());
+                Assert.DoesNotContain(key.ExportRequestId.ToString("D"), cancellationAudit.GetRawText(), StringComparison.Ordinal);
+
                 await authoritative.Set<Session>().Where(row => row.Id == session.Id)
                     .ExecuteUpdateAsync(setters => setters.SetProperty(row => row.RevokedAt, clock.UtcNow));
                 var revoked = await exports.CancelStoredAsync(key.ExportRequestId, boundary, CancellationToken.None);

@@ -1,4 +1,5 @@
 using Coglatas.Application.Common.Interfaces;
+using Coglatas.Application.Forms.SurveyManagement;
 using Coglatas.Application.Projects;
 using Coglatas.Application.Tenancy;
 using Coglatas.Domain.Enums;
@@ -33,7 +34,8 @@ public sealed class SurveyFeedbackAuthorization(
     IProjectAuthorizationService projects,
     ICapabilityGrantEvaluator capabilities,
     ISurveyFeedbackRepository repository,
-    IClock clock)
+    IClock clock,
+    IAqLinkedSurveyPrivacy privacy)
 {
     public async Task<FeedbackActor?> ReadActorAsync(CancellationToken cancellationToken)
     {
@@ -62,7 +64,9 @@ public sealed class SurveyFeedbackAuthorization(
         FeedbackActor actor, Guid presentationId, CancellationToken cancellationToken)
     {
         var scope = await repository.GetScopeAsync(actor.TenantId, presentationId, cancellationToken);
-        if (scope is null || !await projects.CanViewProject(actor.UserId, scope.ProjectId, cancellationToken))
+        if (scope is null || !await projects.CanViewProject(actor.UserId, scope.ProjectId, cancellationToken) ||
+            !await privacy.AllowsLinkedFeedbackAsync(actor.TenantId, actor.UserId, scope.WorkspaceId,
+                scope.EventId, scope.Id, cancellationToken))
         {
             return null;
         }
@@ -83,7 +87,9 @@ public sealed class SurveyFeedbackAuthorization(
 
         var scope = await repository.GetScopeAsync(actor.TenantId, presentationId, cancellationToken);
         if (scope is not { ResultsStopped: false } || scope.TenantId != actor.TenantId
-            || !await projects.CanViewProject(actor.UserId, scope.ProjectId, cancellationToken))
+            || !await projects.CanViewProject(actor.UserId, scope.ProjectId, cancellationToken)
+            || !await privacy.AllowsLinkedFeedbackAsync(actor.TenantId, actor.UserId, scope.WorkspaceId,
+                scope.EventId, scope.Id, cancellationToken))
         {
             return false;
         }
@@ -156,6 +162,8 @@ public sealed class SurveyFeedbackAuthorization(
     {
         var scope = await repository.GetEventScopeAsync(actor.TenantId, eventId, cancellationToken);
         return scope is not null && await projects.CanViewProject(actor.UserId, scope.ProjectId, cancellationToken) &&
+            await privacy.AllowsLinkedFeedbackAsync(actor.TenantId, actor.UserId, scope.WorkspaceId,
+                eventId, null, cancellationToken) &&
             await HasCapabilityAsync(actor, scope.WorkspaceId, "feedback.invite.approve", cancellationToken);
     }
 
@@ -163,6 +171,8 @@ public sealed class SurveyFeedbackAuthorization(
     {
         var scope = await repository.GetEventScopeAsync(actor.TenantId, eventId, cancellationToken);
         return scope is not null && await projects.CanViewProject(actor.UserId, scope.ProjectId, cancellationToken) &&
+            await privacy.AllowsLinkedFeedbackAsync(actor.TenantId, actor.UserId, scope.WorkspaceId,
+                eventId, null, cancellationToken) &&
             await HasCapabilityAsync(actor, scope.WorkspaceId, "feedback.aggregate.cross", cancellationToken);
     }
 
@@ -170,7 +180,9 @@ public sealed class SurveyFeedbackAuthorization(
         FeedbackActor actor, PresentationFeedbackScope scope, CancellationToken cancellationToken)
     {
         if (!await IsCurrentMemberAsync(actor, cancellationToken) ||
-            !await projects.CanViewProject(actor.UserId, scope.ProjectId, cancellationToken))
+            !await projects.CanViewProject(actor.UserId, scope.ProjectId, cancellationToken) ||
+            !await privacy.AllowsLinkedFeedbackAsync(actor.TenantId, actor.UserId, scope.WorkspaceId,
+                scope.EventId, scope.Id, cancellationToken))
         {
             return false;
         }
@@ -186,7 +198,9 @@ public sealed class SurveyFeedbackAuthorization(
         await IsCurrentMemberAsync(recipient, cancellationToken) &&
         await workspaces.GetCurrentMemberAsync(scope.WorkspaceId, recipient.UserId, cancellationToken) is
             { Status: MembershipStatus.Active } membership && membership.TenantId == scope.TenantId &&
-        await projects.CanViewProject(recipient.UserId, scope.ProjectId, cancellationToken);
+        await projects.CanViewProject(recipient.UserId, scope.ProjectId, cancellationToken) &&
+        await privacy.AllowsLinkedFeedbackAsync(recipient.TenantId, recipient.UserId, scope.WorkspaceId,
+            scope.EventId, scope.Id, cancellationToken);
 
     public async Task<bool> HasCapabilityAsync(FeedbackActor actor, PresentationFeedbackScope scope,
         string key, CancellationToken cancellationToken)

@@ -37,7 +37,7 @@ public interface IFeedbackExportStoredDeliveryBoundary
     /// confirmed commit. The storage read takes place outside this boundary.
     /// </summary>
     Task<bool> TryRecordAuthorizationAsync(FeedbackExportStoredGrant grant, long readyVersion,
-        PresentationFeedbackScope scope, SurveyFeedbackExportArtifactFormat format, CancellationToken token);
+        FeedbackExportScope scope, SurveyFeedbackExportArtifactFormat format, CancellationToken token);
 }
 
 /// <summary>
@@ -87,8 +87,7 @@ public sealed class FeedbackExportStoredDelivery(IFeedbackExportWorkSource sourc
 
         var request = current.Request;
         if (request.Id != key.ExportRequestId || request.TenantId != key.TenantId ||
-            request.RequesterId != key.RequesterId || current.Scope.Id != request.PresentationId ||
-            current.Scope.TenantId != key.TenantId || current.Scope.ResultsStopped ||
+            request.RequesterId != key.RequesterId || !current.Scope.Matches(request) ||
             current.Context.ActorId != key.RequesterId || current.Context.TenantId != key.TenantId ||
             current.Context.ModuleKey != "SurveyFeedback" || current.Context.Purpose != RedactionPurpose.ExportBuild ||
             current.Context.AuthorizationState != RedactionAuthorizationState.Allowed)
@@ -102,6 +101,7 @@ public sealed class FeedbackExportStoredDelivery(IFeedbackExportWorkSource sourc
         if (execution is not { State: SurveyFeedbackExportExecutionState.Ready, CompletedClaimToken: { } claim } ||
             execution.TenantId != key.TenantId || execution.RequesterId != key.RequesterId ||
             execution.ExportRequestId != key.ExportRequestId || execution.PresentationId != request.PresentationId ||
+            execution.WorkspaceSurveyPublicationId != request.WorkspaceSurveyPublicationId || execution.FormVersionId != request.FormVersionId ||
             execution.Mode != request.Mode || execution.ExpiresAtUtc != request.ExpiresAtUtc ||
             !string.Equals(execution.SourceDigest, request.SourceDigest, StringComparison.Ordinal))
             return null;
@@ -123,7 +123,7 @@ public sealed class FeedbackExportStoredDelivery(IFeedbackExportWorkSource sourc
         Result<FeedbackCsvFile>.Failure(new ApplicationErrorDetail("NotFound", "The export is no longer available."));
 
     private sealed record Admission(SurveyFeedbackExportExecution Execution, FeedbackExportStoredGrant Grant,
-        PresentationFeedbackScope Scope, SurveyFeedbackExportArtifactManifest Manifest)
+        FeedbackExportScope Scope, SurveyFeedbackExportArtifactManifest Manifest)
     {
         public bool Matches(Admission? current) =>
             current is not null && Execution.VersionNo == current.Execution.VersionNo &&

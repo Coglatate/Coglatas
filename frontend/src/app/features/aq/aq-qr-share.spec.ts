@@ -101,6 +101,27 @@ describe('AqQrShare', () => {
     expect(read).toHaveBeenCalledTimes(1);
   });
 
+  it('downloads the authorized survey PNG and removes the temporary URL', async () => {
+    read.mockReturnValue(of(share('a')));
+    const root = await mount();
+    const createUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:aq-png');
+    const revokeUrl = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+    const downloads: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      downloads.push(this.download);
+    });
+
+    vi.useFakeTimers();
+    button(root, 'QR画像 PNGを保存').click();
+
+    expect(downloads).toEqual(['survey-qr.png']);
+    const blob = createUrl.mock.calls[0][0] as Blob;
+    expect(blob.type).toBe('image/png');
+    expect(blob.size).toBe(atob(png).length);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(revokeUrl).toHaveBeenCalledWith('blob:aq-png');
+  });
+
   it('uses the English program controls and distinguishes an unavailable program from a survey', async () => {
     const url = 'https://example.test/app/aq/events/' + 'a'.repeat(64);
     read.mockReturnValueOnce(of({ title: 'Program', programUrl: url, pngBase64: png }))

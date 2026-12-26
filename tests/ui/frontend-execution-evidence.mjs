@@ -128,9 +128,16 @@ export function expectedMetadata(repoRoot = process.cwd(), env = process.env) {
   return metadata;
 }
 
-/** This observation is available only for the unchanged full static CI invocation. */
+export function staticBrowserWorkers(env = process.env) {
+  const workers = env.COGLATAS_FRONTEND_STATIC_WORKERS ?? '1';
+  requireValue(workers === '1' || workers === '2');
+  return Number(workers);
+}
+
+/** This observation is available only for the full static CI invocation. */
 export function assertStaticEvidenceInvocation(env, args = []) {
   requireValue(env.COGLATAS_FRONTEND_EXECUTION_EVIDENCE === '1' && args.length === 0 && !!env.CI);
+  staticBrowserWorkers(env);
   for (const [name, value] of Object.entries(env)) {
     if (/^COGLATAS_(PUBLIC_HTTPS|REAL_BACKEND|FUNCTIONAL|FCI04|COMPAT|ISSUE_683)/.test(name)) {
       requireValue(!value || value === '0' || value === 'false');
@@ -214,31 +221,32 @@ function validateRoster(value) {
 
 export const sortedRoster = (tests) => tests.map(declaredTest).sort(compareIdentity);
 
-export function settingsFromConfig(config) {
+export function settingsFromConfig(config, workers = 1) {
   const settings = { suiteFileCount: staticSuiteFiles.length, suiteFilesSha256: sha256(JSON.stringify(staticSuiteFiles)),
     projects: config.projects.map((project) => ({ name: project.name, retries: project.retries, repeatEach: project.repeatEach })),
     workers: config.workers, fullyParallel: config.fullyParallel };
-  validateSettings(settings);
+  validateSettings(settings, workers);
   return settings;
 }
 
-function validateSettings(value) {
+function validateSettings(value, workers) {
   keys(value, ['suiteFileCount', 'suiteFilesSha256', 'projects', 'workers', 'fullyParallel']);
-  requireValue(value.suiteFileCount === 24 && value.suiteFilesSha256 === sha256(JSON.stringify(staticSuiteFiles))
-    && value.workers === 1 && value.fullyParallel === true);
+  requireValue((workers === 1 || workers === 2) && value.suiteFileCount === 24
+    && value.suiteFilesSha256 === sha256(JSON.stringify(staticSuiteFiles))
+    && value.workers === workers && value.fullyParallel === true);
   requireValue(equal(value.projects, evidenceProjects.map((name) => ({ name, retries: 2, repeatEach: 1 }))));
 }
 
-function validateBegin(value, context, kind) {
+function validateBegin(value, context, kind, workers) {
   keys(value, ['schemaVersion', 'sessionId', 'kind', 'observedAtUtc', 'settings', 'tests']);
   requireValue(value.schemaVersion === 1 && value.sessionId === context.sessionId && value.kind === kind);
   utc(value.observedAtUtc); requireValue(value.observedAtUtc >= context.createdAtUtc);
-  validateSettings(value.settings); validateRoster(value.tests);
+  validateSettings(value.settings, workers); validateRoster(value.tests);
 }
 
-function validateDiscovery(context, directory) {
+function validateDiscovery(context, directory, workers) {
   const begin = readEvidenceJson(join(directory, 'discovery.json'));
-  validateBegin(begin, context, 'discovery');
+  validateBegin(begin, context, 'discovery', workers);
   const end = readEvidenceJson(join(directory, 'discovery-end.json'));
   keys(end, ['schemaVersion', 'sessionId', 'kind', 'completedAtUtc', 'status', 'globalErrorCount']);
   requireValue(end.schemaVersion === 1 && end.sessionId === context.sessionId && end.kind === 'discovery-end'
@@ -247,7 +255,7 @@ function validateDiscovery(context, directory) {
   return { begin, end };
 }
 
-function validateExecution(value, roster, earliest) {
+function validateExecution(value, roster, earliest, workers) {
   keys(value, ['startedAtUtc', 'completedAtUtc', 'durationMs', 'status', 'processExitCode', 'globalErrorCount', 'tests']);
   utc(value.startedAtUtc); utc(value.completedAtUtc);
   requireValue(value.startedAtUtc >= earliest && value.completedAtUtc >= value.startedAtUtc);
@@ -265,7 +273,7 @@ function validateExecution(value, roster, earliest) {
       const attempt = item.attempts[retry];
       keys(attempt, ['retry', 'workerIndex', 'parallelIndex', 'status', 'expectedStatus', 'skipReasonSha256s', 'startedAtUtc', 'durationMs']);
       requireValue(attempt.retry === retry); integer(attempt.workerIndex, -1, maximumCases * 3);
-      integer(attempt.parallelIndex, -1, 0); enumValue(attempt.status, statuses); enumValue(attempt.expectedStatus, statuses);
+      integer(attempt.parallelIndex, -1, workers - 1); enumValue(attempt.status, statuses); enumValue(attempt.expectedStatus, statuses);
       validateDigests(attempt.skipReasonSha256s); utc(attempt.startedAtUtc);
       requireValue(attempt.startedAtUtc >= value.startedAtUtc && attempt.startedAtUtc <= value.completedAtUtc);
       requireValue(Number.isFinite(attempt.durationMs) && attempt.durationMs >= 0 && attempt.durationMs <= 86400000);
@@ -292,7 +300,7 @@ function validateExecution(value, roster, earliest) {
 }
 
 /** Validate and return a detached, closed snapshot; counts alone never establish identity. */
-export function validateObservation(value, expected) {
+export function validateObservation(value, expected, workers = 1) {
   keys(value, ['schemaVersion', 'scope', 'purpose', 'producerAttestation', 'requiredCheckQualified', ...metadataKeys,
     'sessionId', 'createdAtUtc', 'environment', 'settings', 'discovery', 'execution']);
   requireValue(value.schemaVersion === 1 && value.scope === 'STATIC_ANGULAR_FULL_SUITE' && value.purpose === 'OBSERVATION_ONLY'
@@ -304,19 +312,19 @@ export function validateObservation(value, expected) {
   keys(value.environment, ['platform', 'architecture', 'nodeVersion', 'playwrightVersion']);
   requireValue(value.environment.platform === 'linux' && ['x64', 'arm64'].includes(value.environment.architecture)
     && /^v\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(value.environment.nodeVersion) && value.environment.playwrightVersion === '1.64.1');
-  validateSettings(value.settings);
+  validateSettings(value.settings, workers);
   keys(value.discovery, ['startedAtUtc', 'completedAtUtc', 'rosterSha256', 'tests']);
   utc(value.discovery.startedAtUtc); utc(value.discovery.completedAtUtc);
   requireValue(value.discovery.startedAtUtc >= value.createdAtUtc && value.discovery.completedAtUtc >= value.discovery.startedAtUtc);
   validateRoster(value.discovery.tests);
   requireValue(value.discovery.rosterSha256 === sha256(JSON.stringify(value.discovery.tests)));
-  validateExecution(value.execution, value.discovery.tests, value.discovery.completedAtUtc);
+  validateExecution(value.execution, value.discovery.tests, value.discovery.completedAtUtc, workers);
   return JSON.parse(JSON.stringify(value));
 }
 
 export function readAndValidateObservation(file, { repoRoot = process.cwd(), env = process.env } = {}) {
   const expected = expectedMetadata(repoRoot, env);
-  const checked = validateObservation(readEvidenceJson(file), expected);
+  const checked = validateObservation(readEvidenceJson(file), expected, staticBrowserWorkers(env));
   requireValue(equal(expected, expectedMetadata(repoRoot, env)));
   return checked;
 }
@@ -326,6 +334,7 @@ export async function runWithExecutionEvidence({ repoRoot = process.cwd(), env =
   let directory, exitCode = 1;
   try {
     assertStaticEvidenceInvocation(env);
+    const workers = staticBrowserWorkers(env);
     const metadata = expectedMetadata(repoRoot, env), output = join(repoRoot, observationPath);
     safeDirectories(dirname(output), true);
     requireValue(!existsSync(output));
@@ -336,15 +345,15 @@ export async function runWithExecutionEvidence({ repoRoot = process.cwd(), env =
     const discoveryExit = await runPlaywright('discovery', { ...childEnv, COGLATAS_FRONTEND_EVIDENCE_PHASE: 'discovery' });
     integer(discoveryExit, 0, 255);
     if (discoveryExit !== 0) return discoveryExit;
-    const discovery = validateDiscovery(context, directory);
+    const discovery = validateDiscovery(context, directory, workers);
     exitCode = await runPlaywright('execution', { ...childEnv, COGLATAS_FRONTEND_EVIDENCE_PHASE: 'execution' });
     integer(exitCode, 0, 255);
     requireValue(equal(readdirSync(directory).sort(compareCodeUnits), rawNames));
     requireValue(equal(readEvidenceJson(join(directory, 'context.json')), context));
-    const confirmedDiscovery = validateDiscovery(context, directory);
+    const confirmedDiscovery = validateDiscovery(context, directory, workers);
     requireValue(equal(discovery, confirmedDiscovery));
     const begin = readEvidenceJson(join(directory, 'execution-begin.json'));
-    validateBegin(begin, context, 'execution-begin');
+    validateBegin(begin, context, 'execution-begin', workers);
     requireValue(equal(begin.settings, discovery.begin.settings) && equal(begin.tests, discovery.begin.tests)
       && begin.observedAtUtc >= discovery.end.completedAtUtc);
     const receipt = readEvidenceJson(join(directory, 'execution.json'));
@@ -358,7 +367,7 @@ export async function runWithExecutionEvidence({ repoRoot = process.cwd(), env =
       settings: begin.settings,
       discovery: { startedAtUtc: discovery.begin.observedAtUtc, completedAtUtc: discovery.end.completedAtUtc,
         rosterSha256: sha256(JSON.stringify(discovery.begin.tests)), tests: discovery.begin.tests },
-      execution: { ...receipt.execution, processExitCode: exitCode } }, expectedMetadata(repoRoot, env));
+      execution: { ...receipt.execution, processExitCode: exitCode } }, expectedMetadata(repoRoot, env), workers);
     writeEvidenceJson(output, value);
     return exitCode;
   } catch {
