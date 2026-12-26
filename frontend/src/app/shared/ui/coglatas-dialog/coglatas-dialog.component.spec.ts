@@ -12,7 +12,7 @@ type NestedDialog = 'shared' | 'confirmation';
   imports: [A11yModule, CoglatasDialogComponent, AppConfirmDialogComponent],
   template: `
     @if (showTrigger()) {
-      <button data-testid="dialog-trigger" type="button" (click)="open.set(true)">Open dialog</button>
+      <button data-testid="dialog-trigger" type="button" [disabled]="triggerDisabled()" (click)="open.set(true)">Open dialog</button>
     }
     <main id="dialog-fallback" tabindex="-1">Dialog destination</main>
     <app-coglatas-dialog
@@ -50,6 +50,7 @@ class DialogHostComponent {
   readonly confirmDisabled = signal(false);
   readonly busy = signal(false);
   readonly showTrigger = signal(true);
+  readonly triggerDisabled = signal(false);
   readonly nestedDialog = signal<NestedDialog>('shared');
   readonly nestedOpen = signal(false);
   readonly nestedBusy = signal(false);
@@ -242,6 +243,21 @@ describe('CoglatasDialogComponent', () => {
     fixture.detectChanges();
     await Promise.resolve();
 
+    expect(document.activeElement).toBe(document.getElementById('dialog-fallback'));
+    fixture.destroy();
+  });
+
+  it('returns focus to a stable fallback when the invoking control became disabled', async () => {
+    const fixture = await createFixture();
+    await openDialog(fixture);
+
+    fixture.componentInstance.triggerDisabled.set(true);
+    fixture.componentInstance.open.set(false);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const trigger = fixture.nativeElement.querySelector('[data-testid="dialog-trigger"]') as HTMLButtonElement;
+    expect(trigger.disabled).toBe(true);
     expect(document.activeElement).toBe(document.getElementById('dialog-fallback'));
     fixture.destroy();
   });
