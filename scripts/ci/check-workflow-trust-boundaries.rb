@@ -155,6 +155,23 @@ class WorkflowTrustValidator
                         job['needs']&.scalar == 'observe' &&
                         job['if']&.scalar.to_s.split.join(' ') == guard
 
+    observe = doc['jobs']['observe']&.to_data
+    return false unless observe.is_a?(Hash) &&
+                        observe['permissions'] == { 'contents' => 'read', 'pull-requests' => 'read' } &&
+                        observe['outputs'] == {
+                          'canary-prestate' => '${{ steps.canary-preflight.outputs.prestate }}',
+                          'canary-config-sha256' => '${{ steps.canary-preflight.outputs.config-sha256 }}'
+                        }
+
+    preflights = Array(observe['steps']).select { |step| step.is_a?(Hash) && step['id'] == 'canary-preflight' }
+    return false unless preflights.length == 1 && preflights.first == {
+      'name' => 'Dry Run the exact reviewed Canary',
+      'id' => 'canary-preflight',
+      'if' => "github.event_name == 'workflow_dispatch' && inputs.mode == 'canary'",
+      'env' => { 'GH_TOKEN' => '${{ github.token }}' },
+      'run' => 'python3 -B scripts/label-classification/ordinary_pr_labels.py dry-run --dispatched-canary-preflight'
+    }
+
     steps = job['steps']&.to_data
     return false unless steps.is_a?(Array) && steps.length == 2 && steps.all? { |step| step.is_a?(Hash) }
 
@@ -163,9 +180,12 @@ class WorkflowTrustValidator
       checkout['uses'].to_s.match?(%r{\Aactions/checkout@[0-9a-f]{40}\z}) &&
       checkout['with'] == { 'persist-credentials' => 'false', 'ref' => '${{ github.sha }}' } &&
       apply.keys.sort == %w[env name run] &&
+      apply['name'] == "Revalidate and apply reviewed additions${{ needs.observe.outputs.canary-config-sha256 != '' && format(' [{0}]', needs.observe.outputs.canary-config-sha256) || '' }}" &&
       apply['env'] == {
         'GH_TOKEN' => '${{ github.token }}',
-        'ORDINARY_PR_LABEL_WRITES_ENABLED' => '${{ vars.ORDINARY_PR_LABEL_WRITES_ENABLED }}'
+        'ORDINARY_PR_LABEL_WRITES_ENABLED' => '${{ vars.ORDINARY_PR_LABEL_WRITES_ENABLED }}',
+        'ORDINARY_CANARY_PREFLIGHT' => '${{ needs.observe.outputs.canary-prestate }}',
+        'ORDINARY_CANARY_CONFIG_SHA' => '${{ needs.observe.outputs.canary-config-sha256 }}'
       } &&
       apply['run'] == 'python3 -B scripts/label-classification/ordinary_pr_labels.py "$ORDINARY_PR_LABEL_WRITES_ENABLED"'
   end

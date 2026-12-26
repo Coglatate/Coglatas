@@ -47,16 +47,34 @@ in the reviewed canary policy and validate the live label definition.
 
 ## Operating sequence
 
-1. Dispatch `Ordinary PR Labels` on `main` with `mode=dry-run`. Verify the
-   read-only job, zero attempted mutations, exact metadata and the qualification
-   artifact. The read-only job has a separate token and cannot enter the apply job.
+1. Dispatch `Ordinary PR Labels` on `main` with `mode=dry-run`. Once the reviewed
+   canary policy exists, this observes its exact PR, head and label even if the
+   target is outside the scheduled window. Verify the read-only job, zero
+   attempted mutations, exact metadata, native prestate and qualification artifact.
+   In normal observation, the Dry Run reports at most two planned POSTs of four
+   labels each and reports any otherwise eligible additions deferred by those caps.
+   The read-only job has a separate token and cannot enter the apply job.
 2. Set `ORDINARY_PR_LABEL_WRITES_ENABLED=canary` only after admission, Dry Run
-   and the deployment gates pass. Dispatch `mode=canary` once. The first attempt
-   may post one exact label on the reviewed target and head. Verify the run
-   intent and outcome against the independently fetched labels, stable PR
-   identity and the native `labeled` event by `github-actions[bot]`. Check the
-   integration record for unintended activity before promotion.
-3. Record the successful run link in the reviewed `canaryEvidence` field, then
+   and the deployment gates pass. Dispatch `mode=canary` once for the reviewed
+   run number, accounting for earlier Dry Runs and scheduled executions. The
+   same run must complete an exact-target read-only preflight. Apply must verify
+   the unchanged native prestate and configuration, and the Canary succeeds
+   only after one exact addition is independently observed. Verify the run
+   intent and `applied-and-verified` receipt against the fetched labels, stable
+   PR identity and native `labeled` event by `github-actions[bot]`. Check the
+   integration record for unintended activity before promotion. If another run
+   consumes the reviewed run number first, use a newly reviewed canary run number.
+3. Record the structured receipt in the reviewed `canaryEvidence` field. Use
+   the exact `number`, `head`, `label` and `runNumber` from the canary policy,
+   `runId` and `mainSha` from the successful run, `nativeEventId` from the
+   exact label entry in its `nativeLabelEvents`, and `configSha256` from the
+   emitted `canaryConfigSha256`. Normal execution verifies the preceding
+   first-attempt main dispatch, successful preflight and apply steps, and exact
+   native label event during the apply interval. The apply step's GitHub record
+   binds the configuration digest to that run. Changing the registry, rules,
+   dispositions, admissions or canary target requires a new canary receipt. If
+   GitHub no longer retains any required native evidence, run a new canary before
+   resuming. Then
    set `ORDINARY_PR_LABEL_WRITES_ENABLED=normal`. Normal mode runs on the
    checked-in schedule at minute 17 every two hours. Inspect the first scheduled
    apply receipt and subsequent read-only proposals for idempotency and coverage.
@@ -84,7 +102,8 @@ The executor verifies complete native changed paths, corroborates current
 label peers including legacy mappings, checks exact live label definitions and
 reads the PR again immediately before the additive POST. GitHub's endpoint
 provides no conditional update on PR head or current labels. Postconditions
-require exact expected label state, stable evidence and native label events.
+require exact expected label state, stable evidence, unchanged live label
+definitions and native label events.
 Any uncertainty or detected drift stops writes for the run. Recovery preserves
 human changes. The job token has repository contents read and pull requests
 write. GitHub documents that this token's label mutations do not initiate

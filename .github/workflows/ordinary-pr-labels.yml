@@ -27,6 +27,9 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+    outputs:
+      canary-prestate: ${{ steps.canary-preflight.outputs.prestate }}
+      canary-config-sha256: ${{ steps.canary-preflight.outputs.config-sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -39,9 +42,16 @@ jobs:
           gh api --paginate --slurp 'repos/Coglatate/Coglatas/labels?per_page=100' > "$RUNNER_TEMP/ordinary-label-inventory.json"
           python3 -B scripts/label-classification/tier1_qualification.py "$RUNNER_TEMP/ordinary-label-inventory.json" > "$RUNNER_TEMP/ordinary-label-matrix.json"
       - name: Dry Run against current PRs
+        if: github.event_name != 'workflow_dispatch' || inputs.mode != 'canary'
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 -B scripts/label-classification/ordinary_pr_labels.py dry-run
+      - name: Dry Run the exact reviewed Canary
+        id: canary-preflight
+        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'canary'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B scripts/label-classification/ordinary_pr_labels.py dry-run --dispatched-canary-preflight
       - name: Retain qualification evidence
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
@@ -69,8 +79,10 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ github.sha }}
-      - name: Revalidate and apply reviewed additions
+      - name: Revalidate and apply reviewed additions${{ needs.observe.outputs.canary-config-sha256 != '' && format(' [{0}]', needs.observe.outputs.canary-config-sha256) || '' }}
         env:
           GH_TOKEN: ${{ github.token }}
           ORDINARY_PR_LABEL_WRITES_ENABLED: ${{ vars.ORDINARY_PR_LABEL_WRITES_ENABLED }}
+          ORDINARY_CANARY_PREFLIGHT: ${{ needs.observe.outputs.canary-prestate }}
+          ORDINARY_CANARY_CONFIG_SHA: ${{ needs.observe.outputs.canary-config-sha256 }}
         run: python3 -B scripts/label-classification/ordinary_pr_labels.py "$ORDINARY_PR_LABEL_WRITES_ENABLED"

@@ -152,8 +152,13 @@ class WorkflowTrustBoundaryTests < Minitest::Test
       ["github.ref == 'refs/heads/main' &&", "github.ref != 'refs/heads/main' &&"],
       ['cancel-in-progress: false', 'cancel-in-progress: true'],
       ['pull-requests: write', 'issues: write'],
+      ['pull-requests: read', 'pull-requests: write'],
       ['ref: ${{ github.sha }}', 'ref: ${{ inputs.mode }}'],
-      ['ordinary_pr_labels.py', 'different-writer.py']
+      ['ordinary_pr_labels.py', 'different-writer.py'],
+      ['dry-run --dispatched-canary-preflight', 'dry-run'],
+      ['ORDINARY_CANARY_PREFLIGHT: ${{ needs.observe.outputs.canary-prestate }}',
+       'ORDINARY_CANARY_PREFLIGHT: ${{ inputs.mode }}'],
+      ["format(' [{0}]', needs.observe.outputs.canary-config-sha256)", "format(' [{0}]', inputs.mode)"]
     ].each do |before, after|
       altered = source.gsub(before, after)
       refute_equal source, altered
