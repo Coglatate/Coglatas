@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, EventEmitter, Input, Output, inject } from '@angular/core';
 
-import { I18nService } from '../../../../core/i18n/i18n.service';
+import { I18nService } from '../../../core/i18n/i18n.service';
 
 export interface CoglatasFileUploaderItem {
   readonly clientRequestId: string;
@@ -19,7 +19,7 @@ export interface CoglatasFileUploaderItem {
       class="coglatas-uploader"
       [class.coglatas-uploader--disabled]="disabled"
       [attr.aria-label]="resolvedAriaLabel()"
-      [attr.data-adapter]="syncfusionEnabled ? 'syncfusion' : 'native-fallback'"
+      data-adapter="native"
       (dragover)="handleDragOver($event)"
       (drop)="handleDrop($event)"
     >
@@ -95,7 +95,6 @@ export class CoglatasFileUploaderComponent {
   @Input() canUpload = true;
   @Input() uploading = false;
   @Input() progressPercent?: number;
-  @Input() syncfusionEnabled = false;
 
   @Output() readonly filesSelected = new EventEmitter<readonly File[]>();
   @Output() readonly cancel = new EventEmitter<string>();
