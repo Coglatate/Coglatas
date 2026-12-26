@@ -10,19 +10,19 @@ import { AQ_PUBLIC_COPY } from './aq-public-copy';
 @Component({
   imports: [RouterLink, AqPublicLanguage],
   template: `
-    <main [attr.lang]="i18n.localeTag()" class="aq-page aq-audience">
+    <main [attr.lang]="i18n.localeTag()" class="aq-page aq-audience aq-public-program" aria-labelledby="aq-program-title">
       <header class="aq-header">
-        <h1>{{ program()?.title ?? copy.program }}</h1>
+        <h1 id="aq-program-title">{{ program()?.title ?? copy.program }}</h1>
         <app-aq-public-language />
       </header>
       @if (loading()) { <p role="status">{{ copy.loading }}</p> }
       @if (failed()) {
         <p role="alert">{{ copy.programError }}</p>
-        <button type="button" (click)="load(retryCursor)">{{ copy.retryLoad }}</button>
+        <button type="button" class="coglatas-button coglatas-button--secondary" (click)="load(retryCursor)">{{ copy.retryLoad }}</button>
       }
       @if (program(); as list) {
         @if (list.filters?.length) {
-          <form #filters (submit)="$event.preventDefault(); applyFilters(filters)" class="aq-program-filters">
+          <form #filters (submit)="$event.preventDefault(); applyFilters(filters)" class="aq-panel aq-program-filters">
             @if (list.filters?.includes('search')) {
               <label>{{ copy.filterTitle }} <input type="search" name="search" maxlength="160"></label>
             }
@@ -33,9 +33,9 @@ import { AQ_PUBLIC_COPY } from './aq-public-copy';
               <label>{{ copy.filterFrom }} <input type="datetime-local" name="from"></label>
               <label>{{ copy.filterUntil }} <input type="datetime-local" name="until"></label>
             }
-            <div>
-              <button type="submit" [disabled]="loading()">{{ copy.applyFilters }}</button>
-              <button type="button" [disabled]="loading()" (click)="filters.reset(); applyFilters(filters)">
+            <div class="aq-actions aq-program-filter-actions">
+              <button type="submit" class="aq-primary" [disabled]="loading()">{{ copy.applyFilters }}</button>
+              <button type="button" class="coglatas-button coglatas-button--secondary" [disabled]="loading()" (click)="filters.reset(); applyFilters(filters)">
                 {{ copy.clearFilters }}
               </button>
             </div>
@@ -43,7 +43,7 @@ import { AQ_PUBLIC_COPY } from './aq-public-copy';
           </form>
         }
         @if (showResults()) {
-          <ul class="aq-list aq-program-list">
+          <ul class="aq-list aq-program-list" role="list">
             @for (entry of list.presentations; track entry.surveyEntryRef) {
               <li>
                 <a class="aq-program-link" [routerLink]="['/aq/surveys', entry.surveyEntryRef]">{{ entry.title ?? copy.programEntry }}</a>
@@ -51,16 +51,16 @@ import { AQ_PUBLIC_COPY } from './aq-public-copy';
                 @if (entry.venue) { <p>{{ entry.venue }}</p> }
                 @if (entry.presenterDisplayNames?.length) { <p>{{ entry.presenterDisplayNames?.join(i18n.locale() === 'ja' ? '、' : ', ') }}</p> }
               </li>
-            } @empty { <li>{{ activeFilters() ? copy.noProgramMatches : copy.programEmpty }}</li> }
+            } @empty { <li><p role="status">{{ activeFilters() ? copy.noProgramMatches : copy.programEmpty }}</p></li> }
           </ul>
           @if (list.nextCursor && !failed()) {
-            <button type="button" class="aq-more" [disabled]="loading()" (click)="load(list.nextCursor)">{{ copy.more }}</button>
+            <button type="button" class="aq-more coglatas-button coglatas-button--secondary" [disabled]="loading()" (click)="load(list.nextCursor)">{{ copy.more }}</button>
           }
         }
       }
     </main>
   `,
-  styleUrl: './aq-page.css',
+  styleUrls: ['./aq-page.css', './aq-public-program.css'],
 })
 export class AqPublicProgram {
   protected readonly i18n = inject(I18nService);

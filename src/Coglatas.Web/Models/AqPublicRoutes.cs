@@ -39,7 +39,10 @@ public static class AqPublicRoutes
             ["events", _, "presentations" or "program-code" or "feedback-settings" or "survey-campaigns" or
                 "feedback-summary" or "feedback-invitations" or "feedback-invitation-policy" or "program-readiness" or
                 "reception-notice-subscription" or "survey-appearance" or "survey-capacity-health", ..] => true,
-            ["workspaces", _, "survey-forms" or "survey-appearance"] => true,
+            ["events", _, "publish" or "lifecycle" or "management-history"] => true,
+            ["events", _, "forms", _, "lifecycle"] => true,
+            ["workspaces", _, "survey-forms" or "survey-appearance" or "scoped-survey-forms", ..] => true,
+            ["workspaces", _, "survey-targets", _, "editor-presence"] => true,
             ["me", "presentation-feedback" or "feedback-invitations", ..] => true,
             _ => false
         };

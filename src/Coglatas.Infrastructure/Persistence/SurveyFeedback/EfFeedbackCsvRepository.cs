@@ -1,3 +1,4 @@
+using System.Data;
 using Coglatas.Application.Common;
 using Coglatas.Application.SurveyFeedback;
 using Coglatas.Application.SurveyFeedback.Csv;
@@ -23,6 +24,25 @@ public sealed class EfFeedbackCsvRepository(AppDbContext dbContext) : IFeedbackC
         {
             dbContext.ChangeTracker.QueryTrackingBehavior = previousTracking;
         }
+    }
+
+    public async Task<IReadOnlyList<FeedbackCsvHistoryRow>> ReadWorkspaceHistoryAsync(WorkspaceSurveyExportScope scope,
+        Guid requesterId, IReadOnlyList<string> modes, int take, CancellationToken cancellationToken)
+    {
+        if (dbContext.ActiveTenantId != scope.TenantId || requesterId == Guid.Empty)
+            return [];
+
+        return await dbContext.Set<SurveyFeedbackExportRequest>().AsNoTracking()
+            .Where(item => item.TenantId == scope.TenantId && item.RequesterId == requesterId &&
+                item.PresentationId == null && item.WorkspaceSurveyPublicationId == scope.PublicationId &&
+                item.FormDefinitionId == scope.FormId && item.FormVersionId == scope.VersionId &&
+                modes.Contains(item.Mode) && EF.Property<int?>(item, FeedbackExportExecutionColumns.StateColumn) != null)
+            .OrderByDescending(item => item.CreatedAt).ThenByDescending(item => item.Id)
+            .Take(Math.Clamp(take, 1, 21))
+            .Select(item => new FeedbackCsvHistoryRow(item.Id, item.Mode, item.CreatedAt, item.ExpiresAtUtc,
+                (SurveyFeedbackExportExecutionState)EF.Property<int?>(item, FeedbackExportExecutionColumns.StateColumn)!.Value,
+                EF.Property<int?>(item, FeedbackExportExecutionColumns.AttemptColumn)!.Value))
+            .ToArrayAsync(cancellationToken);
     }
 
     public Task<SurveyFeedbackExportRequest?> FindRequestAsync(
@@ -51,7 +71,7 @@ public sealed class EfFeedbackCsvRepository(AppDbContext dbContext) : IFeedbackC
     public void AddGrant(SurveyFeedbackExportGrant grant) => dbContext.Set<SurveyFeedbackExportGrant>().Add(grant);
 
     public async Task<Result<FeedbackCsvSnapshot>> ReadVisibleAsync(
-        PresentationFeedbackScope scope, int maximum, CancellationToken cancellationToken)
+        PresentationFeedbackScope scope, int maximum, CancellationToken cancellationToken, string? versionRef = null)
     {
         var legalScope = LegalScope(scope);
         var settings = await legalScope.SingleOrDefaultAsync(cancellationToken);
@@ -61,6 +81,11 @@ public sealed class EfFeedbackCsvRepository(AppDbContext dbContext) : IFeedbackC
         var targets = dbContext.Set<SurveyTarget>().AsNoTracking().Where(target =>
             target.TenantId == scope.TenantId && target.EventId == scope.EventId &&
             target.PresentationId == scope.Id && legalScope.Any());
+        var publishedSchemas = dbContext.Set<PublishedSurveySchema>().AsNoTracking().Where(schema =>
+            schema.TenantId == scope.TenantId && schema.VersionRef == versionRef);
+        if (versionRef is not null)
+            targets = targets.Where(target => publishedSchemas.Any(schema => schema.SurveyTargetId == target.Id));
+
         var targetVersions = await targets.OrderBy(item => item.Id)
             .Select(item => new FeedbackCsvTarget(item.Id, item.VersionNo, item.ResultsStopped))
             .Take(maximum + 1).ToArrayAsync(cancellationToken);
@@ -73,6 +98,13 @@ public sealed class EfFeedbackCsvRepository(AppDbContext dbContext) : IFeedbackC
             where submission.TenantId == scope.TenantId && !target.ResultsStopped &&
                 submission.Status == FormSubmissionStatus.Submitted
             select submission;
+        if (versionRef is not null)
+        {
+            if (targetVersions.Length == 0)
+                return Result<FeedbackCsvSnapshot>.Failure(new ApplicationErrorDetail("NotFound", "The requested publication was not found."));
+            submissions = submissions.Where(submission => publishedSchemas.Any(schema =>
+                schema.SurveyTargetId == submission.SurveyTargetId && schema.Id == submission.PublishedSurveySchemaId));
+        }
         Task<FeedbackCsvSubmission[]> ReadSubmissionVersionsAsync() => submissions.OrderBy(item => item.Id)
             .Select(item => new FeedbackCsvSubmission(item.Id, item.SubmittedAtUtc, item.VersionNo))
             .Take(maximum + 1).ToArrayAsync(cancellationToken);
@@ -80,23 +112,7 @@ public sealed class EfFeedbackCsvRepository(AppDbContext dbContext) : IFeedbackC
         if (submissionVersions.Length > maximum)
             return TooLarge();
 
-        var answers =
-            from submission in submissions
-            join answer in dbContext.Set<FormSubmissionValue>().AsNoTracking()
-                on submission.Id equals answer.FormSubmissionId
-            join field in dbContext.Set<FormFieldDefinition>().AsNoTracking()
-                on answer.FormFieldDefinitionId equals field.Id
-            join decision in dbContext.Set<AnswerVisibilityDecision>().AsNoTracking()
-                .Where(item => item.TenantId == scope.TenantId)
-                on answer.Id equals decision.FormSubmissionValueId into decisions
-            from visibility in decisions.DefaultIfEmpty()
-            where answer.TenantId == scope.TenantId && field.TenantId == scope.TenantId &&
-                (visibility == null || !visibility.IsHidden)
-            orderby submission.SubmittedAtUtc, submission.Id, field.SortOrder, answer.Id
-            select new FeedbackCsvAnswer(answer.Id, submission.Id, field.Id, field.FieldKey, field.Label, field.FieldType,
-                field.OptionsJson, answer.ValueJson, visibility == null ? 1 : visibility.VersionNo, false,
-                field.CompatibilityRootFieldId);
-        var values = await answers.Take(maximum + 1).ToArrayAsync(cancellationToken);
+        var values = await VisibleAnswers(submissions, scope.TenantId).Take(maximum + 1).ToArrayAsync(cancellationToken);
         if (values.Length > maximum)
             return TooLarge();
 
@@ -118,6 +134,57 @@ public sealed class EfFeedbackCsvRepository(AppDbContext dbContext) : IFeedbackC
             settings.PresentationVersion, settings.EventVersion, settings.PresentationSettingsVersion,
             targetVersions, submissionVersions, values));
     }
+
+    public async Task<Result<FeedbackCsvSnapshot>> ReadWorkspaceVisibleAsync(
+        WorkspaceSurveyExportScope scope, int maximum, CancellationToken cancellationToken)
+    {
+        await using var snapshot = dbContext.Database.CurrentTransaction is null
+            ? await dbContext.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancellationToken)
+            : null;
+        var exists = await (from publication in dbContext.WorkspaceSurveyPublications.AsNoTracking()
+                            join form in dbContext.FormDefinitions.AsNoTracking() on publication.FormDefinitionId equals form.Id
+                            join workspace in dbContext.Workspaces.AsNoTracking() on form.WorkspaceId equals workspace.Id
+                            join version in dbContext.FormVersions.AsNoTracking() on form.Id equals version.FormDefinitionId
+                            where publication.Id == scope.PublicationId && publication.TenantId == scope.TenantId &&
+                                form.Id == scope.FormId && form.TenantId == scope.TenantId && form.DeletedAt == null &&
+                                form.Status != FormStatus.Archived && form.Purpose == FormPurpose.Survey &&
+                                workspace.Id == scope.WorkspaceId && workspace.TenantId == scope.TenantId &&
+                                workspace.DeletedAt == null && workspace.Status == WorkspaceStatus.Active &&
+                                version.Id == scope.VersionId && version.TenantId == scope.TenantId
+                            select version.Id).AnyAsync(cancellationToken);
+        if (!exists)
+            return Result<FeedbackCsvSnapshot>.Failure(new ApplicationErrorDetail("NotFound", "The requested resource was not found."));
+
+        var submissions = dbContext.FormSubmissions.AsNoTracking().Where(item =>
+            item.TenantId == scope.TenantId && item.WorkspaceSurveyPublicationId == scope.PublicationId &&
+            item.FormVersionId == scope.VersionId && item.Status == FormSubmissionStatus.Submitted);
+        var submissionVersions = await submissions.OrderBy(item => item.Id)
+            .Select(item => new FeedbackCsvSubmission(item.Id, item.SubmittedAtUtc, item.VersionNo))
+            .Take(maximum + 1).ToArrayAsync(cancellationToken);
+        if (submissionVersions.Length > maximum)
+            return TooLarge();
+        var answers = await VisibleAnswers(submissions, scope.TenantId).Take(maximum + 1).ToArrayAsync(cancellationToken);
+        if (answers.Length > maximum)
+            return TooLarge();
+        if (snapshot is not null)
+            await snapshot.CommitAsync(cancellationToken);
+        return Result<FeedbackCsvSnapshot>.Success(new FeedbackCsvSnapshot(0, 0, 0, [], submissionVersions, answers)
+        {
+            WorkspaceSurvey = scope
+        });
+    }
+
+    private IQueryable<FeedbackCsvAnswer> VisibleAnswers(IQueryable<FormSubmission> submissions, Guid tenantId) =>
+        from submission in submissions
+        join answer in dbContext.Set<FormSubmissionValue>().AsNoTracking() on submission.Id equals answer.FormSubmissionId
+        join field in dbContext.Set<FormFieldDefinition>().AsNoTracking() on answer.FormFieldDefinitionId equals field.Id
+        join decision in dbContext.Set<AnswerVisibilityDecision>().AsNoTracking().Where(item => item.TenantId == tenantId)
+            on answer.Id equals decision.FormSubmissionValueId into decisions
+        from visibility in decisions.DefaultIfEmpty()
+        where answer.TenantId == tenantId && field.TenantId == tenantId && (visibility == null || !visibility.IsHidden)
+        orderby submission.SubmittedAtUtc, submission.Id, field.SortOrder, answer.Id
+        select new FeedbackCsvAnswer(answer.Id, submission.Id, field.Id, field.FieldKey, field.Label, field.FieldType,
+            field.OptionsJson, answer.ValueJson, visibility == null ? 1 : visibility.VersionNo, false, field.CompatibilityRootFieldId);
 
     private IQueryable<SettingsVersions> LegalScope(PresentationFeedbackScope scope) =>
         from presentation in dbContext.Set<Presentation>().AsNoTracking()

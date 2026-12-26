@@ -1,0 +1,88 @@
+name: Independent Windows Coverage Evidence
+
+on:
+  pull_request:
+    types: [labeled]
+    paths:
+      - '.github/workflows/windows-native-coverage.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-dotnet:
+    name: Native Windows .NET coverage without analysis credentials
+    if: github.event_name == 'workflow_dispatch' || (github.event.label.name == 'ci' && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      ASPNETCORE_ENVIRONMENT: Test
+      CI: "true"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+    steps:
+      - name: Preserve original Git source bytes on the ephemeral runner
+        shell: pwsh
+        run: git config --global core.autocrlf false
+
+      - name: Checkout exact trusted repository revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up repository-pinned .NET SDK
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6
+        with:
+          global-json-file: global.json
+
+      - name: Set up Python for original report verification
+        uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6
+        with:
+          python-version: "3.13"
+
+      - name: Set up Node for the existing portable cohort contract
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: "26"
+
+      - name: Use repository npm without lifecycle scripts
+        run: npm install --global npm@11.17.0 --no-audit --no-fund --ignore-scripts
+
+      - name: Install locked portable verifier dependencies without lifecycle scripts
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Restore and freshly build revision-stamped Windows binaries
+        shell: pwsh
+        run: |
+          dotnet restore Coglatas.slnx --disable-parallel --verbosity minimal
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet build Coglatas.slnx --configuration Release --no-restore --no-incremental --disable-build-servers -m:1 -p:ContinuousIntegrationBuild=true -p:DeterministicSourcePaths=true
+          exit $LASTEXITCODE
+
+      - name: Collect actual native Windows portable coverage
+        shell: pwsh
+        run: |
+          dotnet test tests/Coglatas.Tests/Coglatas.Tests.csproj --configuration Release --no-build --no-restore --disable-build-servers -m:1 --filter "Portability=CrossPlatform" --collect "XPlat Code Coverage;Format=cobertura;DeterministicReport=true" --logger "trx;LogFileName=windows-tests.trx" --results-directory artifacts/sonar-windows
+          exit $LASTEXITCODE
+
+      - name: Verify original Windows execution and source identity
+        shell: pwsh
+        run: |
+          node scripts/ci/verify-os-portability-results.mjs --contract scripts/ci/os-portability.contract.json --trx artifacts/sonar-windows/windows-tests.trx
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $hostGit = (Get-Command git.exe -CommandType Application -All | Select-Object -First 1).Source
+          python -B scripts/ci/verify-sonar-windows-coverage.py capture --folder artifacts/sonar-windows --git "$hostGit" --sha $env:SOURCE_SHA --run $env:GITHUB_RUN_ID --attempt $env:GITHUB_RUN_ATTEMPT
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Set-Content -LiteralPath artifacts/sonar-windows/workflow-sha.txt -Value $env:GITHUB_WORKFLOW_SHA
+
+      - name: Retain original native Windows report and binary provenance
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: windows-native-coverage-${{ env.SOURCE_SHA }}-${{ github.run_attempt }}
+          path: artifacts/sonar-windows/
+          if-no-files-found: error
+          retention-days: 7

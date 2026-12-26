@@ -1,0 +1,124 @@
+:host {
+  display: block;
+  min-inline-size: 0;
+}
+
+.aq-draft-card h3 {
+  color: var(--coglatas-color-text-heading);
+  margin: 0 0 .65rem;
+}
+
+.aq-draft-card label {
+  display: block;
+  min-inline-size: 0;
+}
+
+.aq-draft-card :is(input:not([type=checkbox]), select) {
+  display: block;
+  inline-size: 100%;
+  min-block-size: 2.75rem;
+  box-sizing: border-box;
+  padding: .4rem .6rem;
+  border: 1px solid var(--coglatas-color-border-strong);
+  border-radius: .4rem;
+  background: var(--coglatas-color-bg-control);
+  color: inherit;
+  font: inherit;
+}
+
+.aq-draft-card input[type=checkbox] {
+  accent-color: var(--coglatas-color-action-primary);
+}
+
+.aq-draft-card button {
+  min-block-size: 2.75rem;
+  padding: .4rem .75rem;
+  border: 1px solid var(--coglatas-color-border-default);
+  border-radius: .4rem;
+  background: var(--coglatas-color-bg-control);
+  color: inherit;
+  font: inherit;
+  overflow-wrap: anywhere;
+}
+
+.aq-draft-card button:not(:disabled),
+.aq-draft-card summary {
+  cursor: pointer;
+}
+
+.aq-draft-card button:not(:disabled):hover {
+  background: var(--coglatas-color-bg-hover);
+}
+
+.aq-draft-card button.aq-primary {
+  background: var(--coglatas-color-action-primary-fill);
+  color: var(--coglatas-color-action-primary-text);
+}
+
+.aq-draft-card button.aq-primary:not(:disabled):hover {
+  background: var(--coglatas-color-action-primary-fill-hover);
+}
+
+.aq-draft-card button:disabled {
+  opacity: .55;
+}
+
+.aq-draft-card :focus-visible,
+.aq-draft-card h3:focus {
+  outline: 2px solid var(--coglatas-color-focus);
+  outline-offset: 3px;
+}
+
+.aq-draft-card .aq-actions {
+  margin-block: .6rem;
+}
+
+.aq-draft-card.is-selected {
+  border-color: var(--coglatas-color-action-primary);
+}
+
+.aq-authoring-tools {
+  align-items: end;
+}
+
+.aq-authoring-tools label {
+  flex: 1 1 10rem;
+}
+
+aside label + button {
+  margin-block-start: .65rem;
+}
+
+.aq-card-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .25rem .5rem;
+}
+
+.aq-card-heading :is(h3, p) {
+  margin: 0;
+}
+
+.aq-card-heading .aq-meta {
+  margin-inline-start: auto;
+}
+
+.aq-draft-card button.aq-icon-action {
+  display: inline-grid;
+  place-items: center;
+  min-inline-size: 2.75rem;
+  padding: .35rem;
+}
+
+.aq-section-card {
+  border-block-start: .2rem solid var(--coglatas-color-border-strong);
+}
+
+.aq-section-card .aq-card-heading {
+  margin-block-end: .6rem;
+}
+
+.aq-draft-card .aq-question-tools {
+  gap: .35rem;
+}

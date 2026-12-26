@@ -27,11 +27,17 @@ const seed = value => object(value, { runtimeEnvironment: fixed('Test'), appMode
   ...fields(['fixture', 'tenancy', 'uiShell', 'administrator', 'browser', 'demo'], fixed(false)) });
 const image = value => typeof value === 'string' && /^sha256:[a-f0-9]{64}$/.test(value);
 const stages = ['source', 'build', 'migration-tool-restore', 'migration-project-restore', 'migration-bundle-build',
-  'source-seed', 'checkpoint', 'restore-list-plan', 'restore-target-prepare', 'restore-postgres', 'restore-version',
+  'source-seed', 'source-database-ready', 'source-migrate', 'source-seeded-app-start',
+  'source-seed-disabled-restart', 'source-probe', 'checkpoint', 'restore-list-plan', 'restore-target-prepare', 'restore-postgres', 'restore-version',
   'restore-uploads', 'restore-keys', 'restore-checkpoint', 'startup', 'target-probes', 'fault', 'rollback'];
 
 function require(condition) {
   if (!condition) throw new Error('Synthetic logical recovery evidence rejected.');
+}
+
+export function formatRecoveryStage(stage) {
+  require(stages.includes(stage) || stage === 'cleanup');
+  return 'Synthetic logical recovery stage: ' + stage + '\n';
 }
 
 /** Accept only the existing writer's closed metadata, including genuine failure receipts. */
@@ -48,7 +54,7 @@ export function validateRecoveryReceiptData(value) {
     postgresVersionNum: nullable(count), appImage: nullable(image), postgresImage: nullable(image),
     restoreCalls: child => object(child, fields(['target', 'fault'], oneOf(0, 1))),
     helperImage: fixed('node@sha256:e7add2a490bb17d97b485b8641bd88455fff7839ade0f5eba493c3508124d413'),
-    migrationSdkImage: fixed('mcr.microsoft.com/dotnet/sdk:11.0.101@sha256:6a14ece77c00a311b43289dd63ba7ae5aec70242374648fb9c32e629a1434f7d'),
+    migrationSdkImage: fixed('mcr.microsoft.com/dotnet/sdk:11.0.101@sha256:d50f6bd1a60bcc7a16eb0ea542e5663a7ddba5308a35f106c53e5c4465873831'),
     strictCheckpoint: oneOf('PASS', 'NOT_EVALUATED'),
     startupDelta: child => child === 'NOT_EVALUATED' || object(child, {
       equalToCheckpoint: boolean, changedTables: count, schemaUnchanged: boolean }),
@@ -78,6 +84,8 @@ export function validateRecoveryReceiptData(value) {
 }
 
 function validatePassedReceipt(value) {
+  require(image(value.appImage) && image(value.postgresImage) && Math.trunc(value.postgresVersionNum / 10000) === 18);
+  require(!Object.hasOwn(value, 'commandExitCode'));
   require(['migrationBundleSha256', 'databaseDumpSha256', 'checkpointDigest', 'restoreList', 'componentDigests', 'tableCount']
     .every(key => Object.hasOwn(value, key)));
   require(value.restoreCalls.target === 1 && value.restoreCalls.fault === 1 && value.strictCheckpoint === 'PASS' &&

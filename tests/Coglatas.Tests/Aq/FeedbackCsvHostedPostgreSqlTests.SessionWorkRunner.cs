@@ -84,6 +84,71 @@ public sealed partial class FeedbackCsvHostedPostgreSqlTests
                 Assert.Empty(await db.Set<SurveyFeedbackExportGrant>().ToArrayAsync());
             });
 
+    [PostgreSqlFact]
+    public Task SessionSingleAttemptLeavesOtherQueuedExportsUntouchedAndDoesNotGrantDelivery() =>
+        PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(
+            PostgreSqlTestEnvironment.RequireConnectionString(), async database =>
+            {
+                await using var host = await AdmissionHost.CreateAsync(database, environmentName: "Test",
+                    enableDurableFeedbackExports: true, configureFixture: MapExportAttempt);
+                var (project, activity) = await AqPostgreSqlScenario.SeedEventAsync(database, host);
+                var (presentationId, _) = await SeedAsync(database, host, project, activity);
+                await host.LoginAsync();
+
+                var route = $"/api/v1/core/presentations/{presentationId:D}/feedback-export";
+                var selection = new FeedbackCsvRequest("detail", ["questionLabel", "answerValue"]);
+                using var first = await PostAsync(host.Client, route, "session-single-first", selection);
+                using var second = await PostAsync(host.Client, route, "session-single-second", selection);
+                Assert.Equal(HttpStatusCode.Accepted, first.StatusCode);
+                Assert.Equal(HttpStatusCode.Accepted, second.StatusCode);
+                var firstId = (await ReadExportDataAsync(first)).GetProperty("exportRequestId").GetGuid();
+                var secondId = (await ReadExportDataAsync(second)).GetProperty("exportRequestId").GetGuid();
+                Assert.NotEqual(firstId, secondId);
+                var firstStatus = $"/api/v1/core/presentation-feedback-exports/{firstId:D}";
+                var secondStatus = $"/api/v1/core/presentation-feedback-exports/{secondId:D}";
+
+                await using (var detached = host.Services.CreateAsyncScope())
+                {
+                    var runner = detached.ServiceProvider.GetRequiredService<FeedbackExportSessionWorkRunner>();
+                    var denied = await runner.RunSingleAsync(secondId, TimeSpan.FromMinutes(2), 3, CancellationToken.None);
+                    Assert.False(denied.IsSuccess);
+                    Assert.Equal("NotFound", denied.ErrorDetail?.Code);
+                }
+
+                using var wrong = await PostAsync(host.Client,
+                    $"/fixture/feedback-exports/{Guid.NewGuid():D}/attempt", "session-single-wrong");
+                Assert.Equal(HttpStatusCode.NotFound, wrong.StatusCode);
+                await AssertExportStatusAsync(host.Client, firstStatus, "queued", 0);
+                await AssertExportStatusAsync(host.Client, secondStatus, "queued", 0);
+
+                var attemptRoute = $"/fixture/feedback-exports/{secondId:D}/attempt";
+                using var attempt = await PostAsync(host.Client, attemptRoute, "session-single-target");
+                Assert.Equal(HttpStatusCode.NoContent, attempt.StatusCode);
+                await AssertExportStatusAsync(host.Client, firstStatus, "queued", 0);
+                await AssertExportStatusAsync(host.Client, secondStatus, "ready", 1);
+
+                using var replay = await PostAsync(host.Client, attemptRoute, "session-single-replay");
+                Assert.Equal(HttpStatusCode.Conflict, replay.StatusCode);
+                await AssertExportStatusAsync(host.Client, firstStatus, "queued", 0);
+                await AssertExportStatusAsync(host.Client, secondStatus, "ready", 1);
+
+                using var cancellation = await PostAsync(host.Client, firstStatus + "/cancel", "session-single-cancel");
+                Assert.Equal(HttpStatusCode.OK, cancellation.StatusCode);
+                using var cancelledAttempt = await PostAsync(host.Client,
+                    $"/fixture/feedback-exports/{firstId:D}/attempt", "session-single-cancelled-attempt");
+                Assert.Equal(HttpStatusCode.Conflict, cancelledAttempt.StatusCode);
+                await AssertExportStatusAsync(host.Client, firstStatus, "cancelled", 0);
+
+                await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+                Assert.Equal(2, await db.Set<SurveyFeedbackExportRequest>().CountAsync());
+                Assert.Equal(4, await db.Set<SurveyFeedbackExportArtifactReservation>()
+                    .CountAsync(row => row.ExportRequestId == secondId));
+                Assert.False(await db.Set<SurveyFeedbackExportArtifactReservation>()
+                    .AnyAsync(row => row.ExportRequestId == firstId));
+                Assert.Empty(await db.Set<SurveyFeedbackExportStoredGrant>().ToArrayAsync());
+                Assert.Empty(await db.Set<SurveyFeedbackExportGrant>().ToArrayAsync());
+            });
+
     private static void MapSessionWorkRunner(WebApplication app) =>
         app.MapPost("/fixture/feedback-exports/{id:guid}/session-work", RunSessionWorkFixtureAsync)
             .RequireAuthorization();

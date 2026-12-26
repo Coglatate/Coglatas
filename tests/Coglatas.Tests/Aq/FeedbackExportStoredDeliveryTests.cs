@@ -176,7 +176,7 @@ public sealed class FeedbackExportStoredDeliveryTests
             var key = new FeedbackExportExecutionKey(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
             Request = SurveyFeedbackExportRequest.Prepare(key.ExportRequestId, key.TenantId, Guid.NewGuid(), key.RequesterId,
                 "aggregate", "[]", new string('A', 64), "request-1", UtcNow.AddMinutes(30));
-            _scope = new PresentationFeedbackScope(key.TenantId, Request.PresentationId, Guid.NewGuid(),
+            _scope = new PresentationFeedbackScope(key.TenantId, Assert.IsType<Guid>(Request.PresentationId), Guid.NewGuid(),
                 Guid.NewGuid(), Guid.NewGuid(), "Synthetic presentation", UtcNow, UtcNow.AddHours(1), null, false);
             Context = new AuthorizationContext(key.RequesterId, key.TenantId, "SurveyFeedback", RedactionPurpose.ExportBuild,
                 "request-1", RedactionAuthorizationState.Allowed);
@@ -230,11 +230,11 @@ public sealed class FeedbackExportStoredDeliveryTests
             FeedbackExportExecutionKey key, Guid id, CancellationToken token) => Task.FromResult(Grant);
 
         public Task<bool> TryRecordAuthorizationAsync(FeedbackExportStoredGrant grant, long readyVersion,
-            PresentationFeedbackScope currentScope, SurveyFeedbackExportArtifactFormat format, CancellationToken token)
+            FeedbackExportScope currentScope, SurveyFeedbackExportArtifactFormat format, CancellationToken token)
         {
             Assert.Equal(Grant, grant);
             Assert.Equal(Execution.VersionNo, readyVersion);
-            Assert.Equal(_scope, currentScope);
+            Assert.Equal(_scope, currentScope.Presentation);
             AuditedFormats.Add(format);
             OnAudit?.Invoke();
             return Task.FromResult(AuditCommitted);

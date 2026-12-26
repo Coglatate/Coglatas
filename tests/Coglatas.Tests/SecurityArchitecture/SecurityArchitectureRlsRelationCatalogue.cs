@@ -14,7 +14,12 @@ internal static class SecurityArchitectureRlsRelationCatalogue
     private const string ScopedTemplatesVersion = "aq-scoped-templates-v5";
     private const string BranchReviewSnapshotsVersion = "aq-branch-review-snapshots-v6";
     private const string WorkspaceAppearanceVersion = "aq-workspace-appearance-v11";
-    internal const string StoredExportGrantVersion = "aq-stored-export-grants-v14";
+    private const string StoredExportGrantVersion = "aq-stored-export-grants-v14";
+    internal const string WorkspaceSurveyVersion = "aq-workspace-surveys-v15";
+    internal const string WorkspaceHeaderVersion = "aq-workspace-survey-headers-v16";
+    internal const string EventHeaderVersion = "aq-event-survey-headers-v17";
+    internal const string SharedRegistrationVersion = "aq-event-headers-shared-registration-v18";
+    internal const string DefaultTemplatePoliciesVersion = "aq-default-template-policies-v19";
     private const string TestPublicationBindingVersion = "aq-test-publication-binding-v13";
     private const string ExportArtifactReservationVersion = "aq-export-artifact-reservations-v12";
     private const string ReceptionStopIntentVersion = "aq-reception-stop-intents-v10";
@@ -61,6 +66,25 @@ internal static class SecurityArchitectureRlsRelationCatalogue
     private const string StoredExportGrantMigration = "20261210100000_AddInactiveSurveyFeedbackExportStoredGrants";
     private static readonly AqTable StoredExportGrantTable =
         new("survey_feedback_export_stored_grants", StoredExportGrantMigration, ["survey_feedback_export_requests"], []);
+    private const string WorkspaceSurveyMigration = "20261213080327_AddWorkspaceSurveyPublication";
+    private const string WorkspaceEntryMigration = "20261213081514_BindWorkspaceSurveyPublicEntry";
+    private const string WorkspaceExportMigration = "20261213083701_ScopeDurableExportToWorkspaceSurvey";
+    private static readonly AqTable WorkspaceSurveyTable =
+        new("workspace_survey_publications", WorkspaceSurveyMigration, ["form_versions"], []);
+    internal const string WorkspaceHeaderMigration = "20261213170000_AddWorkspaceSurveyPublishedHeader";
+    internal const string EventHeaderMigration = "20261213190000_AddEventSurveyPublishedHeader";
+    internal const string PublicBranchBindingMigration = "20261213160000_BindReviewedEventSurveyBranches";
+    private static readonly AqTable PublishedHeaderTable =
+        new("survey_published_headers", WorkspaceHeaderMigration, ["form_versions", "workspace_survey_publications"], []);
+    internal const string SharedRegistrationMigration = "20261214112000_AddSharedRegistrationLinks";
+    private static readonly AqTable SharedRegistrationTable =
+        new("shared_registration_links", SharedRegistrationMigration, ["workspaces"], []);
+    internal const string DefaultTemplatePoliciesMigration = "20261215200000_AddSurveyDefaultTemplatePolicies";
+    private static readonly AqTable[] DefaultTemplateTables =
+    [
+        new("survey_creation_intents", DefaultTemplatePoliciesMigration, ["form_definitions"], []),
+        new("survey_default_template_policies", DefaultTemplatePoliciesMigration, ["survey_template_versions", "workspaces"], [])
+    ];
     internal static object HistoricalReceiptIdentity { get; } = new
     {
         version = HistoricalVersion, latestMigration = HistoricalMigration
@@ -364,6 +388,40 @@ internal static class SecurityArchitectureRlsRelationCatalogue
             expected = expected.Append(new Relation(StoredExportGrantTable.Name, "r", "uuid"));
         }
 
+        if (migrations.Contains(WorkspaceSurveyMigration))
+        {
+            Assert.Equal(StoredExportGrantVersion, version);
+            version = WorkspaceSurveyVersion;
+            expected = expected.Append(new Relation(WorkspaceSurveyTable.Name, "r", "uuid"));
+        }
+
+        if (migrations.Contains(WorkspaceHeaderMigration))
+        {
+            Assert.Equal(WorkspaceSurveyVersion, version);
+            version = WorkspaceHeaderVersion;
+            expected = expected.Append(new Relation(PublishedHeaderTable.Name, "r", "uuid"));
+        }
+
+        if (migrations.Contains(EventHeaderMigration))
+        {
+            Assert.Equal(WorkspaceHeaderVersion, version);
+            version = EventHeaderVersion;
+        }
+
+        if (migrations.Contains(SharedRegistrationMigration))
+        {
+            Assert.Equal(EventHeaderVersion, version);
+            version = SharedRegistrationVersion;
+            expected = expected.Append(new Relation(SharedRegistrationTable.Name, "r", "uuid"));
+        }
+
+        if (migrations.Contains(DefaultTemplatePoliciesMigration))
+        {
+            Assert.Equal(SharedRegistrationVersion, version);
+            version = DefaultTemplatePoliciesVersion;
+            expected = expected.Concat(PhysicalTables(DefaultTemplateTables.Select(table => table.Name), "uuid"));
+        }
+
         var actual = await PostgreSqlMigrationTestDatabase.QueryAsync(database, """
             SELECT c.relname, c.relkind::text, format_type(a.atttypid, a.atttypmod)
             FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -393,10 +451,13 @@ internal static class SecurityArchitectureRlsRelationCatalogue
     internal static async Task<IReadOnlyList<AqSource>> AssertCurrentAqSourcesAsync(string database, Snapshot catalogue)
     {
         var hasFeedback = catalogue.Version is FeedbackVersion or DraftsVersion or ScopedTemplatesVersion or
-            BranchReviewSnapshotsVersion or CommonBranchGraphsVersion or EventAppearanceVersion or ReceptionNoticeVersion or ReceptionStopIntentVersion or WorkspaceAppearanceVersion or ExportArtifactReservationVersion or TestPublicationBindingVersion or StoredExportGrantVersion;
+            BranchReviewSnapshotsVersion or CommonBranchGraphsVersion or EventAppearanceVersion or ReceptionNoticeVersion or ReceptionStopIntentVersion or WorkspaceAppearanceVersion or ExportArtifactReservationVersion or TestPublicationBindingVersion or StoredExportGrantVersion or WorkspaceSurveyVersion or WorkspaceHeaderVersion or EventHeaderVersion or SharedRegistrationVersion or DefaultTemplatePoliciesVersion;
+        var hasWorkspaceEntry = string.CompareOrdinal(catalogue.LatestMigration, WorkspaceEntryMigration) >= 0;
+        var hasWorkspaceExport = string.CompareOrdinal(catalogue.LatestMigration, WorkspaceExportMigration) >= 0;
+        var hasPublicBranchBinding = string.CompareOrdinal(catalogue.LatestMigration, PublicBranchBindingMigration) >= 0;
         AqTable[] tables = catalogue.Version switch
         {
-            StoredExportGrantVersion => [.. FoundationTables, .. FeedbackTables, QuestionDraftsTable,
+            StoredExportGrantVersion or WorkspaceSurveyVersion or WorkspaceHeaderVersion or EventHeaderVersion or SharedRegistrationVersion or DefaultTemplatePoliciesVersion => [.. FoundationTables, .. FeedbackTables, QuestionDraftsTable,
                 .. ScopedTemplateTables, BranchReviewSnapshotsTable, CommonBranchGraphsTable, EventAppearanceTable,
                 ReceptionNoticeTable, .. ReceptionStopIntentTables, WorkspaceAppearanceTable, ExportArtifactReservationTable,
                 TestPublicationBindingTable, StoredExportGrantTable],
@@ -427,6 +488,14 @@ internal static class SecurityArchitectureRlsRelationCatalogue
             FeedbackVersion => [.. FoundationTables, .. FeedbackTables],
             _ => FoundationTables
         };
+        if (catalogue.Version is WorkspaceSurveyVersion or WorkspaceHeaderVersion or EventHeaderVersion or SharedRegistrationVersion or DefaultTemplatePoliciesVersion)
+            tables = [.. tables, WorkspaceSurveyTable];
+        if (catalogue.Version is WorkspaceHeaderVersion or EventHeaderVersion or SharedRegistrationVersion or DefaultTemplatePoliciesVersion)
+            tables = [.. tables, PublishedHeaderTable];
+        if (catalogue.Version is SharedRegistrationVersion or DefaultTemplatePoliciesVersion)
+            tables = [.. tables, SharedRegistrationTable];
+        if (catalogue.Version == DefaultTemplatePoliciesVersion)
+            tables = [.. tables, .. DefaultTemplateTables];
         var sources = new List<AqSource>();
         foreach (var table in tables)
         {
@@ -445,11 +514,29 @@ internal static class SecurityArchitectureRlsRelationCatalogue
                     WHERE ca.attname = 'TenantId' AND pa.attname = 'TenantId')
                 ORDER BY 1
                 """, reader => reader.GetString(0), ("table", table.Name));
-            var expected = hasFeedback && table.Name == "form_field_definitions"
-                ? table with { TenantParents = [table.Name, .. table.TenantParents] }
-                : table;
+            var expected = table.Name switch
+            {
+                "form_field_definitions" when hasFeedback => table with { TenantParents = [table.Name, .. table.TenantParents] },
+                "form_submissions" or "submission_idempotency" or "survey_public_codes" when hasWorkspaceEntry =>
+                    table with { TenantParents = [.. table.TenantParents, WorkspaceSurveyTable.Name] },
+                "survey_feedback_export_requests" when hasWorkspaceExport =>
+                    table with { TenantParents = ["form_versions", .. table.TenantParents, WorkspaceSurveyTable.Name] },
+                "published_survey_schemas" when hasPublicBranchBinding =>
+                    table with { TenantParents = ["form_versions", "survey_common_branch_graph_versions",
+                        "survey_targets", "target_question_set_versions"] },
+                "survey_published_headers" when catalogue.Version is EventHeaderVersion or SharedRegistrationVersion or DefaultTemplatePoliciesVersion =>
+                    table with { TenantParents = ["form_versions", "published_survey_schemas", WorkspaceSurveyTable.Name] },
+                _ => table
+            };
             Assert.Equal(expected.TenantParents, tenantParents);
             var native = await SecurityArchitectureRlsSchemaIdentity.CaptureAsync(database, table.Name);
+            if (table == PublishedHeaderTable)
+            {
+                Assert.Contains(native.Constraints, constraint =>
+                    constraint is { ConstraintName: "CK_survey_published_headers_representation", Kind: "c", Validated: true });
+                Assert.Equal(catalogue.Version is EventHeaderVersion or SharedRegistrationVersion or DefaultTemplatePoliciesVersion, native.Constraints.Any(constraint =>
+                    constraint is { ConstraintName: "CK_survey_published_headers_scope", Kind: "c", Validated: true }));
+            }
             if (table.SourceBlockedOperations.Length != 0)
             {
                 var guard = Assert.Single(native.Guards, item => item.FunctionName == "guard_survey_publication_immutability");

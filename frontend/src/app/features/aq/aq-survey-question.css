@@ -30,5 +30,24 @@ textarea { min-block-size: 5rem; resize: vertical; }
   background: var(--coglatas-color-danger-subtle);
   padding: .7rem;
 }
-.aq-question-number { color: var(--coglatas-color-text-secondary); }
-.aq-required { color: var(--coglatas-color-danger); font-size: .8em; }
+.aq-question-number { margin-inline-end: .3em; color: var(--coglatas-color-text-secondary); }
+.aq-required { margin-inline-start: .35em; color: var(--coglatas-color-danger); font-size: .8em; }
+
+.aq-question-hints {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem 1rem;
+  margin: .25rem 0 .5rem;
+  padding-inline-start: 1.15rem;
+  color: var(--coglatas-color-text-secondary);
+}
+
+label:has(> input:is([type=radio], [type=checkbox])) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: .5rem;
+  box-sizing: border-box;
+  min-block-size: var(--coglatas-touch-target, 44px);
+}
+label > input:is([type=radio], [type=checkbox]) { margin: 0; }

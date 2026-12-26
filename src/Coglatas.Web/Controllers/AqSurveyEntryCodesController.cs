@@ -113,6 +113,41 @@ public sealed class AqSurveyEntryCodesController(AqSurveyManagementService servi
     public async Task<IActionResult> RevokeTarget(Guid targetId, AqChangeCodeRequest request, CancellationToken ct) =>
         Respond(await service.ChangeTargetCodeAsync(targetId, request, rotate: false, ct));
 
+    [HttpPost("forms/{formId:guid}/workspace-publication/public-code/rotate")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqChangedCode>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status413PayloadTooLarge, "application/json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType, "application/problem+json")]
+    public async Task<IActionResult> RotateWorkspaceSurvey(Guid formId, AqChangeCodeRequest request, CancellationToken ct)
+    {
+        // Do not replace an existing working link while public intake is disabled.
+        if (!configuration.GetValue<bool>("AQ:EnablePublicSurveys"))
+            return Respond(Result<AqChangedCode>.Failure(new ApplicationErrorDetail("NotFound", "The resource was not found.")));
+
+        return Respond(await service.RotateWorkspaceSurveyCodeAsync(formId, request, ct));
+    }
+
+    [HttpGet("forms/{formId:guid}/workspace-publication/qr-share")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqQrShare>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
+    public async Task<IActionResult> ShareWorkspaceSurveyQr(Guid formId, CancellationToken ct)
+    {
+        if (!configuration.GetValue<bool>("AQ:EnablePublicSurveys"))
+            return Respond(Result<AqQrShare>.Failure(new ApplicationErrorDetail("NotFound", "The resource was not found.")));
+
+        var artifact = await service.GenerateWorkspaceSurveyQrAsync(formId, entry =>
+        {
+            if (!TryGetOrigin(out var origin))
+                return InvalidQr("InvalidStateTransition", "A trusted public application origin is required.");
+
+            var url = SurveyUrl(origin, entry.EntryRef);
+            var response = Ok(ApiEnvelope.Success(HttpContext,
+                new AqQrShare(entry.Title, url, Convert.ToBase64String(AqQrDocuments.Png(url)), entry.CodeGenerationRef)));
+            return GeneratedQr(response, AqQrArtifactFormat.Preview);
+        }, ct);
+        return RespondArtifact(artifact);
+    }
+
     [HttpGet("survey-campaigns/{campaignId:guid}/qr-history")]
     [ProducesResponseType<ApiSuccessEnvelope<AqManagementPage<AqQrGenerationHistoryItem>>>(StatusCodes.Status200OK, "application/json")]
     public async Task<IActionResult> ListSurveyQrHistory(Guid campaignId, Guid? targetId, string? cursor, CancellationToken ct, int pageSize = 25) =>

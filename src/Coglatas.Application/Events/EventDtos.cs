@@ -57,7 +57,10 @@ public sealed record EventDetailResponse(
     DateTimeOffset? DeletedAt,
     ScopeSummaryResponse RelatedScope,
     int AttendingCount,
-    AttendanceResponse? CurrentUserAttendance);
+    AttendanceResponse? CurrentUserAttendance)
+{
+    public bool CanManage { get; init; }
+}
 
 public sealed record CreateEventRequest(
     Guid? WorkspaceId,

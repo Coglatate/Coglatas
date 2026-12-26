@@ -102,6 +102,7 @@ public sealed class AqSummaryProjectionPostgreSqlTests
 
             var input = await repository.ReadSummaryAsync(host.Tenant.Id, presentation.Id, null, null, CancellationToken.None);
             Assert.Equal(3L, input.Count);
+            Assert.Null(input.PublicationVersions);
             Assert.Equal(24, input.Values.Count);
             // Replay the actual provider query against the unchanged fixture and inspect its result columns.
             // This proves payload projection, not latency or throughput qualification.
@@ -131,23 +132,72 @@ public sealed class AqSummaryProjectionPostgreSqlTests
             Assert.Equal([1L, 2L], choices.Distribution!.Select(option => option.Responses));
             Assert.Equal(["Corrected A", "Original A"], choices.Distribution![0].Labels);
 
+            var exportRepository = new EfFeedbackCsvRepository(reader);
+            var exportScope = (await repository.GetScopeAsync(host.Tenant.Id, presentation.Id, CancellationToken.None))!;
             foreach (var schema in new[] { oldSchema, newSchema })
             {
-                var versioned = await repository.ReadSummaryAsync(host.Tenant.Id, presentation.Id, null, schema.VersionRef, CancellationToken.None);
+                var versioned = await repository.ReadSummaryAsync(host.Tenant.Id, presentation.Id, null, schema.VersionRef,
+                    CancellationToken.None, includeVersions: true);
+                var versions = Assert.IsType<FeedbackSummaryVersions>(versioned.PublicationVersions);
+                Assert.False(versions.HasMore);
+                Assert.Equal(new[] { oldSchema.VersionRef, newSchema.VersionRef }.Order(StringComparer.Ordinal),
+                    versions.Items.Select(item => item.VersionRef).Order(StringComparer.Ordinal));
                 var versionedDetail = await repository.ReadAsync(host.Tenant.Id, presentation.Id, null, "all", null, 10,
                     schema.VersionRef, CancellationToken.None);
                 Assert.Equal(schema == oldSchema ? 1L : 2L, versioned.Count);
+                var export = await exportRepository.ReadVisibleAsync(exportScope, 100, CancellationToken.None, schema.VersionRef);
+                Assert.True(export.IsSuccess);
+                Assert.Equal(versioned.Count, export.Value!.Submissions.Count);
                 Assert.Equal(JsonSerializer.Serialize(SurveyFeedbackAggregation.Summarize(new FeedbackSummaryInput(
                     versionedDetail.Count, versionedDetail.SelectMany(row => row.Answers).ToArray()))),
                     JsonSerializer.Serialize(SurveyFeedbackAggregation.Summarize(versioned)));
             }
+
+            var versionsPage = (await repository.ReadSummaryAsync(host.Tenant.Id, presentation.Id, null, null,
+                CancellationToken.None, includeVersions: true)).PublicationVersions!;
+            var olderPage = (await repository.ReadSummaryAsync(host.Tenant.Id, presentation.Id, null, null,
+                CancellationToken.None, includeVersions: true, versionsAfter: versionsPage.Items[0].VersionRef)).PublicationVersions!;
+            Assert.Equal(versionsPage.Items[1], Assert.Single(olderPage.Items));
+            Assert.False(olderPage.HasMore);
+            var missingAnchor = (await repository.ReadSummaryAsync(host.Tenant.Id, presentation.Id, null, null,
+                CancellationToken.None, includeVersions: true, versionsAfter: "unknown-version")).PublicationVersions!;
+            Assert.Empty(missingAnchor.Items);
 
             var filtered = await repository.ReadSummaryAsync(host.Tenant.Id, presentation.Id, "text", oldSchema.VersionRef, CancellationToken.None);
             Assert.Equal(1L, filtered.Count);
             Assert.Equal("true", Assert.Single(filtered.Values).ValueJson);
             Assert.Equal(common.Fields.Single(field => field.FieldKey == "text").Id.ToString("D"), filtered.Values[0].CompatibilityStamp);
             AssertEmpty(await repository.ReadSummaryAsync(host.Tenant.Id, presentation.Id, null, "absent-version", CancellationToken.None));
-            AssertEmpty(await repository.ReadSummaryAsync(Guid.NewGuid(), presentation.Id, null, null, CancellationToken.None));
+            var foreign = await repository.ReadSummaryAsync(Guid.NewGuid(), presentation.Id, null, null,
+                CancellationToken.None, includeVersions: true);
+            AssertEmpty(foreign);
+            Assert.Empty(Assert.IsType<FeedbackSummaryVersions>(foreign.PublicationVersions).Items);
+
+            var comparison = new EfSurveyFeedbackComparisonRepository(reader);
+            var visible = await comparison.ReadAvailableCohortAsync(host.Tenant.Id, activity.Id, [presentation.Id],
+                ["number", "scale"], CancellationToken.None);
+            Assert.NotNull(visible);
+            Assert.Equal(["2", "4"], visible.Where(sample => sample.FieldKey == "number").Select(sample => sample.ValueJson).Order());
+            Assert.Equal(["2", "4"], visible.Where(sample => sample.FieldKey == "scale").Select(sample => sample.ValueJson).Order());
+
+            // Restore one moderated answer. The other field on its submission stays hidden.
+            await using (var writer = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database))
+            {
+                var hiddenNumber = await (from decision in writer.Set<AnswerVisibilityDecision>()
+                                          join value in writer.Set<FormSubmissionValue>()
+                                              on decision.FormSubmissionValueId equals value.Id
+                                          join field in writer.Set<FormFieldDefinition>()
+                                              on value.FormFieldDefinitionId equals field.Id
+                                          where decision.TenantId == host.Tenant.Id && field.FieldKey == "number"
+                                          select decision).SingleAsync();
+                hiddenNumber.Decide(false, host.Actor.Id, "Synthetic restoration", hiddenNumber.VersionNo);
+                await writer.SaveChangesAsync();
+            }
+            var restored = await comparison.ReadAvailableCohortAsync(host.Tenant.Id, activity.Id, [presentation.Id],
+                ["number", "scale"], CancellationToken.None);
+            Assert.NotNull(restored);
+            Assert.Equal(["2", "4", "5"], restored.Where(sample => sample.FieldKey == "number").Select(sample => sample.ValueJson).Order());
+            Assert.Equal(["2", "4"], restored.Where(sample => sample.FieldKey == "scale").Select(sample => sample.ValueJson).Order());
 
             await using (var writer = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database))
             {

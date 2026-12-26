@@ -201,6 +201,19 @@ class PerformanceDbBuildResolverTests(unittest.TestCase):
         self.assertTrue(all("status=completed" not in path for path in self.calls))
         self.assertTrue(all("/attempts/1/jobs?" in path for path in self.calls if "/jobs?" in path))
 
+    def test_pending_exact_producer_waits_for_its_assembler(self):
+        active = self.build_run(status="in_progress", conclusion=None)
+        pending = dict(active, status="pending")
+        result = self.resolve_sequence(
+            [[active], [pending], [pending], [pending]],
+            jobs=lambda seconds: [] if seconds < 2 else [self.assembler()],
+        )
+        self.assertEqual("17", result)
+        self.assertEqual([1, 1], self.sleeps)
+        self.assertEqual(["in_progress", "pending", "pending"],
+                         [item["status"] for item in self.evidence["observations"]])
+        self.assertEqual("resolved", self.evidence["decision"])
+
     def test_successful_assembler_survives_unrelated_completed_consumer_failure(self):
         self.assertEqual("17", ci.resolve_build("Coglatate/Coglatas", HEAD,
                          self.api(run_change={"conclusion": "failure"})))

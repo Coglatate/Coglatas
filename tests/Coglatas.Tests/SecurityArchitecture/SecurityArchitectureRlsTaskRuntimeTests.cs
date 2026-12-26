@@ -209,9 +209,11 @@ public sealed class SecurityArchitectureRlsTaskRuntimeTests
             UPDATE workspace_members SET "Status"='Active',"Role"='Owner' WHERE "TenantId"=@tenant;
             UPDATE project_members SET "Role"='Owner' WHERE "TenantId"=@tenant;
             UPDATE task_execution_runs SET "Status"='Succeeded',"FinishedAtUtc"=now(),"VersionNo"="VersionNo"+1 WHERE "TenantId"=@tenant;
-            UPDATE file_objects SET "ContentType"='text/plain',"StorageKey"=@key,"SizeBytes"=@bytes,"HashSha256"=@hash WHERE "TenantId"=@tenant;
+            UPDATE file_objects SET "ContentType"='text/plain',"StorageKey"=@key,"SizeBytes"=@bytes,"HashSha256"=@hash
+                WHERE "TenantId"=@tenant AND "Id"=@file;
             """, ("tenant", seed.Tenant), ("key", key), ("bytes", bytes.LongLength),
-            ("hash", Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant()));
+            ("hash", Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant()),
+            ("file", ((FileObject)seed.Entities["file_objects"]).Id));
         Assert.Equal("NormalUser", await PostgreSqlMigrationTestDatabase.ScalarAsync<string>(database,
             "SELECT \"SystemRole\" FROM users WHERE \"Id\"=@user", ("user", ((User)seed.Entities["users"]).Id)));
     }

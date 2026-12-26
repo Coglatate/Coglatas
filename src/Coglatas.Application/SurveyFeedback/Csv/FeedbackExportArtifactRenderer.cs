@@ -44,7 +44,7 @@ public sealed class FeedbackExportArtifactRenderer(IRedactionService redaction, 
         SurveyFeedbackExportRequest request,
         SurveyFeedbackExportExecution execution,
         Guid claimToken,
-        PresentationFeedbackScope scope,
+        FeedbackExportScope scope,
         FeedbackCsvSnapshot source,
         AuthorizationContext context,
         CancellationToken cancellationToken)
@@ -54,7 +54,7 @@ public sealed class FeedbackExportArtifactRenderer(IRedactionService redaction, 
         if (!MatchesRequest(request, execution) || !execution.OwnsClaim(claimToken, clock.UtcNow))
             return Expired();
 
-        if (scope.TenantId != request.TenantId || scope.Id != request.PresentationId || scope.ResultsStopped ||
+        if (!scope.Matches(request) ||
             context.ActorId != request.RequesterId || context.TenantId != request.TenantId ||
             context.AuthorizationState != RedactionAuthorizationState.Allowed ||
             context.Purpose != RedactionPurpose.ExportBuild ||
@@ -71,7 +71,7 @@ public sealed class FeedbackExportArtifactRenderer(IRedactionService redaction, 
             return Failure("ValidationFailed", "The stored export request is invalid.");
         }
 
-        var selection = new FeedbackCsvRequest(request.Mode, columns);
+        var selection = new FeedbackCsvRequest(request.Mode, columns, request.PublicationVersionRef);
         if (columns is null || columns.Any(string.IsNullOrWhiteSpace) || !FeedbackCsvFormatter.IsValidRequest(selection))
             return Failure("ValidationFailed", "The stored export request is invalid.");
         if (columns.Contains("respondentName", StringComparer.Ordinal))
@@ -98,7 +98,7 @@ public sealed class FeedbackExportArtifactRenderer(IRedactionService redaction, 
             if (!execution.OwnsClaim(claimToken, clock.UtcNow))
                 return Expired();
 
-            var result = FeedbackCsvFormatter.Format(selection, snapshot, redaction, context, output);
+            var result = FeedbackCsvFormatter.Format(selection, snapshot, redaction, context, output, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             if (!execution.OwnsClaim(claimToken, clock.UtcNow))
                 return Expired();
@@ -127,7 +127,8 @@ public sealed class FeedbackExportArtifactRenderer(IRedactionService redaction, 
 
     private static bool MatchesRequest(SurveyFeedbackExportRequest request, SurveyFeedbackExportExecution execution) =>
         request.Id == execution.ExportRequestId && request.TenantId == execution.TenantId &&
-        request.PresentationId == execution.PresentationId && request.RequesterId == execution.RequesterId &&
+        request.PresentationId == execution.PresentationId && request.WorkspaceSurveyPublicationId == execution.WorkspaceSurveyPublicationId &&
+        request.FormVersionId == execution.FormVersionId && request.RequesterId == execution.RequesterId &&
         string.Equals(request.Mode, execution.Mode, StringComparison.Ordinal) &&
         string.Equals(request.SourceDigest, execution.SourceDigest, StringComparison.Ordinal) &&
         request.ExpiresAtUtc == execution.ExpiresAtUtc;

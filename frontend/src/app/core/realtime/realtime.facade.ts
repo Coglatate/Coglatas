@@ -73,6 +73,7 @@ export class RealtimeFacade {
   // separate set represents only groups authorized on the current transport.
   private readonly desiredSubscriptions = new Map<string, SubscriptionEntry>();
   private readonly authorizedSubscriptionKeys = new Set<string>();
+  private editorPresenceSequence = 0;
   private readonly authorizationInFlight = new Map<string, Promise<RealtimeSubscriptionResult>>();
   private readonly catchUps = new Map<string, RealtimeCatchUpCallback>();
   private readonly staleGuards = new Map<string, RealtimeStaleEventGuard>();
@@ -172,7 +173,7 @@ export class RealtimeFacade {
     });
   }
 
-  registerSubscription(owner: string, request: RealtimeSubscriptionRequest): () => void {
+  registerSubscription(owner: string, request: RealtimeSubscriptionRequest, onAuthorized?: () => void): () => void {
     validateSubscription(request);
     const key = subscriptionKey(request);
     const existing = this.desiredSubscriptions.get(key);
@@ -184,10 +185,23 @@ export class RealtimeFacade {
 
     if (this.isSynchronized()) {
       const authorizationEpoch = this.synchronizationEpoch;
-      void this.authorizeSubscription(request, authorizationEpoch).catch(() =>
-        this.recoverTransportAfterGroupOperationFailure(authorizationEpoch));
+      void this.authorizeSubscription(request, authorizationEpoch).then(result => {
+        if (result.allowed && this.isSynchronizationCurrent(authorizationEpoch) &&
+            this.desiredSubscriptions.get(key)?.owners.has(owner)) {
+          onAuthorized?.();
+        }
+      }).catch(() => this.recoverTransportAfterGroupOperationFailure(authorizationEpoch));
     }
     return () => this.removeSubscription(owner, request);
+  }
+
+  workspaceEditorPresenceBinding(workspaceId: string): { connectionId: string; sequence: number } | null {
+    const key = subscriptionKey({ subscriptionType: 'workspace', resourceId: workspaceId });
+    const connectionId = this.transport.connectionId;
+    if (!connectionId || !this.isSynchronized() || !this.canConnect() || !this.authorizedSubscriptionKeys.has(key)) {
+      return null;
+    }
+    return { connectionId, sequence: ++this.editorPresenceSequence };
   }
 
   registerCatchUp(owner: string, callback: RealtimeCatchUpCallback): () => void {

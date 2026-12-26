@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "issuedAtUtc": "2028-02-28T12:00:00Z",
+  "initialLimit": 2,
+  "initialValidityDays": 1,
+  "sequences": [
+    {
+      "name": "capacity-and-version",
+      "actions": [
+        { "operation": "consume", "elapsedHours": 0, "accepted": true, "count": 1, "version": 2, "limit": 2, "expiryHour": 24 },
+        { "operation": "consume", "elapsedHours": 1, "accepted": true, "count": 2, "version": 3, "limit": 2, "expiryHour": 24 },
+        { "operation": "edit", "elapsedHours": 2, "expectedVersion": 3, "newLimit": 1, "validityDays": 2, "accepted": false, "count": 2, "version": 3, "limit": 2, "expiryHour": 24 },
+        { "operation": "edit", "elapsedHours": 2, "expectedVersion": 2, "newLimit": 3, "validityDays": 2, "accepted": false, "count": 2, "version": 3, "limit": 2, "expiryHour": 24 },
+        { "operation": "consume", "elapsedHours": 2, "accepted": false, "count": 2, "version": 3, "limit": 2, "expiryHour": 24 },
+        { "operation": "edit", "elapsedHours": 3, "expectedVersion": 3, "newLimit": 3, "validityDays": 2, "accepted": true, "count": 2, "version": 4, "limit": 3, "expiryHour": 51 },
+        { "operation": "consume", "elapsedHours": 48, "accepted": true, "count": 3, "version": 5, "limit": 3, "expiryHour": 51 },
+        { "operation": "consume", "elapsedHours": 49, "accepted": false, "count": 3, "version": 5, "limit": 3, "expiryHour": 51 }
+      ]
+    },
+    {
+      "name": "closed-at-expiry",
+      "actions": [
+        { "operation": "consume", "elapsedHours": 23, "accepted": true, "count": 1, "version": 2, "limit": 2, "expiryHour": 24 },
+        { "operation": "edit", "elapsedHours": 24, "expectedVersion": 2, "newLimit": 3, "validityDays": 2, "accepted": false, "count": 1, "version": 2, "limit": 2, "expiryHour": 24 },
+        { "operation": "consume", "elapsedHours": 25, "accepted": false, "count": 1, "version": 2, "limit": 2, "expiryHour": 24 }
+      ]
+    },
+    {
+      "name": "revocation-preserves-consumption",
+      "actions": [
+        { "operation": "consume", "elapsedHours": 1, "accepted": true, "count": 1, "version": 2, "limit": 2, "expiryHour": 24 },
+        { "operation": "revoke", "elapsedHours": 2, "expectedVersion": 1, "accepted": false, "count": 1, "version": 2, "limit": 2, "expiryHour": 24 },
+        { "operation": "revoke", "elapsedHours": 3, "expectedVersion": 2, "accepted": true, "count": 1, "version": 3, "limit": 2, "expiryHour": 24, "revocationHour": 3 },
+        { "operation": "consume", "elapsedHours": 4, "accepted": false, "count": 1, "version": 3, "limit": 2, "expiryHour": 24, "revocationHour": 3 },
+        { "operation": "edit", "elapsedHours": 5, "expectedVersion": 3, "newLimit": 4, "validityDays": 3, "accepted": false, "count": 1, "version": 3, "limit": 2, "expiryHour": 24, "revocationHour": 3 },
+        { "operation": "revoke", "elapsedHours": 6, "expectedVersion": 3, "accepted": false, "count": 1, "version": 3, "limit": 2, "expiryHour": 24, "revocationHour": 3 }
+      ]
+    }
+  ]
+}
