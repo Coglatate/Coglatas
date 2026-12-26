@@ -1,6 +1,7 @@
 import { Component, EventEmitter, Input, Output, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { FormsModule } from '@angular/forms';
+import { By } from '@angular/platform-browser';
 import { ActivatedRoute, convertToParamMap } from '@angular/router';
 import { BehaviorSubject, of } from 'rxjs';
 
@@ -19,6 +20,7 @@ import {
 import { WorkspaceMemberGridRow, WorkspaceMemberRole, WorkspaceMembersScenario } from '../members.types';
 import { WorkspaceMembersPageComponent } from './workspace-members-page.component';
 import { ActiveWorkspaceFacade } from '../../../core/workspace/active-workspace.facade';
+import { FrontendFeatureFlagsService } from '../../../core/feature-flags/frontend-feature-flags.service';
 import { I18nService } from '../../../core/i18n/i18n.service';
 import { WorkspaceMemberManagementFacade } from '../member-management.facade';
 import { WorkspaceMemberEditor } from '../member-management.types';
@@ -110,6 +112,24 @@ const queryAll = <T extends HTMLElement>(fixture: ComponentFixture<WorkspaceMemb
   Array.from((fixture.nativeElement as HTMLElement).querySelectorAll<T>(selector));
 
 describe('WorkspaceMembersPageComponent', () => {
+  it('uses the Community grid even when the other legacy grid targets are enabled', async () => {
+    await TestBed.configureTestingModule({
+      imports: [WorkspaceMembersPageComponent],
+      providers: [
+        { provide: ActivatedRoute, useValue: routeStub() },
+        { provide: COGLATAS_WORKSPACE_MEMBERS_MOCK, useValue: WORKSPACE_MEMBERS_SCENARIOS.default },
+      ],
+    }).compileComponents();
+
+    vi.spyOn(TestBed.inject(FrontendFeatureFlagsService), 'syncfusionGridEnabled').mockReturnValue(true);
+    const fixture = TestBed.createComponent(WorkspaceMembersPageComponent);
+    fixture.detectChanges();
+
+    const grid = fixture.debugElement.query(By.directive(AppDataGridComponent));
+    expect(grid.componentInstance.syncfusionRequested()).toBe(false);
+    expect(grid.nativeElement.querySelector('ag-grid-angular')).not.toBeNull();
+  });
+
   afterEach(() => {
     TestBed.resetTestingModule();
     window.localStorage.removeItem('coglatas.locale');
