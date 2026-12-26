@@ -5,7 +5,9 @@ import { By } from '@angular/platform-browser';
 
 import { I18nService } from '../../../core/i18n/i18n.service';
 import { AuthSessionFacade, COGLATAS_AUTH_SESSION_MOCK, DEFAULT_AUTH_SESSION } from '../../../core/auth/auth-session.facade';
+import { FrontendFeatureFlagsService } from '../../../core/feature-flags/frontend-feature-flags.service';
 import { COGLATAS_ACTIVE_WORKSPACE_MOCK } from '../../../core/workspace/active-workspace.facade';
+import { AppDataGridComponent } from '../../../shared/grid/app-data-grid/app-data-grid.component';
 import { AttachmentPickerDialogComponent } from '../attachment-picker-dialog/attachment-picker-dialog.component';
 import { FileRowComponent } from '../file-row/file-row.component';
 import { COGLATAS_FILES_PAGE_MOCK, FilesFacade } from '../files.facade';
@@ -49,6 +51,7 @@ const renderMockFilesPage = async (page: FilesPageViewModel): Promise<ComponentF
 
 const renderLiveFilesPage = async (
   items: readonly unknown[] = [],
+  enableLegacyGrid = false,
 ): Promise<{ fixture: ComponentFixture<FilesPageComponent>; http: HttpTestingController }> => {
   await TestBed.configureTestingModule({
     imports: [FilesPageComponent],
@@ -63,6 +66,9 @@ const renderLiveFilesPage = async (
     ],
   }).compileComponents();
 
+  if (enableLegacyGrid) {
+    vi.spyOn(TestBed.inject(FrontendFeatureFlagsService), 'syncfusionGridEnabled').mockReturnValue(true);
+  }
   const fixture = TestBed.createComponent(FilesPageComponent);
   const http = TestBed.inject(HttpTestingController);
   fixture.detectChanges();
@@ -134,6 +140,15 @@ const flushAuthorizedImage = (http: HttpTestingController): void => {
 };
 
 describe('FilesPageComponent', () => {
+  it('uses the Community grid for the authorized server page when the legacy switch is enabled', async () => {
+    const { fixture } = await renderLiveFilesPage([backendFile], true);
+
+    const grid = fixture.debugElement.query(By.directive(AppDataGridComponent));
+    expect(grid.componentInstance.syncfusionRequested()).toBe(false);
+    expect(grid.componentInstance.pagination).toBe(false);
+    expect(grid.nativeElement.querySelector('ag-grid-angular')).not.toBeNull();
+  });
+
   it('expands only an authorized ready image and reuses its viewport and parent-owned URL', async () => {
     const { fixture, http, component, host, revoke } = await renderLiveImagePage();
     component.previewOverlay.set(false);
