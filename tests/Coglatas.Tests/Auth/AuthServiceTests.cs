@@ -817,6 +817,9 @@ public sealed class AuthServiceTests
             return Task.FromResult(false);
         }
 
+        public Task StagePasswordChangeInvalidationsAsync(Guid userId, IClock clock, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public Task<int> RevokeUserSessionsAsync(Guid userId, DateTimeOffset revokedAt, Guid? exceptSessionId = null, CancellationToken cancellationToken = default)
         {
             var revoked = 0;

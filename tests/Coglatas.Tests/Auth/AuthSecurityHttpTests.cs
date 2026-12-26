@@ -258,10 +258,15 @@ public sealed class AuthSecurityHttpTests
     }
 
     [Fact]
-    public async Task PasswordChangeKeepsOnlyTheSessionThatChangedIt()
+    public async Task PasswordChangeRevokesOtherSessionsAndReissuesTheSubmittingSession()
     {
         await using var app = await AuthSecurityTestApp.CreateAsync();
-        await app.LoginAndReadAsync();
+        using var originalLogin = await app.LoginAsync();
+        originalLogin.EnsureSuccessStatusCode();
+        var original = ReadAuthenticationCookie(originalLogin);
+        using var originalBrowser = app.CreateIsolatedBrowser(original);
+        using var before = await originalBrowser.GetAsync("/api/auth/me");
+        Assert.Equal(HttpStatusCode.OK, before.StatusCode);
         using var otherBrowser = app.CreateSecondaryBrowser();
         using var csrf = await otherBrowser.GetAsync("/api/security/csrf-token");
         var csrfPayload = await csrf.Content.ReadFromJsonAsync<CsrfTokenResponse>();
@@ -270,17 +275,42 @@ public sealed class AuthSecurityHttpTests
         login.Headers.Add(SecurityOptions.CsrfHeaderName, csrfPayload!.Token);
         using var loggedIn = await otherBrowser.SendAsync(login);
         loggedIn.EnsureSuccessStatusCode();
+        var previousSessions = await app.ActiveSessionIdsAsync();
+        Assert.Equal(2, previousSessions.Length);
 
         using var change = new HttpRequestMessage(HttpMethod.Post, "/api/auth/change-password");
         change.Content = JsonContent.Create(new ChangePasswordRequest("Password123", "NewPassword456"));
         change.Headers.Add(SecurityOptions.CsrfHeaderName, await app.GetCsrfTokenAsync());
         using var changed = await app.Client.SendAsync(change);
-        changed.EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.OK, changed.StatusCode);
+        Assert.Equal("application/json", changed.Content.Headers.ContentType?.MediaType);
+        using var payload = JsonDocument.Parse(await changed.Content.ReadAsStringAsync());
+        Assert.Equal("OK", payload.RootElement.GetProperty("status").GetString());
+        Assert.False(payload.RootElement.TryGetProperty("sessionId", out _));
+
+        using var originalAfter = await originalBrowser.GetAsync("/api/auth/me");
+        Assert.Equal(HttpStatusCode.Unauthorized, originalAfter.StatusCode);
+        var replacement = ReadAuthenticationCookie(changed);
+        Assert.False(string.Equals(original, replacement, StringComparison.Ordinal));
+        var activeSession = Assert.Single(await app.ActiveSessionIdsAsync());
+        Assert.DoesNotContain(activeSession, previousSessions);
 
         using var kept = await app.Client.GetAsync("/api/auth/me");
         using var revoked = await otherBrowser.GetAsync("/api/auth/me");
         Assert.Equal(HttpStatusCode.OK, kept.StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, revoked.StatusCode);
+    }
+
+    private static string ReadAuthenticationCookie(HttpResponseMessage response)
+    {
+        var cookies = response.Headers.GetValues("Set-Cookie")
+            .Where(value => value.StartsWith(".Coglatas.Auth.Test=", StringComparison.Ordinal))
+            .ToArray();
+        // Never include an authentication credential in test failure output.
+        Assert.True(cookies.Length == 1 &&
+            cookies[0].Contains("httponly", StringComparison.OrdinalIgnoreCase) &&
+            cookies[0].Contains("samesite=lax", StringComparison.OrdinalIgnoreCase));
+        return cookies[0].Split(';', 2)[0];
     }
 
     [Fact]
@@ -359,6 +389,24 @@ public sealed class AuthSecurityHttpTests
         private Guid UserId { get; }
         public string Email { get; }
 
+        public HttpClient CreateIsolatedBrowser(string cookie)
+        {
+            var client = App.Services.GetRequiredService<IHttpClientFactory>().CreateClient("isolated-browser");
+            client.BaseAddress = Client.BaseAddress;
+            client.DefaultRequestHeaders.Add("Cookie", cookie);
+            return client;
+        }
+
+        public async Task<Guid[]> ActiveSessionIdsAsync()
+        {
+            await using var scope = App.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            return await db.Sessions.AsNoTracking()
+                .Where(item => item.UserId == UserId && item.RevokedAt == null)
+                .Select(item => item.Id)
+                .ToArrayAsync();
+        }
+
         public HttpClient CreateSecondaryBrowser()
         {
             var client = App.Services.GetRequiredService<IHttpClientFactory>().CreateClient("secondary-browser");
@@ -406,6 +454,8 @@ public sealed class AuthSecurityHttpTests
                 Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(dataProtectionKeysPath);
             builder.Services.AddHttpClient("secondary-browser");
+            builder.Services.AddHttpClient("isolated-browser")
+                .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { UseCookies = false });
             builder.Services.AddDataProtection()
                 .PersistKeysToFileSystem(new DirectoryInfo(dataProtectionKeysPath));
 
