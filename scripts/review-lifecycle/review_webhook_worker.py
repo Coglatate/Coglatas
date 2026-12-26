@@ -340,7 +340,8 @@ class Ledger:
                 or type(number) is not int or number < 1 or not isinstance(entry, dict)
                 or type(starts) is not int or type(expires) is not int or not 0 <= starts < expires
                 or not isinstance(limits, dict) or set(limits) != {900, 3600, 86400}
-                or any(type(limit) is not int or limit < 1 for limit in limits.values())
+                or any(type(window) is not int or type(limit) is not int or limit < 1
+                       for window, limit in limits.items())
                 or not limits[900] <= limits[3600] <= limits[86400]):
             raise ValueError('invalid standing admission policy')
         self._record(digest, {**entry, 'number': number, 'intentKind': 'standing:' + kind,

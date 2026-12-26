@@ -125,8 +125,8 @@ class LedgerTests(unittest.TestCase):
         second = 'b' * 64
         self.enqueue()
         self.enqueue(digest=second, number=12, delivery='delivery-2')
-        first, _ = self.ledger.claim(NOW)
-        second, _ = self.ledger.claim(NOW)
+        first, first_number = self.ledger.claim(NOW)
+        second, second_number = self.ledger.claim(NOW)
         both_ready = threading.Barrier(2, timeout=5)
 
         def reserve(row):
@@ -143,7 +143,7 @@ class LedgerTests(unittest.TestCase):
                 return False
 
         with patch.object(worker.time, 'time', return_value=NOW), ThreadPoolExecutor(max_workers=2) as pool:
-            results = list(pool.map(reserve, [(first, 11, 'c' * 64), (second, 12, 'd' * 64)]))
+            results = list(pool.map(reserve, [(first, first_number, 'c' * 64), (second, second_number, 'd' * 64)]))
         self.assertEqual(sorted(results), [False, True])
         with self.ledger.connect() as db:
             self.assertEqual(db.execute('SELECT count(*) FROM journal').fetchone()[0], 1)
