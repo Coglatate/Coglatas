@@ -181,7 +181,11 @@ app-announcement-editor .announcement-editor__step-actions { flex-wrap: wrap; }
   text-align: center;
   text-decoration: none;
   cursor: pointer;
-  transition: background-color var(--coglatas-motion-duration-fast), border-color var(--coglatas-motion-duration-fast), color var(--coglatas-motion-duration-fast), transform var(--coglatas-motion-duration-fast);
+  transition:
+    background-color var(--coglatas-duration-fast),
+    border-color var(--coglatas-duration-fast),
+    color var(--coglatas-duration-fast),
+    transform var(--coglatas-duration-fast);
 }
 .coglatas-button--primary { border-color: var(--coglatas-color-action-primary-fill); background: var(--coglatas-color-action-primary-fill); color: var(--coglatas-color-action-primary-text); }
 .coglatas-button--secondary { border-color: var(--coglatas-color-border-default); background: var(--coglatas-color-bg-elevated); color: var(--coglatas-color-text-primary); }
