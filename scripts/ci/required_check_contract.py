@@ -451,9 +451,26 @@ def _cancellable_consumer_guard(block: dict[str, Any], job: str) -> bool:
                 "PRODUCER_RESULT": "${{ needs.dotnet-build.result }}",
                 "ROUTE_BACKEND": "${{ needs.dotnet-build.outputs.backend }}",
                 "ROUTE_BACKEND_EF": "${{ needs.dotnet-build.outputs.backend_ef }}",
-                "ROUTE_BACKEND_TESTS": "${{ needs.dotnet-build.outputs.backend_tests }}"
+                "ROUTE_BACKEND_TESTS": "${{ needs.dotnet-build.outputs.backend_tests }}",
+                "ROUTE_BACKEND_PR07B": "${{ needs.dotnet-build.outputs.backend_pr07b }}",
+                "ROUTE_BACKEND_PR07C": "${{ needs.dotnet-build.outputs.backend_pr07c }}",
+                "ROUTE_BACKEND_PR07D": "${{ needs.dotnet-build.outputs.backend_pr07d }}"
             },
-            "run": "set -euo pipefail\ntest \"$PRODUCER_RESULT\" = success\nfor route_key in ROUTE_BACKEND ROUTE_BACKEND_EF ROUTE_BACKEND_TESTS; do\n  case \"${!route_key}\" in\n    true|false) ;;\n    *) echo \"::error::Missing or invalid boolean route output: $route_key\"; exit 1 ;;\n  esac\ndone\n"
+            "run": (
+                "set -euo pipefail\n"
+                "test \"$PRODUCER_RESULT\" = success\n"
+                "for route_key in ROUTE_BACKEND ROUTE_BACKEND_EF ROUTE_BACKEND_TESTS \\\n"
+                "  ROUTE_BACKEND_PR07B ROUTE_BACKEND_PR07C ROUTE_BACKEND_PR07D; do\n"
+                "  case \"${!route_key}\" in\n"
+                "    true|false) ;;\n"
+                "    *) echo \"::error::Missing or invalid boolean route output: $route_key\"; exit 1 ;;\n"
+                "  esac\n"
+                "done\n"
+                "if [[ \"$ROUTE_BACKEND_PR07B\" == \"true\" || \"$ROUTE_BACKEND_PR07C\" == \"true\" || \"$ROUTE_BACKEND_PR07D\" == \"true\" ]]; then\n"
+                "  test \"$ROUTE_BACKEND\" = true\n"
+                "  test \"$ROUTE_BACKEND_TESTS\" = true\n"
+                "fi\n"
+            )
         },
         "frontend-test": {
             "name": "Require successful frontend producer",

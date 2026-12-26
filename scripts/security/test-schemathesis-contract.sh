@@ -16,6 +16,7 @@ python3 -B -m unittest discover -s tests/ci -p test_security_schemathesis_operat
 python3 -m py_compile \
   scripts/security/schemathesis_policy.py \
   scripts/security/schemathesis_hooks.py \
+  scripts/security/run-schemathesis-minimized-report.py \
   scripts/security/process-schemathesis-report.py
 
 python3 - <<'PY'
