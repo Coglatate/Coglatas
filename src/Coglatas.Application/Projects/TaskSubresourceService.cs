@@ -5,7 +5,6 @@ using Coglatas.Application.Files;
 using Coglatas.Application.Messaging;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
-using System.Text.RegularExpressions;
 
 namespace Coglatas.Application.Projects;
 
@@ -29,7 +28,7 @@ public sealed class TaskSubresourceService(
         var relationships = await taskCommands.GetRelationshipsAsync(taskId, ct);
         var watch = await taskCommands.GetWatchStateAsync(taskId, ct);
         var checklist = await ListChecklistAsync(taskId, ct);
-        var labels = (await projects.ListWorkItemLabelsAsync(taskId, ct)).Where(x => x.Label is not null).Select(x => ToLabel(x.Label!)).OrderBy(x => x.SortKey).ThenBy(x => x.Name).ToList();
+        var labels = (await projects.ListWorkItemLabelsAsync(taskId, ct)).Where(x => x.Label is not null).Select(x => ToLabel(x.Label!)).OrderBy(x => x.SortKey).ThenBy(x => x.Name, StringComparer.CurrentCulture).ToList();
         var subtasks = await ListSubtasksAsync(taskId, 1, 50, ct);
         var comments = await ListCommentsAsync(taskId, 1, 20, ct);
         var filePage = await ListFilesAsync(taskId, 1, 20, ct);
@@ -632,11 +631,35 @@ public sealed class TaskSubresourceService(
         var mentions = (await projects.GetEligibleMentionUsersAsync(projectId, mentionIds, ct)).ToDictionary(user => user.Id, user => user.DisplayName);
         return comments.Select(comment => new TaskCommentResponse(comment.Id, comment.TaskItemId, comment.AuthorUser is null ? null : new TaskPersonSummary(comment.AuthorUser.Id, comment.AuthorUser.DisplayName), comment.DeletedAt.HasValue ? null : comment.BodyPlainText, comment.IsImportant, comment.CreatedAt, comment.UpdatedAt, comment.DeletedAt, comment.VersionNo, !comment.DeletedAt.HasValue && (comment.AuthorUserId == actor || manager), !comment.DeletedAt.HasValue && (comment.AuthorUserId == actor || manager), !comment.DeletedAt.HasValue && (comment.AuthorUserId == actor || manager), comment.DeletedAt.HasValue ? [] : MentionIds(comment.BodyPlainText).Where(mentions.ContainsKey).Select(id => new TaskCommentMentionResponse(id, mentions[id])).ToArray())).ToArray();
     }
-    private static IReadOnlyList<Guid> MentionIds(string? body) => MentionPattern.Matches(body ?? string.Empty).Select(match => Guid.TryParse(match.Groups["id"].Value, out var id) ? id : Guid.Empty).Where(id => id != Guid.Empty).Distinct().ToArray();
+    private static IReadOnlyList<Guid> MentionIds(string? body)
+    {
+        const int guidLength = 36;
+        const string guidCharacters = "0123456789abcdefABCDEF-";
+        var remaining = body.AsSpan();
+        var ids = new List<Guid>();
+        var seen = new HashSet<Guid>();
+        while (remaining.Length > guidLength + 2)
+        {
+            var start = remaining.IndexOf("@{", StringComparison.Ordinal);
+            if (start < 0)
+                break;
+
+            // Advance past the opener even if it is malformed, so a later
+            // opener inside malformed text is still considered.
+            remaining = remaining[(start + 2)..];
+            if (remaining.Length > guidLength && remaining[guidLength] == '}')
+            {
+                var candidate = remaining[..guidLength];
+                if (candidate.IndexOfAnyExcept(guidCharacters) < 0 &&
+                    Guid.TryParse(candidate, out var id) && id != Guid.Empty && seen.Add(id))
+                {
+                    ids.Add(id);
+                }
+            }
+        }
+
+        return ids;
+    }
+
     private static Result<T> Fail<T>(string code,string message)=>Result<T>.Failure($"{code}|{message}");private static Result Fail(string code,string message)=>Result.Failure($"{code}|{message}");
-    private static readonly TimeSpan MentionPatternTimeout = TimeSpan.FromMilliseconds(100);
-    private static readonly Regex MentionPattern = new(
-        "@\\{(?<id>[0-9a-fA-F-]{36})\\}",
-        RegexOptions.CultureInvariant | RegexOptions.Compiled | RegexOptions.NonBacktracking,
-        MentionPatternTimeout);
 }
