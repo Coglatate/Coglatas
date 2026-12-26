@@ -23,15 +23,19 @@ import {
   CellClickedEvent,
   ColDef,
   type FilterChangedEvent,
+  type GridApi,
   GridOptions,
+  type GridReadyEvent,
   Module,
   ModuleRegistry,
+  type PaginationChangedEvent,
   type SortChangedEvent,
   type TextFilterModel,
 } from 'ag-grid-community';
 
 import { FrontendFeatureFlagsService } from '../../../core/feature-flags/frontend-feature-flags.service';
 import { I18nService } from '../../../core/i18n/i18n.service';
+import { bindGridActionKeyboard } from './app-data-grid-action-keyboard';
 import {
   APP_DATA_GRID_DEFAULT_PAGE_SIZE,
   APP_DATA_GRID_MAXIMUM_PAGE_SIZE,
@@ -131,6 +135,7 @@ export class AppDataGridComponent<TData extends object> implements OnInit, After
   readonly agGridLocaleText = computed(() => this.i18n.agGridLocaleText());
   private syncfusionComponent?: ComponentRef<SyncfusionDataGridComponent<TData>>;
   private viewReady = false;
+  private communityPage?: AppDataGridPageChange;
   private readonly localizedAdapterInputs = effect(() => {
     this.i18n.locale();
     this.updateSyncfusionInputs();
@@ -266,6 +271,25 @@ export class AppDataGridComponent<TData extends object> implements OnInit, After
     }
   }
 
+  handleCommunityGridReady(event: GridReadyEvent<TData>): void {
+    this.communityPage = this.readCommunityPage(event.api);
+  }
+
+  handlePaginationChanged(event: PaginationChangedEvent<TData>): void {
+    if (!this.pagination) { return; }
+    const previous = this.communityPage;
+    const current = this.readCommunityPage(event.api);
+    this.communityPage = current;
+    if (!previous || event.newData || !(event.newPage || event.newPageSize)) { return; }
+    if (previous.page !== current.page || previous.pageSize !== current.pageSize) {
+      this.pageChanged.emit(current);
+    }
+  }
+
+  private readCommunityPage(api: GridApi<TData>): AppDataGridPageChange {
+    return { page: api.paginationGetCurrentPage() + 1, pageSize: api.paginationGetPageSize() };
+  }
+
   /** Adapter-neutral imperative reset for feature-owned contextual toolbars. */
   clearSelection(): void {
     this.agGrid?.api.deselectAll();
@@ -310,14 +334,8 @@ export class AppDataGridComponent<TData extends object> implements OnInit, After
       button.dataset['gridActionRowId'] = String(row[this.rowIdField]);
       button.setAttribute('aria-label', action.label);
       button.setAttribute('aria-disabled', action.disabled ? 'true' : 'false');
-      // The grid owns cell keys; action buttons own their activation keys.
-      button.addEventListener('keydown', (event) => {
-        if (event.key !== 'Enter' && event.key !== ' ') { return; }
-        event.preventDefault();
-        event.stopPropagation();
-        if (!event.repeat && !event.isComposing && event.keyCode !== 229 && button.getAttribute('aria-disabled') !== 'true') {
-          this.actionInvoked.emit({ actionId: action.id, row, trigger: button });
-        }
+      bindGridActionKeyboard(button, () => {
+        this.actionInvoked.emit({ actionId: action.id, row, trigger: button });
       });
       if (action.disabledReason) {
         button.title = action.disabledReason;

@@ -139,12 +139,16 @@ export class CoglatasDialogComponent implements OnChanges {
         return;
       }
 
-      const focusTarget = returnFocusTo?.isConnected
-        ? returnFocusTo
-        : this.focusReturnFallbackId
-          ? document.getElementById(this.focusReturnFallbackId)
-          : null;
-      focusTarget?.focus();
+      if (returnFocusTo?.isConnected && !returnFocusTo.matches(':disabled')) {
+        returnFocusTo.focus();
+        if (document.activeElement === returnFocusTo) {
+          return;
+        }
+      }
+
+      if (this.focusReturnFallbackId) {
+        document.getElementById(this.focusReturnFallbackId)?.focus();
+      }
     });
   }
 

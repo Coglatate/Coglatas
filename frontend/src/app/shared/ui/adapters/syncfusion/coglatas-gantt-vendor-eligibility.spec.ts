@@ -25,7 +25,10 @@ describe('CoglatasGanttComponent vendor eligibility', () => {
     await TestBed.configureTestingModule({ imports: [CoglatasGanttComponent] }).compileComponents();
   });
 
-  afterEach(() => TestBed.resetTestingModule());
+  afterEach(() => {
+    vi.restoreAllMocks();
+    TestBed.resetTestingModule();
+  });
 
   it('keeps the desktop visual timeline eligible for an empty canonical snapshot', () => {
     const fixture = TestBed.createComponent(CoglatasGanttComponent);
@@ -52,6 +55,53 @@ describe('CoglatasGanttComponent vendor eligibility', () => {
     fixture.componentInstance.contract = ganttContract([unscheduledTask()]);
 
     expect(fixture.componentInstance.vendorEligible).toBe(false);
+  });
+
+  it('keeps a synchronous vendor failure on fallback across contract updates and retries after leaving desktop', async () => {
+    const mounted = new Set<SyncfusionGanttComponent>();
+    vi.spyOn(SyncfusionGanttComponent.prototype, 'dataSource', 'get').mockImplementation(function (this: SyncfusionGanttComponent) {
+      const firstMount = mounted.size === 0;
+      mounted.add(this);
+      if (firstMount) {this.handleFailure();}
+      return [];
+    });
+    TestBed.overrideComponent(SyncfusionGanttComponent, { set: { template: '{{ dataSource.length }}' } });
+
+    const task = unscheduledTask();
+    const permissions = { ...task.scheduleEditPermissions, canEditSchedule: true };
+    const item = { ...task, scheduleEditPermissions: permissions };
+    const contract = { ...ganttContract([item]), readOnly: false, permissions };
+    const fixture = TestBed.createComponent(CoglatasGanttComponent);
+    fixture.componentRef.setInput('contract', contract);
+    const failed = vi.fn(() => {
+      fixture.componentRef.setInput('state', 'degraded');
+      fixture.componentRef.setInput('contract', { ...contract, state: 'degraded' });
+    });
+    fixture.componentInstance.vendorFailed.subscribe(failed);
+    fixture.detectChanges();
+
+    await vi.waitFor(() => expect(failed).toHaveBeenCalledTimes(1));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[data-testid="coglatas-gantt-vendor-error"]')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('.coglatas-gantt__visual')).toBeNull();
+
+    fixture.componentInstance.openSchedule(item, new Event('click'));
+    fixture.componentRef.setInput('contract', { ...contract, state: 'degraded', feedback: 'Schedule refreshed' });
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(fixture.nativeElement.querySelector('[role="dialog"] form')).not.toBeNull();
+    expect(mounted.size).toBe(1);
+    expect(failed).toHaveBeenCalledTimes(1);
+
+    fixture.componentInstance.cancelEditor();
+    fixture.componentRef.setInput('presentation', 'narrow');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[data-testid="coglatas-gantt-vendor-error"]')).toBeNull();
+    fixture.componentRef.setInput('presentation', 'desktop');
+    fixture.detectChanges();
+    await vi.waitFor(() => expect(mounted.size).toBe(2));
+    expect(failed).toHaveBeenCalledTimes(1);
+    expect(fixture.debugElement.query(By.directive(SyncfusionGanttComponent))).not.toBeNull();
   });
 
   it.each([false, true])('ends the pointer edit when narrowing with native editor open=%s', async (nativeEditorOpen) => {
