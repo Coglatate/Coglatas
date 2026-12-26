@@ -81,10 +81,11 @@ const exactKeys = (value, keys) => {
   assert.deepEqual(Object.keys(value).sort(), [...keys].sort());
 };
 
-export function observeManagerIssue(page, path, hostDetachReported) {
+export function observeManagerIssue(page, path, hostDetachReported, origin) {
   const accessPath = path.replace(/\/registration-links$/u, '/members/management/options');
   return observeMutation(page, { method: 'POST', path, samplePanel: true,
-    matchesAccessRead: url => url.pathname === accessPath, hostDetachReported });
+    matchesAccessRead: url => url.pathname === accessPath && !url.search && (!origin || url.origin === origin),
+    hostDetachReported });
 }
 
 export function observeTemplateSave(page, { path, workspaceId, hostDetachReported, onDispatch, onTransportFailure }) {
@@ -98,6 +99,7 @@ function observeMutation(page, { method, path, samplePanel = false, matchesAcces
   let phase;
   let failureKind;
   let abortEvidence;
+  let shareAccessEvidence;
   let mainFrameEpoch = 0;
   let accessReadEpoch = 0;
   const accessReads = new Set();
@@ -109,6 +111,13 @@ function observeMutation(page, { method, path, samplePanel = false, matchesAcces
   const onRequest = request => {
     if (matchesAccessRead && request.method() === 'GET' && matchesAccessRead(new URL(request.url()))) {
       accessReadEpoch++;
+      if (shareAccessEvidence) {
+        // These flags describe Playwright delivery order, not application causality.
+        const detached = hostDetachReported?.();
+        if (detached === false) shareAccessEvidence.dispatchedBeforeDetachReport = true;
+        else if (detached === true) shareAccessEvidence.dispatchedAfterDetachReport = true;
+        else shareAccessEvidence.dispatchedWithUnknownDetachState = true;
+      }
       if (accessReads.size < 8) accessReads.add(request);
       else {
         overflowReads.add(request);
@@ -174,6 +183,15 @@ function observeMutation(page, { method, path, samplePanel = false, matchesAcces
     failurePhase: () => phase,
     failureKind: () => failureKind,
     abortEvidence: () => abortEvidence && { ...abortEvidence },
+    beginShareAccessObservation: () => {
+      shareAccessEvidence = {
+        pendingAtUrlProjection: accessReads.size > 0 || overflowCount > 0,
+        dispatchedBeforeDetachReport: false,
+        dispatchedAfterDetachReport: false,
+        dispatchedWithUnknownDetachState: false,
+      };
+    },
+    shareAccessEvidence: () => shareAccessEvidence && { ...shareAccessEvidence },
     stop: () => {
       page.off('request', onRequest);
       page.off('response', onResponse);
@@ -297,10 +315,13 @@ export function validDismissEvidence(phase, value) {
     ['panel-absent', 'manage-opener', 'share-present', 'panel-other'].includes(value.after);
 }
 
+function isShareAccessFailurePhase(phase) {
+  return dismissFailurePhases.has(phase) || ['manager-share-qr-visible', 'manager-share-qr-decoded',
+    'manager-share-dismiss-url', 'manager-share-dismiss-qr'].includes(phase);
+}
+
 export function isSharePanelFailurePhase(phase) {
-  return dismissFailurePhases.has(phase) || ['manager-share-url', 'manager-share-qr-projection',
-    'manager-share-qr-visible', 'manager-share-qr-decoded', 'manager-share-dismiss-url',
-    'manager-share-dismiss-qr'].includes(phase);
+  return phase === 'manager-share-url' || phase === 'manager-share-qr-projection' || isShareAccessFailurePhase(phase);
 }
 
 export function validSharePanelEvidence(phase, value) {
@@ -308,6 +329,14 @@ export function validSharePanelEvidence(phase, value) {
     Object.keys(value).length === 2 && Object.hasOwn(value, 'host') && Object.hasOwn(value, 'panel') &&
     ['original-intact', 'original-detached'].includes(value.host) &&
     ['absent', 'issued', 'manage-opener', 'unavailable', 'working', 'other'].includes(value.panel);
+}
+
+export function validShareAccessEvidence(phase, value) {
+  const keys = ['pendingAtUrlProjection', 'dispatchedBeforeDetachReport', 'dispatchedAfterDetachReport',
+    'dispatchedWithUnknownDetachState'];
+  return isShareAccessFailurePhase(phase) &&
+    value && typeof value === 'object' && Object.keys(value).length === keys.length &&
+    keys.every(key => Object.hasOwn(value, key) && typeof value[key] === 'boolean');
 }
 
 export async function observeDismissClick(page) {
