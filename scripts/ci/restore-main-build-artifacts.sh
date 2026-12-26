@@ -13,6 +13,14 @@ case "$mode" in
       exit 1
     }
     ;;
+  --actor-image-only)
+    [[ "${GITHUB_EVENT_NAME:-}" == merge_group &&
+       "${GITHUB_REF:-}" == refs/heads/gh-readonly-queue/main/* &&
+       "${GITHUB_JOB:-}" == actor-replacement ]] || {
+      echo "Actor image-only restore is restricted to the Main merge-queue actor job." >&2
+      exit 1
+    }
+    ;;
   *) echo "Unknown artifact restore mode: $mode" >&2; exit 1 ;;
 esac
 
@@ -48,6 +56,13 @@ else
   # This is the actual stamp extracted from the producer tar by the trusted
   # assembler, not a synthetic stamp derived from the caller SHA.
   dotnet_sha_file="$dotnet_input"
+  if [[ "$mode" == --actor-image-only ]]; then
+    [[ ! -L "$dotnet_sha_file" && ! -L "$repo_root/artifacts" && ! -L "$repo_root/artifacts/ci" &&
+       ! -e "$repo_root/artifacts/ci/dotnet-build-sha" && ! -L "$repo_root/artifacts/ci/dotnet-build-sha" ]] || {
+      echo "Actor build-stamp paths are not isolated." >&2
+      exit 1
+    }
+  fi
   mkdir -p "$repo_root/artifacts/ci"
 fi
 [[ -f "$dotnet_sha_file" ]] || {
@@ -58,6 +73,10 @@ dotnet_sha="$(tr -d '\r\n' < "$dotnet_sha_file")"
 if [[ "$dotnet_sha" != "$expected_sha" ]]; then
   echo "Redistributed .NET artifact SHA $dotnet_sha does not match expected revision $expected_sha." >&2
   exit 1
+fi
+if [[ "$mode" == --actor-image-only ]]; then
+  cp -- "$dotnet_sha_file" "$repo_root/artifacts/ci/dotnet-build-sha"
+  dotnet_sha_file="$repo_root/artifacts/ci/dotnet-build-sha"
 fi
 
 image_name="$(tr -d '\r\n' < "$image_name_file")"
@@ -101,6 +120,8 @@ if [[ -n "${GITHUB_ENV:-}" ]]; then
     if [[ "$mode" == full ]]; then
       printf 'COGLATAS_REUSE_PREBUILT_DOTNET_STAMP=%s\n' "$(realpath "$dotnet_sha_file")"
       printf 'COGLATAS_REUSE_PREBUILT_DOTNET_BUILD=true\n'
+    elif [[ "$mode" == --actor-image-only ]]; then
+      printf 'COGLATAS_REUSE_PREBUILT_DOTNET_STAMP=%s\n' "$(realpath "$dotnet_sha_file")"
     fi
   } >> "$GITHUB_ENV"
 else

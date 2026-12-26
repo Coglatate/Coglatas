@@ -391,7 +391,7 @@ class FunctionalGateTests(WorkflowBashTests):
         self.assertEqual("6", first["timeout-minutes"])
         self.assertEqual("6", retry["timeout-minutes"])
         self.assertEqual(first["uses"], retry["uses"])
-        self.assertEqual("pr-functional-runtime", first["with"]["name"])
+        self.assertEqual("pr-actor-runtime", first["with"]["name"])
         self.assertEqual(first["with"]["name"], retry["with"]["name"])
         self.assertEqual("${{ runner.temp }}/actor-inputs", first["with"]["path"])
         self.assertEqual("${{ runner.temp }}/actor-retry-inputs", retry["with"]["path"])
@@ -404,8 +404,17 @@ class FunctionalGateTests(WorkflowBashTests):
         self.assertIn('test -n "$ACTOR_INPUT_DIRECTORY"', select["run"])
         self.assertEqual("${{ env.ACTOR_ARTIFACT_ROOT }}", frontend["with"]["path"])
         self.assertIn('"$ACTOR_ARTIFACT_ROOT" "$GITHUB_SHA"', restore["run"])
+        self.assertIn("--actor-image-only", restore["run"])
         self.assertNotIn("if", journey)
         self.assertEqual("error", receipt["with"]["if-no-files-found"])
+        producer = workflow_step(CI, "functional-runtime", "Upload same-run actor runtime and producer stamp")
+        self.assertEqual("github.event_name == 'merge_group'", producer["if"])
+        self.assertEqual(first["with"]["name"], producer["with"]["name"])
+        self.assertEqual(
+            ["source-sha", "pr-head-sha", "dotnet-build-sha", "runtime-image-name", "runtime-image-id",
+             "runtime-image.tar.gz"],
+            [path.rsplit("/", 1)[1] for path in producer["with"]["path"].splitlines()],
+        )
 
 
 class PerformanceGateTests(WorkflowBashTests):
