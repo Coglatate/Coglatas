@@ -17,7 +17,7 @@ export interface AppDataGridRowActivationEvent<TData> {
 }
 
 export type AppDataGridSelectionMode = 'none' | 'single' | 'multiple';
-export type AppDataGridMigrationTarget = 'workspace-members' | 'admin-audit-log' | 'files' | 'admin-invites';
+export type AppDataGridMigrationTarget = 'admin-audit-log' | 'files' | 'admin-invites';
 
 export interface AppDataGridPageChange {
   readonly page: number;
