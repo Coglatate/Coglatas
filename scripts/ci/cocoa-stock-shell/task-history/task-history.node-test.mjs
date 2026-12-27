@@ -8,6 +8,7 @@ import { instrumentTaskHistory } from './instrument.mjs';
 import { normalizeHistory, summarizeAttribution } from './normalize.mjs';
 import { markerNames } from './observer.mjs';
 import { readServerIngress } from './server-ingress.mjs';
+import { summarizeLegacyFailure } from '../stock-shell-stage.mjs';
 
 const epoch = 1_760_000_000_000;
 function browserObservation() {
@@ -38,8 +39,29 @@ test('instrumentation preserves stock line numbers and adds exactly eight fixed 
   assert.equal(generated.split('\n').length, source.split('\n').length);
   assert.equal((generated.match(/historyObserver\.mark\(/gu) ?? []).length, 8);
   assert.equal((generated.match(/observeTaskHistory\(dual, origin, taskRoute\)/gu) ?? []).length, 1);
+  assert.equal(generated.split('await snapshotLegacyConversation(').length, 2);
+  assert.match(generated, /await snapshotLegacyConversation\([^\n]+\) : null; const control = await page\.request\.get/u);
   for (const marker of markerNames) assert.equal(generated.split(`historyObserver.mark('${marker}')`).length, 2);
   assert.throws(() => instrumentTaskHistory(source.replace('await dual.goForward();', 'await dual.reload();')));
+});
+
+test('legacy failure receipts retain only bounded statuses and DOM classifications', () => {
+  const state = {
+    route: 'legacy', picker: 'expected', shell: true, channel: true, heading: false,
+    headingVisible: false, loading: true, sessionExpired: false, bodyHidden: false, empty: false,
+  };
+  const result = summarizeLegacyFailure({ beforeControl: { ...state, url: 'do-not-export' }, detailStatus: 200,
+    browserResponses: [{ kind: 'detail', status: 200, url: 'do-not-export' }, { kind: 'messages', status: 'do-not-export' }],
+    workspaceMatches: true, expectedTitleInResponse: true, mappedPagePresent: true, expectedTitleInDom: false,
+    privatePayload: 'do-not-export',
+  });
+  assert.deepEqual(result.beforeControl, state);
+  assert.equal(result.controlStatus, 200);
+  assert.deepEqual(result.browserResponses, [{ kind: 'detail', status: 200 }]);
+  assert.doesNotMatch(JSON.stringify(result), /do-not-export/u);
+  assert.equal(summarizeLegacyFailure(null), null);
+  assert.equal(summarizeLegacyFailure({ beforeControl: { ...state, route: 'untrusted' } }).beforeControl, null);
+  assert.equal(summarizeLegacyFailure({ detailStatus: 999 }).controlStatus, null);
 });
 
 test('an actual server timing candidate is reported without the server request key', async () => {

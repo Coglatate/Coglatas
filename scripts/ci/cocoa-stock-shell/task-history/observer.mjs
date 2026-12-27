@@ -9,6 +9,34 @@ const routeNames = new Set(['workspaces', 'task', 'conversation', 'other']);
 const notificationError = /access control/iu;
 const notificationPath = /\/api\/notifications(?:[?\s"']|$)/iu;
 
+export async function snapshotLegacyConversation(page, origin, legacyPath, alphaMain, target, workspaceId) {
+  let timeout;
+  try {
+    const snapshot = page.evaluate(({ origin, legacyPath, canonicalPath, title, workspaceId }) => {
+      const byTestId = id => document.querySelector(`[data-testid="${id}"]`);
+      const channel = byTestId('channel-messaging-page');
+      const picker = byTestId('workspace-switcher');
+      const heading = Array.from(channel?.querySelectorAll('h1,h2,h3,h4,h5,h6,[role="heading"]') ?? [])
+        .find(node => node.textContent?.trim() === title);
+      const path = location.origin === origin ? location.pathname : '';
+      return {
+        route: path === legacyPath ? 'legacy' : path === canonicalPath ? 'canonical' :
+          path === '/app/workspaces' ? 'workspaces' : path === '/app/login' ? 'sign-in' : 'other',
+        picker: !picker ? 'absent' : !picker.value ? 'unselected' : picker.value === workspaceId ? 'expected' : 'other',
+        shell: !!byTestId('app-shell'), channel: !!channel, heading: !!heading,
+        headingVisible: !!heading && heading.getClientRects().length > 0 && getComputedStyle(heading).visibility === 'visible',
+        loading: !!byTestId('messages-loading-state'), sessionExpired: !!byTestId('messages-session-expired'),
+        bodyHidden: !!byTestId('body-hidden-state'), empty: !!byTestId('no-messages-state'),
+      };
+    }, { origin, legacyPath, canonicalPath: `${alphaMain}/channels/${target.id}`, title: target.title, workspaceId });
+    return await Promise.race([snapshot, new Promise(resolve => { timeout = setTimeout(resolve, 750, null); })]);
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 export async function observeTaskHistory(page, origin, exactTaskPath) {
   const rows = [];
   const documentOrdinals = new Map();

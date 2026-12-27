@@ -78,7 +78,7 @@ function stageStock(product, directory) {
   writeFileSync(join(directory, 'app-shell-real-acceptance.mjs'), staged, { flag: 'wx', mode: 0o600 });
   writeJson(join(directory, 'stage-sanitized.json'), {
     scope: 'cocoa-stock-shell', sourceDigests: inputDigests, stagedBrowserSha256: hash(staged),
-    change: 'exact Playwright import relocation and passive Task-history observation', observerSha256: hash(observer),
+    change: 'exact Playwright import relocation and bounded Shell failure observation', observerSha256: hash(observer),
     stockSourceLineNumbersPreserved: true, playwright: '1.64.1', webkit: '27.2/r2370',
   });
 }
@@ -126,6 +126,27 @@ function verifyStock(receiptPath, manifestPath) {
   assert.equal(receipt.unexpectedOrigins, 0);
 }
 
+export function summarizeLegacyFailure(observation) {
+  if (!observation) return null;
+  const http = value => Number.isInteger(value) && value >= 100 && value <= 599;
+  const controlFlags = ['workspaceMatches', 'expectedTitleInResponse', 'mappedPagePresent', 'expectedTitleInDom'];
+  const markerFlags = ['shell', 'channel', 'heading', 'headingVisible', 'loading', 'sessionExpired', 'bodyHidden', 'empty'];
+  const flags = (object, keys) => Object.fromEntries(keys.map(key => [key, object?.[key] === true]));
+  const snapshot = observation.beforeControl;
+  const beforeControl = snapshot && ['legacy', 'canonical', 'workspaces', 'sign-in', 'other'].includes(snapshot.route) &&
+    ['absent', 'unselected', 'expected', 'other'].includes(snapshot.picker) &&
+    markerFlags.every(key => typeof snapshot[key] === 'boolean')
+    ? { route: snapshot.route, picker: snapshot.picker, ...flags(snapshot, markerFlags) } : null;
+  const responses = Array.isArray(observation.browserResponses) ? observation.browserResponses : [];
+  return {
+    beforeControl,
+    controlStatus: http(observation.detailStatus) ? observation.detailStatus : null,
+    ...flags(observation, controlFlags),
+    browserResponses: responses.slice(0, 12).filter(row => ['detail', 'messages'].includes(row?.kind) && http(row.status))
+      .map(({ kind, status }) => ({ kind, status })),
+  };
+}
+
 function summarizeStock(receiptPath, destination) {
   if (!existsSync(receiptPath)) {
     writeJson(destination, { scope: 'cocoa-stock-shell', present: false });
@@ -155,6 +176,8 @@ function summarizeStock(receiptPath, destination) {
     scope: 'cocoa-stock-shell', present: true, browserStatus: receipt.status === 'passed' ? 'passed' : 'failed',
     completed: completed.filter(name => expectedGroups.includes(name)),
     failurePhases: failures.map(row => row.phase), failures, failedSwitch,
+    legacyConversation: failures.some(row => row.phase === 'legacy Conversation route')
+      ? summarizeLegacyFailure(receipt.observations?.legacyConversation) : null,
     pageErrorCount: Array.isArray(receipt.pageErrors) ? receipt.pageErrors.length : null,
     unexpectedOrigins: Number.isSafeInteger(receipt.unexpectedOrigins) ? receipt.unexpectedOrigins : null,
     knownPageErrors: events.filter(row => row?.kind === 'page-error').map(row => ({
@@ -169,15 +192,17 @@ const modes = {
   'check-source': [verifyOwnerInputs, 0], stage: [stageStock, 2], fixture: [writeFixture, 5],
   verify: [verifyStock, 2], summarize: [summarizeStock, 2],
 };
-const command = modes[mode];
-assert(command && args.length === command[1]);
-if (mode === 'summarize') {
-  try {
-    summarizeStock(...args);
-  } catch {
-    console.error('Stock Shell sanitized summary validation failed.');
-    process.exitCode = 1;
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const command = modes[mode];
+  assert(command && args.length === command[1]);
+  if (mode === 'summarize') {
+    try {
+      summarizeStock(...args);
+    } catch {
+      console.error('Stock Shell sanitized summary validation failed.');
+      process.exitCode = 1;
+    }
+  } else {
+    command[0](...args);
   }
-} else {
-  command[0](...args);
 }

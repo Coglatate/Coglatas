@@ -17,7 +17,11 @@ export function instrumentTaskHistory(stock) {
     edits.unshift({ before, after });
   }
   const importAnchor = "import { tracePostLoginWorkspace } from './post-login-workspace-trace.mjs';";
-  replace(importAnchor, importAnchor + " import { observeTaskHistory } from './task-history-observer.mjs';");
+  replace(importAnchor, importAnchor + " import { observeTaskHistory, snapshotLegacyConversation } from './task-history-observer.mjs';");
+  const fallback = '    const control = await page.request.get(detailPath, { maxRedirects: 0 });';
+  replace(fallback, `    const legacySnapshot = key === 'legacyConversation' ? await snapshotLegacyConversation(page, origin, route, alphaMain, target, config.alpha.workspaceIds[0]) : null; ${fallback.trimStart()}`);
+  const observation = '      detailStatus: control.status(), browserResponses: responses,';
+  replace(observation, '      ...(legacySnapshot && { beforeControl: legacySnapshot }), ' + observation.trimStart());
   const signIn = '  const dualUser = await signIn(dual, dualMember);';
   replace(signIn, '  const historyObserver = await observeTaskHistory(dual, origin, taskRoute); ' + signIn.trimStart());
   const group = "  await check('U-22 Task deep link and history', async () => {";
@@ -38,6 +42,6 @@ export function instrumentTaskHistory(stock) {
     assert.equal(restored.split(edit.after).length, 2);
     return restored.replace(edit.after, edit.before);
   }, source);
-  assert.equal(original, stock, 'Stock actions, gates or timing changed.');
+  assert.equal(original, stock, 'Stock actions or gates changed.');
   return source;
 }
