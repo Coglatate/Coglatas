@@ -59,6 +59,11 @@ describe('AppMentionInputComponent canonical mention boundaries', () => {
     expect(component.statusId).toBe('comment-editor-status');
     expect(component.activeOptionId()).toBeNull();
     expect((fixture.nativeElement as HTMLElement).querySelector('[role="listbox"]')).toBeNull();
+    expect(editor().getAttribute('aria-autocomplete')).toBe('list');
+    expect(editor().getAttribute('aria-describedby')).toBe(component.statusId);
+    expect(editor().hasAttribute('aria-expanded')).toBe(false);
+    expect(editor().hasAttribute('aria-controls')).toBe(false);
+    expect(editor().hasAttribute('aria-activedescendant')).toBe(false);
   });
 
   it('preserves an unchanged token while extending adjacent plaintext', () => {
@@ -94,11 +99,18 @@ describe('AppMentionInputComponent canonical mention boundaries', () => {
       userId: anotherTaskId, displayName: 'Jordan'
     }]);
     fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    const listbox = host.querySelector('[role="listbox"]');
+    expect(listbox?.id).toBe(editor().getAttribute('aria-controls'));
+    expect(editor().hasAttribute('aria-expanded')).toBe(false);
     const down = new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true });
     editor().dispatchEvent(down);
+    fixture.detectChanges();
     expect(down.defaultPrevented).toBe(true);
     expect(component.selectedIndex()).toBe(1);
     expect(component.activeOptionId()).toBe(component.optionId(1));
+    const currentOption = listbox?.querySelector('[aria-selected="true"]');
+    expect(currentOption?.id).toBe(editor().getAttribute('aria-activedescendant'));
 
     editor().dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
     expect(component.selectedIndex()).toBe(1);
@@ -108,6 +120,9 @@ describe('AppMentionInputComponent canonical mention boundaries', () => {
     fixture.detectChanges();
     expect(component.candidates()).toEqual([]);
     expect(component.activeOptionId()).toBeNull();
+    expect(host.querySelector('[role="listbox"]')).toBeNull();
+    expect(editor().hasAttribute('aria-controls')).toBe(false);
+    expect(editor().hasAttribute('aria-activedescendant')).toBe(false);
   });
 
   for (const key of ['Enter', 'ArrowDown', 'Escape']) {
@@ -134,7 +149,8 @@ describe('AppMentionInputComponent canonical mention boundaries', () => {
       expect(textarea.value).toBe(input);
       expect(textarea.selectionStart).toBe(input.length);
       expect(textarea.selectionEnd).toBe(input.length);
-      expect(textarea.getAttribute('aria-expanded')).toBe('true');
+      const openList = (fixture.nativeElement as HTMLElement).querySelector('[role="listbox"]');
+      expect(openList?.id).toBe(textarea.getAttribute('aria-controls'));
       expect(textarea.getAttribute('aria-activedescendant')).toBe(selected);
     });
   }

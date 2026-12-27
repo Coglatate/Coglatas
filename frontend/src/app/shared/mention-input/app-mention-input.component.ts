@@ -19,8 +19,8 @@ let mentionInputInstance = 0;
   selector: 'app-mention-input', standalone: true,
   template: `<label [for]="textareaId">{{ i18n.translate('mention.comment') }}</label>
   <textarea #editor [id]="textareaId" [value]="displayValue()" [attr.maxlength]="maxLength ?? null" (input)="onInput($event)" (keydown)="onKeydown($event)" (click)="onCaretChange($event)" (keyup)="onCaretChange($event)"
-    [attr.aria-describedby]="statusId" aria-autocomplete="list" [attr.aria-expanded]="candidates().length > 0"
-    [attr.aria-controls]="listboxId" [attr.aria-activedescendant]="activeOptionId()"></textarea>
+    [attr.aria-describedby]="statusId" aria-autocomplete="list"
+    [attr.aria-controls]="candidates().length ? listboxId : null" [attr.aria-activedescendant]="activeOptionId()"></textarea>
   @if (candidates().length) { <ul [id]="listboxId" role="listbox" [attr.aria-label]="i18n.translate('mention.candidates')">
     @for (candidate of candidates(); track candidate.userId; let i = $index) { <li [id]="optionId(i)" role="option" [attr.aria-selected]="i === selectedIndex()"><button type="button" (click)="select(candidate)">@{{ candidate.displayName }}</button></li> }
   </ul> }
