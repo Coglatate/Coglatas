@@ -34,8 +34,8 @@ mkdir -- "$output/classes" "$output/dex"
 "$sdk_tools/aapt2" compile --dir "$source_dir/res" -o "$output/resources.zip"
 "$sdk_tools/aapt2" link -I "$platform/android.jar" --manifest "$source_dir/AndroidManifest.xml" \
   -o "$output/unsigned.apk" "$output/resources.zip"
-"$jdk/javac" -source 8 -target 8 -bootclasspath "$platform/android.jar" \
-  -d "$output/classes" "$source_dir/ComposerActivity.java"
+"$jdk/javac" -encoding UTF-8 -source 8 -target 8 -bootclasspath "$platform/android.jar" \
+  -d "$output/classes" "$source_dir/ComposerActivity.java" "$source_dir/ComposerInstrumentation.java"
 "$jdk/jar" --create --file "$output/classes.jar" -C "$output/classes" .
 "$sdk_tools/d8" --lib "$platform/android.jar" --min-api 35 --output "$output/dex" "$output/classes.jar"
 "$jdk/jar" --update --file "$output/unsigned.apk" -C "$output/dex" classes.dex
