@@ -14,6 +14,11 @@ const origin = 'http://127.0.0.1:4178';
 const windowTitle = 'Coglatas native IME proof';
 const plainEngine = 'xkb:us::eng';
 const mozcEngine = 'mozc-jp';
+const browserExecutableSha256 = '377a9fc07b495c3b8d0ab8ec1fdfd153641759f9756fea34d8dfce4de82f5025';
+const mozcExecutableHashes = {
+  'ibus-mozc': '46f464835ef4e4d328ae1ace78fb712a18bebaf4dbb98c1e87d0e7b8ae595d4a',
+  'mozc-server': 'bbf20e0971d85aba83ad9da75fb81b22dd95b22ae152ecb043e0e37f4e444040'
+};
 const readingKeys = ['n', 'i', 'h', 'o', 'n', 'n'];
 const [source, tree, run, attempt, npm, image] = process.argv.slice(2);
 assert.match(source, /^[0-9a-f]{40}$/);
@@ -29,6 +34,9 @@ const receipt = {
   source, tree, run, attempt, npm, image,
   node: process.versions.node,
   status: 'fail',
+  strictAllTrusted: null,
+  keyboardDelivery: 'X11 XTEST',
+  compositionInjection: false,
   stage: 'package identity',
   cases: {},
   blockedRequests: { outbound: 0, api: 0, other: 0 },
@@ -85,7 +93,9 @@ async function executableProvenance(packageName, basename) {
     const paths = await Promise.all(processes.map(pid => readlink(`/proc/${pid}/exe`).catch(() => null)));
     return paths.includes(executable);
   }, Boolean);
-  return { package: packageName, sha256: await sha256(executable) };
+  const digest = await sha256(executable);
+  assert.equal(digest, mozcExecutableHashes[packageName]);
+  return { package: packageName, sha256: digest };
 }
 
 async function locateWindow(browserExecutable) {
@@ -159,6 +169,8 @@ async function attachObserver(field) {
       documentFocused: document.hasFocus(),
       pristine: input.classList.contains('ng-pristine'),
       dirty: input.classList.contains('ng-dirty'),
+      modelValidity: input.classList.contains('ng-valid') ? 'valid'
+        : input.classList.contains('ng-invalid') ? 'invalid' : 'unknown',
       valueKind: input.value === '' ? 'empty'
         : input.value === 'nihonn' ? 'fixed romaji'
         : input.value === 'にほん' ? 'fixed Japanese reading'
@@ -202,6 +214,7 @@ async function runCase(page, storyUrl, browserExecutable, name) {
   }
   assert(results.initial.documentFocused);
   assert.equal(results.initial.valueKind, 'empty');
+  assert.equal(results.initial.modelValidity, 'invalid');
   assert(results.initial.pristine);
 
   results.stage = 'send XTEST keys';
@@ -211,6 +224,7 @@ async function runCase(page, storyUrl, browserExecutable, name) {
     assert.deepEqual(results.final.lifecycle, []);
     assert(results.final.counts.input > 0);
     assert(results.final.counts.trustedKeyDown >= readingKeys.length);
+    assert.equal(results.final.modelValidity, 'valid');
   } else {
     pressKeys(windowId, 'Hiragana', ...readingKeys);
     results.preedit = await waitFor(observe, state => state.preedit && state.counts.update > 0);
@@ -218,6 +232,9 @@ async function runCase(page, storyUrl, browserExecutable, name) {
     assert.equal(results.preedit.counts.end, 0);
     assert.equal(results.preedit.valueKind, 'fixed Japanese reading');
     assert(results.preedit.pristine);
+    assert.equal(results.preedit.modelValidity, 'invalid');
+    assert.equal(results.preedit.counts.untrusted, 0);
+    assert(results.preedit.counts.trustedKeyDown >= readingKeys.length);
     assert(results.preedit.counts.composingBeforeInput > 0 && results.preedit.counts.composingInput > 0);
     receipt.engineExecutables ??= [
       await executableProvenance('ibus-mozc', 'ibus-engine-mozc'),
@@ -233,6 +250,9 @@ async function runCase(page, storyUrl, browserExecutable, name) {
     assert.equal(results.final.counts.end, 1);
     assert.equal(results.final.lifecycle.at(0), 'start');
     assert.equal(results.final.lifecycle.at(-1), 'end');
+    assert.equal(results.final.counts.trustedKeyDown, results.preedit.counts.trustedKeyDown + 1);
+    assert(results.final.dirty);
+    assert.equal(results.final.modelValidity, commit ? 'valid' : 'invalid');
   }
 
   assert.equal(results.final.counts.submit, 0);
@@ -272,6 +292,7 @@ try {
     playwrightVersion, revision: browser.revision, version: browser.browserVersion,
     executableSha256: await sha256(browserExecutable)
   };
+  assert.equal(receipt.browser.executableSha256, browserExecutableSha256);
 
   receipt.stage = 'storybook identity';
   const files = await storyInventory(storyRoot);
@@ -338,10 +359,14 @@ try {
   receipt.stage = 'request boundaries';
   assert.deepEqual(receipt.blockedRequests, { outbound: 0, api: 0, other: 0 });
   assert.equal(receipt.pageErrors, 0);
-  receipt.stage = 'trusted events';
-  for (const results of Object.values(receipt.cases)) {
-    assert.equal(results.final.counts.untrusted, 0);
-  }
+  receipt.strictAllTrusted = Object.values(receipt.cases).every(result => result.final.counts.untrusted === 0);
+  receipt.stage = 'native event provenance';
+  // In the pinned Blink build, compositionend is sent via ScopedEventQueue,
+  // without setting the trust flag initialized by Event's constructor.
+  // https://github.com/chromium/chromium/blob/156.0.8078.4/third_party/blink/renderer/core/editing/ime/input_method_controller.cc#L302-L315
+  assert.deepEqual(receipt.cases.ordinary.final.untrustedTypes, []);
+  assert.deepEqual(receipt.cases.commit.final.untrustedTypes, ['compositionend']);
+  assert.deepEqual(receipt.cases.cancel.final.untrustedTypes, ['compositionend']);
   receipt.status = 'pass';
 } catch {
   console.error(`Native IME verification failed during ${receipt.stage}. See the sanitized receipt.`);
