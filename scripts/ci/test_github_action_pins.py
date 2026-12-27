@@ -237,6 +237,29 @@ jobs:
         )
         self.assertEqual(self.errors(), [])
 
+    def test_unprivileged_path_scoped_workflow_requires_reviewed_full_sha256(self) -> None:
+        policy = json.loads(self.policy.read_text(encoding="utf-8"))
+        reviewed_pin = "c" * 64
+        policy["actions"]["owner/reusable"].update(sha=reviewed_pin, privilegedAllowed=False)
+        self.policy.write_text(json.dumps(policy), encoding="utf-8")
+        self.write_workflow("required.yml", "name: required\non: pull_request\njobs: {}\n")
+        for ref, expected_error in (
+            (reviewed_pin, None),
+            ("main", "full immutable SHA"),
+            ("d" * 64, "does not match reviewed allowlist SHA"),
+        ):
+            with self.subTest(ref=ref):
+                self.write_workflow(
+                    "shadow.yml",
+                    f"name: shadow\non: workflow_dispatch\npermissions: {{}}\njobs:\n  observe:\n"
+                    f"    uses: owner/reusable/.github/workflows/check.yml@{ref} # v1\n",
+                )
+                errors = self.errors()
+                if expected_error:
+                    self.assertTrue(any(expected_error in error for error in errors), errors)
+                else:
+                    self.assertEqual(errors, [])
+
     def test_reusable_workflow_path_must_match_allowlist(self) -> None:
         self.write_workflow(
             "required.yml",

@@ -5,7 +5,7 @@ The validator inventories every external ``uses:`` reference under
 ``.github/workflows``. Unknown action repositories are rejected everywhere.
 Workflows that are required by repository policy or that carry privileged
 capabilities (GitHub secrets, protected environments, inherited secrets, or
-write permissions) must use an allowlisted full 40-character commit SHA and a
+write permissions) must use an allowlisted full commit SHA and a
 human-readable version comment.
 
 Allowlist entries may additionally restrict a repository to one exact action or
@@ -34,7 +34,7 @@ from typing import Any
 DEFAULT_POLICY_RELATIVE = Path("governance/github-actions-allowlist.json")
 WORKFLOW_RELATIVE = Path(".github/workflows")
 
-FULL_SHA = re.compile(r"^[0-9a-f]{40}$")
+FULL_SHA = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
 USES_TARGET = re.compile(r"[^'\"#\s]+")
 
 
@@ -90,7 +90,7 @@ def _load_policy(path: Path) -> tuple[dict[str, Any], list[str]]:
         privileged = entry.get("privilegedAllowed")
         reference_path = entry.get("path")
         if not isinstance(sha, str) or not FULL_SHA.fullmatch(sha):
-            errors.append(f"{path}: {repository}.sha must be a lowercase 40-character SHA")
+            errors.append(f"{path}: {repository}.sha must be a lowercase full commit SHA")
         if not isinstance(version, str) or not version.strip():
             errors.append(f"{path}: {repository}.version is required")
         if not isinstance(purpose, str) or not purpose.strip():
@@ -223,8 +223,8 @@ def validate_repository(
                     )
                     state = "unreviewed-path"
 
-                if protected:
-                    if entry.get("privilegedAllowed") is not True:
+                if protected or expected_path is not None:
+                    if protected and entry.get("privilegedAllowed") is not True:
                         errors.append(
                             f"{relative}:{reference.line}: {reference.repository} is not approved for protected workflows"
                         )
@@ -232,7 +232,7 @@ def validate_repository(
                     expected_version = entry.get("version")
                     if not reference.ref or not FULL_SHA.fullmatch(reference.ref):
                         errors.append(
-                            f"{relative}:{reference.line}: protected external action must use a full immutable SHA: "
+                            f"{relative}:{reference.line}: external action must use a full immutable SHA: "
                             f"{reference.target}"
                         )
                         state = "mutable"
