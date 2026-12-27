@@ -8,8 +8,8 @@ readonly revision=$source_sha tree=$tree_sha
 pg_version=18.7
 pg_archive_sha=441dfae4280cae3e0425e5f876f80559fb0731c140f1aae22b3e5a54d0411bfd
 
-if [[ "$baseline_source_approved" != true || "$source_scope" != 'integration-baseline-8fe7086' ]]; then
-  echo 'An approved exact stock Shell integration baseline pin is required.' >&2
+if [[ "$attribution_source_approved" != true || "$source_scope" != 'integration-task-history-9bee4ed' ]]; then
+  echo 'An approved exact stock Shell Task-history source pin is required.' >&2
   exit 2
 fi
 if [[ $# != 3 || "$(uname -s)" != Darwin || "$(uname -m)" != arm64 ||
@@ -62,6 +62,7 @@ migrations=null
 runner_attempts=0
 runner_exit=null
 runner_receipts_verified=false
+attribution_pins_verified=false
 database=
 
 port_closed() {
@@ -178,6 +179,17 @@ finish() {
       "$host_stopped" != true || "$database_dropped" != true || "$cluster_stopped" != true ]]; then
     status=failed
     result=1
+  fi
+  local task_history_summary="$scratch/task-history-attribution-sanitized.json"
+  local session_log=
+  if [[ "$host_stopped" = true && -f "$private/session-host.log" && ! -L "$private/session-host.log" ]]; then
+    session_log="$private/session-host.log"
+  fi
+  if ! "${node_bin:-node}" "$script_dir/task-history/normalize.mjs" "$private/task-history-browser.json" \
+      "$task_history_summary" "$session_log" "$attribution_pins_verified" "$status"; then
+    if [[ ! -e "$task_history_summary" && ! -L "$task_history_summary" ]]; then
+      ( set -C; printf '{"schemaVersion":1,"scope":"Cocoa stock Task-history attribution","status":"unqualified","ingressAttributionStatus":"unqualified","observationReasons":["normalization-unavailable"]}\n' > "$task_history_summary" )
+    fi
   fi
   printf '{"scope":"cocoa-stock-shell-strict","source":"%s","tree":"%s","sourceScope":"%s","status":"%s","stage":"%s","postgresOrigin":"%s","postgresVersion":%s,"migrations":%s,"fixtureVerified":%s,"unauthenticatedSessionStatus":%s,"seedHostStopped":%s,"guardedOverlayApplied":%s,"runnerAttempts":%s,"runnerExit":%s,"runnerReceiptsVerified":%s,"cleanup":{"hostStopped":%s,"databaseDropped":%s,"clusterStopped":%s,"failed":%s}}\n' \
     "$revision" "$tree" "$source_scope" "$status" "$stage" "$pg_origin" "$observed_pg_version" "$migrations" "$fixture_verified" \
@@ -389,6 +401,13 @@ start_host() (
     export SecurityCiFixture__Enabled=true SecurityCiFixture__Password="$seed_password"
   fi
   cd "$backend" || exit 1
+  if [[ "$phase" = session ]]; then
+    exec /usr/bin/env 'Logging__Console__LogLevel__Default=Warning' \
+      'Logging__Console__LogLevel__Microsoft.AspNetCore.Hosting.Diagnostics=Information' \
+      'Logging__Console__FormatterName=json' 'Logging__Console__FormatterOptions__TimestampFormat=O' \
+      'Logging__Console__FormatterOptions__UseUtcTimestamp=true' 'Logging__Console__FormatterOptions__IncludeScopes=true' \
+      "$dotnet_bin" Coglatas.Web.dll
+  fi
   exec "$dotnet_bin" Coglatas.Web.dll
 )
 
@@ -441,6 +460,7 @@ fixture_verified=true
 strict_browser() (
   clean_exported_environment || exit 1
   export COGLATAS_SHELL_ENGINE=webkit COGLATAS_SHELL_DISPOSABLE=1
+  export COGLATAS_SHELL_TASK_HISTORY_OBSERVATION="$private/task-history-browser.json"
   export COGLATAS_SHELL_PSQL="$pg_bin/psql" PGPASSWORD="$pg_password" PGCONNECT_TIMEOUT=3
   export COGLATAS_SHELL_DUAL_EMAIL=security-alpha-member@example.test COGLATAS_SHELL_DUAL_PASSWORD="$seed_password"
   export COGLATAS_SHELL_DENIED_EMAIL=security-alpha-restricted@example.test COGLATAS_SHELL_DENIED_PASSWORD="$seed_password"
@@ -452,6 +472,7 @@ stage=maintained-stock-shell-runner
 runner_attempts=1
 runner_exit=0
 run_bounded 600 strict_browser >"$private/browser.log" 2>&1 || runner_exit=$?
+if verify_inputs; then attribution_pins_verified=true; fi
 "$node_bin" "$entry" summarize "$bundle/browser-stock.json" "$scratch/shell-browser-sanitized.json" || exit 1
 if [[ "$runner_exit" != 0 ]]; then exit 1; fi
 
@@ -459,6 +480,6 @@ stage=verify-stock-browser-receipt
 "$node_bin" "$entry" verify "$bundle/browser-stock.json" "$manifest" || exit 1
 runner_receipts_verified=true
 stage=verify-post-run-identity
-verify_inputs || exit 1
+[[ "$attribution_pins_verified" = true ]] || exit 1
 stage=complete
 status=passed\

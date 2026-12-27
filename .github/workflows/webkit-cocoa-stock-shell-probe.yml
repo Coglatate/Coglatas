@@ -1,4 +1,4 @@
-name: Cocoa WebKit Stock Shell Baseline Probe
+name: Cocoa WebKit Stock Shell Task History Attribution
 
 on:
   pull_request:
@@ -57,9 +57,12 @@ jobs:
           bash -n "$lane/prepare-product.sh"
           bash -n "$lane/run-cocoa-stock-shell.sh"
           node --check "$lane/stock-shell-stage.mjs"
+          node --check "$lane/task-history/observer.mjs"
+          node --check "$lane/task-history/normalize.mjs"
           node "$lane/stock-shell-stage.mjs" check-source
+          node --test "$lane/task-history/task-history.node-test.mjs"
           source "$lane/qualification-pin.sh"
-          [[ "$baseline_source_approved" == true && "$source_scope" == 'integration-baseline-8fe7086' ]]
+          [[ "$attribution_source_approved" == true && "$source_scope" == 'integration-task-history-9bee4ed' ]]
           [[ "$source_sha" =~ ^[0-9a-f]{40}$ && "$tree_sha" =~ ^[0-9a-f]{40}$ ]]
           printf 'run=true\n' >> "$GITHUB_OUTPUT"
 
@@ -69,7 +72,7 @@ jobs:
         with:
           global-json-file: global.json
 
-      - name: Build and seal exact Mac-native integration baseline
+      - name: Build and seal exact landed integration product
         if: steps.admission.outputs.run == 'true'
         env:
           EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
@@ -87,15 +90,16 @@ jobs:
           export PLAYWRIGHT_BROWSERS_PATH="$scratch/browsers"
           bash scripts/ci/cocoa-stock-shell/run-cocoa-stock-shell.sh "$scratch/product" "$scratch" "$scratch/verified-product.json"
 
-      - name: Retain only sanitized exact stock Shell receipts
+      - name: Retain only sanitized stock Shell and Task-history receipts
         if: always() && steps.admission.outputs.run == 'true'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
-          name: cocoa-stock-shell-baseline-observation-${{ github.run_id }}-${{ github.run_attempt }}
+          name: cocoa-stock-shell-task-history-9bee4ed-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/cocoa-stock-shell/build-sanitized.json
             ${{ runner.temp }}/cocoa-stock-shell/receipt.json
             ${{ runner.temp }}/cocoa-stock-shell/shell-browser-sanitized.json
             ${{ runner.temp }}/cocoa-stock-shell/restricted/stock-shell/stage-sanitized.json
+            ${{ runner.temp }}/cocoa-stock-shell/task-history-attribution-sanitized.json
           if-no-files-found: error
           retention-days: 14

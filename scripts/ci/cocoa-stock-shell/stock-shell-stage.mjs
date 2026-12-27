@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, lstatSync, readFileSync, realpathSync, writeFileSync, constants } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { instrumentTaskHistory } from './task-history/instrument.mjs';
 
 const lane = dirname(fileURLToPath(import.meta.url));
 const owners = resolve(lane, 'reviewed');
@@ -69,12 +70,16 @@ function stageStock(product, directory) {
   const input = readFileSync(join(owners, 'app-shell-real-acceptance.mjs'), 'utf8');
   assert.equal(input.split(stockImport).length, 2);
   const redirect = JSON.stringify(pathToFileURL(entry).href);
-  const staged = input.replace(stockImport, redirect);
-  assert.equal(staged.replace(redirect, stockImport), input);
+  const relocated = input.replace(stockImport, redirect);
+  assert.equal(relocated.replace(redirect, stockImport), input);
+  const staged = instrumentTaskHistory(relocated);
+  const observer = readFileSync(join(lane, 'task-history/observer.mjs'));
+  writeFileSync(join(directory, 'task-history-observer.mjs'), observer, { flag: 'wx', mode: 0o600 });
   writeFileSync(join(directory, 'app-shell-real-acceptance.mjs'), staged, { flag: 'wx', mode: 0o600 });
   writeJson(join(directory, 'stage-sanitized.json'), {
     scope: 'cocoa-stock-shell', sourceDigests: inputDigests, stagedBrowserSha256: hash(staged),
-    change: 'exact Playwright import location only', playwright: '1.64.1', webkit: '27.2/r2370',
+    change: 'exact Playwright import relocation and passive Task-history observation', observerSha256: hash(observer),
+    stockSourceLineNumbersPreserved: true, playwright: '1.64.1', webkit: '27.2/r2370',
   });
 }
 
