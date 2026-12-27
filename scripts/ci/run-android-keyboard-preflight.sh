@@ -137,7 +137,8 @@ stage=sdk-cmdline-tools-version
 sdk_executable=avdmanager
 grep -E '^Pkg.Revision[[:space:]]*=[[:space:]]*12\.0$' "$runner_sdk/cmdline-tools/latest/source.properties" >/dev/null
 stage=sdk-cmdline-tools-executable
-sdk_run "$avdmanager" --help
+sdk_run "$avdmanager" list device -c
+grep -Fxq 'pixel_6' "$scratch/sdk-command.log"
 
 stage=sdk-adb-archive
 sdk_executable=
