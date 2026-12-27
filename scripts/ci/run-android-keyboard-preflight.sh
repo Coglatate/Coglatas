@@ -25,6 +25,9 @@ sdk_installed_query_ok=false
 sdk_image_registered=false
 emulator_installed_query_ok=false
 emulator_exact_registered=false
+emulator_stable_catalog_verified=false
+emulator_stable_offer_verified=false
+emulator_license_unchanged=false
 emulator_hardware_readable=false
 avd_expected_abi_observed=false
 avd_ini_created=false
@@ -56,6 +59,8 @@ cleanup() {
     --argjson targetListed "$avd_android35_target_listed" --argjson installedQueryOk "$sdk_installed_query_ok" \
     --argjson imageRegistered "$sdk_image_registered" \
     --argjson emulatorQueryOk "$emulator_installed_query_ok" --argjson emulatorRegistered "$emulator_exact_registered" \
+    --argjson emulatorCatalogVerified "$emulator_stable_catalog_verified" --argjson emulatorOfferVerified "$emulator_stable_offer_verified" \
+    --argjson emulatorLicenseUnchanged "$emulator_license_unchanged" \
     --argjson emulatorHardwareReadable "$emulator_hardware_readable" --argjson abiObserved "$avd_expected_abi_observed" \
     --argjson avdIniCreated "$avd_ini_created" --argjson avdConfigCreated "$avd_config_created" \
     --argjson exit "$result" \
@@ -67,6 +72,8 @@ cleanup() {
       libpulse0Amd64Version:$libpulseVersion,
       avdCreateCause:$avdCreateCause,
       emulatorDiscovery:{installedQueryOk:$emulatorQueryOk,exactVersionRegistered:$emulatorRegistered,
+        stableCatalogVerified:$emulatorCatalogVerified,stableOfferVerified:$emulatorOfferVerified,
+        existingLicenseUnchanged:$emulatorLicenseUnchanged,
         hardwareDefinitionsReadable:$emulatorHardwareReadable},
       avdDiscovery:{deviceListed:$avdDeviceListed,launcherDeclaresToolsRoot:$launcherDeclaresRoot,
         launcherRootMatchesImageRoot:$launcherRootMatches,archivePackageXmlPresent:$imagePackageXml,
@@ -179,6 +186,42 @@ registered_sdk_package() {
     END { exit !found }
   ' "$3"
 }
+verify_emulator_catalog() {
+  python3 - "$1" <<'PY'
+import sys
+import xml.etree.ElementTree as ET
+
+repo = ET.parse(sys.argv[1]).getroot()
+stable = [
+    package for package in repo.findall("remotePackage")
+    if package.get("path") == "emulator"
+    and (channel := package.find("channelRef")) is not None
+    and channel.get("ref") == "channel-0"
+]
+if len(stable) != 1:
+    sys.exit("Expected one official stable emulator package")
+package = stable[0]
+revision = tuple(package.findtext(f"revision/{part}") for part in ("major", "minor", "micro"))
+license_ref = package.find("uses-license")
+linux = [
+    archive for archive in package.findall("archives/archive")
+    if archive.findtext("host-os") == "linux"
+    and archive.findtext("host-arch") in (None, "x64", "x86_64")
+]
+if (
+    revision != ("37", "3", "10")
+    or package.find("revision/preview") is not None
+    or license_ref is None
+    or license_ref.get("ref") != "android-sdk-license"
+    or package.findall("dependencies/dependency")
+    or len(linux) != 1
+    or linux[0].findtext("complete/url") != "emulator-linux_x64-16970787.zip"
+    or linux[0].findtext("complete/checksum") != "5f7314368fc6c05c937f6991bb4106214dc389e7"
+    or linux[0].findtext("complete/size") != "350068887"
+):
+    sys.exit("Official stable emulator archive identity no longer matches the pinned package")
+PY
+}
 record_avd_creation_markers() {
   if grep -Fxq 'Auto-selecting single ABI x86_64' "$scratch/sdk-command.log"; then avd_expected_abi_observed=true; fi
   if [[ -s "$ANDROID_AVD_HOME/composer-trial.ini" ]]; then avd_ini_created=true; fi
@@ -250,25 +293,28 @@ else
   exit 1
 fi
 
-stage=sdk-emulator-archive
-sdk_executable=
-fetch_zip emulator-linux_x64-16970787.zip 5f7314368fc6c05c937f6991bb4106214dc389e7 "$ANDROID_HOME" 350068887
-stage=sdk-emulator-loader
-sdk_executable=emulator
-check_loader "$ANDROID_HOME/emulator/emulator"
-stage=sdk-emulator-version
-sdk_run "$ANDROID_HOME/emulator/emulator" -version
-grep -q '37.3.10' "$scratch/sdk-command.log"
-stage=sdk-emulator-acceleration
-sdk_run "$ANDROID_HOME/emulator/emulator" -accel-check
-grep -qi 'KVM.*usable' "$scratch/sdk-command.log"
-
-hardware_definitions="$ANDROID_HOME/emulator/lib/hardware-properties.ini"
-if [[ -f "$hardware_definitions" && -r "$hardware_definitions" && -s "$hardware_definitions" ]]; then
-  emulator_hardware_readable=true
-fi
-stage=sdk-avd-emulator-registration
+stage=sdk-emulator-stable-catalog
 sdk_executable=sdkmanager
+curl --silent --show-error --fail --proto '=https' --max-time 30 --max-filesize 2097152 \
+  'https://dl.google.com/android/repository/repository2-1.xml' -o "$scratch/emulator-catalog.xml"
+verify_emulator_catalog "$scratch/emulator-catalog.xml"
+emulator_stable_catalog_verified=true
+stage=sdk-emulator-stable-offer
+sdk_run timeout 90 "$sdkmanager" --sdk_root="$ANDROID_HOME" --channel=0 --list
+registered_sdk_package emulator 37.3.10 "$scratch/sdk-command.log"
+emulator_stable_offer_verified=true
+
+stage=sdk-emulator-existing-license
+runner_license="$runner_sdk/licenses/android-sdk-license"
+scratch_license="$ANDROID_HOME/licenses/android-sdk-license"
+[[ -s "$runner_license" && -s "$scratch_license" ]]
+cmp -s "$runner_license" "$scratch_license"
+stage=sdk-emulator-install
+sdk_run timeout 360 "$sdkmanager" --sdk_root="$ANDROID_HOME" --channel=0 --install emulator </dev/null
+cmp -s "$runner_license" "$scratch_license"
+emulator_license_unchanged=true
+
+stage=sdk-avd-emulator-registration
 sdk_run timeout 20 "$sdkmanager" --sdk_root="$ANDROID_HOME" --list_installed
 emulator_installed_query_ok=true
 if registered_sdk_package emulator 37.3.10 "$scratch/sdk-command.log"; then
@@ -276,6 +322,20 @@ if registered_sdk_package emulator 37.3.10 "$scratch/sdk-command.log"; then
 else
   avd_create_cause=emulator-package-unavailable
   exit 1
+fi
+stage=sdk-emulator-loader
+sdk_executable=emulator
+check_loader "$ANDROID_HOME/emulator/emulator"
+stage=sdk-emulator-version
+sdk_run "$ANDROID_HOME/emulator/emulator" -version
+grep -Eq 'Android emulator version 37\.3\.10(\.0)?([[:space:]]|$)' "$scratch/sdk-command.log"
+stage=sdk-emulator-acceleration
+sdk_run "$ANDROID_HOME/emulator/emulator" -accel-check
+grep -qi 'KVM.*usable' "$scratch/sdk-command.log"
+
+hardware_definitions="$ANDROID_HOME/emulator/lib/hardware-properties.ini"
+if [[ -f "$hardware_definitions" && -r "$hardware_definitions" && -s "$hardware_definitions" ]]; then
+  emulator_hardware_readable=true
 fi
 stage=sdk-avd-hardware-definitions
 sdk_executable=avdmanager
