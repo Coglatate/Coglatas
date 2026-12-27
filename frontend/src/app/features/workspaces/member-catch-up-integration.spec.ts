@@ -78,6 +78,61 @@ describe('Workspace member read and management catch-up separation', () => {
     }
   });
 
+  function failMemberDetail(): HTMLButtonElement {
+    const host = fixture.nativeElement as HTMLElement;
+    const trigger = host.querySelector<HTMLButtonElement>('[data-testid="member-mobile-action-openMemberDetail"]')!;
+    trigger.click();
+    http.expectOne({ method: 'GET', url: BASE + '/' + USER }).flush({}, { status: 503, statusText: 'Unavailable' });
+    fixture.detectChanges();
+    return host.querySelector<HTMLButtonElement>('[data-testid="workspace-member-detail-retry"]')!;
+  }
+
+  it('retains keyboard focus in the inspector while retrying the same member and returns it on Escape', () => {
+    const retry = failMemberDetail();
+    const host = fixture.nativeElement as HTMLElement;
+    const panel = host.querySelector<HTMLElement>('[data-testid="workspace-member-detail"]')!;
+    const search = host.querySelector<HTMLInputElement>('[data-testid="workspace-members-local-search"]')!;
+    retry.focus();
+    expect(document.activeElement).toBe(retry);
+    retry.click();
+    const request = http.expectOne({ method: 'GET', url: BASE + '/' + USER });
+    fixture.detectChanges();
+
+    expect(host.querySelector('[data-testid="workspace-member-detail"]')).toBe(panel);
+    expect(retry.isConnected).toBe(false);
+    expect(panel.querySelector('app-inline-loading')).not.toBeNull();
+    expect(document.activeElement).toBe(panel);
+
+    request.flush({ userId: USER, displayName: 'Recovered authorized member', role: 'Member' });
+    fixture.detectChanges();
+    expect(panel.querySelector('[data-testid="workspace-member-detail-name"]')?.textContent).toBe('Recovered authorized member');
+    expect(document.activeElement).toBe(panel);
+
+    for (const composition of [{ isComposing: true }, { keyCode: 229 }]) {
+      document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, ...composition }));
+      fixture.detectChanges();
+      expect(panel.isConnected).toBe(true);
+      expect(document.activeElement).toBe(panel);
+    }
+    document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    fixture.detectChanges();
+    expect(panel.isConnected).toBe(false);
+    expect(document.activeElement).toBe(search);
+  });
+
+  it('requests the same detail without moving focus from elsewhere when Retry is invoked unfocused', () => {
+    const retry = failMemberDetail();
+    const host = fixture.nativeElement as HTMLElement;
+    const search = host.querySelector<HTMLInputElement>('[data-testid="workspace-members-local-search"]')!;
+    search.focus();
+    expect(document.activeElement).toBe(search);
+    retry.click();
+    http.expectOne({ method: 'GET', url: BASE + '/' + USER }).flush({}, { status: 503, statusText: 'Unavailable' });
+    fixture.detectChanges();
+
+    expect(document.activeElement).toBe(search);
+  });
+
   function refreshMember(): Promise<void> | void {
     const completion = callbacks.get('workspace-members')!();
     callbacks.get('workspace-member-management')!();
