@@ -20,6 +20,7 @@ ime_version=
 image_fingerprint=
 sdk_executable=
 missing_libraries=
+libpulse_version=
 cleanup() {
   local result=$?
   trap - EXIT
@@ -52,11 +53,13 @@ cleanup() {
     --arg ime "$ime" --arg imeVersion "$ime_version" --arg android "$image_fingerprint" \
     --arg kvmAccess "$kvm_access" --argjson aclPending "$kvm_acl_pending" --argjson aclRestored "$kvm_acl_restored" \
     --arg sdkExecutable "$sdk_executable" --arg missingLibraries "$missing_libraries" \
+    --arg libpulseVersion "$libpulse_version" \
     --argjson exit "$result" --argjson released "$released" \
     '{scope:"Android emulator package and IME preflight",stage:$stage,exitCode:$exit,
       workflowHead:$workflowHead,workflowTree:$workflowTree,eventSha:$eventSha,ownedPortsReleased:$released,
       runnerImage:$runnerImage,kvmAccess:$kvmAccess,kvmAclRestoreRequired:$aclPending,kvmAclRestored:$aclRestored,
       sdkExecutable:$sdkExecutable,missingLibraries:($missingLibraries | split("\n") | map(select(length > 0))),
+      libpulse0Amd64Version:$libpulseVersion,
       emulator:"37.3.10",adb:"37.0.3",image:"android-35 Google Play x86_64 rev9",
       profile:"pixel_6",chrome:$chrome,ime:$ime,imeVersion:$imeVersion,androidFingerprint:$android}' > "$out/receipt.json"
   exit "$result"
@@ -149,6 +152,28 @@ check_loader "$ANDROID_HOME/platform-tools/adb"
 stage=sdk-adb-version
 sdk_run "$ANDROID_HOME/platform-tools/adb" version
 grep -q 'Version 37.0.3-' "$scratch/sdk-command.log"
+
+stage=sdk-emulator-runtime-library
+sdk_executable=emulator
+grep -Fxq 'VERSION_CODENAME=noble' /etc/os-release
+[[ "$(dpkg --print-architecture)" == amd64 ]]
+libpulse_path=/usr/lib/x86_64-linux-gnu/libpulse.so.0
+if [[ ! -r "$libpulse_path" ]]; then
+  apt_sources=/etc/apt/sources.list.d/ubuntu.sources
+  grep -Fxq 'Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg' "$apt_sources"
+  apt_options=(-o "Dir::Etc::sourcelist=$apt_sources" -o 'Dir::Etc::sourceparts=-'
+    -o 'Acquire::AllowInsecureRepositories=false' -o 'APT::Get::AllowUnauthenticated=false')
+  sudo -n -- apt-get "${apt_options[@]}" update
+  sudo -n -- apt-get "${apt_options[@]}" install -y --no-upgrade --no-remove --no-install-recommends libpulse0:amd64
+fi
+[[ -r "$libpulse_path" ]]
+dpkg-query -L libpulse0:amd64 | grep -Fxq "$libpulse_path"
+libpulse_identity="$(dpkg-query -W -f='${db:Status-Status} ${Version}' libpulse0:amd64)"
+if [[ "$libpulse_identity" =~ ^installed\ ([[:alnum:].+~:-]{1,64})$ ]]; then
+  libpulse_version="${BASH_REMATCH[1]}"
+else
+  exit 1
+fi
 
 stage=sdk-emulator-archive
 sdk_executable=
