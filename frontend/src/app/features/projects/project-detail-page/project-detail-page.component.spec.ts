@@ -44,16 +44,54 @@ describe('ProjectDetailPageComponent canonical Kanban states', () => {
   it('keeps the Project hierarchy breadcrumb as a real router link across locales', async () => {
     const { fixture } = await render(kanbanView('ready'));
     const root = fixture.nativeElement as HTMLElement;
-    const breadcrumb = root.querySelector<HTMLAnchorElement>('.project-detail-page__breadcrumb a');
-    expect(breadcrumb).not.toBeNull();
-    expect(breadcrumb?.getAttribute('href')).toBe('/projects');
-    expect(breadcrumb?.textContent?.trim()).toBe('Projects');
+    const landmark = root.querySelector<HTMLElement>('.project-detail-page__breadcrumb nav')!;
+    const list = landmark.querySelector('ol[role="list"]')!;
+    const items = Array.from(list.children);
+    const link = items[0].querySelector<HTMLAnchorElement>('a')!;
+    const current = items[1].querySelector<HTMLElement>('[aria-current="page"]')!;
+    expect(landmark.getAttribute('aria-label')).toBe('Project hierarchy');
+    expect(items.map((item) => item.tagName)).toEqual(['LI', 'LI']);
+    expect(items[0].querySelector('[aria-hidden="true"]')?.textContent).toBe('/');
+    expect(items[1].querySelector('a, [aria-hidden="true"]')).toBeNull();
+    expect(landmark.querySelectorAll('[aria-current="page"]')).toHaveLength(1);
+    expect(current.textContent?.trim()).toBe('Project');
+    expect(link.getAttribute('href')).toBe('/projects');
+    expect(link.textContent?.trim()).toBe('Projects');
+
+    link.focus();
 
     fixture.componentInstance.i18n.setLocale('ja');
     fixture.detectChanges();
-    expect(root.querySelector('.project-detail-page__breadcrumb a')).toBe(breadcrumb);
-    expect(breadcrumb?.getAttribute('href')).toBe('/projects');
-    expect(breadcrumb?.textContent?.trim()).toBe('プロジェクト');
+    expect(landmark.getAttribute('aria-label')).toBe('プロジェクトの階層');
+    expect(root.querySelector('.project-detail-page__breadcrumb a')).toBe(link);
+    expect(document.activeElement).toBe(link);
+    expect(link.getAttribute('href')).toBe('/projects');
+    expect(link.textContent?.trim()).toBe('プロジェクト');
+    expect(landmark.querySelector('[aria-current="page"]')).toBe(current);
+    expect(current.textContent?.trim()).toBe('Project');
+  });
+
+  it('keeps distinct breadcrumb items when the Project title equals the collection label', async () => {
+    const { fixture, facade, setView } = await render(kanbanView('ready'));
+    const root = fixture.nativeElement as HTMLElement;
+    const hook = root.querySelector<HTMLElement>('.project-detail-page__breadcrumb')!;
+    const link = hook.querySelector('a');
+    const current = hook.querySelector('[aria-current="page"]');
+    const project = fixture.componentInstance.page().project!;
+    setView({ project: { ...project, name: 'Projects' } });
+    fixture.detectChanges();
+
+    expect(hook.querySelector('a')).toBe(link);
+    expect(hook.querySelector('[aria-current="page"]')).toBe(current);
+    expect(link?.textContent?.trim()).toBe('Projects');
+    expect(link?.getAttribute('href')).toBe('/projects');
+    expect(current?.textContent?.trim()).toBe('Projects');
+    expect(current?.tagName).toBe('SPAN');
+
+    setView({ status: 'permissionDenied' });
+    fixture.detectChanges();
+    expect(root.querySelector('.project-detail-page__breadcrumb')).toBeNull();
+    expect(facade.load).toHaveBeenCalledTimes(1);
   });
 
   it('moves focus and selection together through the Project view tabs without loading another Project', async () => {

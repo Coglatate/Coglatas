@@ -1,6 +1,4 @@
-.project-detail-page__breadcrumb { display: flex; flex-wrap: wrap; gap: var(--coglatas-space-2); color: var(--coglatas-color-text-secondary); font-size: .925rem; }
-.project-detail-page__breadcrumb a { font-weight: 700; }
-.project-detail-page__breadcrumb [aria-current='page'] { min-width: 0; overflow: hidden; color: var(--coglatas-color-text-primary); font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.project-detail-page__breadcrumb { font-size: .925rem; }
 .project-detail-page__header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--coglatas-space-4); }
 .project-detail-page__heading { display: grid; flex: 1 1 28rem; gap: var(--coglatas-space-2); min-width: 0; }
 .project-detail-page__heading h1 { font-size: 24px; font-weight: 700; line-height: 1.4; overflow-wrap: anywhere; }

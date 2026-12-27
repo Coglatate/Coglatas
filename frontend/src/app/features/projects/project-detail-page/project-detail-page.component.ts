@@ -10,6 +10,7 @@ import { distinctUntilChanged, map } from 'rxjs';
 import { AppEmptyStateComponent } from '../../../shared/empty-state/app-empty-state/app-empty-state.component';
 import { AppErrorBannerComponent } from '../../../shared/error/app-error-banner/app-error-banner.component';
 import { AppInlineLoadingComponent } from '../../../shared/loading/app-inline-loading/app-inline-loading.component';
+import { AppBreadcrumbsComponent, type AppBreadcrumbItem } from '../../../shared/navigation/app-breadcrumbs/app-breadcrumbs.component';
 import { AppPermissionDeniedComponent } from '../../../shared/permission/app-permission-denied/app-permission-denied.component';
 import { ContextTabsDirective } from '../../../shared/ui/context-tabs/context-tabs.directive';
 import { CoglatasGanttComponent, CoglatasKanbanComponent } from '../../../shared/ui/adapters/shells/coglatas-adapter-shells.components';
@@ -38,7 +39,7 @@ import { TaskGridRow } from '../projects.types';
 import { TaskTableComponent } from '../task-table/task-table.component';
 import { ProjectArtifactsPanelComponent } from '../../artifacts/project-artifacts-panel/project-artifacts-panel.component';
 
-@Component({ selector: 'app-project-detail-page', standalone: true, imports: [RouterLink, NgTemplateOutlet, AppEmptyStateComponent, AppErrorBannerComponent, AppInlineLoadingComponent, AppPermissionDeniedComponent, CoglatasKanbanComponent, CoglatasGanttComponent, TaskTableComponent, ProjectArtifactsPanelComponent, ContextTabsDirective], templateUrl: './project-detail-page.component.html', styleUrl: './project-detail-page.component.scss',
+@Component({ selector: 'app-project-detail-page', standalone: true, imports: [RouterLink, NgTemplateOutlet, AppEmptyStateComponent, AppErrorBannerComponent, AppInlineLoadingComponent, AppBreadcrumbsComponent, AppPermissionDeniedComponent, CoglatasKanbanComponent, CoglatasGanttComponent, TaskTableComponent, ProjectArtifactsPanelComponent, ContextTabsDirective], templateUrl: './project-detail-page.component.html', styleUrl: './project-detail-page.component.scss',
   changeDetection: ChangeDetectionStrategy.Eager,
 })
 export class ProjectDetailPageComponent implements OnDestroy {
@@ -50,6 +51,13 @@ export class ProjectDetailPageComponent implements OnDestroy {
   private readonly breakpoints = inject(BreakpointObserver);
   private readonly destroyRef = inject(DestroyRef);
   readonly page = computed(() => this.facade.view());
+  protected readonly breadcrumbs = computed<readonly AppBreadcrumbItem[]>(() => {
+    const project = this.page().project;
+    return project ? [
+      { key: 'projects', label: this.t('Projects'), url: '/projects' },
+      { key: 'current-project', label: project.name }
+    ] : [];
+  });
   readonly tab = signal<ProjectDetailTab>('overview');
   readonly artifactsOpen = signal(false);
   readonly schedulePresentation = signal<'desktop' | 'narrow'>('desktop');
