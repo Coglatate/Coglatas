@@ -302,6 +302,33 @@ describe('AQ Forms home', () => {
     expect(document.activeElement).toBe(trigger);
   });
 
+  it('places catalogue actions above a bottom-edge trigger and closes on outside pointer without moving focus', () => {
+    const { fixture, root } = render();
+    const actions = root.querySelector<HTMLDetailsElement>('details.forms-item-actions')!;
+    const trigger = actions.querySelector('summary')!;
+    const panel = actions.querySelector('ul')!;
+    const outside = root.querySelector<HTMLInputElement>('input[type="search"]')!;
+    const viewportHeight = vi.spyOn(document.documentElement, 'clientHeight', 'get').mockReturnValue(800);
+    try {
+      vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue(new DOMRect(200, 740, 44, 44));
+      vi.spyOn(panel, 'scrollHeight', 'get').mockReturnValue(160);
+      trigger.click();
+      actions.dispatchEvent(new Event('toggle'));
+      expect(actions.dataset['placement']).toBe('above');
+
+      panel.querySelector('a')!.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+      expect(actions.open).toBe(true);
+      outside.focus();
+      outside.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+      expect(actions.open).toBe(false);
+      expect(actions.dataset['placement']).toBeUndefined();
+      expect(document.activeElement).toBe(outside);
+    } finally {
+      fixture.destroy();
+      viewportHeight.mockRestore();
+    }
+  });
+
   it('shows authoritative publication state and only the available operator actions', () => {
     const available = { ...form, state: 'published', canReadHistory: true, canReadWorkspaceResponses: true,
       workspacePublicationState: 'notStarted', workspaceSubmittedResponseCount: 0 };

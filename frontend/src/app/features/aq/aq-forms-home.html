@@ -233,9 +233,8 @@
                     }
                   </div>
                   @if (form.state !== 'archived') {
-                    <details class="forms-item-actions" name="workspace-form-actions" #actions
-                             (keydown.escape)="closeActions($event, actions, actionTrigger)">
-                      <summary #actionTrigger class="coglatas-button coglatas-button--secondary"
+                    <details aqFormsActionDisclosure class="forms-item-actions" name="workspace-form-actions">
+                      <summary class="coglatas-button coglatas-button--secondary"
                                [attr.aria-label]="text.actions + ' · ' + form.title" [attr.title]="text.actions">
                         <svg lucideEllipsis aria-hidden="true"></svg>
                       </summary>
