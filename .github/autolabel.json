@@ -13,6 +13,9 @@
       "additive": false
     }
   },
+  "excludedPrefixes": [
+    "src/Coglatas.Web/wwwroot/"
+  ],
   "pathRules": [
     {
       "prefix": "src/Coglatas.Domain/",
