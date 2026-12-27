@@ -383,7 +383,7 @@ describe('InviteRegistrationPageComponent', () => {
     fixture.detectChanges();
 
     expect(control.getAttribute('aria-invalid')).toBe('true');
-    const error = root.querySelector(`#invite-${field}-error [role="alert"]`);
+    const error = root.querySelector(`#invite-${field}-error[role="alert"]`);
     expect(error?.textContent?.trim()).toBeTruthy();
     expect(control.getAttribute('aria-describedby')?.split(' ')).toContain(`invite-${field}-error`);
   });
@@ -407,15 +407,50 @@ describe('InviteRegistrationPageComponent', () => {
     fixture.detectChanges();
     expect(confirmation.getAttribute('aria-invalid')).toBe('true');
     expect(root.querySelector('[data-testid="invite-password"]')?.hasAttribute('aria-invalid')).toBe(false);
-    expect(root.querySelector('#invite-confirm-password-error [role="alert"]')?.textContent).toContain('Passwords must match.');
+    expect(confirmation.getAttribute('aria-describedby')).toBe('invite-confirm-password-error');
+    expect(root.querySelectorAll('#invite-confirm-password-error')).toHaveLength(1);
+    expect(root.querySelector('#invite-confirm-password-error[role="alert"]')?.textContent).toContain('Passwords must match.');
     expect(submit.disabled).toBe(true);
 
     confirmation.value = 'Matching-password-01';
     confirmation.dispatchEvent(new Event('input'));
     fixture.detectChanges();
     expect(confirmation.hasAttribute('aria-invalid')).toBe(false);
-    expect(root.querySelector('#invite-confirm-password-error [role="alert"]')).toBeNull();
+    expect(confirmation.hasAttribute('aria-describedby')).toBe(false);
+    expect(root.querySelector('#invite-confirm-password-error')).toBeNull();
     expect(submit.disabled).toBe(false);
+  });
+
+  it('links each visible field error to one alert and removes the link on correction', async () => {
+    const fixture = await renderPage();
+    const registration = getForm(fixture);
+    const root = fixture.nativeElement as HTMLElement;
+    const links = [
+      { field: 'display-name', help: [] },
+      { field: 'password', help: ['invite-password-help'] },
+      { field: 'confirm-password', help: [] }
+    ];
+
+    registration.form.markAllAsTouched();
+    fixture.detectChanges();
+
+    for (const { field, help } of links) {
+      const id = `invite-${field}-error`;
+      const input = root.querySelector(`[data-testid="invite-${field}"]`)!;
+      expect(input.getAttribute('aria-describedby')?.split(' ')).toEqual([...help, id]);
+      expect(root.querySelectorAll(`#${id}`)).toHaveLength(1);
+      expect(root.querySelector(`#${id}`)?.getAttribute('role')).toBe('alert');
+      expect(root.querySelector(`#${id}`)?.textContent?.trim()).toBeTruthy();
+    }
+
+    registration.form.setValue({ displayName: 'Invite recipient', password: 'Matching-password-01', confirmPassword: 'Matching-password-01' });
+    fixture.detectChanges();
+
+    for (const { field, help } of links) {
+      const input = root.querySelector(`[data-testid="invite-${field}"]`)!;
+      expect(input.getAttribute('aria-describedby')).toBe(help.join(' ') || null);
+      expect(root.querySelector(`#invite-${field}-error`)).toBeNull();
+    }
   });
 
   it('does not render registration submit in legacy backend transaction gated state', async () => {

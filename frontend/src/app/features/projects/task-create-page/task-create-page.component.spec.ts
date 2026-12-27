@@ -338,6 +338,35 @@ describe('TaskCreatePageComponent', () => {
     expect(document.activeElement).toBe(root.querySelector('#task-create-sourceScopeMode-inherit'));
   });
 
+  it('exposes exactly one addressed alert for each flagged field and keeps help after clearing', () => {
+    const root = fixture.nativeElement as HTMLElement;
+    const milestone = root.querySelector('#task-create-milestone')!;
+    const scope = root.querySelector('#task-create-sourceScopeMode')!;
+    facade.createState.set({
+      status: 'error',
+      fieldErrors: [
+        { field: 'milestoneId', message: 'Choose an available Milestone.' },
+        { field: 'sourceScopeMode', message: 'Task override is not allowed.' },
+      ],
+      message: 'Check the Task details.',
+    });
+    fixture.detectChanges();
+
+    expect(milestone.getAttribute('aria-describedby')).toBe('task-create-milestone-help task-create-milestoneId-errors');
+    expect(scope.getAttribute('aria-describedby')).toBe('task-create-scope-help');
+    for (const id of ['task-create-milestoneId-errors', 'task-create-sourceScopeMode-errors']) {
+      expect(root.querySelectorAll(`#${id}`)).toHaveLength(1);
+      expect(root.querySelector(`#${id}`)?.getAttribute('role')).toBe('alert');
+    }
+
+    facade.createState.set(EMPTY_TASK_CREATE_STATE);
+    fixture.detectChanges();
+    expect(milestone.getAttribute('aria-describedby')).toBe('task-create-milestone-help');
+    expect(scope.getAttribute('aria-describedby')).toBe('task-create-scope-help');
+    expect(root.querySelector('#task-create-milestoneId-errors')).toBeNull();
+    expect(root.querySelector('#task-create-sourceScopeMode-errors')).toBeNull();
+  });
+
   it('keeps a tab-local unsent draft until explicit discard and never submits on Cancel', () => {
     component.form.controls.title.setValue('Local evidence task');
     // Programmatic FormControl writes are not user edits, so model the dirty

@@ -14,11 +14,11 @@
       type="text"
       formControlName="displayName"
       autocomplete="name"
-      aria-describedby="invite-display-name-error"
+      [attr.aria-describedby]="displayNameErrors.length ? 'invite-display-name-error' : null"
       [attr.aria-invalid]="displayNameErrors.length ? 'true' : null"
       data-testid="invite-display-name"
     />
-    <app-field-error id="invite-display-name-error" [messages]="displayNameErrors" />
+    <app-field-error [id]="'invite-display-name-error'" [messages]="displayNameErrors" />
   </label>
 
   <label class="invite-registration-form__field">
@@ -27,11 +27,11 @@
       type="password"
       formControlName="password"
       autocomplete="new-password"
-      aria-describedby="invite-password-help invite-password-error"
+      [attr.aria-describedby]="passwordErrors.length ? 'invite-password-help invite-password-error' : 'invite-password-help'"
       [attr.aria-invalid]="passwordErrors.length ? 'true' : null"
       data-testid="invite-password"
     />
-    <app-field-error id="invite-password-error" [messages]="passwordErrors" />
+    <app-field-error [id]="'invite-password-error'" [messages]="passwordErrors" />
   </label>
   <span id="invite-password-help">{{ i18n.translate('invite.accountEntryHint') }}</span>
 
@@ -41,11 +41,11 @@
       type="password"
       formControlName="confirmPassword"
       autocomplete="new-password"
-      aria-describedby="invite-confirm-password-error"
+      [attr.aria-describedby]="confirmPasswordErrors.length ? 'invite-confirm-password-error' : null"
       [attr.aria-invalid]="confirmPasswordErrors.length ? 'true' : null"
       data-testid="invite-confirm-password"
     />
-    <app-field-error id="invite-confirm-password-error" [messages]="confirmPasswordErrors" />
+    <app-field-error [id]="'invite-confirm-password-error'" [messages]="confirmPasswordErrors" />
   </label>
 
   <button class="invite-registration-form__submit" type="submit" [disabled]="!canSubmit" data-testid="invite-submit">
