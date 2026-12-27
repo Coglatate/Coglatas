@@ -7,7 +7,8 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
-const parent = '553b8b85553853917c9180ecefa055bc0e39cf0f';
+const parent = 'd20eacc6e07e5f77825781e6e7415166445736d1';
+const draftBase = '553b8b85553853917c9180ecefa055bc0e39cf0f';
 const version = '1.64.1';
 const revision = '2370';
 const keys = [['Space', 49], ['ArrowDown', 125], ['Enter', 36]];
@@ -40,22 +41,50 @@ const sendKey = `on run argv
   end try
 end run`;
 
-// Preflight inside the same osascript process that would perform the action.
-// Passing false to the Apple Events API prevents a consent prompt.
-const gatedSend = `ObjC.import('Foundation');
-ObjC.import('CoreServices');
-ObjC.import('ApplicationServices');
-function run(argv) {
+// The public AX API returns Boolean. The public Apple Events API takes a
+// const AEAddressDesc pointer, two FourCharCodes and Boolean, and returns OSStatus.
+// A zero Boolean requests no prompt. Use the descriptor's own opaque pointer.
+const gatedSend = `function run(argv) {
+  let stage = 'framework-import';
   try {
-    if (!$.AXIsProcessTrusted()) return 'existing-access-unavailable';
+    ObjC.import('Foundation');
+    ObjC.import('CoreServices');
+    ObjC.import('ApplicationServices');
+    stage = 'accessibility-symbol';
+    if (typeof $.AXIsProcessTrusted !== 'function') {
+      ObjC.bindFunction('AXIsProcessTrusted', ['unsigned char', []]);
+    }
+    if (typeof $.AXIsProcessTrusted !== 'function') return stage;
+    stage = 'accessibility-check';
+    const trusted = $.AXIsProcessTrusted();
+    if (trusted === false || trusted === 0) return 'accessibility-not-trusted';
+    if (trusted !== true && trusted !== 1) return 'accessibility-result-invalid';
+    stage = 'apple-events-symbol';
+    if (typeof $.AEDeterminePermissionToAutomateTarget !== 'function') {
+      ObjC.bindFunction('AEDeterminePermissionToAutomateTarget',
+        ['int', ['void*', 'unsigned int', 'unsigned int', 'unsigned char']]);
+    }
+    if (typeof $.AEDeterminePermissionToAutomateTarget !== 'function') return stage;
+    stage = 'target-descriptor';
     const address = $.NSAppleEventDescriptor.descriptorWithBundleIdentifier('com.apple.systemevents');
-    const access = $.AEDeterminePermissionToAutomateTarget(address.aeDesc, 0x2a2a2a2a, 0x2a2a2a2a, false);
+    if (!address || !Number.isSafeInteger(address.descriptorType) || address.descriptorType === 0) return stage;
+    stage = 'target-descriptor-pointer';
+    const pointer = address.aeDesc;
+    if (!pointer) return stage;
+    stage = 'apple-events-check';
+    const everyEvent = 0x2a2a2a2a;
+    const access = $.AEDeterminePermissionToAutomateTarget(pointer, everyEvent, everyEvent, 0);
     if (access === -600) return 'system-events-not-running';
-    if (access !== 0) return 'existing-access-unavailable';
+    if (access === -1743) return 'apple-events-not-permitted';
+    if (access === -1744) return 'apple-events-consent-required';
+    if (access !== 0) return 'apple-events-result-unrecognized';
+    stage = 'granted:apple-script-execute';
     const result = $.NSAppleScript.alloc.initWithSource(argv[0]).executeAndReturnError(null);
-    return ObjC.unwrap(result.stringValue) || 'system-events-error';
+    stage = 'granted:apple-script-result';
+    const category = result && ObjC.unwrap(result.stringValue);
+    return category ? 'granted:' + category : stage;
   } catch (error) {
-    return 'permission-preflight-unavailable';
+    return stage;
   }
 }`;
 
@@ -71,9 +100,11 @@ function verifyCheckout(report) {
   report.source = git('rev-parse', 'HEAD');
   report.tree = git('rev-parse', 'HEAD^{tree}');
   report.parent = git('rev-parse', 'HEAD^');
+  report.draftBase = git('rev-parse', 'HEAD^^');
   assert.match(process.env.EXPECTED_HEAD ?? '', /^[a-f0-9]{40}$/u);
   assert.equal(report.source, process.env.EXPECTED_HEAD);
   assert.equal(report.parent, parent);
+  assert.equal(report.draftBase, draftBase);
   assert.equal(git('status', '--porcelain', '--untracked-files=no'), '');
 }
 
@@ -114,14 +145,34 @@ function nativeKey(proof, keyCode) {
   const script = sendKey.replace('on run argv', 'on run\n  set argv to {' + proof.pid +
     ', "🎭 Playwright: ' + proof.title + '", ' + keyCode + '}');
   try {
-    const result = command('/usr/bin/osascript', ['-l', 'JavaScript', '-e', gatedSend, script]);
-    const categories = ['sent', 'owned-process-absent', 'owned-window-unproven', 'fixture-title-unmatched',
+    const output = command('/usr/bin/osascript', ['-l', 'JavaScript', '-e', gatedSend, script]);
+    const rejected = ['framework-import', 'accessibility-symbol', 'accessibility-check', 'accessibility-not-trusted',
+      'accessibility-result-invalid', 'apple-events-symbol', 'target-descriptor', 'target-descriptor-pointer',
+      'apple-events-check', 'system-events-not-running', 'apple-events-not-permitted',
+      'apple-events-consent-required', 'apple-events-result-unrecognized'];
+    if (rejected.includes(output)) return { grantVerified: false, category: output };
+    const guarded = ['sent', 'owned-process-absent', 'owned-window-unproven', 'fixture-title-unmatched',
       'owned-process-not-frontmost', 'existing-access-unavailable', 'system-events-error',
-      'system-events-not-running', 'permission-preflight-unavailable'];
-    return categories.includes(result) ? result : 'system-events-output-unrecognized';
+      'apple-script-execute', 'apple-script-result'];
+    const category = output.slice('granted:'.length);
+    if (output.startsWith('granted:') && guarded.includes(category)) return { grantVerified: true, category };
+    return { grantVerified: false, category: 'system-events-output-unrecognized' };
   } catch {
-    return 'system-events-command-failed';
+    return { grantVerified: false, category: 'system-events-command-failed' };
   }
+}
+
+function consoleCategory(text, origin) {
+  const iconPrefix = 'Refused to load ' + origin + '/favicon.ico because it ';
+  const iconRules = ['does not appear in the img-src directive',
+    'appears in neither the img-src directive nor the default-src directive',
+    'does not appear in the default-src directive'];
+  if (iconRules.some(rule => text === iconPrefix + rule + ' of the Content Security Policy.')) {
+    return 'fixture-icon-csp-block';
+  }
+  if (/Content(?:-| )Security(?:-| )Policy/u.test(text)) return 'csp-other';
+  if (text.startsWith('Failed to load resource:')) return 'resource-load';
+  return 'other';
 }
 
 const fixture = title => '<!doctype html><html lang="en"><meta charset="utf-8"><title>' + title + '</title>' + `
@@ -156,7 +207,10 @@ async function observe(webkit, executable, origin, title, result) {
     const page = await bounded(context.newPage());
     page.on('pageerror', () => result.pageErrors++);
     page.on('console', message => {
-      if (['warning', 'error'].includes(message.type())) result.consoleWarningsOrErrors++;
+      if (['warning', 'error'].includes(message.type())) {
+        result.consoleWarningsOrErrors++;
+        result.consoleCategories[consoleCategory(message.text(), origin)]++;
+      }
     });
     result.stage = 'fixture-ready';
     assert.equal((await page.goto(origin + path, { timeout: 6000 }))?.status(), 200);
@@ -184,9 +238,10 @@ async function observe(webkit, executable, origin, title, result) {
     const capture = () => bounded(page.evaluate(() => window.readNativeSelect()));
     const select = page.getByRole('combobox', { name: 'Workspace', exact: true });
     const deliver = (key, code) => {
-      const delivery = nativeKey({ pid: cocoaPid, launcherPid, executable, title }, code);
-      result.deliveries.push({ key, delivery });
-      assert.equal(delivery, 'sent');
+      const { grantVerified, category } = nativeKey({ pid: cocoaPid, launcherPid, executable, title }, code);
+      result.deliveries.push({ key, grantVerified, delivery: category });
+      assert.equal(grantVerified, true);
+      assert.equal(category, 'sent');
     };
     if (result.mode === 'system-events') {
       result.stage = 'os-key-positive-control';
@@ -301,7 +356,8 @@ try {
   report.stage = 'same-browser-comparison';
   for (const mode of ['system-events', 'playwright-protocol']) {
     title = 'Coglatas Cocoa Select ' + randomBytes(12).toString('hex');
-    const result = { mode, deliveries: [], pageErrors: 0, consoleWarningsOrErrors: 0, unexpectedRequests: 0 };
+    const result = { mode, deliveries: [], pageErrors: 0, consoleWarningsOrErrors: 0, unexpectedRequests: 0,
+      consoleCategories: { 'fixture-icon-csp-block': 0, 'csp-other': 0, 'resource-load': 0, other: 0 } };
     report.cases.push(result);
     await observe(webkit, executable, origin, title, result);
     if (!result.launcherExited || result.ownedCocoaExited === false) break;
