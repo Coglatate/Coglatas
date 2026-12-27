@@ -28,6 +28,13 @@ import {
 } from '../task-create.facade';
 import { TaskCreateInput, TaskCreateSourceScopeMode } from '../task-create.api';
 
+const TASK_CREATE_REFRESH_FOCUS_CONTROLS = [
+  'textarea#task-create-goal',
+  'textarea#task-create-deliverable',
+  'textarea#task-create-constraints',
+  'button[id^="task-create-quality-action-"]',
+].join(', ');
+
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-task-create-page',
@@ -53,6 +60,7 @@ export class TaskCreatePageComponent {
   private readonly facade = inject(TaskCreateFacade);
   private readonly destroyRef = inject(DestroyRef);
   private readonly injector = inject(Injector);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly initializedProjectId = signal<string | null>(null);
   private readonly formRevision = signal(0);
   private readonly discardConfirmationVisible = signal(false);
@@ -69,8 +77,8 @@ export class TaskCreatePageComponent {
   private currentProjectId = '';
   private invalidSubmission = false;
   private previousCreateStatus: TaskCreateStatus = 'idle';
-  private titleOwnedFocus = false;
-  private readonly titleFocusRequest = signal<{ readonly projectId: string } | null>(null);
+  private ownedFocus: TaskCreateFocusTarget | null = null;
+  private readonly focusRequest = signal<TaskCreateFocusRequest | null>(null);
 
   readonly optionsState = this.facade.options;
   readonly createState = this.facade.createState;
@@ -120,8 +128,7 @@ export class TaskCreatePageComponent {
 
   constructor() {
     this.destroyRef.onDestroy(() => {
-      this.titleFocusRequest.set(null);
-      this.titleOwnedFocus = false;
+      this.clearFocusRequest();
       this.facade.release();
     });
 
@@ -153,17 +160,18 @@ export class TaskCreatePageComponent {
       const optionsState = this.optionsState();
       if (
         (optionsState.status === 'idle' || optionsState.status === 'loading') &&
-        this.currentProjectId !== '' &&
         this.initializedProjectId() === this.currentProjectId &&
-        this.titleOwnedFocus
+        this.ownedFocus &&
+        (this.ownedFocus === 'title' ||
+          (optionsState.status === 'loading' && optionsState.projectId === this.currentProjectId))
       ) {
-        this.requestTitleFocus();
+        this.requestFocus(this.ownedFocus);
       }
       if (optionsState.status === 'ready' && optionsState.data) {
         this.synchronizeAuthorizedOptions(optionsState.data.projectId);
-      } else if (optionsState.status === 'denied' || optionsState.status === 'error') {
-        this.titleFocusRequest.set(null);
-        this.titleOwnedFocus = false;
+      } else if (optionsState.status === 'denied' || optionsState.status === 'error' ||
+          (optionsState.status === 'idle' && this.ownedFocus !== 'title')) {
+        this.clearFocusRequest();
       }
 
       const createState = this.createState();
@@ -177,21 +185,27 @@ export class TaskCreatePageComponent {
     });
 
     effect(() => {
-      const request = this.titleFocusRequest();
+      const request = this.focusRequest();
       if (!request) { return; }
       const title = this.titleInput()?.nativeElement;
       const state = this.optionsState();
       if (!title || state.status !== 'ready' || state.data?.projectId !== request.projectId) { return; }
-      afterNextRender({ write: () => this.deliverTitleFocus(request, title) }, { injector: this.injector });
+      afterNextRender({ write: () => this.deliverFocus(request, title) }, { injector: this.injector });
     });
   }
 
   observeDocumentFocus(event: FocusEvent): void {
-    if (event.target === this.titleInput()?.nativeElement) {
-      this.titleOwnedFocus = true;
-    } else if (event.target instanceof HTMLElement && event.target !== document.body) {
-      this.titleOwnedFocus = false;
-      this.titleFocusRequest.set(null);
+    const target = event.target;
+    if (!(target instanceof HTMLElement) || target === document.body) { return; }
+    if (target === this.titleInput()?.nativeElement) {
+      this.ownedFocus = 'title';
+      return;
+    }
+    this.clearFocusRequest();
+    const options = this.options;
+    if (options?.projectId === this.currentProjectId && this.host.nativeElement.contains(target) &&
+      target.matches(TASK_CREATE_REFRESH_FOCUS_CONTROLS)) {
+      this.ownedFocus = { elementId: target.id, workspaceId: options.workspaceId };
     }
   }
 
@@ -489,8 +503,7 @@ export class TaskCreatePageComponent {
   private resetForRoute(): void {
     this.initializedProjectId.set(null);
     this.invalidSubmission = false;
-    this.titleFocusRequest.set(null);
-    this.titleOwnedFocus = false;
+    this.clearFocusRequest();
     this.discardConfirmationVisible.set(false);
     this.removedOptionFields.set([]);
     this.previousCreateStatus = 'idle';
@@ -600,7 +613,7 @@ export class TaskCreatePageComponent {
 
   private focusAfterRender(target: 'summary' | 'title' | 'optionsRetry'): void {
     if (target === 'title') {
-      this.requestTitleFocus();
+      this.requestFocus('title');
       return;
     }
     afterNextRender(
@@ -620,25 +633,36 @@ export class TaskCreatePageComponent {
     );
   }
 
-  private requestTitleFocus(): void {
-    if (this.currentProjectId && this.titleFocusRequest()?.projectId !== this.currentProjectId) {
-      this.titleFocusRequest.set({ projectId: this.currentProjectId });
+  private requestFocus(target: TaskCreateFocusTarget): void {
+    const current = this.focusRequest();
+    if (this.currentProjectId && (current?.projectId !== this.currentProjectId || current.target !== target)) {
+      this.focusRequest.set({ projectId: this.currentProjectId, target });
     }
   }
 
-  private deliverTitleFocus(request: { readonly projectId: string }, title: HTMLInputElement): void {
+  private clearFocusRequest(): void {
+    this.focusRequest.set(null);
+    this.ownedFocus = null;
+  }
+
+  private deliverFocus(request: TaskCreateFocusRequest, title: HTMLInputElement): void {
     const state = this.optionsState();
-    if (this.titleFocusRequest() !== request || this.currentProjectId !== request.projectId ||
+    if (this.focusRequest() !== request || this.currentProjectId !== request.projectId ||
         state.status !== 'ready' || state.data?.projectId !== request.projectId ||
-        this.titleInput()?.nativeElement !== title || !title.isConnected || title.disabled) { return; }
-    const active = document.activeElement;
-    if (active && active !== document.body && active !== title) {
-      this.titleFocusRequest.set(null);
-      this.titleOwnedFocus = false;
+        this.titleInput()?.nativeElement !== title || !title.isConnected) { return; }
+    const target = request.target === 'title' ? title : document.getElementById(request.target.elementId);
+    if (!target || !this.host.nativeElement.contains(target) || target.matches(':disabled, textarea[readonly]') ||
+        (request.target !== 'title' && state.data.workspaceId !== request.target.workspaceId)) {
+      this.clearFocusRequest();
       return;
     }
-    title.focus();
-    if (document.activeElement === title) { this.titleFocusRequest.set(null); }
+    const active = document.activeElement;
+    if (active && active !== document.body && active !== target) {
+      this.clearFocusRequest();
+      return;
+    }
+    target.focus();
+    if (document.activeElement === target) { this.focusRequest.set(null); }
   }
 }
 
@@ -647,6 +671,12 @@ function nonWhitespaceValidator(control: AbstractControl<string>): ValidationErr
 }
 
 type TaskCreateQualityItemId = 'goal' | 'deliverable' | 'constraints' | 'sourceScopeMode';
+
+type TaskCreateFocusTarget = 'title' | { readonly elementId: string; readonly workspaceId: string };
+interface TaskCreateFocusRequest {
+  readonly projectId: string;
+  readonly target: TaskCreateFocusTarget;
+}
 
 interface TaskCreateQualityItem {
   readonly id: TaskCreateQualityItemId;

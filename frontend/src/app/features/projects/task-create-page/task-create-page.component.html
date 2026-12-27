@@ -317,7 +317,7 @@
               @if (item.status === 'complete') {
                 <span class="task-create-page__quality-status" [attr.aria-label]="t('Covered')">{{ t('Covered') }}</span>
               } @else {
-                <button type="button" (click)="focusQualityItem(item.id)">{{ item.actionLabel }}</button>
+                <button type="button" [id]="'task-create-quality-action-' + item.id" (click)="focusQualityItem(item.id)">{{ item.actionLabel }}</button>
               }
             </li>
           }
