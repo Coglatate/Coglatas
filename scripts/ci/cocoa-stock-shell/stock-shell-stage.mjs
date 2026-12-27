@@ -27,6 +27,12 @@ const expectedGroups = [
   'legacy Conversation route',
   'U-22 Task deep link and history',
 ];
+const stockFailurePhases = new Set([
+  ...expectedGroups,
+  'readiness', 'signed-out and legacy sign-in', 'dual member session setup',
+  'denied actor session setup', 'sanitized browser diagnostics',
+]);
+const stockErrorTypes = new Set(['Error', 'AssertionError', 'TimeoutError', 'TypeError', 'ReferenceError', 'SyntaxError', 'RangeError']);
 const hash = value => createHash('sha256').update(value).digest('hex');
 const readJson = path => JSON.parse(readFileSync(path, 'utf8'));
 const writeJson = (path, value) => writeFileSync(path, JSON.stringify(value, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
@@ -121,13 +127,29 @@ function summarizeStock(receiptPath, destination) {
     return;
   }
   const receipt = readJson(receiptPath);
+  verifyOwnerInputs();
+  const stockLineCount = readFileSync(join(owners, 'app-shell-real-acceptance.mjs'), 'utf8').trimEnd().split('\n').length;
+  assert(Array.isArray(receipt.failures) && receipt.failures.length <= expectedGroups.length + 1);
+  const failures = receipt.failures.map(row => {
+    assert(row && stockFailurePhases.has(row.phase) && stockErrorTypes.has(row.type));
+    assert(row.sourceLine === undefined ||
+      (typeof row.sourceLine === 'string' && /^[1-9]\d{0,3}$/u.test(row.sourceLine) && Number(row.sourceLine) <= stockLineCount));
+    return { phase: row.phase, type: row.type, sourceLine: row.sourceLine === undefined ? null : Number(row.sourceLine) };
+  });
+  let failedSwitch = null;
+  if (receipt.failedSwitch !== undefined) {
+    const value = receipt.failedSwitch;
+    assert(value && Number.isSafeInteger(value.status) && value.status >= 100 && value.status <= 599 &&
+      [200, 400].includes(value.expectedStatus) && value.status !== value.expectedStatus);
+    failedSwitch = { status: value.status, expectedStatus: value.expectedStatus };
+  }
   const completed = Array.isArray(receipt.completed) ? receipt.completed : [];
   const events = Array.isArray(receipt.browserEvents) ? receipt.browserEvents : [];
   const phase = value => expectedGroups.includes(value) ? value : 'other';
   writeJson(destination, {
     scope: 'cocoa-stock-shell', present: true, browserStatus: receipt.status === 'passed' ? 'passed' : 'failed',
     completed: completed.filter(name => expectedGroups.includes(name)),
-    failurePhases: Array.isArray(receipt.failures) ? receipt.failures.map(row => phase(row?.phase)) : [],
+    failurePhases: failures.map(row => row.phase), failures, failedSwitch,
     pageErrorCount: Array.isArray(receipt.pageErrors) ? receipt.pageErrors.length : null,
     unexpectedOrigins: Number.isSafeInteger(receipt.unexpectedOrigins) ? receipt.unexpectedOrigins : null,
     knownPageErrors: events.filter(row => row?.kind === 'page-error').map(row => ({
@@ -144,4 +166,13 @@ const modes = {
 };
 const command = modes[mode];
 assert(command && args.length === command[1]);
-command[0](...args);
+if (mode === 'summarize') {
+  try {
+    summarizeStock(...args);
+  } catch {
+    console.error('Stock Shell sanitized summary validation failed.');
+    process.exitCode = 1;
+  }
+} else {
+  command[0](...args);
+}
