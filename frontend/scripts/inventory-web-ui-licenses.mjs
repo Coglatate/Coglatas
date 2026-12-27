@@ -122,7 +122,8 @@ function readOutputFiles(root, directory = '') {
       file.css = summarizeStylesheet(contents.toString('utf8'));
     } else if (/\.[cm]?js$/u.test(path)) {
       const source = contents.toString('utf8');
-      file.vendorMarkers = ['ag-grid-angular', 'AG Grid:', 'ejs-grid', 'ejs-gantt', '@syncfusion/', 'dhtmlx-schedule-renderer']
+      file.vendorMarkers = ['ag-grid-angular', 'AG Grid:', 'ejs-grid', 'ejs-gantt', '@syncfusion/', 'dhtmlx-schedule-renderer',
+        'app-syncfusion-data-grid', 'coglatas-syncfusion-grid']
         .filter((marker) => source.includes(marker));
     }
     return [file];

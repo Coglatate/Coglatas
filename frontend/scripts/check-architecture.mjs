@@ -7,6 +7,8 @@ const DHTMLX_IMPORT_PATTERN = /['"]dhtmlx-gantt(?:\/[\w./-]+)?['"]/u;
 export const SIGNALR_IMPORT_PATTERN = /@microsoft\/signalr/u;
 export const AG_GRID_ENTERPRISE_PATTERN = /['"](?:@ag-grid-enterprise\/[\w./-]+|ag-grid-enterprise(?:\/[\w./-]+)?)['"]/u;
 export const LEGACY_THEME_TOKEN_PATTERN = /--(?:coglatas-(?:surface|border|text)-|coglatas-color-(?:bg-subtle|text-warning|text-on-action)\b)/u;
+const RETIRED_GRID_IMPORT_PATTERN = /['"]@syncfusion\/ej2-angular-grids(?:\/[\w./-]+)?['"]/u;
+const RETIRED_GRID_SELECTION_PATTERN = /\b(?:AppDataGridMigrationTarget|syncfusionGridEnabled)\b|\[migrationTarget\]/u;
 const allowedPaths = ['/shared/ui/adapters/syncfusion/', '/shared/vendor/syncfusion/'];
 const allowedSignalrPaths = ['/core/realtime/signalr-realtime.transport.ts'];
 
@@ -32,6 +34,16 @@ export function findDisallowedSignalrImports(sources) {
       return SIGNALR_IMPORT_PATTERN.test(source) && !allowedSignalrPaths.some((allowedPath) => normalizedPath.endsWith(allowedPath));
     })
     .map(({ path }) => path);
+}
+
+export function findRetiredStandaloneGridSources(sources) {
+  return sources.filter(({ path, source }) => {
+    const normalizedPath = path.replaceAll('\\', '/');
+    return RETIRED_GRID_IMPORT_PATTERN.test(source) ||
+      /\/syncfusion-data-grid\.component\.(?:ts|html|scss)$/u.test(normalizedPath) ||
+      RETIRED_GRID_SELECTION_PATTERN.test(source) ||
+      (normalizedPath.endsWith('/app-data-grid.component.ts') && /\bmigrationTarget\b/u.test(source));
+  }).map(({ path }) => path);
 }
 
 export function findAgGridEnterpriseImports(sources) {
@@ -60,13 +72,15 @@ const textSources = await Promise.all(appFiles
 const typescriptSources = textSources.filter(({ path }) => path.endsWith('.ts'));
 const offenders = findDisallowedSyncfusionImports(typescriptSources);
 const dhtmlxOffenders = findDisallowedDhtmlxImports(typescriptSources);
+const retiredGridOffenders = findRetiredStandaloneGridSources(textSources);
 const signalrOffenders = findDisallowedSignalrImports(typescriptSources);
 const enterpriseOffenders = findAgGridEnterpriseImports(typescriptSources);
 const legacyThemeOffenders = findLegacyThemeTokens(textSources);
-if (offenders.length || dhtmlxOffenders.length || signalrOffenders.length || enterpriseOffenders.length || legacyThemeOffenders.length) {
+if (offenders.length || dhtmlxOffenders.length || retiredGridOffenders.length || signalrOffenders.length || enterpriseOffenders.length || legacyThemeOffenders.length) {
   const messages = [];
   if (offenders.length) {messages.push(`Direct Syncfusion imports outside the Coglatas adapter boundary:\n${offenders.join('\n')}`);}
   if (dhtmlxOffenders.length) {messages.push(`Direct DHTMLX imports outside the Coglatas adapter boundary:\n${dhtmlxOffenders.join('\n')}`);}
+  if (retiredGridOffenders.length) {messages.push(`Retired standalone Syncfusion Grid sources:\n${retiredGridOffenders.join('\n')}`);}
   if (signalrOffenders.length) {messages.push(`SignalR imports outside the Coglatas realtime transport boundary:\n${signalrOffenders.join('\n')}`);}
   if (enterpriseOffenders.length) {messages.push(`AG Grid Enterprise imports are not approved:\n${enterpriseOffenders.join('\n')}`);}
   if (legacyThemeOffenders.length) {messages.push(`Legacy or undefined theme tokens must use the canonical --coglatas-color-* contract:\n${legacyThemeOffenders.join('\n')}`);}

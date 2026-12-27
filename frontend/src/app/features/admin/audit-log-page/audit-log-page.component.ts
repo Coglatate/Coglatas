@@ -586,10 +586,10 @@ export class AuditLogPageComponent {
       return false;
     }
 
-    // AG and Syncfusion grid cells are programmatic focus targets even when
+    // AG Grid cells are programmatic focus targets even when
     // they use tabindex="-1". Do not select arbitrary rendered text nodes:
     // calling focus on those would silently leave focus on the removed drawer.
-    return target.matches('button, [href], input, select, textarea, [tabindex], .ag-cell, .e-rowcell');
+    return target.matches('button, [href], input, select, textarea, [tabindex], .ag-cell');
   }
 
   private isReturnTargetForAudit(target: HTMLElement, auditId: string): boolean {
@@ -600,12 +600,6 @@ export class AuditLogPageComponent {
     const agRow = target.closest<HTMLElement>('.ag-row');
     if (agRow) {
       return agRow.getAttribute('row-id') === auditId;
-    }
-
-    const syncfusionRow = target.closest<HTMLElement>('.e-row');
-    if (syncfusionRow) {
-      return Array.from(syncfusionRow.querySelectorAll<HTMLElement>('[data-grid-row-id]'))
-        .some((element) => element.dataset['gridRowId'] === auditId);
     }
 
     return target.closest<HTMLElement>('[data-grid-row-id]')?.dataset['gridRowId'] === auditId;

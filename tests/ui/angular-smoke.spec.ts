@@ -547,7 +547,7 @@ test.describe('MVP-A P0 Angular frontend smoke', () => {
     const grid = page.getByTestId('app-data-grid').locator('ag-grid-angular');
     const horizontalViewport = grid.locator('.ag-body-horizontal-scroll-viewport');
     await expect(grid).toBeVisible();
-    expect(await page.evaluate(() => window.__COGLATAS_FEATURE_FLAGS__?.['frontend.syncfusionGrid'])).toBe(true);
+    expect(await page.evaluate(() => Reflect.get(window.__COGLATAS_FEATURE_FLAGS__ ?? {}, 'frontend.syncfusionGrid'))).toBe(true);
     for (const name of ['Created', 'Action', 'Actor', 'Target', 'Severity', 'Result', 'Summary']) {
       await expect(grid.getByRole('columnheader', { name })).toBeVisible();
     }
