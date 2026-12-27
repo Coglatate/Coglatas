@@ -117,7 +117,7 @@ async function attachObserver(field) {
   await field.evaluate(input => {
     const counts = {
       start: 0, update: 0, end: 0, untrusted: 0,
-      composingBeforeInput: 0, composingInput: 0, input: 0, submit: 0
+      composingBeforeInput: 0, composingInput: 0, input: 0, trustedKeyDown: 0, submit: 0
     };
     let preedit = false;
     const lifecycle = [];
@@ -139,11 +139,16 @@ async function attachObserver(field) {
       counts.composingInput += Number(event.isComposing);
       counts.input += 1;
     });
+    input.addEventListener('keydown', event => {
+      counts.untrusted += Number(!event.isTrusted);
+      counts.trustedKeyDown += Number(event.isTrusted);
+    });
     input.form.addEventListener('submit', () => { counts.submit += 1; });
     window.readNativeImeState = () => ({
       counts: { ...counts },
       lifecycle: [...lifecycle],
       preedit,
+      documentFocused: document.hasFocus(),
       pristine: input.classList.contains('ng-pristine'),
       dirty: input.classList.contains('ng-dirty'),
       valueKind: input.value === '' ? 'empty'
@@ -168,11 +173,14 @@ async function runCase(page, storyUrl, browserExecutable, name) {
     return results.latest;
   };
   await page.evaluate(title => { document.title = title; }, windowTitle);
+  await page.bringToFront();
   const windowId = await locateWindow(browserExecutable);
-  await field.focus();
+  // Move focus from browser chrome to the web control before sending XTEST keys.
+  await field.click();
   await expect(field).toBeFocused();
   results.engine = await selectEngine(engine);
   results.initial = await observe();
+  assert(results.initial.documentFocused);
   assert.equal(results.initial.valueKind, 'empty');
   assert(results.initial.pristine);
 
@@ -181,6 +189,7 @@ async function runCase(page, storyUrl, browserExecutable, name) {
     results.final = await waitFor(observe, state => state.valueKind === 'fixed romaji' && state.dirty);
     assert.deepEqual(results.final.lifecycle, []);
     assert(results.final.counts.input > 0);
+    assert(results.final.counts.trustedKeyDown >= readingKeys.length);
   } else {
     pressKeys(windowId, 'Hiragana', ...readingKeys);
     results.preedit = await waitFor(observe, state => state.preedit && state.counts.update > 0);
