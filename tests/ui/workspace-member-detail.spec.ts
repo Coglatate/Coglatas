@@ -71,6 +71,7 @@ test.describe('Ordinary Workspace member details', () => {
     });
     await page.goto(`/app/workspaces/${workspaceId}/members`);
     const trigger = page.getByRole('button', { name: 'Member details', exact: true });
+    const panel = page.getByTestId('workspace-member-detail');
     await trigger.click();
     await expect(page.getByTestId('workspace-member-detail-name')).toHaveText('Current authorized detail');
     await page.getByTestId('workspace-member-detail-close').click();
@@ -79,10 +80,15 @@ test.describe('Ordinary Workspace member details', () => {
     await expect(page.getByTestId('workspace-member-detail-name')).toHaveCount(0);
     const retry = page.getByTestId('workspace-member-detail-retry');
     await expect(retry).toBeVisible();
+    await retry.focus();
+    await expect(retry).toBeFocused();
     mode = 'ready';
-    await retry.click();
+    await page.keyboard.press('Enter');
     await expect(page.getByTestId('workspace-member-detail-name')).toHaveText('Current authorized detail');
-    await page.getByTestId('workspace-member-detail-close').click();
+    await expect(panel).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(panel).toHaveCount(0);
+    expect(await page.getByTestId('workspace-members-page').evaluate((element) => element.contains(document.activeElement))).toBe(true);
     mode = 'denied';
     await trigger.click();
     await expect(page.getByTestId('workspace-member-detail')).toContainText('Member details are unavailable or access has changed.');
