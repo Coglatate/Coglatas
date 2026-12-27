@@ -1,6 +1,7 @@
 import { A11yModule } from '@angular/cdk/a11y';
 import { injectFilesI18n } from '../../../core/i18n/providers/files-i18n';
 import {
+  AfterRenderRef,
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
@@ -99,6 +100,7 @@ export class FilesPageComponent {
   private readonly authSession = inject(AuthSessionFacade);
   private readonly hostElement = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly realtime = inject(RealtimeFacade);
+  private selectionToolbarFocus?: AfterRenderRef;
   readonly localStars = inject(LocalFileStarsService);
   readonly i18n = injectFilesI18n();
 
@@ -634,18 +636,44 @@ export class FilesPageComponent {
     this.mobileSelectionAnchorId = event.file.id;
   }
 
-  clearSelection(): void {
+  clearSelection(event?: MouseEvent): void {
     this.facade.clearSearchSelectionSnapshot();
     this.selectedFiles.set([]);
     this.mobileSelectionAnchorId = null;
     this.dataGrid?.clearSelection();
+    this.handoffSelectionToolbarFocus(event, false);
   }
 
-  selectThisPage(): void {
+  selectThisPage(event?: MouseEvent): void {
     this.facade.clearSearchSelectionSnapshot();
     this.selectedFiles.set([...this.displayedList().files]);
     this.mobileSelectionAnchorId = this.displayedList().files[0]?.id ?? null;
     this.dataGrid?.selectAllRows();
+    this.handoffSelectionToolbarFocus(event, true);
+  }
+
+  private handoffSelectionToolbarFocus(event: MouseEvent | undefined, selected: boolean): void {
+    // Inventory, search, and authority resets also call clearSelection without a user event.
+    this.selectionToolbarFocus?.destroy();
+    this.selectionToolbarFocus = undefined;
+    const source = event?.currentTarget;
+    const host = this.hostElement.nativeElement;
+    const ownerDocument = host.ownerDocument;
+    if (!event?.isTrusted || event.detail !== 0 || !(source instanceof HTMLButtonElement) ||
+        source.disabled || ownerDocument.activeElement !== source) { return; }
+
+    this.selectionToolbarFocus = afterNextRender({
+      write: () => {
+        this.selectionToolbarFocus = undefined;
+        if (!host.isConnected || source.isConnected || ownerDocument.activeElement !== ownerDocument.body ||
+            this.hasSelection() !== selected) { return; }
+
+        const toolbar = host.querySelector<HTMLElement>(selected ? '#files-contextual-toolbar' : '#files-normal-toolbar');
+        const button = toolbar?.querySelector<HTMLButtonElement>(selected
+          ? '#files-clear-selection-action:enabled' : '#files-select-page-action:enabled');
+        (button ?? toolbar)?.focus();
+      },
+    }, { injector: this.injector });
   }
 
   selectAllSearchResults(): void {
