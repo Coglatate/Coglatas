@@ -15,7 +15,7 @@ import { I18nService } from '../../core/i18n/i18n.service';
         [attr.aria-expanded]="drawerOpen"
         aria-controls="mobile-navigation"
         [attr.aria-label]="drawerOpen ? i18n.translate('shell.closeNavigation') : i18n.translate('shell.openNavigation')"
-        (click)="drawerToggle.emit()"
+        (click)="drawerToggle.emit($event)"
       >
         <span aria-hidden="true"></span>
         <span aria-hidden="true"></span>
@@ -32,5 +32,5 @@ export class MobileHeaderComponent {
   readonly i18n = inject(I18nService);
   @Input() workspaceLabel = '';
   @Input() drawerOpen = false;
-  @Output() drawerToggle = new EventEmitter<void>();
+  @Output() drawerToggle = new EventEmitter<MouseEvent>();
 }

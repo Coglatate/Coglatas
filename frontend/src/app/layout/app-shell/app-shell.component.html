@@ -4,6 +4,7 @@
   class="app-shell"
   data-testid="app-shell"
   [class.app-shell--drawer-open]="mobileDrawerOpen()"
+  [class.app-shell--drawer-no-entry-motion]="skipMobileDrawerOpeningMotion()"
   [class.app-shell--feature-menu-collapsed]="featureMenuCollapsed()"
   [class.app-shell--right-expanded]="vm.rightPanelMode === 'expanded'"
   [class.app-shell--right-collapsed]="vm.rightPanelMode === 'collapsed'"
@@ -15,7 +16,7 @@
     data-testid="mobile-header"
     [workspaceLabel]="vm.workspace?.label || ''"
     [drawerOpen]="mobileDrawerOpen()"
-    (drawerToggle)="toggleMobileDrawer()"
+    (drawerToggle)="toggleMobileDrawer($event)"
   />
 
   <app-feature-menu
