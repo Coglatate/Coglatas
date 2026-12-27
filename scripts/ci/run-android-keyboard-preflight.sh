@@ -1,0 +1,112 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+image_tag='system-images;android-35;google_apis_playstore;x86_64'
+serial=emulator-5554
+stage=workflow-identity
+out="${RUNNER_TEMP:?}/android-keyboard-preflight"
+mkdir -p "$out"
+scratch="$(mktemp -d "$RUNNER_TEMP/android-keyboard.XXXXXXXX")"
+emulator_pid=
+adb_owned=false
+workflow_head=
+workflow_tree=
+chrome_version=
+ime=
+ime_version=
+image_fingerprint=
+cleanup() {
+  local result=$?
+  trap - EXIT
+  set +e
+  if [[ -n "$emulator_pid" ]]; then adb -s "$serial" emu kill >/dev/null 2>&1; fi
+  if [[ -n "$emulator_pid" ]]; then kill "$emulator_pid" >/dev/null 2>&1; wait "$emulator_pid" 2>/dev/null; fi
+  if [[ "$adb_owned" == true ]]; then adb kill-server >/dev/null 2>&1; fi
+  local released=false
+  if [[ "$adb_owned" == true ]] && [[ -z "$(ss -H -ltn '( sport = :5037 or sport = :5554 or sport = :5555 )')" ]]; then
+    released=true
+  fi
+  if [[ "$result" == 0 && "$released" != true ]]; then
+    result=1
+    stage=cleanup
+  fi
+  jq -n --arg stage "$stage" --arg workflowHead "$workflow_head" --arg workflowTree "$workflow_tree" \
+    --arg eventSha "${GITHUB_SHA:-}" --arg runnerImage "${ImageVersion:-}" --arg chrome "$chrome_version" \
+    --arg ime "$ime" --arg imeVersion "$ime_version" --arg android "$image_fingerprint" \
+    --argjson exit "$result" --argjson released "$released" \
+    '{scope:"Android emulator package and IME preflight",stage:$stage,exitCode:$exit,
+      workflowHead:$workflowHead,workflowTree:$workflowTree,eventSha:$eventSha,ownedPortsReleased:$released,
+      runnerImage:$runnerImage,emulator:"37.3.10",adb:"37.0.3",image:"android-35 Google Play x86_64 rev9",
+      profile:"pixel_6",chrome:$chrome,ime:$ime,imeVersion:$imeVersion,androidFingerprint:$android}' > "$out/receipt.json"
+  exit "$result"
+}
+trap cleanup EXIT
+
+[[ "${GITHUB_EVENT_NAME:-}" == pull_request && "${EXPECTED_WORKFLOW_SHA:-}" =~ ^[a-f0-9]{40}$ ]]
+[[ "$(git rev-parse HEAD)" == "$EXPECTED_WORKFLOW_SHA" && -z "$(git status --porcelain)" ]]
+workflow_head="$EXPECTED_WORKFLOW_SHA"
+workflow_tree="$(git rev-parse 'HEAD^{tree}')"
+[[ "$workflow_tree" =~ ^[a-f0-9]{40}$ ]]
+stage=runner
+[[ "${RUNNER_OS:-}" == Linux && "${RUNNER_ARCH:-}" == X64 && -n "${ImageVersion:-}" ]]
+[[ -r /dev/kvm && -w /dev/kvm ]]
+
+stage=sdk
+runner_sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?}}"
+export ANDROID_AVD_HOME="$scratch/avd"
+export ANDROID_USER_HOME="$scratch/android-user"
+export ANDROID_HOME="$scratch/sdk"
+export ANDROID_SDK_ROOT="$ANDROID_HOME"
+mkdir -p "$ANDROID_HOME/system-images/android-35/google_apis_playstore" "$ANDROID_AVD_HOME" "$ANDROID_USER_HOME"
+if [[ -d "$runner_sdk/licenses" ]]; then cp -a "$runner_sdk/licenses" "$ANDROID_HOME/"; fi
+fetch_zip() {
+  local relative=$1 digest=$2 destination=$3 bytes=$4
+  curl --silent --show-error --fail --proto '=https' --max-time 360 \
+    "https://dl.google.com/android/repository/$relative" -o "$scratch/sdk.zip"
+  [[ "$(stat -c %s "$scratch/sdk.zip")" == "$bytes" ]]
+  printf '%s  %s\n' "$digest" "$scratch/sdk.zip" | sha1sum --check --status
+  unzip -q "$scratch/sdk.zip" -d "$destination"
+  rm -- "$scratch/sdk.zip"
+}
+fetch_zip emulator-linux_x64-16970787.zip 5f7314368fc6c05c937f6991bb4106214dc389e7 "$ANDROID_HOME" 350068887
+fetch_zip platform-tools_r37.0.3-linux.zip e1579b288a7ae4e9bc28dedec6a154d78b3c04ed "$ANDROID_HOME" 9571024
+image_path="$ANDROID_HOME/system-images/android-35/google_apis_playstore"
+fetch_zip sys-img/google_apis_playstore/x86_64-35_r09.zip 2f0054868e6aab3c098acd3decba17a82aed4176 "$image_path" 1762061559
+export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+tr -d '\r' < "$image_path/x86_64/source.properties" | grep -E '^Pkg.Revision[[:space:]]*=[[:space:]]*9$' >/dev/null
+grep -E '^Pkg.Revision[[:space:]]*=[[:space:]]*12\.0$' "$runner_sdk/cmdline-tools/latest/source.properties" >/dev/null
+adb version | grep -q 'Version 37.0.3-'
+emulator -version > "$scratch/emulator-version.log" 2>&1
+grep -q '37.3.10' "$scratch/emulator-version.log"
+emulator -accel-check > "$scratch/accel.log" 2>&1
+grep -qi 'KVM.*usable' "$scratch/accel.log"
+printf 'no\n' | "$runner_sdk/cmdline-tools/latest/bin/avdmanager" create avd --name composer-trial \
+  --package "$image_tag" --device pixel_6 > "$scratch/avd.log" 2>&1
+sed -i '/^hw.keyboard[[:space:]]*=/d' "$ANDROID_AVD_HOME/composer-trial.avd/config.ini"
+printf '\nhw.keyboard=no\n' >> "$ANDROID_AVD_HOME/composer-trial.avd/config.ini"
+
+stage=boot
+[[ -z "$(ss -H -ltn '( sport = :5037 or sport = :5554 or sport = :5555 )')" ]]
+adb start-server >/dev/null
+adb_owned=true
+[[ -z "$(adb devices | tail -n +2 | tr -d '[:space:]')" ]]
+emulator -avd composer-trial -port 5554 -no-window -no-audio -no-snapshot -gpu swiftshader \
+  > "$scratch/emulator.log" 2>&1 &
+emulator_pid=$!
+timeout 140 adb -s "$serial" wait-for-device
+for ((attempt=0; attempt<45; attempt++)); do
+  [[ "$(adb -s "$serial" shell getprop sys.boot_completed | tr -d '\r')" == 1 ]] && break
+  sleep 2
+done
+[[ "$attempt" -lt 45 && "$(adb -s "$serial" shell getprop ro.kernel.qemu | tr -d '\r')" == 1 ]]
+image_fingerprint="$(adb -s "$serial" shell getprop ro.build.fingerprint | tr -d '\r')"
+[[ "$image_fingerprint" =~ ^[[:alnum:]_./:-]+$ ]]
+[[ "$(adb -s "$serial" shell getprop ro.build.version.sdk | tr -d '\r')" == 35 ]]
+[[ "$(adb -s "$serial" shell getprop ro.product.cpu.abi | tr -d '\r')" == x86_64 ]]
+stage=chrome-ime
+chrome_version="$(adb -s "$serial" shell dumpsys package com.android.chrome | sed -n 's/.*versionName=\([0-9.]*\).*/\1/p' | tr -d '\r')"
+ime="$(adb -s "$serial" shell settings get secure default_input_method | tr -d '\r')"
+[[ "$chrome_version" =~ ^[0-9]+(\.[0-9]+){3}$ && "$ime" =~ ^[[:alnum:]_.]+/[[:alnum:]_.]+$ ]]
+ime_version="$(adb -s "$serial" shell dumpsys package "${ime%%/*}" | sed -n 's/.*versionName=\([[:alnum:]_.-]*\).*/\1/p' | tr -d '\r')"
+[[ "$ime_version" =~ ^[[:alnum:]_.-]+$ ]]
+stage=preflight-complete

@@ -1,0 +1,37 @@
+name: Android Keyboard Preflight
+
+on:
+  pull_request:
+    types: [opened, synchronize]
+    branches: [integration/web-ui-modernization]
+    paths:
+      - '.github/workflows/android-keyboard-preflight.yml'
+      - 'scripts/ci/run-android-keyboard-preflight.sh'
+
+permissions:
+  contents: read
+
+jobs:
+  android-keyboard:
+    if: >-
+      github.repository == 'Coglatate/Coglatas' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify the isolated Android runner, browser package and IME
+        env:
+          EXPECTED_WORKFLOW_SHA: ${{ github.event.pull_request.head.sha }}
+        run: bash scripts/ci/run-android-keyboard-preflight.sh
+      - name: Upload sanitized Android receipt
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: android-keyboard-preflight-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/android-keyboard-preflight/receipt.json
+          if-no-files-found: error
+          retention-days: 5
