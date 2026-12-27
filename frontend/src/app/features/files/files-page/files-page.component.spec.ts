@@ -237,6 +237,120 @@ describe('FilesPageComponent', () => {
     }
   });
 
+  const selectPageButton = '[data-testid="files-select-this-page"]';
+  const clearSelectionButton = '[data-testid="files-clear-selection"]';
+
+  function activateToolbarControl(
+    fixture: ComponentFixture<FilesPageComponent>,
+    selector: string,
+    origin: 'keyboard' | 'pointer' | 'programmatic' = 'keyboard',
+  ): HTMLButtonElement {
+    const control = fixture.debugElement.query(By.css(selector));
+    const button = control.nativeElement as HTMLButtonElement;
+    button.focus();
+    expect(document.activeElement).toBe(button);
+    // TestBed cannot create trusted browser events. Deliver the click shape
+    // from native keyboard/AT activation through Angular's template binding.
+    control.triggerEventHandler('click', {
+      currentTarget: button,
+      detail: origin === 'pointer' ? 1 : 0,
+      isTrusted: origin !== 'programmatic',
+    });
+    return button;
+  }
+
+  it('hands keyboard focus from Select this page to Clear selection when the toolbar changes', async () => {
+    const { fixture } = await renderLiveFilesPage([backendFile]);
+    const outgoing = activateToolbarControl(fixture, selectPageButton);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const clear = (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>(clearSelectionButton)!;
+    expect(fixture.componentInstance.selectedCount()).toBe(1);
+    expect(outgoing.isConnected).toBe(false);
+    expect(clear.disabled).toBe(false);
+    expect(document.activeElement === clear).toBe(true);
+  });
+
+  it('returns keyboard focus from Clear selection to Select this page', async () => {
+    const { fixture } = await renderLiveFilesPage([backendFile]);
+    fixture.componentInstance.selectThisPage();
+    fixture.detectChanges();
+    const outgoing = activateToolbarControl(fixture, clearSelectionButton);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const select = (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>(selectPageButton)!;
+    expect(fixture.componentInstance.selectedCount()).toBe(0);
+    expect(outgoing.isConnected).toBe(false);
+    expect(document.activeElement === select).toBe(true);
+  });
+
+  it.each(['pointer', 'programmatic'] as const)('leaves focus unclaimed on %s selection changes', async (origin) => {
+    const { fixture } = await renderLiveFilesPage([backendFile]);
+    activateToolbarControl(fixture, selectPageButton, origin);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(fixture.componentInstance.selectedCount()).toBe(1);
+    expect(document.activeElement).toBe(document.body);
+
+    activateToolbarControl(fixture, clearSelectionButton, origin);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(fixture.componentInstance.selectedCount()).toBe(0);
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('does not restore toolbar focus after a background selection clear', async () => {
+    const { fixture } = await renderLiveFilesPage([backendFile]);
+    fixture.componentInstance.selectThisPage();
+    fixture.detectChanges();
+    const clear = (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>(clearSelectionButton)!;
+    clear.focus();
+    fixture.componentInstance.clearSelection();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(fixture.componentInstance.selectedCount()).toBe(0);
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('cancels a pending keyboard handoff when an authorized inventory refresh supersedes it', async () => {
+    const { fixture, http } = await renderLiveFilesPage([backendFile]);
+    fixture.componentInstance.selectThisPage();
+    fixture.detectChanges();
+    activateToolbarControl(fixture, clearSelectionButton);
+    TestBed.inject(FilesFacade).loadPageFilesForWorkspace(WORKSPACE_ID, true);
+    flushFileList(http, [backendFile]);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('uses the contextual toolbar if its Clear selection action is disabled', async () => {
+    const { fixture } = await renderLiveFilesPage([backendFile]);
+    vi.spyOn(fixture.componentInstance, 'deleteBusy').mockReturnValue(true);
+    activateToolbarControl(fixture, selectPageButton);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const host = fixture.nativeElement as HTMLElement;
+    expect(host.querySelector<HTMLButtonElement>(clearSelectionButton)?.disabled).toBe(true);
+    expect(document.activeElement).toBe(host.querySelector('[data-testid="files-contextual-toolbar"]'));
+  });
+
+  it('preserves focus that moved outside the toolbar before the replacement render', async () => {
+    const { fixture } = await renderLiveFilesPage([backendFile]);
+    const navigation = document.createElement('button');
+    document.body.append(navigation);
+    try {
+      activateToolbarControl(fixture, selectPageButton);
+      navigation.focus();
+      fixture.detectChanges();
+      await fixture.whenStable();
+      expect(fixture.componentInstance.selectedCount()).toBe(1);
+      expect(document.activeElement).toBe(navigation);
+    } finally {
+      navigation.remove();
+    }
+  });
+
   it('retries only the current Workspace folder read after a safe unavailable state', async () => {
     const { fixture, http } = await renderLiveFilesPage([]);
     fixture.componentInstance.retryBrowserFolders();

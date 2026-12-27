@@ -233,7 +233,7 @@
             data-testid="files-normal-toolbar"
           >
             @if (list.files.length > 0) {
-              <button type="button" (click)="selectThisPage()" data-testid="files-select-this-page">{{ i18n.translate('files.actions.selectThisPage') }}</button>
+              <button id="files-select-page-action" type="button" (click)="selectThisPage($event)" data-testid="files-select-this-page">{{ i18n.translate('files.actions.selectThisPage') }}</button>
             }
             @if (searchApplied() && search().status === 'ready') {
               <button
@@ -272,6 +272,7 @@
             class="files-page__toolbar files-page__toolbar--contextual"
             role="toolbar"
             [attr.aria-label]="i18n.translate('files.actions.ariaLabel')"
+            tabindex="-1"
             data-testid="files-contextual-toolbar"
           >
             <strong class="files-page__selection-status" role="status" aria-live="polite">
@@ -304,9 +305,10 @@
               data-testid="files-selected-delete"
             >{{ i18n.translate('files.actions.delete') }}</button>
             <button
+              id="files-clear-selection-action"
               type="button"
               [disabled]="deleteBusy()"
-              (click)="clearSelection()"
+              (click)="clearSelection($event)"
               [attr.aria-label]="i18n.translate('files.actions.clearSelection')"
               [title]="i18n.translate('files.actions.clearSelection')"
               data-testid="files-clear-selection"
