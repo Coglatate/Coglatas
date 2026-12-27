@@ -1,0 +1,101 @@
+name: Cocoa WebKit Stock Shell Probe
+
+on:
+  pull_request:
+    branches: [integration/web-ui-modernization]
+    types: [opened, synchronize, reopened, converted_to_draft]
+    paths:
+      - .github/workflows/webkit-cocoa-stock-shell-probe.yml
+      - scripts/ci/cocoa-stock-shell/**
+
+permissions:
+  contents: read
+
+jobs:
+  cocoa-stock-shell:
+    if: >-
+      github.repository == 'Coglatate/Coglatas' &&
+      github.event.pull_request.base.repo.full_name == github.repository &&
+      github.event.pull_request.base.ref == 'integration/web-ui-modernization' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'codex/web-3734-webkit-cocoa-parser' &&
+      github.event.pull_request.draft == true
+    runs-on: macos-latest
+    timeout-minutes: 45
+    env:
+      CI: 'true'
+      TZ: UTC
+      DOTNET_NOLOGO: '1'
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+    steps:
+      - name: Checkout exact authorized draft head
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+          fetch-depth: 16
+
+      - name: Set up repository Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: '26.15.1'
+          package-manager-cache: false
+
+      - name: Verify isolated stock Shell admission
+        id: admission
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$RUNNER_OS" == macOS && "$RUNNER_ARCH" == ARM64 ]]
+          [[ "$(uname -s)" == Darwin && "$(uname -m)" == arm64 && "$(sw_vers -productVersion)" =~ ^26([.]|$) ]]
+          [[ "$(git rev-parse HEAD)" == "$EXPECTED_HEAD" && -z "$(git status --porcelain)" ]]
+          [[ "$(node -p process.arch)" == arm64 && "$(node --version)" == v26.15.1 ]]
+          lane=scripts/ci/cocoa-stock-shell
+          bash -n "$lane/qualification-pin.sh"
+          bash -n "$lane/prepare-product.sh"
+          bash -n "$lane/run-cocoa-stock-shell.sh"
+          node --check "$lane/stock-shell-stage.mjs"
+          node "$lane/stock-shell-stage.mjs" check-source
+          source "$lane/qualification-pin.sh"
+          [[ "$candidate_source_approved" == true && "$source_scope" == 'pr-3838-candidate' ]]
+          [[ "$source_sha" =~ ^[0-9a-f]{40}$ && "$tree_sha" =~ ^[0-9a-f]{40}$ ]]
+          printf 'run=true\n' >> "$GITHUB_OUTPUT"
+
+      - name: Set up repository .NET SDK
+        if: steps.admission.outputs.run == 'true'
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6
+        with:
+          global-json-file: global.json
+
+      - name: Build and seal exact Mac-native candidate
+        if: steps.admission.outputs.run == 'true'
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: |
+          scratch="$(cd "$RUNNER_TEMP" && pwd -P)/cocoa-stock-shell"
+          bash scripts/ci/cocoa-stock-shell/prepare-product.sh "$scratch"
+
+      - name: Run the strict stock Shell with isolated real SaaS Session
+        if: steps.admission.outputs.run == 'true'
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: |
+          scratch="$(cd "$RUNNER_TEMP" && pwd -P)/cocoa-stock-shell"
+          export PLAYWRIGHT_BROWSERS_PATH="$scratch/browsers"
+          bash scripts/ci/cocoa-stock-shell/run-cocoa-stock-shell.sh "$scratch/product" "$scratch" "$scratch/verified-product.json"
+
+      - name: Retain only sanitized exact stock Shell receipts
+        if: always() && steps.admission.outputs.run == 'true'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: cocoa-stock-shell-observation-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/cocoa-stock-shell/build-sanitized.json
+            ${{ runner.temp }}/cocoa-stock-shell/receipt.json
+            ${{ runner.temp }}/cocoa-stock-shell/shell-browser-sanitized.json
+            ${{ runner.temp }}/cocoa-stock-shell/restricted/stock-shell/stage-sanitized.json
+          if-no-files-found: error
+          retention-days: 14
