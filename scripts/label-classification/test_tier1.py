@@ -69,10 +69,20 @@ class FakeRepository:
 
 class Tier1Tests(unittest.TestCase):
     def setUp(self):
-        self.registry, self.rules, self.policy = inputs()
+        self.registry, self.rules, checked_in_policy = inputs()
+        self.policy = {**checked_in_policy, 'admissions': {}, 'canary': None,
+                       'canaryEvidence': None, 'resumeAfterRun': None}
         self.dispositions = load(ROOT / '.github/labels/legacy-dispositions.json')
         self.output = []
         self.api = FakeRepository(self.registry)
+
+    def test_checked_in_policy_has_exact_admissions_and_canary(self):
+        registry, rules, policy = inputs()
+        rows = records(registry, rules, policy, self.dispositions)
+        admitted = {row['name'] for row in rows if row['productionEligible']}
+        self.assertEqual(admitted, set(policy['admissions']))
+        if policy['canary'] is not None:
+            runner.reviewed_canary(policy['canary'], admitted)
 
     def matrix(self):
         return records(self.registry, self.rules, self.policy, self.dispositions)

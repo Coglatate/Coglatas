@@ -1,7 +1,17 @@
 {
   "schemaVersion": 1,
-  "admissions": {},
-  "canary": null,
+  "admissions": {
+    "layer: backend": {
+      "fingerprint": "4aa6f4ed65afbee033a447ea598f443ba96dbe1573c254f4ee73aa05b5b30253",
+      "evidence": "https://github.com/Coglatate/Coglatas/issues/3528#issuecomment-8110531537"
+    }
+  },
+  "canary": {
+    "number": 3694,
+    "head": "11f2d3593af1d15e87dcdc9aa3ae5f1fb9de7ab2",
+    "label": "layer: backend",
+    "runNumber": 9
+  },
   "canaryEvidence": null,
   "resumeAfterRun": null
 }
