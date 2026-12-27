@@ -2,6 +2,8 @@
 set -euo pipefail
 
 image_tag='system-images;android-35;google_apis_playstore;x86_64'
+mode="${1:---avd-create-only}"
+[[ "$#" -le 1 && ( "$mode" == --native-composer || "$mode" == --avd-create-only ) ]]
 stage=workflow-identity
 out="${RUNNER_TEMP:?}/android-keyboard-preflight"
 mkdir -p "$out"
@@ -32,10 +34,19 @@ emulator_hardware_readable=false
 avd_expected_abi_observed=false
 avd_ini_created=false
 avd_config_created=false
+product_source=47745213438c5f77dd94ccac93fee5a7a111319b
+product_tree=1845333ebd54f098279f305a8ffb12937575f8d7
+product_path=
+artifact_inventory_sha=
+artifact_index_sha=
+printf 'null\n' > "$scratch/composer.json"
 cleanup() {
   local result=$?
   trap - EXIT
   set +e
+  if [[ -n "$product_path" ]] && ! git worktree remove --force "$product_path"; then
+    if [[ "$result" == 0 ]]; then result=1; stage=product-checkout-cleanup; fi
+  fi
   if [[ "$kvm_acl_pending" == true && -c /dev/kvm && ! -L /dev/kvm ]]; then
     if getfacl -cn -- /dev/kvm | cmp -s - "$scratch/kvm-acl"; then
       kvm_acl_restored=true
@@ -63,10 +74,17 @@ cleanup() {
     --argjson emulatorLicenseUnchanged "$emulator_license_unchanged" \
     --argjson emulatorHardwareReadable "$emulator_hardware_readable" --argjson abiObserved "$avd_expected_abi_observed" \
     --argjson avdIniCreated "$avd_ini_created" --argjson avdConfigCreated "$avd_config_created" \
+    --arg mode "$mode" --arg productSource "$product_source" --arg productTree "$product_tree" \
+    --arg inventory "$artifact_inventory_sha" --arg indexSha "$artifact_index_sha" \
+    --slurpfile composer "$scratch/composer.json" \
     --argjson exit "$result" \
-    '{scope:"Android AVD creation only",stage:$stage,exitCode:$exit,
+    '{scope:(if $mode=="--native-composer" then "Android emulator native keyboard DM fixture" else "Android AVD creation only" end),
+      stage:$stage,exitCode:$exit,
       workflowHead:$workflowHead,workflowTree:$workflowTree,eventSha:$eventSha,
-      adbStarted:false,emulatorStarted:false,chromeChecked:false,imeChecked:false,
+      adbStarted:($composer[0].adbStarted // false),emulatorStarted:($composer[0].emulatorStarted // false),
+      chromeChecked:($composer[0].chromeChecked // false),imeChecked:($composer[0].imeChecked // false),
+      composer:(if $mode=="--native-composer" then {productSource:$productSource,productTree:$productTree,
+        artifactInventorySha256:$inventory,indexSha256:$indexSha,replay:$composer[0]} else null end),
       runnerImage:$runnerImage,kvmAccess:$kvmAccess,kvmAclRestoreRequired:$aclPending,kvmAclRestored:$aclRestored,
       sdkExecutable:$sdkExecutable,missingLibraries:($missingLibraries | split("\n") | map(select(length > 0))),
       libpulse0Amd64Version:$libpulseVersion,
@@ -370,3 +388,41 @@ fi
 stage=sdk-avd-generated-files
 [[ "$avd_ini_created" == true && "$avd_config_created" == true ]]
 stage=avd-create-complete
+if [[ "$mode" == --avd-create-only ]]; then exit 0; fi
+
+stage=composer-product-identity
+[[ "$(git rev-parse "$product_source^{tree}")" == "$product_tree" ]]
+[[ "$(git rev-parse "$product_source:frontend/package-lock.json")" == 850bda6a9dcc7584db1096c8561741cc4796b645 ]]
+[[ "$(git rev-parse "$product_source:package-lock.json")" == a93b117d3e3995f3446d6937ff0d0f7c66d616f2 ]]
+product_path="$scratch/product"
+git worktree add --detach "$product_path" "$product_source"
+stage=composer-product-build
+(
+  cd "$product_path"
+  [[ "$(node --version)" == v26.15.1 ]]
+  npm install --global npm@11.17.0 --ignore-scripts --no-audit --no-fund
+  bash scripts/ci/npm-ci-retry.sh .
+  bash scripts/ci/npm-ci-retry.sh frontend
+  NG_BUILD_MAX_WORKERS=1 npm --prefix frontend run build
+  npm --prefix frontend run analyze:bundle
+  [[ "$(git rev-parse HEAD)" == "$product_source" && -z "$(git status --porcelain)" ]]
+)
+artifact="$product_path/frontend/dist/coglatas-web"
+(cd "$artifact" && find . -type f -print0 | sort -z | xargs -0 sha256sum) > "$scratch/composer-assets.sha256"
+artifact_inventory_sha="$(sha256sum "$scratch/composer-assets.sha256" | cut -d ' ' -f 1)"
+artifact_index_sha="$(sha256sum "$artifact/index.html" | cut -d ' ' -f 1)"
+stage=composer-isolation
+trial="$PWD/scripts/ci/run-android-composer-isolated.sh"
+mkdir -p "$scratch/browser-home" "$scratch/browser-tmp"
+host_namespace="$(readlink /proc/self/ns/net)"
+timeout --kill-after=20 480 sudo -n -- /usr/bin/env -i /usr/bin/unshare --net --fork --kill-child=TERM /bin/bash -c '
+  set -euo pipefail
+  /usr/sbin/ip link set dev lo up
+  uid=$1 gid=$2; shift 2
+  exec /usr/bin/setpriv --reuid "$uid" --regid "$gid" --clear-groups --inh-caps=-all \
+    --ambient-caps=-all --bounding-set=-all --no-new-privs /usr/bin/env -i "$@"
+' bootstrap "$UID" "$(id -g)" "PATH=$PATH" "HOME=$scratch/browser-home" "TMPDIR=$scratch/browser-tmp" \
+  "ANDROID_HOME=$ANDROID_HOME" "ANDROID_SDK_ROOT=$ANDROID_HOME" \
+  "ANDROID_USER_HOME=$ANDROID_USER_HOME" "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" \
+  /bin/bash "$trial" "$scratch" "$product_path" "$host_namespace" "$artifact_index_sha"
+stage=composer-replay-complete

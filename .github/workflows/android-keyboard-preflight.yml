@@ -7,6 +7,9 @@ on:
     paths:
       - '.github/workflows/android-keyboard-preflight.yml'
       - 'scripts/ci/run-android-keyboard-preflight.sh'
+      - 'scripts/ci/run-android-composer-isolated.sh'
+      - 'scripts/ci/android-composer-keyboard-trial.mjs'
+      - 'scripts/ci/android-composer-keyboard-trial.node-test.mjs'
 
 permissions:
   contents: read
@@ -17,17 +20,24 @@ jobs:
       github.repository == 'Coglatate/Coglatas' &&
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
-      - name: Diagnose exact Android virtual device creation
+          fetch-depth: 16
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: '26.15.1'
+          package-manager-cache: false
+      - name: Check native composer fixture assertions
+        run: node --test scripts/ci/android-composer-keyboard-trial.node-test.mjs
+      - name: Replay the pinned DM composer with the native Android keyboard
         env:
           EXPECTED_WORKFLOW_SHA: ${{ github.event.pull_request.head.sha }}
           PREFLIGHT_RUNNER_ENVIRONMENT: ${{ runner.environment }}
-        run: bash scripts/ci/run-android-keyboard-preflight.sh
+        run: bash scripts/ci/run-android-keyboard-preflight.sh --native-composer
       - name: Upload sanitized Android receipt
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
