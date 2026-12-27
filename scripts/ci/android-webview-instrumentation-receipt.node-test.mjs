@@ -7,7 +7,9 @@ const fields = {
   providerVerified: true, initialImeHidden: true, draftDomMatched: true, draftFocusConfirmed: true,
   draftHintMatched: false, draftResourceMatched: false,
   draftTapped: true, imeVisible: true, softwareKeyTapped: true, letterObserved: true, imeVisibleAtSend: true,
-  sendTapped: true, imeDismissed: true, draftRecovered: true,
+  sendTapped: true, draftClearedBeforeBack: true, imeDismissed: true, draftRecovered: true,
+  recoveryBack: 'submitted', recoveryBeforeActivity: 'focused', recoveryLastActivity: 'focused',
+  recoveryBeforeIme: 'visible', recoveryLastIme: 'hidden', recoveryBeforeGboardWindow: true, recoveryLastGboardWindow: false,
 };
 
 const output = entries => Object.entries(entries).map(([key, value]) => `INSTRUMENTATION_RESULT: ${key}=${value}`).join('\n');
@@ -21,6 +23,14 @@ test('requires the native result, including the exact provider and explicit acti
   assert.equal(readWebViewInstrumentation(output({ ...fields, draftFocusConfirmed: false }) + terminal).completed, false);
   assert.equal(readWebViewInstrumentation(output({ ...fields, draftHintMatched: undefined }) + terminal).completed, false);
   assert.equal(readWebViewInstrumentation(output({ ...fields, providerPackage: 'org.invalid' }) + terminal).completed, false);
+});
+
+test('accepts normal dismissal after the draft clears or native Back with the keyboard confirmed', () => {
+  assert.equal(readWebViewInstrumentation(output({ ...fields, recoveryBack: 'not-needed',
+    recoveryBeforeIme: 'hidden', recoveryBeforeGboardWindow: false }) + terminal).completed, true);
+  assert.equal(readWebViewInstrumentation(output({ ...fields, recoveryBeforeGboardWindow: false }) + terminal).completed, false);
+  assert.equal(readWebViewInstrumentation(output({ ...fields, draftClearedBeforeBack: false }) + terminal).completed, false);
+  assert.equal(readWebViewInstrumentation(output({ ...fields, recoveryLastIme: 'unknown' }) + terminal).completed, false);
 });
 
 test('a partial, canceled or duplicate result cannot qualify', () => {
