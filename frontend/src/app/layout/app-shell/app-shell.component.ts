@@ -162,6 +162,20 @@ export class AppShellComponent {
     this.mobileDrawerOpen.set(true);
   }
 
+  protected revealMobileDrawerForTab(event: KeyboardEvent): void {
+    if (!event.isTrusted || !this.mobileDrawerOpen() || this.skipMobileDrawerOpeningMotion()) {
+      return;
+    }
+
+    this.skipMobileDrawerOpeningMotion.set(true);
+    // Complete the visible position before the browser moves focus for Tab.
+    for (const animation of this.mobileDrawer()?.nativeElement.getAnimations() ?? []) {
+      if ('transitionProperty' in animation && animation.transitionProperty === 'transform') {
+        animation.finish();
+      }
+    }
+  }
+
   closeMobileDrawer(returnFocus = true): void {
     if (!this.mobileDrawerOpen()) {
       return;
