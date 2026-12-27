@@ -1,0 +1,107 @@
+name: Cocoa WebKit Prospective r2413 Stock Shell Attribution
+
+on:
+  pull_request:
+    branches: [codex/web-3734-webkit-cocoa-parser]
+    types: [opened, synchronize, reopened, converted_to_draft]
+    paths:
+      - .github/workflows/webkit-cocoa-stock-shell-r2413-probe.yml
+      - scripts/ci/cocoa-stock-shell/run-cocoa-stock-shell.sh
+      - scripts/ci/cocoa-stock-shell/stock-shell-stage.mjs
+
+permissions:
+  contents: read
+
+jobs:
+  cocoa-stock-shell-prospective-r2413:
+    if: >-
+      github.repository == 'Coglatate/Coglatas' &&
+      github.event.pull_request.base.repo.full_name == github.repository &&
+      github.event.pull_request.base.ref == 'codex/web-3734-webkit-cocoa-parser' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'codex/web-3734-stock-cocoa-r2413' &&
+      github.event.pull_request.draft == true
+    runs-on: macos-latest
+    timeout-minutes: 45
+    env:
+      CI: 'true'
+      TZ: UTC
+      DOTNET_NOLOGO: '1'
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+    steps:
+      - name: Checkout exact authorized draft head
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+          fetch-depth: 16
+
+      - name: Set up repository Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: '26.15.1'
+          package-manager-cache: false
+
+      - name: Verify isolated stock Shell admission
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$RUNNER_OS" == macOS && "$RUNNER_ARCH" == ARM64 ]]
+          [[ "$(uname -s)" == Darwin && "$(uname -m)" == arm64 && "$(sw_vers -productVersion)" =~ ^26([.]|$) ]]
+          [[ "$(git rev-parse HEAD)" == "$EXPECTED_HEAD" && -z "$(git status --porcelain)" ]]
+          [[ "$(node --version)" == v26.15.1 && "$(node -p process.arch)" == arm64 ]]
+          lane=scripts/ci/cocoa-stock-shell
+          source "$lane/qualification-pin.sh"
+          [[ "$attribution_source_approved" == true && "$source_scope" == 'integration-task-history-9bee4ed' ]]
+          [[ "$source_sha" == 9bee4eda2e3226f9437de23df19cba543d31b373 && "$tree_sha" == e812190d0dbd7ab99a3ab11edec6bcb911c73ee6 ]]
+          node "$lane/stock-shell-stage.mjs" check-source
+
+      - name: Set up repository .NET SDK
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6
+        with:
+          global-json-file: global.json
+
+      - name: Build and seal exact landed integration product
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: |
+          scratch="$(cd "$RUNNER_TEMP" && pwd -P)/cocoa-stock-shell"
+          bash scripts/ci/cocoa-stock-shell/prepare-product.sh "$scratch"
+
+      - name: Prepare isolated Playwright 1.66.1 and Cocoa WebKit r2413
+        run: |
+          set -euo pipefail
+          scratch="$(cd "$RUNNER_TEMP/cocoa-stock-shell" && pwd -P)"
+          export PLAYWRIGHT_BROWSERS_PATH="$scratch/prospective-browsers"
+          script=scripts/ci/cocoa-u22-stage/prospective-r2413.mjs
+          node "$script" prepare "$scratch/product"
+          npm --prefix "$scratch/prospective-tooling" ci --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org/
+          node "$scratch/prospective-tooling/node_modules/@playwright/test/cli.js" install webkit
+          node "$script" activate "$scratch/product"
+
+      - name: Run unchanged strict Stock Shell on prospective Cocoa
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: |
+          scratch="$(cd "$RUNNER_TEMP/cocoa-stock-shell" && pwd -P)"
+          export PLAYWRIGHT_BROWSERS_PATH="$scratch/prospective-browsers"
+          bash scripts/ci/cocoa-stock-shell/run-cocoa-stock-shell.sh "$scratch/product" "$scratch" \
+            "$scratch/verified-product.json" --prospective-r2413
+
+      - name: Retain sanitized prospective stock Shell receipts
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: cocoa-stock-shell-prospective-r2413-9bee4ed-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/cocoa-stock-shell/build-sanitized.json
+            ${{ runner.temp }}/cocoa-stock-shell/prospective-engine-sanitized.json
+            ${{ runner.temp }}/cocoa-stock-shell/receipt.json
+            ${{ runner.temp }}/cocoa-stock-shell/shell-browser-sanitized.json
+            ${{ runner.temp }}/cocoa-stock-shell/restricted/stock-shell/stage-sanitized.json
+            ${{ runner.temp }}/cocoa-stock-shell/task-history-attribution-sanitized.json
+          if-no-files-found: error
+          retention-days: 14

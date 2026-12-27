@@ -12,7 +12,7 @@ if [[ "$attribution_source_approved" != true || "$source_scope" != 'integration-
   echo 'An approved exact stock Shell Task-history source pin is required.' >&2
   exit 2
 fi
-if [[ $# != 3 || "$(uname -s)" != Darwin || "$(uname -m)" != arm64 ||
+if [[ ( $# != 3 && $# != 4 ) || "$(uname -s)" != Darwin || "$(uname -m)" != arm64 ||
     "${GITHUB_ACTIONS:-}" != true || "${RUNNER_ENVIRONMENT:-}" != github-hosted ||
     "${RUNNER_OS:-}" != macOS || "${RUNNER_ARCH:-}" != ARM64 ||
     ! "$(sw_vers -productVersion)" =~ ^26([.]|$) || "$EUID" == 0 ]]; then
@@ -23,13 +23,22 @@ fi
 product=$1
 scratch=$2
 manifest=$3
+cache="$scratch/browsers"
+stage_mode=stage
+engine_receipt=
+if [[ $# = 4 ]]; then
+  [[ "$4" = --prospective-r2413 ]] || exit 2
+  cache="$scratch/prospective-browsers"
+  stage_mode=stage-prospective-r2413
+  engine_receipt=',"engineArm":"prospective-r2413","playwrightVersion":"1.66.1","webkitRevision":"2413"'
+fi
 entry="$script_dir/stock-shell-stage.mjs"
 if [[ "$scratch" != /* || "$scratch" = / || ! -d "$scratch" || ! -O "$scratch" ||
     -L "$scratch" || "$(cd "$scratch" && pwd -P)" != "$scratch" ||
     "$scratch" != "$(cd "${RUNNER_TEMP:?}" && pwd -P)"/* ||
     "$product" != "$scratch/product" || "$manifest" != "$scratch/verified-product.json" ||
-    "${PLAYWRIGHT_BROWSERS_PATH:-}" != "$scratch/browsers" || ! -d "$scratch/browsers" ||
-    "$(cd "$scratch/browsers" && pwd -P)" != "$scratch/browsers" ||
+    "${PLAYWRIGHT_BROWSERS_PATH:-}" != "$cache" || ! -d "$cache" ||
+    "$(cd "$cache" && pwd -P)" != "$cache" ||
     -e "$scratch/restricted" || -L "$scratch/restricted" ||
     -e "$scratch/receipt.json" || -L "$scratch/receipt.json" ]]; then
   echo 'Cocoa stock Shell paths must be fresh and owned beneath the job scratch directory.' >&2
@@ -191,8 +200,8 @@ finish() {
       ( set -C; printf '{"schemaVersion":1,"scope":"Cocoa stock Task-history attribution","status":"unqualified","ingressAttributionStatus":"unqualified","observationReasons":["normalization-unavailable"]}\n' > "$task_history_summary" )
     fi
   fi
-  printf '{"scope":"cocoa-stock-shell-strict","source":"%s","tree":"%s","sourceScope":"%s","status":"%s","stage":"%s","postgresOrigin":"%s","postgresVersion":%s,"migrations":%s,"fixtureVerified":%s,"unauthenticatedSessionStatus":%s,"seedHostStopped":%s,"guardedOverlayApplied":%s,"runnerAttempts":%s,"runnerExit":%s,"runnerReceiptsVerified":%s,"cleanup":{"hostStopped":%s,"databaseDropped":%s,"clusterStopped":%s,"failed":%s}}\n' \
-    "$revision" "$tree" "$source_scope" "$status" "$stage" "$pg_origin" "$observed_pg_version" "$migrations" "$fixture_verified" \
+  printf '{"scope":"cocoa-stock-shell-strict","source":"%s","tree":"%s","sourceScope":"%s"%s,"status":"%s","stage":"%s","postgresOrigin":"%s","postgresVersion":%s,"migrations":%s,"fixtureVerified":%s,"unauthenticatedSessionStatus":%s,"seedHostStopped":%s,"guardedOverlayApplied":%s,"runnerAttempts":%s,"runnerExit":%s,"runnerReceiptsVerified":%s,"cleanup":{"hostStopped":%s,"databaseDropped":%s,"clusterStopped":%s,"failed":%s}}\n' \
+    "$revision" "$tree" "$source_scope" "$engine_receipt" "$status" "$stage" "$pg_origin" "$observed_pg_version" "$migrations" "$fixture_verified" \
     "$archive_probe" "$seed_stopped" "$overlay_verified" "$runner_attempts" "$runner_exit" "$runner_receipts_verified" \
     "$host_stopped" "$database_dropped" "$cluster_stopped" "$cleanup_failed" \
     >"$private/receipt.tmp" && mv "$private/receipt.tmp" "$scratch/receipt.json" || result=1
@@ -286,7 +295,7 @@ verify_inputs || exit 1
 stage=verify-stock-fixture-sources
 bundle="$private/stock-shell"
 mkdir -m 700 "$bundle" || exit 1
-"$node_bin" "$entry" stage "$product" "$bundle" || exit 1
+"$node_bin" "$entry" "$stage_mode" "$product" "$bundle" || exit 1
 
 stage=resolve-postgresql
 has_pinned_postgres() {

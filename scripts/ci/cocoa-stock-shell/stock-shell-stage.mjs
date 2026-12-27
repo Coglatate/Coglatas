@@ -4,6 +4,7 @@ import { copyFileSync, existsSync, lstatSync, readFileSync, realpathSync, writeF
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { instrumentTaskHistory } from './task-history/instrument.mjs';
+import { verifyProspectiveResolution } from '../cocoa-u22-stage/prospective-r2413.mjs';
 
 const lane = dirname(fileURLToPath(import.meta.url));
 const owners = resolve(lane, 'reviewed');
@@ -46,20 +47,28 @@ function verifyOwnerInputs() {
   }
 }
 
-function stageStock(product, directory) {
+function stageStock(product, directory, useProspective = false) {
   verifyOwnerInputs();
   assert.equal(realpathSync(directory), directory);
   const modules = join(product, 'node_modules');
-  for (const name of ['@playwright/test', 'playwright-core']) {
-    const dependency = join(modules, name, 'package.json');
-    assert.equal(realpathSync(dependency), dependency);
-    assert.equal(readJson(dependency).version, '1.64.1');
+  const stageEntry = join(modules, '@playwright/test/index.mjs');
+  const entry = realpathSync(stageEntry);
+  let engine;
+  if (useProspective) {
+    engine = verifyProspectiveResolution(product, [entry]);
+    assert.deepEqual(engine, readJson(join(dirname(product), 'prospective-engine-sanitized.json')));
+    assert.equal(entry, join(dirname(product), 'prospective-tooling/node_modules/@playwright/test/index.mjs'));
+  } else {
+    for (const name of ['@playwright/test', 'playwright-core']) {
+      const dependency = join(modules, name, 'package.json');
+      assert.equal(realpathSync(dependency), dependency);
+      assert.equal(readJson(dependency).version, '1.64.1');
+    }
+    const browser = readJson(join(modules, 'playwright-core/browsers.json')).browsers.find(row => row.name === 'webkit');
+    assert.equal(browser?.revision, '2370');
+    assert.equal(browser?.browserVersion, '27.2');
+    assert.equal(entry, stageEntry);
   }
-  const browser = readJson(join(modules, 'playwright-core/browsers.json')).browsers.find(row => row.name === 'webkit');
-  assert.equal(browser?.revision, '2370');
-  assert.equal(browser?.browserVersion, '27.2');
-  const entry = join(modules, '@playwright/test/index.mjs');
-  assert.equal(realpathSync(entry), entry);
   assert(lstatSync(entry).isFile());
 
   for (const name of Object.keys(inputDigests).slice(1)) {
@@ -79,7 +88,9 @@ function stageStock(product, directory) {
   writeJson(join(directory, 'stage-sanitized.json'), {
     scope: 'cocoa-stock-shell', sourceDigests: inputDigests, stagedBrowserSha256: hash(staged),
     change: 'exact Playwright import relocation and bounded Shell failure observation', observerSha256: hash(observer),
-    stockSourceLineNumbersPreserved: true, playwright: '1.64.1', webkit: '27.2/r2370',
+    stockSourceLineNumbersPreserved: true, playwright: engine?.version ?? '1.64.1',
+    webkit: engine ? `${engine.browserVersion}/r${engine.revision}` : '27.2/r2370',
+    ...(engine && { engineArm: engine.name, prospectiveEngine: engine, stockTransformationSha256: hash(staged.replace(redirect, stockImport)) }),
   });
 }
 
@@ -190,6 +201,7 @@ function summarizeStock(receiptPath, destination) {
 const [mode, ...args] = process.argv.slice(2);
 const modes = {
   'check-source': [verifyOwnerInputs, 0], stage: [stageStock, 2], fixture: [writeFixture, 5],
+  'stage-prospective-r2413': [(product, directory) => stageStock(product, directory, true), 2],
   verify: [verifyStock, 2], summarize: [summarizeStock, 2],
 };
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
