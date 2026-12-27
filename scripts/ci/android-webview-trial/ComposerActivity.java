@@ -34,11 +34,14 @@ public final class ComposerActivity extends Activity {
         getWindow().setDecorFitsSystemWindows(false);
         root = new FrameLayout(this);
         root.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
-        root.setOnApplyWindowInsetsListener((view, insets) -> {
-            Insets occupied = insets.getInsets(
-                    WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
-            view.setPadding(occupied.left, occupied.top, occupied.right, occupied.bottom);
-            return WindowInsets.CONSUMED;
+        root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+            @Override
+            public WindowInsets onApplyWindowInsets(View view, WindowInsets insets) {
+                Insets occupied = insets.getInsets(
+                        WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+                view.setPadding(occupied.left, occupied.top, occupied.right, occupied.bottom);
+                return WindowInsets.CONSUMED;
+            }
         });
         setContentView(root);
         root.requestApplyInsets();
