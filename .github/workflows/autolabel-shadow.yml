@@ -6,7 +6,7 @@ on:
       pr-number:
         description: Open pull request targeting main
         required: true
-        type: number
+        type: string
 
 permissions: {}
 
@@ -22,4 +22,4 @@ jobs:
     with:
       tool-revision: f73e4b14a242141f4237b44260cdf64577f3b84ebcecc0647e7d671d97e822bf
       kind: pull-request
-      number: ${{ inputs.pr-number }}
+      number: ${{ fromJSON(inputs.pr-number) }}
