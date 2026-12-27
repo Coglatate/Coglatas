@@ -1,0 +1,52 @@
+name: Cocoa WebKit Native Select Probe
+
+on:
+  pull_request:
+    branches: [integration/web-ui-modernization]
+    types: [opened, synchronize, reopened, converted_to_draft]
+    paths:
+      - .github/workflows/cocoa-native-select-probe.yml
+      - scripts/ci/cocoa-native-select-probe.mjs
+
+permissions:
+  contents: read
+
+jobs:
+  native-select:
+    if: >-
+      github.repository == 'Coglatate/Coglatas' &&
+      github.event.pull_request.base.repo.full_name == github.repository &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'codex/web-3734-cocoa-native-select' &&
+      github.event.pull_request.state == 'open' &&
+      github.event.pull_request.draft == true
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout exact draft head
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Set up repository Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: '26.15.1'
+          package-manager-cache: false
+
+      - name: Observe trusted key sequences on a native select
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: node scripts/ci/cocoa-native-select-probe.mjs --run "$GITHUB_WORKSPACE" "$RUNNER_TEMP/cocoa-native-select.json"
+
+      - name: Retain sanitized native select receipt
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: cocoa-native-select-observation
+          path: ${{ runner.temp }}/cocoa-native-select.json
+          if-no-files-found: error
+          retention-days: 14
