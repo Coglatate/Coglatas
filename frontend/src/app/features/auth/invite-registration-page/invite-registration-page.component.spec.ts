@@ -373,6 +373,51 @@ describe('InviteRegistrationPageComponent', () => {
     expect(textContent(fixture)).toContain('Passwords must match.');
   });
 
+  it.each(['display-name', 'password', 'confirm-password'])('marks required %s invalid only after blur', async (field) => {
+    const fixture = await renderPage();
+    const root = fixture.nativeElement as HTMLElement;
+    const control = root.querySelector<HTMLInputElement>(`[data-testid="invite-${field}"]`)!;
+
+    expect(control.hasAttribute('aria-invalid')).toBe(false);
+    control.dispatchEvent(new Event('blur'));
+    fixture.detectChanges();
+
+    expect(control.getAttribute('aria-invalid')).toBe('true');
+    const error = root.querySelector(`#invite-${field}-error [role="alert"]`);
+    expect(error?.textContent?.trim()).toBeTruthy();
+    expect(control.getAttribute('aria-describedby')?.split(' ')).toContain(`invite-${field}-error`);
+  });
+
+  it('marks only the confirmation invalid for a mismatch and clears the state on correction', async () => {
+    const fixture = await renderPage();
+    const form = getForm(fixture);
+    form.form.controls.displayName.setValue('Invite recipient');
+    form.form.controls.password.setValue('Matching-password-01');
+    fixture.detectChanges();
+
+    const root = fixture.nativeElement as HTMLElement;
+    const confirmation = root.querySelector<HTMLInputElement>('[data-testid="invite-confirm-password"]')!;
+    const submit = root.querySelector<HTMLButtonElement>('[data-testid="invite-submit"]')!;
+    confirmation.value = 'Different-password-02';
+    confirmation.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    expect(confirmation.hasAttribute('aria-invalid')).toBe(false);
+
+    confirmation.dispatchEvent(new Event('blur'));
+    fixture.detectChanges();
+    expect(confirmation.getAttribute('aria-invalid')).toBe('true');
+    expect(root.querySelector('[data-testid="invite-password"]')?.hasAttribute('aria-invalid')).toBe(false);
+    expect(root.querySelector('#invite-confirm-password-error [role="alert"]')?.textContent).toContain('Passwords must match.');
+    expect(submit.disabled).toBe(true);
+
+    confirmation.value = 'Matching-password-01';
+    confirmation.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    expect(confirmation.hasAttribute('aria-invalid')).toBe(false);
+    expect(root.querySelector('#invite-confirm-password-error [role="alert"]')).toBeNull();
+    expect(submit.disabled).toBe(false);
+  });
+
   it('does not render registration submit in legacy backend transaction gated state', async () => {
     const fixture = await renderPage(INVITE_REGISTRATION_SCENARIOS.backendTransactionGated);
 

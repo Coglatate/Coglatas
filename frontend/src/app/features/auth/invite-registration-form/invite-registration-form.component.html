@@ -1,4 +1,8 @@
 <form class="invite-registration-form" [formGroup]="form" (ngSubmit)="submit()" data-testid="invite-registration-form">
+  @let displayNameErrors = displayNameMessages;
+  @let passwordErrors = passwordMessages;
+  @let confirmPasswordErrors = confirmPasswordMessages;
+
   <label class="invite-registration-form__field">
     <span>{{ i18n.translate('login.email') }}</span>
     <input type="email" [value]="email" readonly aria-readonly="true" autocomplete="username" data-testid="invite-email" />
@@ -11,9 +15,10 @@
       formControlName="displayName"
       autocomplete="name"
       aria-describedby="invite-display-name-error"
+      [attr.aria-invalid]="displayNameErrors.length ? 'true' : null"
       data-testid="invite-display-name"
     />
-    <app-field-error id="invite-display-name-error" [messages]="displayNameMessages" />
+    <app-field-error id="invite-display-name-error" [messages]="displayNameErrors" />
   </label>
 
   <label class="invite-registration-form__field">
@@ -23,9 +28,10 @@
       formControlName="password"
       autocomplete="new-password"
       aria-describedby="invite-password-help invite-password-error"
+      [attr.aria-invalid]="passwordErrors.length ? 'true' : null"
       data-testid="invite-password"
     />
-    <app-field-error id="invite-password-error" [messages]="passwordMessages" />
+    <app-field-error id="invite-password-error" [messages]="passwordErrors" />
   </label>
   <span id="invite-password-help">{{ i18n.translate('invite.accountEntryHint') }}</span>
 
@@ -36,9 +42,10 @@
       formControlName="confirmPassword"
       autocomplete="new-password"
       aria-describedby="invite-confirm-password-error"
+      [attr.aria-invalid]="confirmPasswordErrors.length ? 'true' : null"
       data-testid="invite-confirm-password"
     />
-    <app-field-error id="invite-confirm-password-error" [messages]="confirmPasswordMessages" />
+    <app-field-error id="invite-confirm-password-error" [messages]="confirmPasswordErrors" />
   </label>
 
   <button class="invite-registration-form__submit" type="submit" [disabled]="!canSubmit" data-testid="invite-submit">
