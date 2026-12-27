@@ -467,6 +467,16 @@ test('authors and publishes a generic survey and Event common survey through the
   const eventDraft = await readData<{ revision: number }>(eventSaved, 200);
   expect(eventDraft.revision).toBeGreaterThan(0);
 
+  const presentationTitle = `Synthetic presentation ${suffix}`;
+  const presentationsPath = `${core}/events/${eventId}/presentations`;
+  const eventOverviewPath = `/app/aq/manage/${eventId}`;
+  const presentation = await csrfAwareRequest(page.request, 'POST', presentationsPath, {
+    data: { schedule: { title: presentationTitle,
+      startAt: new Date().toISOString(), endAt: new Date(Date.now() + 60_000).toISOString() } },
+  });
+  expect(presentation.status()).toBe(201);
+  const { data: createdPresentation } = await presentation.json() as { data: { presentation: { id: string; title: string } } };
+
   checkpoint('foreign-denials');
   const foreign = await browser.newContext({
     baseURL: fixture('SYNTHETIC_ORIGIN'),
@@ -484,6 +494,20 @@ test('authors and publishes a generic survey and Event common survey through the
       data: { action: 'publish', expectedVersionNo: 1, expectedDraftRevision: eventDraft.revision },
     });
     expect(foreignPublication.status()).toBe(404);
+
+    checkpoint('presentation-grid-denied');
+    const deniedPresentations = await foreignApi.get(presentationsPath);
+    expect(deniedPresentations.status()).toBe(404);
+    expect(await deniedPresentations.text()).not.toContain(presentationTitle);
+    const foreignPage = await foreign.newPage();
+    await foreignPage.goto(eventOverviewPath, { waitUntil: 'domcontentloaded' });
+    const deniedOverview = foreignPage.locator('.aq-management');
+    await expect(deniedOverview.getByRole('alert').filter({
+      hasText: '操作を完了できませんでした。アクセス権や現在の設定を確認してください。',
+    })).toBeVisible();
+    await expect(deniedOverview.getByTestId('aq-presentation-grid-view')).toHaveCount(0);
+    await expect(deniedOverview.getByTestId('aq-presentation-grid')).toHaveCount(0);
+    await expect(deniedOverview.getByText(presentationTitle, { exact: true })).toHaveCount(0);
   } finally {
     await foreign.close();
   }
@@ -523,12 +547,6 @@ test('authors and publishes a generic survey and Event common survey through the
   });
   expect(wrongParent.status()).toBe(400);
 
-  const presentation = await csrfAwareRequest(page.request, 'POST', `${core}/events/${eventId}/presentations`, {
-    data: { schedule: { title: `Synthetic presentation ${suffix}`,
-      startAt: new Date().toISOString(), endAt: new Date(Date.now() + 60_000).toISOString() } },
-  });
-  expect(presentation.status()).toBe(201);
-  const { data: createdPresentation } = await presentation.json();
   const targetsPath = `${core}/survey-campaigns/${linked.id}/targets`;
   const targetResponse = await csrfAwareRequest(page.request, 'POST', targetsPath, {
     data: { presentationId: createdPresentation.presentation.id, commonVersionId,
@@ -560,6 +578,39 @@ test('authors and publishes a generic survey and Event common survey through the
     await page.reload({ waitUntil: 'domcontentloaded' });
     return openParticipantRoster();
   }
+
+  checkpoint('presentation-grid-authorized');
+  const [presentationList] = await Promise.all([
+    observe(page, 'GET', presentationsPath),
+    page.goto(eventOverviewPath, { waitUntil: 'domcontentloaded' }),
+  ]);
+  const visiblePresentations = await readData<{ items: { presentation: { id: string; title: string } }[] }>(
+    presentationList, 200,
+  );
+  const listedPresentation = visiblePresentations.items.find(row => row.presentation.id === createdPresentation.presentation.id);
+  expect(listedPresentation?.presentation.title).toBe(presentationTitle);
+  const gridView = page.getByTestId('aq-presentation-grid-view');
+  await expect(gridView).toHaveAttribute('aria-pressed', 'false');
+  await gridView.press('Enter');
+  await expect(gridView).toHaveAttribute('aria-pressed', 'true');
+  const grid = page.getByTestId('aq-presentation-grid');
+  await expect(grid.getByRole('grid')).toBeVisible();
+  await expect(grid.getByRole('gridcell', { name: presentationTitle, exact: true })).toBeVisible();
+  await expect(page.getByTestId('aq-presentation-list')).toHaveCount(0);
+
+  const assignFromGrid = grid.getByRole('button', { name: '参加者を割り当てる', exact: true }).and(
+    grid.locator(`[data-grid-action-row-id="${createdPresentation.presentation.id}"]`),
+  );
+  if (!(await assignFromGrid.isVisible())) {
+    await grid.locator('.ag-body-horizontal-scroll-viewport').evaluate(viewport => {
+      viewport.scrollLeft = viewport.scrollWidth;
+    });
+  }
+  await expect(assignFromGrid).toBeEnabled();
+  const [gridRoster] = await Promise.all([observe(page, 'GET', participantPath), assignFromGrid.press('Enter')]);
+  expect((await readData<{ assignments: unknown[] }>(gridRoster, 200)).assignments).toEqual([]);
+  await expect(participantEditor).toBeVisible();
+  await participantEditor.getByRole('button', { name: '編集を閉じる', exact: true }).click();
 
   checkpoint('presentation-participants-open');
   await page.goto(detailUrl, { waitUntil: 'domcontentloaded' });
