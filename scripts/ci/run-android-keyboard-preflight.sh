@@ -21,6 +21,15 @@ image_fingerprint=
 sdk_executable=
 missing_libraries=
 libpulse_version=
+avd_create_cause=
+avd_device_listed=false
+avd_launcher_declares_sdk_root=false
+avd_launcher_root_matches_image=false
+image_package_xml_present=false
+avd_target_query_ok=false
+avd_android35_target_listed=false
+sdk_installed_query_ok=false
+sdk_image_registered=false
 cleanup() {
   local result=$?
   trap - EXIT
@@ -54,12 +63,22 @@ cleanup() {
     --arg kvmAccess "$kvm_access" --argjson aclPending "$kvm_acl_pending" --argjson aclRestored "$kvm_acl_restored" \
     --arg sdkExecutable "$sdk_executable" --arg missingLibraries "$missing_libraries" \
     --arg libpulseVersion "$libpulse_version" \
+    --arg avdCreateCause "$avd_create_cause" --argjson avdDeviceListed "$avd_device_listed" \
+    --argjson launcherDeclaresRoot "$avd_launcher_declares_sdk_root" --argjson launcherRootMatches "$avd_launcher_root_matches_image" \
+    --argjson imagePackageXml "$image_package_xml_present" --argjson targetQueryOk "$avd_target_query_ok" \
+    --argjson targetListed "$avd_android35_target_listed" --argjson installedQueryOk "$sdk_installed_query_ok" \
+    --argjson imageRegistered "$sdk_image_registered" \
     --argjson exit "$result" --argjson released "$released" \
     '{scope:"Android emulator package and IME preflight",stage:$stage,exitCode:$exit,
       workflowHead:$workflowHead,workflowTree:$workflowTree,eventSha:$eventSha,ownedPortsReleased:$released,
       runnerImage:$runnerImage,kvmAccess:$kvmAccess,kvmAclRestoreRequired:$aclPending,kvmAclRestored:$aclRestored,
       sdkExecutable:$sdkExecutable,missingLibraries:($missingLibraries | split("\n") | map(select(length > 0))),
       libpulse0Amd64Version:$libpulseVersion,
+      avdCreateCause:$avdCreateCause,
+      avdDiscovery:{deviceListed:$avdDeviceListed,launcherDeclaresToolsRoot:$launcherDeclaresRoot,
+        launcherRootMatchesImageRoot:$launcherRootMatches,archivePackageXmlPresent:$imagePackageXml,
+        targetQueryOk:$targetQueryOk,android35TargetListed:$targetListed,
+        installedQueryOk:$installedQueryOk,exactImageRegistered:$imageRegistered},
       emulator:"37.3.10",adb:"37.0.3",image:"android-35 Google Play x86_64 rev9",
       profile:"pixel_6",chrome:$chrome,ime:$ime,imeVersion:$imeVersion,androidFingerprint:$android}' > "$out/receipt.json"
   exit "$result"
@@ -134,14 +153,60 @@ sdk_run() {
   fi
   return "$result"
 }
+classify_avd_failure() {
+  local log=$1
+  if LC_ALL=C grep -Eiq '^([[:space:]]*error: )?(package path is not valid|package .+ contains no system images|system image .+ (not installed|not found))' "$log"; then
+    printf '%s\n' package-unavailable
+  elif LC_ALL=C grep -Eiq '^([[:space:]]*error: )?(no device found matching|invalid device (id|definition)|unknown device)' "$log"; then
+    printf '%s\n' invalid-device
+  elif LC_ALL=C grep -Eiq '^([[:space:]]*(warning|error): )?(the tools directory property is not set|could not determine sdk root|android_home and android_sdk_root (are|point to) different)' "$log"; then
+    printf '%s\n' sdk-root-mismatch
+  elif LC_ALL=C grep -Eiq '^([[:space:]]*(warning|error): )?(license for .+ not accepted|licenses? for .+ (have|has) not been accepted|failed to (read|create) .+avd folder|avd name .+ contains invalid characters)' "$log"; then
+    printf '%s\n' license-or-setup
+  else
+    printf '%s\n' unclassified
+  fi
+}
+record_avd_failure() {
+  avd_create_cause="$(classify_avd_failure "$scratch/sdk-command.log")"
+  if timeout 20 "$avdmanager" list target -c > "$scratch/avd-targets.log" 2>&1; then
+    avd_target_query_ok=true
+    if grep -Fxq android-35 "$scratch/avd-targets.log"; then avd_android35_target_listed=true; fi
+  fi
+  if timeout 20 "$sdkmanager" --sdk_root="$ANDROID_HOME" --list_installed \
+      > "$scratch/sdk-installed.log" 2>&1; then
+    sdk_installed_query_ok=true
+    if awk -F '|' -v path="$image_tag" '
+      NF >= 2 {
+        gsub(/^[[:space:]]+|[[:space:]]+$/, "", $1)
+        gsub(/^[[:space:]]+|[[:space:]]+$/, "", $2)
+        if ($1 == path && $2 == "9") found = 1
+      }
+      END { exit !found }
+    ' "$scratch/sdk-installed.log"; then
+      sdk_image_registered=true
+    fi
+  fi
+}
 
-avdmanager="$runner_sdk/cmdline-tools/latest/bin/avdmanager"
 stage=sdk-cmdline-tools-version
 sdk_executable=avdmanager
-grep -E '^Pkg.Revision[[:space:]]*=[[:space:]]*12\.0$' "$runner_sdk/cmdline-tools/latest/source.properties" >/dev/null
+runner_cmdline="$(realpath "$runner_sdk/cmdline-tools/latest")"
+grep -E '^Pkg.Revision[[:space:]]*=[[:space:]]*12\.0$' "$runner_cmdline/source.properties" >/dev/null
+stage=sdk-cmdline-tools-layout
+mkdir -p "$ANDROID_HOME/cmdline-tools"
+cmdline="$ANDROID_HOME/cmdline-tools/latest"
+cp -a -- "$runner_cmdline" "$cmdline"
+cmp -s "$runner_cmdline/source.properties" "$cmdline/source.properties"
+grep -E '^Pkg.Revision[[:space:]]*=[[:space:]]*12\.0$' "$cmdline/source.properties" >/dev/null
+avdmanager="$cmdline/bin/avdmanager"
+sdkmanager="$cmdline/bin/sdkmanager"
+[[ "$(realpath "$avdmanager")" == "$(realpath "$ANDROID_HOME")/cmdline-tools/latest/bin/avdmanager" &&
+   "$(realpath "$sdkmanager")" == "$(realpath "$ANDROID_HOME")/cmdline-tools/latest/bin/sdkmanager" ]]
 stage=sdk-cmdline-tools-executable
 sdk_run "$avdmanager" list device -c
 grep -Fxq 'pixel_6' "$scratch/sdk-command.log"
+avd_device_listed=true
 
 stage=sdk-adb-archive
 sdk_executable=
@@ -194,9 +259,21 @@ image_path="$ANDROID_HOME/system-images/android-35/google_apis_playstore"
 fetch_zip sys-img/google_apis_playstore/x86_64-35_r09.zip 2f0054868e6aab3c098acd3decba17a82aed4176 "$image_path" 1762061559
 export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
 tr -d '\r' < "$image_path/x86_64/source.properties" | grep -E '^Pkg.Revision[[:space:]]*=[[:space:]]*9$' >/dev/null
+if [[ -f "$image_path/x86_64/package.xml" ]]; then image_package_xml_present=true; fi
+if grep -Fq 'com.android.sdkmanager.toolsdir=' "$avdmanager"; then
+  avd_launcher_declares_sdk_root=true
+  launcher_sdk="$(realpath "$(dirname "$(realpath "$avdmanager")")/../../..")"
+  if [[ "$launcher_sdk" == "$(realpath "$ANDROID_HOME")" ]]; then avd_launcher_root_matches_image=true; fi
+fi
 stage=sdk-avd-create
 sdk_executable=avdmanager
-sdk_run "$avdmanager" create avd --name composer-trial --package "$image_tag" --device pixel_6 <<< 'no'
+if sdk_run "$avdmanager" create avd --name composer-trial --package "$image_tag" --device pixel_6 <<< 'no'; then
+  avd_create_cause=none
+else
+  result=$?
+  record_avd_failure
+  exit "$result"
+fi
 sed -i '/^hw.keyboard[[:space:]]*=/d' "$ANDROID_AVD_HOME/composer-trial.avd/config.ini"
 printf '\nhw.keyboard=no\n' >> "$ANDROID_AVD_HOME/composer-trial.avd/config.ini"
 
