@@ -472,6 +472,106 @@ describe('TaskCreatePageComponent', () => {
     expect(facade.createTask).not.toHaveBeenCalled();
   });
 
+  function focusGoalFromChecklist(): HTMLTextAreaElement {
+    const root = fixture.nativeElement as HTMLElement;
+    const addGoal = root.querySelector<HTMLButtonElement>('[data-testid="task-create-quality-goal"] button')!;
+    const goal = root.querySelector<HTMLTextAreaElement>('[data-testid="task-brief-goal-input"]')!;
+    addGoal.focus();
+    addGoal.click();
+    expect(document.activeElement).toBe(goal);
+    return goal;
+  }
+
+  it('restores the focused Brief field with its draft after a same-Project authorized options refresh', async () => {
+    const goal = focusGoalFromChecklist();
+    component.form.controls.goal.setValue('Keep the current-tab Goal draft');
+    facade.options.set({ status: 'loading', projectId });
+    await settleView();
+    expect(goal.isConnected).toBe(false);
+
+    facade.options.set(readyOptions());
+    await settleView();
+    const recoveredGoal = (fixture.nativeElement as HTMLElement)
+      .querySelector<HTMLTextAreaElement>('[data-testid="task-brief-goal-input"]')!;
+    expect(recoveredGoal).not.toBe(goal);
+    expect(recoveredGoal.value).toBe('Keep the current-tab Goal draft');
+    expect(document.activeElement).toBe(recoveredGoal);
+    expect(facade.createTask).not.toHaveBeenCalled();
+  });
+
+  it('restores an advisory button without invoking it when options refresh before activation', async () => {
+    const root = fixture.nativeElement as HTMLElement;
+    const selector = '[data-testid="task-create-quality-goal"] button';
+    const addGoal = root.querySelector<HTMLButtonElement>(selector)!;
+    addGoal.focus();
+    expect(document.activeElement).toBe(addGoal);
+    facade.options.set({ status: 'loading', projectId });
+    await settleView();
+    expect(addGoal.isConnected).toBe(false);
+
+    facade.options.set(readyOptions());
+    await settleView();
+    const recoveredButton = root.querySelector<HTMLButtonElement>(selector)!;
+    expect(recoveredButton).not.toBe(addGoal);
+    expect(document.activeElement).toBe(recoveredButton);
+    expect(component.form.controls.goal.value).toBe('');
+  });
+
+  it('does not restore Brief focus after the user focuses an external control during refresh', async () => {
+    focusGoalFromChecklist();
+    facade.options.set({ status: 'loading', projectId });
+    await settleView();
+    const navigation = document.createElement('button');
+    document.body.append(navigation);
+    try {
+      navigation.focus();
+      navigation.blur();
+      facade.options.set(readyOptions());
+      await settleView();
+      expect(document.activeElement).toBe(document.body);
+    } finally {
+      navigation.remove();
+    }
+  });
+
+  it('does not restore Brief focus across an authorization clear', async () => {
+    const root = fixture.nativeElement as HTMLElement;
+    const oldGoal = focusGoalFromChecklist();
+    facade.options.set({ status: 'idle' });
+    await settleView();
+    expect(oldGoal.isConnected).toBe(false);
+    facade.options.set({ status: 'loading', projectId });
+    await settleView();
+    facade.options.set(readyOptions());
+    await settleView();
+    expect(document.activeElement).not.toBe(root.querySelector('[data-testid="task-brief-goal-input"]'));
+  });
+
+  it('discards Brief focus intent when refreshed options deny access or the route changes', async () => {
+    const root = fixture.nativeElement as HTMLElement;
+    const goalSelector = '[data-testid="task-brief-goal-input"]';
+    focusGoalFromChecklist();
+    facade.options.set({ status: 'loading', projectId });
+    await settleView();
+    facade.options.set({ status: 'denied', projectId });
+    await settleView();
+    expect(root.querySelector(goalSelector)).toBeNull();
+    facade.options.set(readyOptions());
+    await settleView();
+    expect(document.activeElement).not.toBe(root.querySelector(goalSelector));
+
+    focusGoalFromChecklist();
+    facade.options.set({ status: 'loading', projectId });
+    await settleView();
+    const nextProjectId = '77777777-7777-4777-8777-777777777777';
+    params.next(convertToParamMap({ projectId: nextProjectId }));
+    facade.options.set({ ...readyOptions(), projectId: nextProjectId, data: { ...options, projectId: nextProjectId } });
+    await settleView();
+    expect(document.activeElement).toBe(component.titleInput()!.nativeElement);
+    expect(document.activeElement).not.toBe(root.querySelector(goalSelector));
+    expect(facade.createTask).not.toHaveBeenCalled();
+  });
+
   it('does not steal user-selected navigation focus while initial options are pending', async () => {
     await remountLoadingRoute();
     const navigation = document.createElement('button');
