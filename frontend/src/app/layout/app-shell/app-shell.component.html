@@ -6,6 +6,7 @@
   [class.app-shell--drawer-open]="mobileDrawerOpen()"
   [class.app-shell--drawer-no-entry-motion]="skipMobileDrawerOpeningMotion()"
   (keydown.tab)="revealMobileDrawerForTab($event)"
+  (keydown.shift.tab)="revealMobileDrawerForTab($event)"
   [class.app-shell--feature-menu-collapsed]="featureMenuCollapsed()"
   [class.app-shell--right-expanded]="vm.rightPanelMode === 'expanded'"
   [class.app-shell--right-collapsed]="vm.rightPanelMode === 'collapsed'"
