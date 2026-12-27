@@ -2,8 +2,8 @@ import { injectProjectsI18n } from '../../../core/i18n/providers/projects-i18n';
 import { projectPriorityText, projectUiText, ProjectUiCopy } from '../projects.i18n';
 import { BreakpointObserver } from '@angular/cdk/layout';
 import { NgTemplateOutlet } from '@angular/common';
-import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, OnDestroy, computed, effect, inject, signal, viewChild } from '@angular/core';
-import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, OnDestroy, afterRenderEffect, computed, effect, inject, signal, viewChild } from '@angular/core';
+import { ActivatedRoute, NavigationStart, Router, RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { distinctUntilChanged, map } from 'rxjs';
 
@@ -39,8 +39,18 @@ import { TaskGridRow } from '../projects.types';
 import { TaskTableComponent } from '../task-table/task-table.component';
 import { ProjectArtifactsPanelComponent } from '../../artifacts/project-artifacts-panel/project-artifacts-panel.component';
 
+interface DraftActivationFocus {
+  readonly button: HTMLButtonElement;
+  readonly projectId: string;
+  readonly workspaceId: string;
+  readonly version: number;
+  readonly scopeGeneration: number;
+  interrupted: boolean;
+}
+
 @Component({ selector: 'app-project-detail-page', standalone: true, imports: [RouterLink, NgTemplateOutlet, AppEmptyStateComponent, AppErrorBannerComponent, AppInlineLoadingComponent, AppBreadcrumbsComponent, AppPermissionDeniedComponent, CoglatasKanbanComponent, CoglatasGanttComponent, TaskTableComponent, ProjectArtifactsPanelComponent, ContextTabsDirective], templateUrl: './project-detail-page.component.html', styleUrl: './project-detail-page.component.scss',
   changeDetection: ChangeDetectionStrategy.Eager,
+  host: { '(document:focusin)': 'trackDraftActivationFocus($event)', '(window:blur)': 'clearDraftActivationFocus()' },
 })
 export class ProjectDetailPageComponent implements OnDestroy {
   readonly i18n = injectProjectsI18n();
@@ -64,8 +74,10 @@ export class ProjectDetailPageComponent implements OnDestroy {
   readonly configOpen = signal(false);
   readonly configColumns = signal<readonly ProjectKanbanColumn[]>([]);
   readonly configSwimlane = signal<ProjectKanbanSwimlane>('none');
+  private readonly activationButton = viewChild<ElementRef<HTMLButtonElement>>('activationButton');
   private readonly activationAnnouncement = viewChild<ElementRef<HTMLElement>>('activationAnnouncement');
   private readonly pageFocus = viewChild<ElementRef<HTMLElement>>('pageFocus');
+  private readonly draftActivationFocus = signal<DraftActivationFocus | null>(null);
   private previousActivationStatus = 'idle';
   private activationCompletionInterrupted = false;
   private activationInterruptionFallbackFocused = false;
@@ -104,6 +116,7 @@ export class ProjectDetailPageComponent implements OnDestroy {
       distinctUntilChanged(),
       takeUntilDestroyed(this.destroyRef)
     ).subscribe((projectId) => {
+      this.clearDraftActivationFocus();
       this.tab.set('overview');
       this.artifactsOpen.set(false);
       this.configOpen.set(false);
@@ -117,6 +130,10 @@ export class ProjectDetailPageComponent implements OnDestroy {
       if (projectId) {this.facade.load(projectId);}
       else {this.facade.release();}
     });
+    this.router.events.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((event) => {
+      if (event instanceof NavigationStart) { this.clearDraftActivationFocus(); }
+    });
+    afterRenderEffect({ write: () => this.restoreDraftActivationFocus() });
     this.breakpoints.observe('(max-width: 40rem)')
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((result) => this.schedulePresentation.set(result.matches ? 'narrow' : 'desktop'));
@@ -247,7 +264,52 @@ export class ProjectDetailPageComponent implements OnDestroy {
   retryKanban(): void { this.facade.retryKanban(); }
   retryTaskList(): void { this.facade.retryTaskList(); }
   retrySchedule(): void { this.facade.retrySchedule(); }
-  activateProject(): void { this.facade.activate(); }
+  activateProject(): void {
+    this.clearDraftActivationFocus();
+    this.facade.activate();
+  }
+
+  protected trackDraftActivationFocus(event: FocusEvent): void {
+    const button = this.activationButton()?.nativeElement;
+    if (event.target === document.body || event.target === document.documentElement) { return; }
+    if (!button || event.target !== button) {
+      this.clearDraftActivationFocus();
+      return;
+    }
+
+    const { status, project, activation } = this.page();
+    if (status !== 'ready' || activation.status !== 'idle' || !this.canActivate() || button.disabled ||
+        !project?.workspaceId || project.activationState !== 'neverActivated' || project.versionNo === undefined) { return; }
+    this.draftActivationFocus.set({ button, projectId: project.id, workspaceId: project.workspaceId, version: project.versionNo,
+      scopeGeneration: this.facade.scopeGeneration(), interrupted: false });
+  }
+
+  protected clearDraftActivationFocus(): void { this.draftActivationFocus.set(null); }
+
+  private restoreDraftActivationFocus(): void {
+    const pending = this.draftActivationFocus();
+    if (!pending) { return; }
+
+    const { status, project, activation } = this.page();
+    if (pending.scopeGeneration !== this.facade.scopeGeneration() || activation.status !== 'idle') {
+      this.clearDraftActivationFocus();
+      return;
+    }
+    if (status === 'loading' || status === 'permissionDenied') {
+      pending.interrupted = true;
+      return;
+    }
+
+    const button = this.activationButton()?.nativeElement;
+    if (!pending.interrupted && button === pending.button) { return; }
+    this.clearDraftActivationFocus();
+    if (pending.interrupted && !pending.button.isConnected && button?.isConnected && !button.disabled &&
+        status === 'ready' && this.canActivate() && project?.activationState === 'neverActivated' &&
+        project.id === pending.projectId && project.workspaceId === pending.workspaceId && project.versionNo === pending.version &&
+        document.hasFocus() && document.activeElement === document.body) {
+      button.focus({ preventScroll: true });
+    }
+  }
   retryPreservedScheduleIntent(): void { this.facade.retryPreservedScheduleIntent(); }
   clearPreservedScheduleIntent(): void { this.facade.clearPreservedScheduleIntent(); }
   requestGanttEdit(intent: CoglatasGanttEditIntent): void { this.facade.applyGanttEdit(intent); }

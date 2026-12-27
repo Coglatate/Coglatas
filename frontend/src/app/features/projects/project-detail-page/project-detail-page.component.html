@@ -81,6 +81,7 @@
             </section>
             @if (canActivate() || activationBusy()) {
               <button
+                #activationButton
                 type="button"
                 class="coglatas-button coglatas-button--primary project-detail-page__activate"
                 data-testid="activate-project"

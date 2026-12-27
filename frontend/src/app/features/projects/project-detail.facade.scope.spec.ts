@@ -5,7 +5,7 @@ import { TestBed } from '@angular/core/testing';
 import { Subject } from 'rxjs';
 
 import { FrontendFeatureFlagsService } from '../../core/feature-flags/frontend-feature-flags.service';
-import { RealtimeFacade } from '../../core/realtime/realtime.facade';
+import { ProtectedStateClearReason, RealtimeFacade } from '../../core/realtime/realtime.facade';
 import { DurableRealtimeEvent } from '../../core/realtime/realtime.models';
 import { ActiveWorkspaceFacade } from '../../core/workspace/active-workspace.facade';
 import { ContinueWorkingHistoryService } from '../../shared/continue-working/continue-working-history.service';
@@ -31,12 +31,14 @@ describe('ProjectDetailFacade initial response scope', () => {
   let http: HttpTestingController;
   let events: Subject<DurableRealtimeEvent>;
   let catchUp: ((context: { readonly deniedOwners: ReadonlySet<string> }) => void) | undefined;
+  let clearState: ((reason: ProtectedStateClearReason) => void) | undefined;
   const history = { touchProject: vi.fn() };
 
   beforeEach(() => {
     history.touchProject.mockReset();
     events = new Subject<DurableRealtimeEvent>();
     catchUp = undefined;
+    clearState = undefined;
     TestBed.configureTestingModule({ providers: [
       provideHttpClient(), provideHttpClientTesting(),
       { provide: RealtimeFacade, useValue: {
@@ -45,7 +47,9 @@ describe('ProjectDetailFacade initial response scope', () => {
         registerCatchUp: (_owner: string, callback: (context: { readonly deniedOwners: ReadonlySet<string> }) => void) => {
           catchUp = callback; return () => {};
         },
-        registerProtectedStateClearer: () => () => {},
+        registerProtectedStateClearer: (_owner: string, clear: (reason: ProtectedStateClearReason) => void) => {
+          clearState = clear; return () => {};
+        },
       } },
       { provide: FrontendFeatureFlagsService, useValue: {
         kanbanV1Enabled: () => false, ganttV1Enabled: () => false,
@@ -62,6 +66,25 @@ describe('ProjectDetailFacade initial response scope', () => {
     try { facade.release(); http.verify(); }
     finally { TestBed.resetTestingModule(); }
   });
+
+  it.each(['session', 'tenant', 'workspace'] as const)(
+    'invalidates the mounted scope after %s, while same-scope Draft reauthorization retains it', (reason) => {
+      facade.load('project-1');
+      http.expectOne('/api/projects/project-1').flush(draft);
+      const original = facade.scopeGeneration();
+      clearState!('authorization');
+      expect(facade.view().status).toBe('permissionDenied');
+      catchUp!({ deniedOwners: new Set() });
+      http.expectOne('/api/projects/project-1').flush(draft);
+      expect(facade.view().project?.canActivate).toBe(true);
+      expect(facade.scopeGeneration()).toBe(original);
+
+      clearState!(reason);
+      expect(facade.view().project).toBeUndefined();
+      expect(facade.scopeGeneration()).toBeGreaterThan(original);
+      http.expectNone(request => request.method === 'POST');
+    }
+  );
 
   function enableViews() {
     const flags = TestBed.inject(FrontendFeatureFlagsService);
