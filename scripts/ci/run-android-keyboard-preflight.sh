@@ -3,7 +3,7 @@ set -euo pipefail
 
 image_tag='system-images;android-35;google_apis_playstore;x86_64'
 mode="${1:---avd-create-only}"
-[[ "$#" -le 1 && ( "$mode" == --native-composer || "$mode" == --avd-create-only ) ]]
+[[ "$#" -le 1 && ( "$mode" == --native-composer || "$mode" == --native-webview || "$mode" == --avd-create-only ) ]]
 stage=workflow-identity
 out="${RUNNER_TEMP:?}/android-keyboard-preflight"
 mkdir -p "$out"
@@ -39,6 +39,7 @@ product_tree=1845333ebd54f098279f305a8ffb12937575f8d7
 product_path=
 artifact_inventory_sha=
 artifact_index_sha=
+webview_apk_sha=
 printf 'null\n' > "$scratch/composer.json"
 cleanup() {
   local result=$?
@@ -75,16 +76,19 @@ cleanup() {
     --argjson emulatorHardwareReadable "$emulator_hardware_readable" --argjson abiObserved "$avd_expected_abi_observed" \
     --argjson avdIniCreated "$avd_ini_created" --argjson avdConfigCreated "$avd_config_created" \
     --arg mode "$mode" --arg productSource "$product_source" --arg productTree "$product_tree" \
-    --arg inventory "$artifact_inventory_sha" --arg indexSha "$artifact_index_sha" \
+    --arg inventory "$artifact_inventory_sha" --arg indexSha "$artifact_index_sha" --arg apkSha "$webview_apk_sha" \
     --slurpfile composer "$scratch/composer.json" \
     --argjson exit "$result" \
-    '{scope:(if $mode=="--native-composer" then "Android emulator native keyboard DM fixture" else "Android AVD creation only" end),
+    '{scope:(if $mode=="--native-composer" then "Android emulator native keyboard DM fixture"
+        elif $mode=="--native-webview" then "Android emulator embedded WebView native keyboard DM fixture"
+        else "Android AVD creation only" end),
       stage:$stage,exitCode:$exit,
       workflowHead:$workflowHead,workflowTree:$workflowTree,eventSha:$eventSha,
       adbStarted:($composer[0].adbStarted // false),emulatorStarted:($composer[0].emulatorStarted // false),
       chromeChecked:($composer[0].chromeChecked // false),imeChecked:($composer[0].imeChecked // false),
-      composer:(if $mode=="--native-composer" then {productSource:$productSource,productTree:$productTree,
-        artifactInventorySha256:$inventory,indexSha256:$indexSha,replay:$composer[0]} else null end),
+      composer:(if $mode=="--avd-create-only" then null else {productSource:$productSource,productTree:$productTree,
+        artifactInventorySha256:$inventory,indexSha256:$indexSha,replay:$composer[0]} end),
+      webViewApkSha256:(if $mode=="--native-webview" then $apkSha else null end),
       runnerImage:$runnerImage,kvmAccess:$kvmAccess,kvmAclRestoreRequired:$aclPending,kvmAclRestored:$aclRestored,
       sdkExecutable:$sdkExecutable,missingLibraries:($missingLibraries | split("\n") | map(select(length > 0))),
       libpulse0Amd64Version:$libpulseVersion,
@@ -411,6 +415,19 @@ artifact="$product_path/frontend/dist/coglatas-web"
 (cd "$artifact" && find . -type f -print0 | sort -z | xargs -0 sha256sum) > "$scratch/composer-assets.sha256"
 artifact_inventory_sha="$(sha256sum "$scratch/composer-assets.sha256" | cut -d ' ' -f 1)"
 artifact_index_sha="$(sha256sum "$artifact/index.html" | cut -d ' ' -f 1)"
+if [[ "$mode" == --native-webview ]]; then
+  stage=webview-apk-build
+  apk="$(ANDROID_HOME="$runner_sdk" JAVA_HOME="${JAVA_HOME_17_X64:-${JAVA_HOME:-}}" \
+    bash scripts/ci/android-webview-trial/build-apk.sh "$scratch")"
+  [[ "$apk" == "$scratch"/coglatas-webview-apk.*/coglatas-webview-trial.apk && -s "$apk" && ! -L "$apk" ]]
+  cp -- "$apk" "$scratch/coglatas-webview-trial.apk"
+  webview_apk_sha="$(sha256sum "$scratch/coglatas-webview-trial.apk" | cut -d ' ' -f 1)"
+  sed -E 's/^([0-9a-f]{64}  )\.\//\1/' "$scratch/composer-assets.sha256" > "$scratch/webview-assets.sha256"
+  jq -n --arg headSha "$product_source" --arg tree "$product_tree" --arg artifact "$artifact" \
+    --arg indexHash "$artifact_index_sha" --arg inventoryHash "$(sha256sum "$scratch/webview-assets.sha256" | cut -d ' ' -f 1)" \
+    '{headSha:$headSha,tree:$tree,artifact:$artifact,indexHash:$indexHash,inventoryHash:$inventoryHash}' \
+    > "$scratch/webview-product.json"
+fi
 stage=composer-isolation
 trial="$PWD/scripts/ci/run-android-composer-isolated.sh"
 mkdir -p "$scratch/browser-home" "$scratch/browser-tmp"
@@ -424,5 +441,5 @@ timeout --kill-after=20 480 sudo -n -- /usr/bin/env -i /usr/bin/unshare --net --
 ' bootstrap "$UID" "$(id -g)" "PATH=$PATH" "HOME=$scratch/browser-home" "TMPDIR=$scratch/browser-tmp" \
   "ANDROID_HOME=$ANDROID_HOME" "ANDROID_SDK_ROOT=$ANDROID_HOME" \
   "ANDROID_USER_HOME=$ANDROID_USER_HOME" "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" \
-  /bin/bash "$trial" "$scratch" "$product_path" "$host_namespace" "$artifact_index_sha"
+  /bin/bash "$trial" "$scratch" "$product_path" "$host_namespace" "$artifact_index_sha" "$mode"
 stage=composer-replay-complete

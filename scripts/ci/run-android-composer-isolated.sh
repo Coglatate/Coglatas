@@ -5,10 +5,15 @@ scratch=$1
 product=$2
 host_namespace=$3
 index_sha=$4
+mode=${5:---native-composer}
+[[ "$mode" == --native-composer || "$mode" == --native-webview ]]
 stage=guest-network
 serial=emulator-5554
 port=4173
+static_port=$port
+[[ "$mode" != --native-webview ]] || static_port=4174
 host_pid=
+fixture_pid=
 emulator_pid=
 isolated=false
 adb_started=false
@@ -24,14 +29,27 @@ ime_version=
 android_fingerprint=
 launch_status=unavailable
 launch_chrome_activity=null
+webview_package=org.coglatas.trial.webview
+webview_installed=false
+webview_removed=false
+webview_provider_name=
+webview_provider_version=
 printf 'null\n' > "$scratch/composer-browser.json"
+printf 'null\n' > "$scratch/webview-fixture-receipt.json"
 cleanup() {
   local result=$?
   trap - EXIT
   set +e
+  if [[ "$webview_installed" == true ]] && timeout 8 adb -s "$serial" uninstall "$webview_package" | grep -Fxq Success; then
+    webview_removed=true
+  fi
+  if [[ "$result" == 0 && "$webview_installed" == true && "$webview_removed" != true ]]; then result=1; stage=webview-cleanup; fi
   if [[ "$emulator_started" == true ]]; then timeout 8 adb -s "$serial" emu kill >/dev/null 2>&1; fi
   if [[ -n "$emulator_pid" ]]; then kill "$emulator_pid" 2>/dev/null; wait "$emulator_pid" 2>/dev/null; fi
   if [[ "$adb_started" == true ]]; then timeout 8 adb kill-server >/dev/null 2>&1; fi
+  if [[ -n "$fixture_pid" ]]; then
+    close_webview_fixture || printf 'null\n' > "$scratch/webview-fixture-receipt.json"
+  fi
   if [[ -n "$host_pid" ]]; then kill "$host_pid" 2>/dev/null; wait "$host_pid" 2>/dev/null; fi
   local released=false
   if [[ "$isolated" == true ]] && [[ -z "$(ss -H -ltn)" ]]; then released=true; fi
@@ -43,12 +61,17 @@ cleanup() {
     --argjson chromeChecked "$chrome_checked" --argjson imeChecked "$ime_checked" \
     --arg chrome "$chrome" --arg ime "$ime" --arg imeVersion "$ime_version" --arg androidFingerprint "$android_fingerprint" \
     --arg launchStatus "$launch_status" --argjson launchChromeActivity "$launch_chrome_activity" \
+    --arg mode "$mode" --arg providerName "$webview_provider_name" --arg providerVersion "$webview_provider_version" \
+    --argjson webviewRemoved "$webview_removed" --slurpfile fixture "$scratch/webview-fixture-receipt.json" \
     --slurpfile browser "$scratch/composer-browser.json" \
     '{stage:$stage,exitCode:$exitCode,loopbackOnlyVerified:$isolated,localListenersReleased:$portsReleased,
       adbStarted:$adbStarted,emulatorStarted:$emulatorStarted,chromeChecked:$chromeChecked,imeChecked:$imeChecked,
       emulatorBooted:$emulatorBooted,guestAccountFree:$guestAccountFree,hardwareKeyboardDisabled:$hardwareKeyboardDisabled,
       chrome:$chrome,ime:$ime,imeVersion:$imeVersion,androidFingerprint:$androidFingerprint,
-      chromeLaunch:{status:$launchStatus,chromeActivity:$launchChromeActivity},browser:$browser[0]}' > "$scratch/composer.json"
+      chromeLaunch:{status:$launchStatus,chromeActivity:$launchChromeActivity},browser:$browser[0]}
+      + (if $mode=="--native-webview" then {webView:{providerPackage:$providerName,providerVersion:$providerVersion,
+        hostWindowPolicy:"adjustResize and system-bar/IME inset padding",packageRemoved:$webviewRemoved,
+        fixture:$fixture[0]}} else {} end)' > "$scratch/composer.json"
   exit "$result"
 }
 trap cleanup EXIT
@@ -80,11 +103,11 @@ stage=guest-kvm-access
 
 stage=fixture-host
 artifact="$product/frontend/dist/coglatas-web"
-PLAYWRIGHT_STATIC_ROOT="$artifact" node "$product/tests/ui/serve-static.mjs" --host 127.0.0.1 --port "$port" \
+PLAYWRIGHT_STATIC_ROOT="$artifact" node "$product/tests/ui/serve-static.mjs" --host 127.0.0.1 --port "$static_port" \
   > "$scratch/composer-host.log" 2>&1 &
 host_pid=$!
-curl --silent --fail --noproxy '*' --retry 5 --retry-connrefused "http://127.0.0.1:$port/health" >/dev/null
-curl --silent --fail --noproxy '*' "http://127.0.0.1:$port/app/dm/mobile-dm-1" -o "$scratch/composer-served-index"
+curl --silent --fail --noproxy '*' --retry 5 --retry-connrefused "http://127.0.0.1:$static_port/health" >/dev/null
+curl --silent --fail --noproxy '*' "http://127.0.0.1:$static_port/app/dm/mobile-dm-1" -o "$scratch/composer-served-index"
 [[ "$(sha256sum "$scratch/composer-served-index" | cut -d ' ' -f 1)" == "$index_sha" ]]
 
 stage=android-avd-keyboard
@@ -123,6 +146,13 @@ adb -s "$serial" shell dumpsys account | awk '
   END { exit !(found && !nonempty) }
 '
 guest_account_free=true
+if [[ "$mode" == --native-webview ]]; then
+  trial="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+  source "$trial/run-android-webview-isolated.sh"
+  run_webview_trial
+  stage=webview-complete
+  exit 0
+fi
 stage=chrome-ime-packages
 chrome="$(adb -s "$serial" shell dumpsys package com.android.chrome |
   read_package_version '^[0-9]+(\.[0-9]+){3}$')"
