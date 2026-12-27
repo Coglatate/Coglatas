@@ -5,7 +5,7 @@ import { dirname, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const lane = realpathSync(dirname(fileURLToPath(import.meta.url)));
-export const reviewedSmokeBlob = 'be84e59e9c4266eee65105884e5ac54c9f089607';
+export const reviewedSmokeBlob = '143bf848a096b0e158822530d41cfca5db934ccf';
 const smoke = 'tests/ui/real-backend-smoke.spec.ts';
 const u22 = "  test('U-22 completes the same-lineage Workspace, Project, and Task journey through the real backend'";
 const following = "  test('keeps authenticated HTTP requests available when the Hub cannot connect'";

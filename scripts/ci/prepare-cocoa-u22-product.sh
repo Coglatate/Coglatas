@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-source_sha=9bee4eda2e3226f9437de23df19cba543d31b373
-tree_sha=e812190d0dbd7ab99a3ab11edec6bcb911c73ee6
+source_sha=ca0fdc2ef1d940e959cd22d1be412c6c6994d586
+tree_sha=d021e4cb55254704e53389ae0b99738eb4c56a7d
 [[ "$#" == 1 && "$1" == "${RUNNER_TEMP:?}/cocoa-u22" && ! -e "$1" && ! -L "$1" ]]
 scratch=$1
 mkdir -m 700 -- "$scratch"

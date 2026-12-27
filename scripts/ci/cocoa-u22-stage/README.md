@@ -1,12 +1,12 @@
 # Strict Cocoa WebKit U-22 runner
 
-Run this evidence-only control inside the existing disposable PostgreSQL and exact Release test-host lifecycle. Give it the landed #3838 integration checkout `9bee4eda2e3226f9437de23df19cba543d31b373` with its locked root packages installed and a fresh, existing scratch directory outside that checkout. The product tree is `e812190d0dbd7ab99a3ab11edec6bcb911c73ee6`, shared with the tested #3838 checkout.
+Run this evidence-only control inside the existing disposable PostgreSQL and exact Release test-host lifecycle. The paired diagnostic pins landed integration `ca0fdc2ef1d940e959cd22d1be412c6c6994d586` and tree `d021e4cb55254704e53389ae0b99738eb4c56a7d`. The hosted job seals one product build, runs the two browser arms in fixed order, and verifies exact inventories and cleanup between the isolated database lifecycles.
 
 ```sh
 node scripts/ci/cocoa-u22-stage/run.mjs "$product" "$scratch"
 ```
 
-Provide the loopback origin in `PLAYWRIGHT_BASE_URL` and the authorized disposable Session fixture in `COGLATAS_BROWSER_SMOKE_EMAIL` and `COGLATAS_BROWSER_SMOKE_PASSWORD`. The caller owns the database, host, frontend and backend artifact verification, and cleanup. The runner uses the existing Playwright install, with `PLAYWRIGHT_BROWSERS_PATH` supported for the owned browser cache. Runtime requires macOS and WebKit 27.2 revision 2370 from Playwright 1.64.1.
+Provide the loopback origin in `PLAYWRIGHT_BASE_URL` and the authorized disposable Session fixture in `COGLATAS_BROWSER_SMOKE_EMAIL` and `COGLATAS_BROWSER_SMOKE_PASSWORD`. The caller owns the database, host, frontend and backend artifact verification, and cleanup. Runtime requires macOS. The repository-pinned arm uses Playwright 1.64.1 and WebKit 27.2 revision 2370. The prospective arm uses Playwright 1.66.1 and WebKit 27.2 revision 2413 in a separate scratch dependency graph and browser cache.
 
 The runner stages the same strict journey and synthetic fixture assertions as the reviewed Windows evidence. It discovers exactly one case, selects the maintained `webkit-desktop` project, and runs once with one worker and zero retries. The product's console, uncaught page errors, authorization, conflict, and archive assertions all apply. Append `--discover` for offline configuration discovery. Discovery uses no browser, host or database and cannot qualify a runtime pass.
 

@@ -1,0 +1,72 @@
+name: Current Cocoa WebKit Same-Product U22 Comparison
+
+on:
+  pull_request:
+    branches: [codex/web-3734-webkit-cocoa-parser]
+    types: [opened, synchronize, reopened, converted_to_draft]
+    paths:
+      - .github/workflows/webkit-cocoa-u22-current-pair.yml
+      - scripts/ci/cocoa-u22-stage/**
+      - scripts/ci/prepare-cocoa-u22-product.sh
+      - scripts/ci/run-cocoa-u22*.sh
+
+permissions:
+  contents: read
+
+jobs:
+  cocoa-u22-current-pair:
+    if: >-
+      github.repository == 'Coglatate/Coglatas' &&
+      github.event.pull_request.base.repo.full_name == github.repository &&
+      github.event.pull_request.base.sha == '70a19cf58d51c894f3dd6a5570ddf5e796271ad2' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'codex/web-3741-current-cocoa-pair' &&
+      github.event.pull_request.draft == true
+    runs-on: macos-latest
+    timeout-minutes: 45
+    env:
+      CI: 'true'
+      TZ: UTC
+      DOTNET_NOLOGO: '1'
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+    steps:
+      - name: Checkout exact draft head
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+          fetch-depth: 16
+      - name: Set up repository Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: '26.15.1'
+          package-manager-cache: false
+      - name: Set up repository .NET SDK
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6
+        with:
+          global-json-file: global.json
+      - name: Build and seal exact landed product once
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: bash scripts/ci/prepare-cocoa-u22-product.sh "$RUNNER_TEMP/cocoa-u22"
+      - name: Compare the strict Cocoa arms sequentially on the same product
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: |
+          scratch="$(cd "$RUNNER_TEMP/cocoa-u22" && pwd -P)"
+          bash scripts/ci/run-cocoa-u22-current-pair.sh "$scratch"
+      - name: Retain sanitized comparison receipts
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: cocoa-u22-current-pair-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/cocoa-u22/build-sanitized.json
+            ${{ runner.temp }}/cocoa-u22/prospective-engine-sanitized.json
+            ${{ runner.temp }}/cocoa-u22/paired-receipts/comparison.json
+            ${{ runner.temp }}/cocoa-u22/paired-receipts/*/lifecycle.json
+            ${{ runner.temp }}/cocoa-u22/paired-receipts/*/staging-sanitized.json
+            ${{ runner.temp }}/cocoa-u22/paired-receipts/*/browser-sanitized.json
+          if-no-files-found: error
+          retention-days: 14

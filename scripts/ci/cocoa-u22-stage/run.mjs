@@ -8,8 +8,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { assemblePilot, readReviewedSmoke } from './prepare-u22-task-detail-pilot.mjs';
 import { prospective, verifyProspectiveResolution } from './prospective-r2413.mjs';
 
-const productRevision = '9bee4eda2e3226f9437de23df19cba543d31b373';
-const productTree = 'e812190d0dbd7ab99a3ab11edec6bcb911c73ee6';
+const productRevision = 'ca0fdc2ef1d940e959cd22d1be412c6c6994d586';
+const productTree = 'd021e4cb55254704e53389ae0b99738eb4c56a7d';
 const playwrightVersion = '1.64.1';
 const pinnedWebKit = { revision: '2370', browserVersion: '27.2' };
 const project = 'webkit-desktop';
