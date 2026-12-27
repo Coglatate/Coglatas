@@ -124,7 +124,7 @@
           [attr.aria-describedby]="fieldInvalid('title') ? 'task-create-title-help task-create-title-errors' : 'task-create-title-help'"
           data-testid="task-create-title"
         />
-        <app-field-error id="task-create-title-errors" [messages]="fieldErrors('title')" />
+        <app-field-error [id]="'task-create-title-errors'" [messages]="fieldErrors('title')" />
 
         <label for="task-create-description">{{ t('Description') }} <span>{{ t('(optional)') }}</span></label>
         <p id="task-create-description-help" class="task-create-page__help">{{ t('Plain text · 8,000 characters maximum') }}</p>
@@ -137,7 +137,7 @@
           [attr.aria-describedby]="fieldInvalid('description') ? 'task-create-description-help task-create-description-errors' : 'task-create-description-help'"
           data-testid="task-create-description"
         ></textarea>
-        <app-field-error id="task-create-description-errors" [messages]="fieldErrors('description')" />
+        <app-field-error [id]="'task-create-description-errors'" [messages]="fieldErrors('description')" />
 
         <div class="task-create-page__grid">
           <div>
@@ -153,7 +153,7 @@
                 <option [value]="priority.value">{{ t(priority.label) }}</option>
               }
             </select>
-            <app-field-error id="task-create-priority-errors" [messages]="fieldErrors('priority')" />
+            <app-field-error [id]="'task-create-priority-errors'" [messages]="fieldErrors('priority')" />
           </div>
 
           <div>
@@ -171,7 +171,7 @@
                 <option [value]="milestone.id">{{ milestone.title }}</option>
               }
             </select>
-            <app-field-error id="task-create-milestoneId-errors" [messages]="fieldErrors('milestoneId')" />
+            <app-field-error [id]="'task-create-milestoneId-errors'" [messages]="fieldErrors('milestoneId')" />
           </div>
 
           <div>
@@ -193,7 +193,7 @@
             } @else {
               <p id="task-create-primaryAssigneeUserId-help" class="task-create-page__help">{{ t('No assignee option is currently authorized. This Task will be created unassigned.') }}</p>
             }
-            <app-field-error id="task-create-primaryAssigneeUserId-errors" [messages]="fieldErrors('primaryAssigneeUserId')" />
+            <app-field-error [id]="'task-create-primaryAssigneeUserId-errors'" [messages]="fieldErrors('primaryAssigneeUserId')" />
           </div>
         </div>
 
@@ -208,7 +208,7 @@
               [attr.aria-describedby]="fieldInvalid('startDate') ? 'task-create-startDate-errors' : null"
               data-testid="task-create-start-date"
             />
-            <app-field-error id="task-create-startDate-errors" [messages]="fieldErrors('startDate')" />
+            <app-field-error [id]="'task-create-startDate-errors'" [messages]="fieldErrors('startDate')" />
           </div>
           <div>
             <label for="task-create-dueDate">{{ t('Due date') }} <span>{{ t('(optional)') }}</span></label>
@@ -220,7 +220,7 @@
               [attr.aria-describedby]="fieldInvalid('dueDate') ? 'task-create-dueDate-errors' : null"
               data-testid="task-create-due-date"
             />
-            <app-field-error id="task-create-dueDate-errors" [messages]="fieldErrors('dueDate')" />
+            <app-field-error [id]="'task-create-dueDate-errors'" [messages]="fieldErrors('dueDate')" />
           </div>
         </div>
       </section>
@@ -288,7 +288,7 @@
         } @else {
           <p class="task-create-page__scope-note" role="status">{{ t('This Task will inherit the current Project default policy. Only a Project manager can choose a Task-specific policy.') }}</p>
         }
-        <app-field-error id="task-create-sourceScopeMode-errors" [messages]="fieldErrors('sourceScopeMode')" />
+        <app-field-error [id]="'task-create-sourceScopeMode-errors'" [messages]="fieldErrors('sourceScopeMode')" />
       </fieldset>
 
       <section
