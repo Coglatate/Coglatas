@@ -13,6 +13,7 @@ import { COGLATAS_WORKSPACE_PREFERENCE_STORAGE } from '../../core/workspace/work
 import { WorkspaceSelectionFacade } from '../../core/workspace/workspace-selection.facade';
 import { WorkspacesFacade } from '../workspaces/workspaces.facade';
 import { AqApi, Page, aqSegment } from './aq-api';
+import { AqFormsActionDisclosure } from './aq-forms-action-disclosure';
 import { AqFormHistory } from './aq-form-history';
 
 type FormState = 'draft' | 'published' | 'archived';
@@ -113,7 +114,7 @@ const copy = {
 } as const;
 
 @Component({
-  imports: [RouterLink, AqFormHistory, LucideCalendarDays, LucideEllipsis, LucideFileText, LucideLayoutGrid, LucideLibraryBig, LucideList, LucidePlus],
+  imports: [RouterLink, AqFormHistory, AqFormsActionDisclosure, LucideCalendarDays, LucideEllipsis, LucideFileText, LucideLayoutGrid, LucideLibraryBig, LucideList, LucidePlus],
   templateUrl: './aq-forms-home.html',
   styleUrl: './aq-forms-home.css',
 })
@@ -371,14 +372,6 @@ export class AqFormsHome {
 
   protected setReception(value: string): void {
     this.reception.set(Object.hasOwn(this.labels().reception, value) ? value as PublicState : '');
-  }
-
-  protected closeActions(event: Event, details: HTMLDetailsElement, trigger: HTMLElement): void {
-    if (!details.open) return;
-    event.preventDefault();
-    event.stopPropagation();
-    details.open = false;
-    trigger.focus();
   }
 
   protected retry(): void {
