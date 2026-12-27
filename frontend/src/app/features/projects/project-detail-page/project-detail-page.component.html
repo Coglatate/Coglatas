@@ -5,9 +5,10 @@
   @else if (vm.status === 'error') { <app-error-banner [error]="{ code: 'ProjectLoad', message: vm.message ?? 'Project could not be loaded.', details: [], localErrorId: 'project-detail' }" [title]="t('Project could not be loaded')" /> }
   @else if (!vm.project) { <app-empty-state [title]="t('Project not found')" [message]="t('No authorized project record was returned.')" /> }
   @else {
-    <nav class="project-detail-page__breadcrumb" [attr.aria-label]="t('Project hierarchy')">
-      <a routerLink="/projects">{{ t('Projects') }}</a><span aria-hidden="true">/</span><span aria-current="page">{{ vm.project.name }}</span>
-    </nav>
+    <app-breadcrumbs
+      class="project-detail-page__breadcrumb"
+      [ariaLabel]="t('Project hierarchy')"
+      [items]="breadcrumbs()" />
     <header class="project-detail-page__header">
       <div class="project-detail-page__heading">
         <p class="project-detail-page__eyebrow">{{ projectStatusLabel(vm.project.status) }}</p>

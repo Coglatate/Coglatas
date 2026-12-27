@@ -1,4 +1,5 @@
-import { moduleMetadata, type Meta, type StoryObj } from '@storybook/angular';
+import { applicationConfig, moduleMetadata, type Meta, type StoryObj } from '@storybook/angular';
+import { provideRouter, withDisabledInitialNavigation } from '@angular/router';
 
 import { FrontendApiError } from '../core/api/api-error.model';
 import { AppAuditReasonDialogComponent } from './dialog/app-audit-reason-dialog/app-audit-reason-dialog.component';
@@ -43,6 +44,7 @@ const rows: readonly PageLocalSearchRow[] = [
 const meta: Meta = {
   title: 'Shared/States',
   decorators: [
+    applicationConfig({ providers: [provideRouter([], withDisabledInitialNavigation())] }),
     moduleMetadata({
       imports: [
         AppAuditReasonDialogComponent,
