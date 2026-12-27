@@ -4,8 +4,6 @@ set -Eeuo pipefail
 if [[ "${1:-}" == --desktop ]]; then
   shift
   [[ "$DISPLAY" =~ ^:[0-9]+$ && -n "${DBUS_SESSION_BUS_ADDRESS:-}" && -s "$XAUTHORITY" ]]
-  # Keep the same private US XKB layout when changing IBus engines.
-  gsettings set org.freedesktop.ibus.general use-system-keyboard-layout true
   ibus-daemon --single --xim --cache=none >"$HOME/ibus.log" 2>&1 &
   ibus_pid=$!
   trap 'kill "$ibus_pid" 2>/dev/null || true; wait "$ibus_pid" 2>/dev/null || true' EXIT

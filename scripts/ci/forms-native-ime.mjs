@@ -182,7 +182,16 @@ async function runCase(page, storyUrl, browserExecutable, name) {
   await expect(field).toBeFocused();
   results.stage = 'select engine';
   results.initial = await observe();
-  results.engine = await selectEngine(engine);
+  try {
+    results.engine = await selectEngine(engine);
+  } catch (error) {
+    const stderr = String(error.stderr ?? '');
+    results.engineError = /Set global engine failed/.test(stderr) ? 'IBus rejected engine selection'
+      : /Get global engine failed/.test(stderr) ? 'IBus did not return a selected engine'
+      : /xkb layout|setxkbmap/i.test(stderr) ? 'IBus could not switch XKB layout'
+      : 'Engine selection was not verified';
+    throw error;
+  }
   assert(results.initial.documentFocused);
   assert.equal(results.initial.valueKind, 'empty');
   assert(results.initial.pristine);
@@ -274,6 +283,8 @@ try {
   const storyUrl = `${origin}/iframe.html?id=${storyId}&viewMode=story`;
 
   receipt.stage = 'private desktop';
+  // Keep the same private US XKB layout when changing IBus engines.
+  command('gsettings', 'set', 'org.freedesktop.ibus.general', 'use-system-keyboard-layout', 'true');
   assert.equal(command('gsettings', 'get', 'org.freedesktop.ibus.general', 'use-system-keyboard-layout'), 'true');
   receipt.sharedXkbLayout = command('setxkbmap', '-query').match(/^layout:\s+([a-z]+)$/m)?.[1];
   assert.equal(receipt.sharedXkbLayout, 'us');
