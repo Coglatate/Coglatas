@@ -4194,6 +4194,9 @@ test.describe('MVP0 real backend browser smoke', () => {
 
       await page.goto(`/app/projects/${projectId}/tasks/${taskId}`);
       await expect(page.getByRole('heading', { name: smokeTaskTitle })).toBeVisible();
+      const assignedBeforeRevocation = await readPr03cAssignedTasks(page, evidence, 'pr03c-my-tasks-before-revocation', workspaceId);
+      expect(assignedBeforeRevocation.rows, 'the Task is visible as assigned in its Workspace before revocation')
+        .toContainEqual({ taskId, workspaceId, projectId });
       const postRevocationFailureStart = evidence.failedApiResponses.length;
       const removeMembership = await requestWithCsrf(page, 'DELETE', `/api/workspaces/${workspaceId}/members/${userId}`);
       evidence.steps.push({ name: 'pr03c-workspace-membership-revoked', method: 'DELETE', path: `/api/workspaces/${workspaceId}/members/${userId}`, status: removeMembership.status });
@@ -4231,34 +4234,7 @@ test.describe('MVP0 real backend browser smoke', () => {
       expect(deniedTask.status, 'revoked actor must receive the canonical task safe-not-found response').toBe(404);
       expectCanonicalDenial(deniedTask.text, 'TASK_NOT_FOUND');
 
-      // Do not assume the test actor has zero *other* Workspaces: a separate
-      // P0 smoke can create an additional synthetic Workspace. Validate the
-      // revoked scope is absent and the count equals current server authority.
-      const authorizedWorkspaces = await fetchJsonFromPage(page, '/api/workspaces');
-      expect(authorizedWorkspaces.status, 'Workspace directory stays readable after revocation').toBe(200);
-      expect(Array.isArray(authorizedWorkspaces.body), 'Workspace directory uses an authorized array').toBe(true);
-      expect(authorizedWorkspaces.body.some((item: { readonly id: string }) => item.id === workspaceId),
-        'revoked Workspace must be absent from the authoritative directory').toBe(false);
-      const remainingAuthorizedWorkspaceCount = authorizedWorkspaces.body.length;
-
-      const revokedMyTasks = await fetchJsonFromPage(page, '/api/me/tasks?view=assigned&scope=allWorkspaces');
-      evidence.steps.push({ name: 'pr03c-my-tasks-cleared-after-revocation', method: 'GET', path: '/api/me/tasks', status: revokedMyTasks.status });
-      expect(revokedMyTasks.status, 'My Tasks remains safely queryable after membership revocation').toBe(200);
-      expect(revokedMyTasks.body?.items, 'revoked Workspace rows must disappear from My Tasks').toEqual([]);
-      expect(revokedMyTasks.body?.totalCount, 'revoked Workspace rows must not contribute to My Tasks total').toBe(0);
-      expect(revokedMyTasks.body?.availableWorkspaceCount,
-        'My Tasks Workspace count must match the current authorized directory').toBe(remainingAuthorizedWorkspaceCount);
-
-      const revokedMyTaskCounts = await fetchJsonFromPage(page, '/api/me/tasks/counts?scope=allWorkspaces');
-      evidence.steps.push({ name: 'pr03c-my-task-counts-cleared-after-revocation', method: 'GET', path: '/api/me/tasks/counts', status: revokedMyTaskCounts.status });
-      expect(revokedMyTaskCounts.status, 'My Tasks counts remain safely queryable after membership revocation').toBe(200);
-      expect(revokedMyTaskCounts.body?.availableWorkspaceCount,
-        'My Tasks counts must exclude the revoked Workspace and preserve other authorized scopes')
-        .toBe(remainingAuthorizedWorkspaceCount);
-      expect(
-        (revokedMyTaskCounts.body?.views ?? []).every((view: Record<string, unknown>) => view.count === 0),
-        'revoked Workspace rows must not contribute to any relationship count'
-      ).toBe(true);
+      await expectPr03cMyTasksAfterRevocation(page, evidence, { taskId, workspaceId, projectId });
 
       const deniedGrant = await requestWithCsrf(page, 'POST', `/api/attachments/${attachmentId}/download-grants`, { purpose: 'pr03c-after-revocation' });
       evidence.steps.push({ name: 'pr03c-file-grant-denied-after-revocation', method: 'POST', path: `/api/attachments/${attachmentId}/download-grants`, status: deniedGrant.status, bodyPreview: preview(deniedGrant.text) });
@@ -5233,6 +5209,116 @@ async function openPr03cTaskDetail(page: Page, evidence: SmokeEvidence) {
   await page.goto(`/app/projects/${evidence.projectId}/tasks/${evidence.taskId}`);
   await expect(page.getByTestId('task-detail-page')).toBeVisible();
   await expect(page.getByRole('heading', { name: smokeTaskTitle })).toBeVisible();
+}
+
+type Pr03cTaskScope = { readonly taskId: string; readonly workspaceId: string; readonly projectId: string };
+
+const pr03cRelationshipViews = ['Assigned', 'Participating', 'Reviews', 'Created', 'Watching', 'TeamQueue', 'Completed'] as const;
+
+async function readPr03cAssignedTasks(page: Page, evidence: SmokeEvidence, name: string, workspaceId: string | null) {
+  const scope = workspaceId === null ? 'AllWorkspaces' : 'CurrentWorkspace';
+  const pageSize = 100;
+  const query = new URLSearchParams({ scope, view: 'Assigned', pageSize: String(pageSize) });
+  if (workspaceId !== null) query.set('workspaceId', workspaceId);
+
+  const rows: Pr03cTaskScope[] = [];
+  let pageNumber = 1;
+  let totalCount = 0;
+  let availableWorkspaceCount = 0;
+  do {
+    query.set('page', String(pageNumber));
+    const body: { page: number; pageSize: number; totalCount: number; availableWorkspaceCount: number; items: unknown[] } =
+      await recordFetchJson(page, evidence, pageNumber === 1 ? name : `${name}-page-${pageNumber}`, `/api/me/tasks?${query}`, {
+        validate: isPagedResponse,
+        sensitive: true
+      });
+    expect(body).toMatchObject({ scope, view: 'Assigned', workspaceId, page: pageNumber, pageSize });
+    if (pageNumber === 1) {
+      totalCount = body.totalCount;
+      availableWorkspaceCount = body.availableWorkspaceCount;
+      expect(Number.isSafeInteger(totalCount) && totalCount >= 0, 'Assigned total is a non-negative integer').toBe(true);
+      expect(Number.isSafeInteger(availableWorkspaceCount) && availableWorkspaceCount >= 0,
+        'Available Workspace count is a non-negative integer').toBe(true);
+    } else {
+      expect(body, 'Assigned paging preserves totals and authorized Workspace count')
+        .toMatchObject({ totalCount, availableWorkspaceCount });
+    }
+    expect(body.items, 'Assigned page contains every expected row').toHaveLength(Math.min(pageSize, totalCount - rows.length));
+    for (const item of body.items) {
+      if (!hasString(item, 'taskId') || typeof item.workspaceId !== 'string' || typeof item.projectId !== 'string') {
+        throw new Error('My Tasks returned an invalid Task or scope identifier.');
+      }
+      rows.push({ taskId: String(item.taskId), workspaceId: item.workspaceId, projectId: item.projectId });
+    }
+    pageNumber++;
+  } while (rows.length < totalCount);
+  expect(new Set(rows.map(row => row.taskId)).size, 'Assigned contains no duplicate Tasks across pages').toBe(totalCount);
+  return { rows, totalCount, availableWorkspaceCount };
+}
+
+async function readPr03cMyTaskCounts(
+  page: Page, evidence: SmokeEvidence, name: string, workspaceId: string | null, availableWorkspaceCount: number
+) {
+  const scope = workspaceId === null ? 'AllWorkspaces' : 'CurrentWorkspace';
+  const query = new URLSearchParams({ scope, view: 'Assigned' });
+  if (workspaceId !== null) query.set('workspaceId', workspaceId);
+  const body: { views: { view: string; count: number }[] } =
+    await recordFetchJson(page, evidence, name, `/api/me/tasks/counts?${query}`, {
+      validate: (value) => typeof value === 'object' && value !== null && 'views' in value && Array.isArray(value.views),
+      sensitive: true
+    });
+  expect(body, 'My Tasks counts match the requested and currently authorized Workspace scope')
+    .toMatchObject({ scope, workspaceId, availableWorkspaceCount });
+  expect(body.views.map(item => item.view).sort(), 'My Tasks counts cover each supported relationship exactly once')
+    .toEqual([...pr03cRelationshipViews].sort());
+  for (const item of body.views) {
+    expect(Number.isSafeInteger(item.count) && item.count >= 0, 'A relationship count is a non-negative integer').toBe(true);
+  }
+  return new Map(body.views.map(item => [item.view, item.count]));
+}
+
+async function expectPr03cMyTasksAfterRevocation(page: Page, evidence: SmokeEvidence, revoked: Pr03cTaskScope): Promise<void> {
+  const directory: { id: string }[] = await recordFetchJson(page, evidence, 'pr03c-current-workspace-directory', '/api/workspaces', {
+    validate: (value) => Array.isArray(value) && value.every(item => hasString(item, 'id')),
+    sensitive: true
+  });
+  const authorizedIds = new Set(directory.map(item => item.id));
+  expect(authorizedIds.size, 'Workspace directory lists each authorized Workspace once').toBe(directory.length);
+  expect(authorizedIds.has(revoked.workspaceId), 'the revoked Workspace is absent from the current directory').toBe(false);
+
+  const all = await readPr03cAssignedTasks(page, evidence, 'pr03c-my-tasks-cleared-after-revocation', null);
+  const allCounts = await readPr03cMyTaskCounts(page, evidence, 'pr03c-my-task-counts-cleared-after-revocation', null, authorizedIds.size);
+  expect(all.availableWorkspaceCount, 'Assigned Workspace count matches the current directory').toBe(authorizedIds.size);
+  for (const row of all.rows) {
+    expect(authorizedIds.has(row.workspaceId), 'every all-Workspace row belongs to a current Workspace').toBe(true);
+    expect(row.taskId, 'the revoked Task is absent').not.toBe(revoked.taskId);
+    expect(row.projectId, 'rows from the revoked Project are absent').not.toBe(revoked.projectId);
+  }
+
+  const scopedRows: Pr03cTaskScope[] = [];
+  const scopedCounts = new Map(pr03cRelationshipViews.map(view => [view, 0]));
+  let scopedTotal = 0;
+  for (const [index, workspaceId] of [...authorizedIds].entries()) {
+    const scoped = await readPr03cAssignedTasks(page, evidence, `pr03c-authorized-workspace-${index + 1}-assigned`, workspaceId);
+    const counts = await readPr03cMyTaskCounts(page, evidence, `pr03c-authorized-workspace-${index + 1}-counts`, workspaceId, authorizedIds.size);
+    expect(scoped.availableWorkspaceCount).toBe(authorizedIds.size);
+    expect(scoped.rows.every(row => row.workspaceId === workspaceId), 'scoped Assigned rows stay within the requested Workspace').toBe(true);
+    expect(counts.get('Assigned'), 'scoped Assigned count agrees with its paged total').toBe(scoped.totalCount);
+    scopedRows.push(...scoped.rows);
+    scopedTotal += scoped.totalCount;
+    for (const view of pr03cRelationshipViews) {
+      scopedCounts.set(view, (scopedCounts.get(view) ?? 0) + (counts.get(view) ?? 0));
+    }
+  }
+
+  const byTaskId = (left: Pr03cTaskScope, right: Pr03cTaskScope) => left.taskId.localeCompare(right.taskId);
+  expect(all.rows.sort(byTaskId), 'all-Workspace Assigned matches the union of current authorized Workspace rows')
+    .toEqual(scopedRows.sort(byTaskId));
+  expect(all.totalCount, 'all-Workspace Assigned total reconciles with scoped totals').toBe(scopedTotal);
+  expect(allCounts.get('Assigned'), 'all-Workspace Assigned count agrees with its paged total').toBe(all.totalCount);
+  for (const view of pr03cRelationshipViews) {
+    expect(allCounts.get(view), `${view} count reconciles with the current authorized Workspace counts`).toBe(scopedCounts.get(view));
+  }
 }
 
 async function openMyTasksFromNavigation(page: Page, evidence: SmokeEvidence) {
