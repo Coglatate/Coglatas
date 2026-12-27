@@ -51,6 +51,20 @@ trap cleanup EXIT
 trap 'exit 143' TERM
 trap 'exit 130' INT
 
+read_package_version() {
+  local expected=$1 versions
+  versions="$(LC_ALL=C awk '
+    /^[[:space:]]*versionName=/ {
+      sub(/^[[:space:]]*versionName=/, "")
+      sub(/[[:space:]]+$/, "")
+      if ($0 == "") exit 1
+      print
+    }
+  ' | LC_ALL=C sort -u)" || return 1
+  [[ "$versions" =~ $expected ]] || return 1
+  printf '%s\n' "$versions"
+}
+
 [[ "$(id -u)" != 0 && "$(readlink /proc/self/ns/net)" != "$host_namespace" ]]
 [[ "$(ip -o link show | awk -F ': ' '{print $2}')" == lo ]]
 [[ -z "$(ip -4 route show)" && -z "$(ip -6 route show default)" && -z "$(ss -H -ltn)" ]]
@@ -106,11 +120,12 @@ adb -s "$serial" shell dumpsys account | awk '
 '
 guest_account_free=true
 stage=chrome-ime-packages
-chrome="$(adb -s "$serial" shell dumpsys package com.android.chrome | sed -n 's/.*versionName=\([0-9.]*\).*/\1/p' | tr -d '\r')"
+chrome="$(adb -s "$serial" shell dumpsys package com.android.chrome |
+  read_package_version '^[0-9]+(\.[0-9]+){3}$')"
 ime="$(adb -s "$serial" shell settings get secure default_input_method | tr -d '\r')"
-[[ "$chrome" =~ ^[0-9]+(\.[0-9]+){3}$ && "$ime" =~ ^[[:alnum:]_.]+/[[:alnum:]_.]+$ ]]
-ime_version="$(adb -s "$serial" shell dumpsys package "${ime%%/*}" | sed -n 's/.*versionName=\([[:alnum:]_.-]*\).*/\1/p' | tr -d '\r')"
-[[ "$ime_version" =~ ^[[:alnum:]_.-]+$ ]]
+[[ "$ime" =~ ^[[:alnum:]_.]+/[[:alnum:]_.]+$ ]]
+ime_version="$(adb -s "$serial" shell dumpsys package "${ime%%/*}" |
+  read_package_version '^[[:alnum:]_.-]+$')"
 chrome_checked=true
 ime_checked=true
 
