@@ -54,6 +54,7 @@ archive_probe=null
 migrations=null
 runner_attempts=0
 runner_exit=null
+runner_receipts_verified=false
 database=coglatas_smoke_u22
 
 port_closed() {
@@ -160,10 +161,17 @@ finish() {
     status=failed
     result=1
   fi
-  if [[ "$result" != 0 ]]; then status=failed; fi
-  printf '{"scope":"cocoa-u22-strict","source":"%s","tree":"%s","status":"%s","stage":"%s","postgresOrigin":"%s","postgresVersion":%s,"migrations":%s,"fixtureVerified":%s,"unauthenticatedArchiveProbeStatus":%s,"runnerAttempts":%s,"runnerExit":%s,"cleanup":{"hostStopped":%s,"databaseDropped":%s,"clusterStopped":%s,"failed":%s}}\n' \
+  if [[ "$result" != 0 || "$status" != passed || "$stage" != complete ||
+      "$runner_attempts" != 1 || "$runner_exit" != 0 || "$runner_receipts_verified" != true ||
+      "$fixture_verified" != true || "$archive_probe" != 401 || "$migrations" != 122 ||
+      "$host_stopped" != true || "$database_dropped" != true || "$cluster_stopped" != true ]]; then
+    status=failed
+    result=1
+  fi
+  printf '{"scope":"cocoa-u22-strict","source":"%s","tree":"%s","status":"%s","stage":"%s","postgresOrigin":"%s","postgresVersion":%s,"migrations":%s,"fixtureVerified":%s,"unauthenticatedArchiveProbeStatus":%s,"runnerAttempts":%s,"runnerExit":%s,"runnerReceiptsVerified":%s,"cleanup":{"hostStopped":%s,"databaseDropped":%s,"clusterStopped":%s,"failed":%s}}\n' \
     "$revision" "$tree" "$status" "$stage" "$pg_origin" "$observed_pg_version" "$migrations" "$fixture_verified" \
-    "$archive_probe" "$runner_attempts" "$runner_exit" "$host_stopped" "$database_dropped" "$cluster_stopped" "$cleanup_failed" \
+    "$archive_probe" "$runner_attempts" "$runner_exit" "$runner_receipts_verified" \
+    "$host_stopped" "$database_dropped" "$cluster_stopped" "$cleanup_failed" \
     >"$private/receipt.tmp" && mv "$private/receipt.tmp" "$scratch/receipt.json" || result=1
   exit "$result"
 }
@@ -180,9 +188,11 @@ node_bin=$(command -v node)
 dotnet_bin=$(command -v dotnet)
 [[ -x "$node_bin" && -x "$dotnet_bin" && -x /usr/sbin/lsof ]]
 verify_inputs() {
-  [[ "$(git -C "$product" rev-parse HEAD)" = "$revision" ]]
-  [[ "$(git -C "$product" rev-parse 'HEAD^{tree}')" = "$tree" ]]
-  [[ -z "$(git -C "$product" status --porcelain --untracked-files=no)" ]]
+  [[ "$(git -C "$product" rev-parse HEAD)" = "$revision" ]] || return 1
+  [[ "$(git -C "$product" rev-parse 'HEAD^{tree}')" = "$tree" ]] || return 1
+  local changes
+  changes=$(git -C "$product" status --porcelain --untracked-files=no) || return 1
+  [[ -z "$changes" ]] || return 1
   "$node_bin" --input-type=module - "$scratch" "$manifest" "$entry" "$revision" "$tree" <<'NODE'
 import { createHash } from 'node:crypto';
 import { lstatSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
@@ -248,7 +258,7 @@ for (const [assembly, project, sha] of [
 }
 NODE
 }
-verify_inputs
+verify_inputs || exit 1
 
 stage=resolve-postgresql
 has_pinned_postgres() {
@@ -346,10 +356,10 @@ migrate() (
     --project src/Coglatas.Infrastructure --startup-project src/Coglatas.Web
 )
 stage=migrate-exact-runtime
-run_bounded 150 migrate >"$private/migration.log" 2>&1
-[[ "$(pg_command psql -XqAt -d "$database" -c 'SHOW server_version;')" =~ ^18\.7($|[[:space:]]) ]]
+run_bounded 150 migrate >"$private/migration.log" 2>&1 || exit 1
+[[ "$(pg_command psql -XqAt -d "$database" -c 'SHOW server_version;')" =~ ^18\.7($|[[:space:]]) ]] || exit 1
 observed_pg_version='"18.7"'
-[[ "$(pg_command psql -XqAt -d "$database" -c 'select count(*) from "__EFMigrationsHistory";')" = 122 ]]
+[[ "$(pg_command psql -XqAt -d "$database" -c 'select count(*) from "__EFMigrationsHistory";')" = 122 ]] || exit 1
 migrations=122
 
 start_host() (
@@ -367,20 +377,20 @@ host_started=true
 deadline=$((SECONDS + 60))
 loopback_curl=(curl --disable --noproxy '*' --silent --show-error --max-time 4)
 while ! "${loopback_curl[@]}" --fail "$origin/health/ready" >"$private/health.json" 2>"$private/readiness.log"; do
-  kill -0 "$host_pid"
-  (( SECONDS < deadline ))
+  kill -0 "$host_pid" || exit 1
+  (( SECONDS < deadline )) || exit 1
   sleep 0.25
 done
 
 stage=verify-exact-served-fixture
 for route in login workspaces; do
-  "${loopback_curl[@]}" --fail "$origin/app/$route" -o "$private/served-index.html"
-  cmp "$frontend/index.html" "$private/served-index.html"
+  "${loopback_curl[@]}" --fail "$origin/app/$route" -o "$private/served-index.html" || exit 1
+  cmp "$frontend/index.html" "$private/served-index.html" || exit 1
 done
 archive_probe=$("${loopback_curl[@]}" --output /dev/null --write-out '%{http_code}' \
   "$origin/internal/browser-smoke/authorization-outbox")
 [[ "$archive_probe" =~ ^[1-5][0-9][0-9]$ ]] || { archive_probe=null; exit 1; }
-[[ "$archive_probe" = 401 ]]
+[[ "$archive_probe" = 401 ]] || exit 1
 fixture_verified=true
 
 strict_browser() (
@@ -390,13 +400,61 @@ strict_browser() (
   cd "$product" || exit 1
   exec "$node_bin" "$entry" "$product" "$private/playwright"
 )
+stage=prepare-owned-runner-output
+mkdir -m 700 "$private/playwright" || exit 1
+
 stage=maintained-strict-runner
 runner_attempts=1
 runner_exit=0
 run_bounded 420 strict_browser >"$private/browser.log" 2>&1 || runner_exit=$?
-[[ "$runner_exit" = 0 ]]
+if [[ "$runner_exit" != 0 ]]; then exit 1; fi
+
+verify_runner_receipts() {
+  "$node_bin" --input-type=module - "$private/playwright/cocoa-u22" "$revision" "$tree" <<'NODE'
+import assert from 'node:assert/strict';
+import { lstatSync, readFileSync, realpathSync } from 'node:fs';
+import { join } from 'node:path';
+
+const [root, productRevision, productTree] = process.argv.slice(2);
+function receipt(filename) {
+  const path = join(root, filename);
+  const stat = lstatSync(path);
+  assert(stat.isFile() && stat.size > 0 && stat.size <= 16 * 1024 && realpathSync(path) === path);
+  return JSON.parse(readFileSync(path, 'utf8'));
+}
+function requireFields(value, expected) {
+  for (const [name, field] of Object.entries(expected)) assert.equal(value?.[name], field, name);
+}
+const stage = receipt('staging-sanitized.json');
+requireFields(stage, {
+  scope: 'Exact Cocoa WebKit U-22 strict PostgreSQL journey',
+  productRevision, productTree, playwrightVersion: '1.64.1', project: 'webkit-desktop',
+  platform: 'darwin', architecture: 'arm64', mode: 'runtime', workers: 1, retries: 0,
+  stage: 'complete', status: 'passed', discovered: 1, testRuns: 1,
+});
+requireFields(stage.webkit, { revision: '2370', browserVersion: '27.2' });
+const browser = receipt('browser-sanitized.json');
+requireFields(browser, { scope: 'optional real U-22 Task-detail diagnostic', status: 'passed', discovered: 1 });
+assert(Array.isArray(browser.attempts) && browser.attempts.length === 1);
+const [attempt] = browser.attempts;
+requireFields(attempt, { exactCase: true, engine: 'webkit-desktop', outcome: 'passed', retry: 0 });
+requireFields(attempt.diagnostic, { status: 'checks-observed', stage: 'complete', browserVersion: '27.2' });
+const checks = attempt.diagnostic.checkpoints;
+const initial = checks?.initialVersion;
+assert(Number.isSafeInteger(initial) && initial > 0 && initial <= Number.MAX_SAFE_INTEGER - 2);
+requireFields(checks, {
+  ownerSaveStatus: 200, persistedVersion: initial + 1, earlierVersionSent: initial + 1,
+  competingSaveStatus: 200, competingVersion: initial + 2, staleStatus: 409, conflictRecovered: true,
+  viewerReadStatus: 200, viewerWriteStatus: 403, viewerWriteCsrfPresent: true,
+  viewerDenialLeftStateUnchanged: true,
+});
+NODE
+}
+stage=verify-strict-runner-receipts
+verify_runner_receipts || exit 1
+runner_receipts_verified=true
 
 stage=verify-post-run-identity
-verify_inputs
+verify_inputs || exit 1
 stage=complete
 status=passed
