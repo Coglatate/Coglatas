@@ -1,9 +1,9 @@
 # SEC-09 Syft SBOM supply-chain evidence
 
-SEC-09 deliberately uses two workflows so pull-request code never shares a workflow definition with protected build secrets.
+SEC-09 uses a PR-safe source scan and a separately trusted runtime image scan.
 
 - `.github/workflows/sbom-security.yml` is the PR-safe source lane. It runs on pull requests, `main`, and manual dispatch and produces the repository/source dependency view.
-- `.github/workflows/sbom-image-security.yml` is the trusted image lane. It has no pull-request trigger; it runs on `main`, published releases, or manual dispatch inside the protected `syncfusion-licensed-build` environment and scans the final licensed production image.
+- `.github/workflows/sbom-image-security.yml` scans the final production image. Main CI calls it with reusable artifacts. Published releases and explicit workflow dispatch can also run it. The `syncfusion-licensed-build` name identifies the existing trusted environment.
 
 A source dependency list is never treated as a substitute for the final runtime image scan.
 
@@ -36,13 +36,13 @@ The source lane then requires packages from all material dependency families:
 
 ## Runtime completeness and leak checks
 
-The trusted image lane builds the production Dockerfile with the Syncfusion license supplied only through a BuildKit secret mount. It records the resulting Docker content-addressed image ID, requires the Debian runtime package `curl` in both SBOM formats, and independently checks that `/app/Coglatas.Web.dll` and `/app/Coglatas.Web.deps.json` exist in the final image.
+The trusted image lane restores a source-matched Main runtime artifact or builds the production Dockerfile using the ordinary Angular build. It records the resulting Docker content-addressed image ID, requires the Debian runtime package `curl` in both SBOM formats, and independently checks that `/app/Coglatas.Web.dll` and `/app/Coglatas.Web.deps.json` exist in the final image.
 
 The runtime image upgrades Ubuntu's `passwd` package to at least `1:4.17.4-2ubuntu3.2` and fails the build if that floor is unavailable, addressing CVE-2026-150246.
 
 Both runtime recipes enforce this floor. The PR-only mirror fallback prioritizes the canonical Ubuntu security archive before its alternate mirror to reduce exposure to delayed security-index synchronization. If the fallback still yields an older package, the PR build clears the cached indexes, refreshes the signed canonical sources, retries the upgrade once, and enforces the same version floor. Production builds retain canonical sources, and no build accepts an older package.
 
-A dynamically generated fake secret marker must not appear in either SBOM. The trusted image lane also rejects the protected Syncfusion license value if it appears in either generated JSON document. Build secrets are never passed as Docker build arguments.
+The image hygiene check rejects secret mounts, `.env` files, retired `SYNCFUSION_LICENSE` environment entries, `syncfusion-license.txt`, and the removed supervisor binary. Both SBOM validation passes reject a generated synthetic secret marker.
 
 ## Reproducibility policy
 

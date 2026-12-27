@@ -168,9 +168,9 @@ a green SDK upgrade cannot substitute for a patched runtime deployment.
 2. Enforce existing CI, CodeQL, trust boundaries, security and functional
    checks. Untrusted Dependabot PRs must not receive credentials or writable
    production authority.
-3. Angular: verify Core/CLI/DevKit alignment, Syncfusion license constraints,
-   reviewed exact-version compatibility contracts, frontend units and browser
-   tests. Do not bypass tests to make a fresh patch pass.
+3. Angular: verify Core/CLI/DevKit alignment, the Web UI dependency and license
+   guard, reviewed exact-version compatibility contracts, frontend unit tests,
+   and browser tests.
 4. .NET: verify `global.json`, all image SHA pins, EF/PostgreSQL integration,
    runtime security owners and relevant Qodana tools. Historical verification
    packet SHA evidence remains immutable and must not be silently rewritten.

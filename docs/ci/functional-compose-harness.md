@@ -126,24 +126,18 @@ A missing probe remains unknown, never successful setup or Functional credit.
 
 Before persistence, the harness redacts password, connection-password, authorization, cookie, CSRF, invite-token, generic token/secret/license patterns and known runtime values including `SYNCFUSION_LICENSE` and the synthetic browser password. Generic non-JSON environment/config key-value forms are part of the contract: `TOKEN=...`, `ACCESS_TOKEN: ...`, `REFRESH_TOKEN=...`, `*_SECRET=...`, `*_LICENSE: ...`, and equivalent case/hyphen variants are redacted. Unrelated values such as `SAFE_VALUE=...` are preserved so diagnostics remain useful. Raw protected response bodies and credential material must not be added to diagnostics.
 
-## Syncfusion license trust boundary
+## Trusted real-backend acceptance boundary
 
 The protected full real-backend lane remains `.github/workflows/licensed-real-backend-acceptance.yml`:
 
-- trigger: Main CI's reusable-workflow call after its build producer; `push`
-  to the existing integration branch or trusted `test/fci04-*` write-access
-  branches; explicit `workflow_dispatch` (including the focused `fci04` suite)
-- protected environment: `syncfusion-licensed-build`
-- license source: `${{ secrets.SYNCFUSION_LICENSE }}`
-- checkout: exact `${{ github.sha }}`
-- credentials persistence: disabled
-- no `pull_request` or `pull_request_target` execution
+- Main CI reusable-workflow call after its build producer, push to `integration/angular-22-migration` or trusted `test/fci04-*` branches, or explicit `workflow_dispatch`.
+- Existing trusted environment named `syncfusion-licensed-build`.
+- Checkout at `${{ github.sha }}` with credentials persistence disabled.
+- Ordinary modern runtime build or reuse of source-matched Main artifacts.
 
-`scripts/ci/verify-functional-trust-boundary.sh` verifies these invariants from the PR-safe `Real Backend P0 Preflight`. An untrusted PR can therefore validate the contract without receiving the protected license.
+`scripts/ci/verify-functional-trust-boundary.sh` enforces exact checkout and restricted triggers from the PR-safe `Real Backend P0 Preflight`. It also rejects reintroduction of retired vendor license injection.
 
-The trusted FCI-04 branch push runs only the focused fast/full core owner and
-does not start unrelated legacy/MBJ lanes. It preserves exact-SHA checkout and
-the protected environment; PR-safe preflights never receive the license.
+The trusted FCI-04 branch push runs only the focused fast/full core owner.
 
 ## PR-safe self-test
 
@@ -155,7 +149,7 @@ bash scripts/ci/functional-compose-harness.sh --self-test
 bash scripts/ci/verify-functional-trust-boundary.sh .github/workflows/licensed-real-backend-acceptance.yml
 ```
 
-The self-test covers project-name sanitization, synthetic fixture identity enforcement, generic token/secret/license key-value redaction (including the forms above), preservation of non-secret key-values, the destructive-cleanup command contract, and both failure-classification markers without starting Docker or consuming a license.
+The self-test checks project-name sanitization, synthetic fixture identity, generic token/secret/license key-value redaction, preservation of non-secret key-values, the destructive-cleanup command contract, and both failure-classification markers through shell-level controls.
 
 ## Migration guide for existing runners
 
