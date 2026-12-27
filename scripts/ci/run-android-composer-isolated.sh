@@ -34,6 +34,7 @@ webview_installed=false
 webview_removed=false
 webview_provider_name=
 webview_provider_version=
+webview_provider_matched=false
 printf 'null\n' > "$scratch/composer-browser.json"
 printf 'null\n' > "$scratch/webview-fixture-receipt.json"
 if [[ "$mode" == --native-webview ]]; then
@@ -76,6 +77,7 @@ cleanup() {
     --arg chrome "$chrome" --arg ime "$ime" --arg imeVersion "$ime_version" --arg androidFingerprint "$android_fingerprint" \
     --arg launchStatus "$launch_status" --argjson launchChromeActivity "$launch_chrome_activity" \
     --arg mode "$mode" --arg providerName "$webview_provider_name" --arg providerVersion "$webview_provider_version" \
+    --argjson providerMatched "$webview_provider_matched" \
     --argjson webviewRemoved "$webview_removed" --slurpfile fixture "$scratch/webview-fixture-receipt.json" \
     --slurpfile browser "$scratch/composer-browser.json" \
     '{stage:$stage,exitCode:$exitCode,loopbackOnlyVerified:$isolated,localListenersReleased:$portsReleased,
@@ -84,6 +86,7 @@ cleanup() {
       chrome:$chrome,ime:$ime,imeVersion:$imeVersion,androidFingerprint:$androidFingerprint,
       chromeLaunch:{status:$launchStatus,chromeActivity:$launchChromeActivity},browser:$browser[0]}
       + (if $mode=="--native-webview" then {webView:{providerPackage:$providerName,providerVersion:$providerVersion,
+        providerMatchesAndroid:$providerMatched,
         hostWindowPolicy:"adjustResize and system-bar/IME inset padding",packageRemoved:$webviewRemoved,
         fixture:$fixture[0]}} else {} end)' > "$replay_output"
   local receipt_status=$?

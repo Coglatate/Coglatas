@@ -24,13 +24,17 @@ license operation, or device.
 
 The separate runtime owner must use the existing loopback-only guest network
 isolation and audited fixture host. Use port 4173 in the existing reverse
-forward and keep it bound to `127.0.0.1` on the host. Start
-`org.coglatas.trial.webview/.ComposerActivity` in a fresh disposable, account-free
-API 35 AVD. The Activity always opens
+forward and keep it bound to `127.0.0.1` on the host. Run
+`adb shell am instrument -w -r org.coglatas.trial.webview/.ComposerInstrumentation`
+in the fresh disposable, account-free API 35 AVD. The instrumentation starts the
+owned Activity, which always opens
 `http://127.0.0.1:4173/app/dm/mobile-dm-1`; it ignores intent data. The
-`CoglatasWebViewTrial` Android log tag reports only the selected provider
-package and version or an unverified-provider marker. Verify those two values
-against the stock guest provider as part of the runtime receipt.
+terminal result reports the stock provider and fixed input and recovery flags.
+Verify the provider against Android's selected WebView package and verify the
+accepted fixture message in a separate receipt. The native automation uses the
+composer's accessibility hint and exact text value, scopes input to the owned
+Activity and the stock keyboard, and records whether Send fits the usable native
+window while the software keyboard is present.
 
 The Activity has no JavaScript bridge, backup, cookies, DOM storage, or saved
 view state. The page runs its own JavaScript. It uses the product's Japanese

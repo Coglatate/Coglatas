@@ -7,6 +7,7 @@ on:
     paths:
       - '.github/workflows/android-webview-keyboard-trial.yml'
       - 'scripts/ci/android-composer-keyboard-trial.mjs'
+      - 'scripts/ci/android-webview-instrumentation-receipt*'
       - 'scripts/ci/android-webview-trial/**'
       - 'scripts/ci/native-composer-loopback*'
       - 'scripts/ci/native-webview-driver.mjs'
@@ -37,7 +38,7 @@ jobs:
           package-manager-cache: false
       - name: Verify fixture constraints and shell syntax
         run: |
-          node --test scripts/ci/android-composer-keyboard-trial.node-test.mjs scripts/ci/native-composer-loopback.node-test.mjs
+          node --test scripts/ci/android-composer-keyboard-trial.node-test.mjs scripts/ci/native-composer-loopback.node-test.mjs scripts/ci/android-webview-instrumentation-receipt.node-test.mjs
           bash -n scripts/ci/run-android-keyboard-preflight.sh
           bash -n scripts/ci/run-android-composer-isolated.sh
           bash -n scripts/ci/run-android-webview-isolated.sh

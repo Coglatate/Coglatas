@@ -174,32 +174,20 @@ run_webview_trial() {
     END { exit !(found && !invalid) }
   '
 
-  webview_stage webview-launch
-  timeout --kill-after=2s 15s adb -s "$serial" shell am start -W -n "$webview_package/.ComposerActivity" |
-    tr -d '\r' > "$scratch/webview-launch.log"
-  grep -Fxq 'Status: ok' "$scratch/webview-launch.log"
-  grep -Eq '^Activity:[[:space:]]+org\.coglatas\.trial\.webview/' "$scratch/webview-launch.log"
-
-  webview_stage webview-provider
-  local process_id provider_line
-  process_id="$(webview_adb shell pidof "$webview_package" | tr -d '\r')"
-  [[ "$process_id" =~ ^[0-9]+$ ]]
-  for ((attempt=0; attempt<12; attempt++)); do
-    provider_line="$(webview_adb logcat -d --pid="$process_id" -v brief -s 'CoglatasWebViewTrial:I' '*:S' |
-      tr -d '\r' | sed -n 's/^I\/CoglatasWebViewTrial.*: provider=\([a-z0-9_.]*\) version=\([0-9.]*\)$/\1 \2/p')"
-    [[ -z "$provider_line" ]] || break
-    sleep 1
-  done
-  [[ "$provider_line" =~ ^(com\.google\.android\.webview|com\.android\.webview)\ ([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)$ ]]
-  webview_provider_name="${BASH_REMATCH[1]}"
-  webview_provider_version="${BASH_REMATCH[2]}"
-  webview_adb shell dumpsys webviewupdate | tr -d '\r' > "$scratch/webview-provider.log"
-  grep -Fq "Current WebView package (name, version): ($webview_provider_name, $webview_provider_version)" \
-    "$scratch/webview-provider.log"
-
   webview_stage webview-native-keyboard
-  timeout --kill-after=3s 180s node "$trial/native-webview-driver.mjs" "$serial" "$webview_package" "$trial/android-composer-keyboard-trial.mjs" \
-    "$scratch/composer-browser.json"
+  local instrumentation_exit=0 receipt_exit=0
+  timeout --kill-after=3s 180s adb -s "$serial" shell am instrument -w -r \
+    "$webview_package/.ComposerInstrumentation" > "$scratch/webview-instrumentation.log" 2>&1 || instrumentation_exit=$?
+  node "$trial/android-webview-instrumentation-receipt.mjs" "$scratch/webview-instrumentation.log" \
+    "$scratch/composer-browser.json" || receipt_exit=$?
+  webview_provider_name="$(jq -r '.providerPackage // empty' "$scratch/composer-browser.json")"
+  webview_provider_version="$(jq -r '.providerVersion // empty' "$scratch/composer-browser.json")"
+  if [[ -n "$webview_provider_name" && -n "$webview_provider_version" ]] &&
+      webview_adb shell dumpsys webviewupdate | tr -d '\r' > "$scratch/webview-provider.log" &&
+      grep -Fq "Current WebView package (name, version): ($webview_provider_name, $webview_provider_version)" "$scratch/webview-provider.log"; then
+    webview_provider_matched=true
+  fi
+  [[ "$instrumentation_exit" == 0 && "$receipt_exit" == 0 && "$webview_provider_matched" == true ]]
 
   webview_stage webview-fixture-receipt
   close_webview_fixture
