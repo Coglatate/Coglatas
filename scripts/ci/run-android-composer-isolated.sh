@@ -22,6 +22,8 @@ chrome=
 ime=
 ime_version=
 android_fingerprint=
+launch_status=unavailable
+launch_chrome_activity=null
 printf 'null\n' > "$scratch/composer-browser.json"
 cleanup() {
   local result=$?
@@ -40,11 +42,13 @@ cleanup() {
     --argjson hardwareKeyboardDisabled "$hardware_keyboard_disabled" \
     --argjson chromeChecked "$chrome_checked" --argjson imeChecked "$ime_checked" \
     --arg chrome "$chrome" --arg ime "$ime" --arg imeVersion "$ime_version" --arg androidFingerprint "$android_fingerprint" \
+    --arg launchStatus "$launch_status" --argjson launchChromeActivity "$launch_chrome_activity" \
     --slurpfile browser "$scratch/composer-browser.json" \
     '{stage:$stage,exitCode:$exitCode,loopbackOnlyVerified:$isolated,localListenersReleased:$portsReleased,
       adbStarted:$adbStarted,emulatorStarted:$emulatorStarted,chromeChecked:$chromeChecked,imeChecked:$imeChecked,
       emulatorBooted:$emulatorBooted,guestAccountFree:$guestAccountFree,hardwareKeyboardDisabled:$hardwareKeyboardDisabled,
-      chrome:$chrome,ime:$ime,imeVersion:$imeVersion,androidFingerprint:$androidFingerprint,browser:$browser[0]}' > "$scratch/composer.json"
+      chrome:$chrome,ime:$ime,imeVersion:$imeVersion,androidFingerprint:$androidFingerprint,
+      chromeLaunch:{status:$launchStatus,chromeActivity:$launchChromeActivity},browser:$browser[0]}' > "$scratch/composer.json"
   exit "$result"
 }
 trap cleanup EXIT
@@ -131,7 +135,25 @@ ime_checked=true
 
 stage=chrome-local-devtools
 adb -s "$serial" reverse "tcp:$port" "tcp:$port"
-adb -s "$serial" shell am start -W -a android.intent.action.VIEW -d about:blank com.android.chrome > "$scratch/composer-chrome.log"
+launch_exit=0
+adb -s "$serial" shell am start -W -a android.intent.action.VIEW -d about:blank com.android.chrome \
+  > "$scratch/composer-chrome.log" 2>&1 || launch_exit=$?
+launch_status="$(awk '
+  BEGIN { status = "unreported" }
+  /^Status:[[:space:]]+ok[[:space:]]*$/ { status = "ok" }
+  /^Status:[[:space:]]+timeout[[:space:]]*$/ { status = "timeout" }
+  /^Error:.*unable to resolve Intent/ { status = "unresolved" }
+  /^Error type [0-9]+/ || /^Error:/ { if (status != "unresolved") status = "error" }
+  END { print status }
+' "$scratch/composer-chrome.log")"
+launch_chrome_activity="$(awk '
+  BEGIN { activity = "null" }
+  /^Activity:[[:space:]]+[^[:space:]]+\// {
+    activity = $2 ~ /^com\.android\.chrome\// ? "true" : "false"
+  }
+  END { print activity }
+' "$scratch/composer-chrome.log")"
+if [[ "$launch_exit" != 0 ]]; then exit "$launch_exit"; fi
 cdp_port="$(adb -s "$serial" forward tcp:0 localabstract:chrome_devtools_remote)"
 [[ "$cdp_port" =~ ^[0-9]+$ ]]
 for socket_port in "$port" "$cdp_port"; do

@@ -43,6 +43,16 @@ export function chromeFirstRunVisible(xml) {
     /(?:^|\s)resource-id="com\.android\.chrome:id\/signin_fre_footer"/u.test(attributes));
 }
 
+export function chromeDevToolsFetchCause(error) {
+  if (error?.name === 'TimeoutError') return 'timeout';
+  switch (error?.cause?.code) {
+    case 'ECONNREFUSED': return 'connection-refused';
+    case 'ECONNRESET': return 'connection-reset';
+    case 'UND_ERR_SOCKET': return 'socket-closed';
+    default: return error?.cause?.message === 'unexpected redirect' ? 'redirect' : 'other';
+  }
+}
+
 export function assertKeyboardGeometry(before, during) {
   assert.equal(before.viewportMeta, 'width=device-width, initial-scale=1, interactive-widget=resizes-content');
   assert.equal(during.viewportMeta, before.viewportMeta);
@@ -166,7 +176,7 @@ async function run([appPort, cdpPort, serial, chromeVersion, receiptPath, produc
       httpStatus: null, versionShapeValid: false, versionMatchesPackage: false,
       websocketLocalOrigin: false, websocketBrowserPath: false,
       cdpAttached: false, singleContext: false, ordinaryTabFound: false,
-      firstRunMarkerVisible: null,
+      firstRunMarkerVisible: null, httpFailure: null, guestSocketVisible: null,
     },
   };
   let browser;
@@ -265,6 +275,17 @@ async function run([appPort, cdpPort, serial, chromeVersion, receiptPath, produc
     assert.equal(sent.length, 1);
     receipt.stage = 'complete';
   } catch (error) {
+    if (receipt.stage === 'chrome-devtools-http') {
+      receipt.devTools.httpFailure = chromeDevToolsFetchCause(error);
+      try {
+        const sockets = adb('shell', 'cat', '/proc/net/unix');
+        if (/^Num\s+RefCount\s+Protocol\s+Flags\s+Type\s+St\s+Inode\s+Path\s*$/mu.test(sockets)) {
+          receipt.devTools.guestSocketVisible = /[\t ]@chrome_devtools_remote[\t ]*$/mu.test(sockets);
+        }
+      } catch {
+        // Some guest images restrict the socket table.
+      }
+    }
     if (receipt.stage.startsWith('chrome-devtools-')) {
       try {
         receipt.devTools.firstRunMarkerVisible = chromeFirstRunVisible(hierarchy());
