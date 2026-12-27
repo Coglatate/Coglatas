@@ -83,6 +83,7 @@
 
       @if (showComposer()) {
         <app-message-composer
+          [fitVisualViewport]="true"
           [draft]="vm.draft"
           [disabled]="!canPost()"
           [sending]="vm.sending"

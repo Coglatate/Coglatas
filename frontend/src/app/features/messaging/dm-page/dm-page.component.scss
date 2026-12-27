@@ -208,7 +208,7 @@
   }
   .dm-page {
     gap: 10px;
-    min-height: calc(100dvh - 32px);
+    min-height: calc(var(--app-shell-usable-viewport-height, 100dvh) - 32px);
   }
 
   .dm-page__back {
@@ -256,7 +256,7 @@
 
   .dm-page__conversation {
     height: auto;
-    min-height: calc(100dvh - 12rem);
+    min-height: calc(var(--app-shell-usable-viewport-height, 100dvh) - 12rem);
     overflow: visible;
     border-radius: 8px;
   }
