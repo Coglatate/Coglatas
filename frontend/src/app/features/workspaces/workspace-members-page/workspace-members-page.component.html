@@ -38,7 +38,7 @@
         <app-permission-denied [title]="i18n.translate('members.detailDenied')" />
       } @else if (selected.status === 'error') {
         <p role="alert">{{ i18n.translate('members.detailError') }}</p>
-        <button type="button" data-testid="workspace-member-detail-retry" (click)="retryDetail()">{{ i18n.translate('common.retry') }}</button>
+        <button #detailRetry type="button" data-testid="workspace-member-detail-retry" (click)="retryDetail(detailRetry)">{{ i18n.translate('common.retry') }}</button>
       } @else if (selected.member; as member) {
         <h3 data-testid="workspace-member-detail-name">{{ member.displayName }}</h3>
         <dl><dt>{{ i18n.translate('account.role') }}</dt><dd data-testid="workspace-member-detail-role">{{ roleLabel(member.role) }}</dd></dl>

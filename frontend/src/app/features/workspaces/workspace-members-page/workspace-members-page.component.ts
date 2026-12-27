@@ -171,9 +171,14 @@ export class WorkspaceMembersPageComponent implements OnDestroy {
     this.detailTrigger = undefined;
   }
 
-  retryDetail(): void {
+  retryDetail(trigger: HTMLButtonElement): void {
     const detail = this.detail();
-    if (detail) this.facade.openMemberDetail(detail.workspaceId, detail.userId);
+    if (!detail) return;
+    const retryHadFocus = trigger.ownerDocument.activeElement === trigger;
+    this.facade.openMemberDetail(detail.workspaceId, detail.userId);
+    if (retryHadFocus && this.detail()) {
+      this.detailPanel?.nativeElement.focus();
+    }
   }
 
   closeDetailFromKeyboard(event: KeyboardEvent): void {
