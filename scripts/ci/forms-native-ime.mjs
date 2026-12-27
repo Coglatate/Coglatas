@@ -162,6 +162,7 @@ async function attachObserver(field) {
 async function runCase(page, storyUrl, browserExecutable, name) {
   const results = receipt.cases[name] = {};
   const engine = name === 'ordinary' ? plainEngine : mozcEngine;
+  results.stage = 'load fixture';
   await page.goto(storyUrl);
   const field = page.getByTestId('invite-display-name');
   await expect(field).toBeVisible();
@@ -174,16 +175,19 @@ async function runCase(page, storyUrl, browserExecutable, name) {
   };
   await page.evaluate(title => { document.title = title; }, windowTitle);
   await page.bringToFront();
+  results.stage = 'activate window and field';
   const windowId = await locateWindow(browserExecutable);
   // Move focus from browser chrome to the web control before sending XTEST keys.
   await field.click();
   await expect(field).toBeFocused();
-  results.engine = await selectEngine(engine);
+  results.stage = 'select engine';
   results.initial = await observe();
+  results.engine = await selectEngine(engine);
   assert(results.initial.documentFocused);
   assert.equal(results.initial.valueKind, 'empty');
   assert(results.initial.pristine);
 
+  results.stage = 'send XTEST keys';
   if (engine === plainEngine) {
     pressKeys(windowId, ...readingKeys);
     results.final = await waitFor(observe, state => state.valueKind === 'fixed romaji' && state.dirty);
@@ -220,6 +224,7 @@ async function runCase(page, storyUrl, browserExecutable, name) {
   assert.equal(page.url(), storyUrl);
   await expect(field).toBeFocused();
   await expect(submit).toBeDisabled();
+  results.stage = 'complete';
 }
 
 let context;
@@ -269,11 +274,14 @@ try {
   const storyUrl = `${origin}/iframe.html?id=${storyId}&viewMode=story`;
 
   receipt.stage = 'private desktop';
+  assert.equal(command('gsettings', 'get', 'org.freedesktop.ibus.general', 'use-system-keyboard-layout'), 'true');
+  receipt.sharedXkbLayout = command('setxkbmap', '-query').match(/^layout:\s+([a-z]+)$/m)?.[1];
+  assert.equal(receipt.sharedXkbLayout, 'us');
   await waitFor(() => {
     try {
-      return command('ibus', 'list-engine');
+      return command('ibus', 'list-engine', '--name-only').split('\n');
     } catch {
-      return '';
+      return [];
     }
   }, engines => engines.includes(mozcEngine) && engines.includes(plainEngine));
   context = await chromium.launchPersistentContext(join(process.env.HOME, 'chromium'), {
