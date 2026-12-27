@@ -301,7 +301,7 @@ def vite_override_errors(sources)
   %w[frontend/package.json coglatas-frontend/package.json].filter_map do |path|
     manifest = JSON.parse(sources.fetch(path, nil) || (ROOT / path).read)
     overrides = manifest.fetch('overrides', {})
-    unless overrides.is_a?(Hash) && overrides['vite@<8.3.5'] == '^8.3.5' &&
+    unless overrides.is_a?(Hash) && overrides['vite@<8.3.7'] == '^8.3.7' &&
            !overrides.key?('vite')
       "#{path}: Vite must have a conditional security floor, not a global override"
     end
@@ -533,12 +533,12 @@ assert_storybook_dependency_sections(coordinated_sources)
 %w[frontend/package.json coglatas-frontend/package.json].each do |path|
   original = JSON.parse((ROOT / path).read)
   global_override = JSON.parse(JSON.generate(original))
-  global_override['overrides']['vite'] = '^8.3.5'
+  global_override['overrides']['vite'] = '^8.3.7'
   abort("Guard missed global Vite override: #{path}") if
     vite_override_errors(path => JSON.generate(global_override)).empty?
 
   removed_floor = JSON.parse(JSON.generate(original))
-  removed_floor['overrides'].delete('vite@<8.3.5')
+  removed_floor['overrides'].delete('vite@<8.3.7')
   abort("Guard missed removed Vite security floor: #{path}") if
     vite_override_errors(path => JSON.generate(removed_floor)).empty?
 end
