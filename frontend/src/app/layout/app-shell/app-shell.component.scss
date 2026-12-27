@@ -155,6 +155,11 @@
     transform: translateX(0);
   }
 
+  // Keep the keyboard focus indicator onscreen as soon as focus enters the drawer.
+  .app-shell--drawer-open.app-shell--drawer-no-entry-motion .app-shell__mobile-drawer {
+    transition-property: none;
+  }
+
   .app-shell__scrim {
     position: fixed;
     inset: var(--coglatas-shell-mobile-header-height) 0 0;

@@ -56,6 +56,7 @@ export class AppShellComponent {
 
   readonly viewModel = this.facade.viewModel;
   readonly mobileDrawerOpen = signal(false);
+  protected readonly skipMobileDrawerOpeningMotion = signal(false);
   readonly featureMenuCollapsed = signal(false);
   readonly pinnedSectionCollapsed = signal(false);
   readonly pinnedOrder = signal<readonly string[]>([]);
@@ -143,19 +144,36 @@ export class AppShellComponent {
     });
   }
 
-  toggleMobileDrawer(): void {
+  toggleMobileDrawer(event?: MouseEvent): void {
     if (this.mobileDrawerOpen()) {
       this.closeMobileDrawer();
       return;
     }
 
-    this.openMobileDrawer();
+    const nonPointingActivation = event?.isTrusted === true && event.detail === 0 &&
+      (!('pointerType' in event) || event.pointerType === '');
+    this.openMobileDrawer(nonPointingActivation);
   }
 
-  openMobileDrawer(): void {
+  openMobileDrawer(skipOpeningMotion = false): void {
     const activeElement = document.activeElement;
     this.mobileDrawerReturnFocus = activeElement instanceof HTMLElement ? activeElement : null;
+    this.skipMobileDrawerOpeningMotion.set(skipOpeningMotion);
     this.mobileDrawerOpen.set(true);
+  }
+
+  protected revealMobileDrawerForTab(event: KeyboardEvent): void {
+    if (!event.isTrusted || !this.mobileDrawerOpen() || this.skipMobileDrawerOpeningMotion()) {
+      return;
+    }
+
+    this.skipMobileDrawerOpeningMotion.set(true);
+    // Complete the visible position before the browser moves focus for Tab.
+    for (const animation of this.mobileDrawer()?.nativeElement.getAnimations() ?? []) {
+      if ('transitionProperty' in animation && animation.transitionProperty === 'transform') {
+        animation.finish();
+      }
+    }
   }
 
   closeMobileDrawer(returnFocus = true): void {
@@ -164,6 +182,7 @@ export class AppShellComponent {
     }
 
     this.mobileDrawerOpen.set(false);
+    this.skipMobileDrawerOpeningMotion.set(false);
 
     if (returnFocus) {
       const target = this.mobileDrawerReturnFocus;
