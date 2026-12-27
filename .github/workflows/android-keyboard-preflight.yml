@@ -23,7 +23,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
-      - name: Verify the isolated Android runner, browser package and IME
+      - name: Diagnose exact Android virtual device creation
         env:
           EXPECTED_WORKFLOW_SHA: ${{ github.event.pull_request.head.sha }}
           PREFLIGHT_RUNNER_ENVIRONMENT: ${{ runner.environment }}

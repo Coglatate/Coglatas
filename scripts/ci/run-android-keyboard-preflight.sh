@@ -2,22 +2,15 @@
 set -euo pipefail
 
 image_tag='system-images;android-35;google_apis_playstore;x86_64'
-serial=emulator-5554
 stage=workflow-identity
 out="${RUNNER_TEMP:?}/android-keyboard-preflight"
 mkdir -p "$out"
 scratch="$(mktemp -d "$RUNNER_TEMP/android-keyboard.XXXXXXXX")"
-emulator_pid=
-adb_owned=false
 workflow_head=
 workflow_tree=
 kvm_access=
 kvm_acl_pending=false
 kvm_acl_restored=false
-chrome_version=
-ime=
-ime_version=
-image_fingerprint=
 sdk_executable=
 missing_libraries=
 libpulse_version=
@@ -30,13 +23,16 @@ avd_target_query_ok=false
 avd_android35_target_listed=false
 sdk_installed_query_ok=false
 sdk_image_registered=false
+emulator_installed_query_ok=false
+emulator_exact_registered=false
+emulator_hardware_readable=false
+avd_expected_abi_observed=false
+avd_ini_created=false
+avd_config_created=false
 cleanup() {
   local result=$?
   trap - EXIT
   set +e
-  if [[ -n "$emulator_pid" ]]; then adb -s "$serial" emu kill >/dev/null 2>&1; fi
-  if [[ -n "$emulator_pid" ]]; then kill "$emulator_pid" >/dev/null 2>&1; wait "$emulator_pid" 2>/dev/null; fi
-  if [[ "$adb_owned" == true ]]; then adb kill-server >/dev/null 2>&1; fi
   if [[ "$kvm_acl_pending" == true && -c /dev/kvm && ! -L /dev/kvm ]]; then
     if getfacl -cn -- /dev/kvm | cmp -s - "$scratch/kvm-acl"; then
       kvm_acl_restored=true
@@ -45,21 +41,12 @@ cleanup() {
       kvm_acl_restored=true
     fi
   fi
-  local released=false
-  if [[ "$adb_owned" == true ]] && [[ -z "$(ss -H -ltn '( sport = :5037 or sport = :5554 or sport = :5555 )')" ]]; then
-    released=true
-  fi
-  if [[ "$result" == 0 && "$released" != true ]]; then
-    result=1
-    stage=cleanup
-  fi
   if [[ "$result" == 0 && "$kvm_acl_pending" == true && "$kvm_acl_restored" != true ]]; then
     result=1
     stage=kvm-acl-cleanup
   fi
   jq -n --arg stage "$stage" --arg workflowHead "$workflow_head" --arg workflowTree "$workflow_tree" \
-    --arg eventSha "${GITHUB_SHA:-}" --arg runnerImage "${ImageVersion:-}" --arg chrome "$chrome_version" \
-    --arg ime "$ime" --arg imeVersion "$ime_version" --arg android "$image_fingerprint" \
+    --arg eventSha "${GITHUB_SHA:-}" --arg runnerImage "${ImageVersion:-}" \
     --arg kvmAccess "$kvm_access" --argjson aclPending "$kvm_acl_pending" --argjson aclRestored "$kvm_acl_restored" \
     --arg sdkExecutable "$sdk_executable" --arg missingLibraries "$missing_libraries" \
     --arg libpulseVersion "$libpulse_version" \
@@ -68,19 +55,26 @@ cleanup() {
     --argjson imagePackageXml "$image_package_xml_present" --argjson targetQueryOk "$avd_target_query_ok" \
     --argjson targetListed "$avd_android35_target_listed" --argjson installedQueryOk "$sdk_installed_query_ok" \
     --argjson imageRegistered "$sdk_image_registered" \
-    --argjson exit "$result" --argjson released "$released" \
-    '{scope:"Android emulator package and IME preflight",stage:$stage,exitCode:$exit,
-      workflowHead:$workflowHead,workflowTree:$workflowTree,eventSha:$eventSha,ownedPortsReleased:$released,
+    --argjson emulatorQueryOk "$emulator_installed_query_ok" --argjson emulatorRegistered "$emulator_exact_registered" \
+    --argjson emulatorHardwareReadable "$emulator_hardware_readable" --argjson abiObserved "$avd_expected_abi_observed" \
+    --argjson avdIniCreated "$avd_ini_created" --argjson avdConfigCreated "$avd_config_created" \
+    --argjson exit "$result" \
+    '{scope:"Android AVD creation only",stage:$stage,exitCode:$exit,
+      workflowHead:$workflowHead,workflowTree:$workflowTree,eventSha:$eventSha,
+      adbStarted:false,emulatorStarted:false,chromeChecked:false,imeChecked:false,
       runnerImage:$runnerImage,kvmAccess:$kvmAccess,kvmAclRestoreRequired:$aclPending,kvmAclRestored:$aclRestored,
       sdkExecutable:$sdkExecutable,missingLibraries:($missingLibraries | split("\n") | map(select(length > 0))),
       libpulse0Amd64Version:$libpulseVersion,
       avdCreateCause:$avdCreateCause,
+      emulatorDiscovery:{installedQueryOk:$emulatorQueryOk,exactVersionRegistered:$emulatorRegistered,
+        hardwareDefinitionsReadable:$emulatorHardwareReadable},
       avdDiscovery:{deviceListed:$avdDeviceListed,launcherDeclaresToolsRoot:$launcherDeclaresRoot,
         launcherRootMatchesImageRoot:$launcherRootMatches,archivePackageXmlPresent:$imagePackageXml,
         targetQueryOk:$targetQueryOk,android35TargetListed:$targetListed,
-        installedQueryOk:$installedQueryOk,exactImageRegistered:$imageRegistered},
+        installedQueryOk:$installedQueryOk,exactImageRegistered:$imageRegistered,
+        expectedAbiSelectionObserved:$abiObserved,iniCreated:$avdIniCreated,configCreated:$avdConfigCreated},
       emulator:"37.3.10",adb:"37.0.3",image:"android-35 Google Play x86_64 rev9",
-      profile:"pixel_6",chrome:$chrome,ime:$ime,imeVersion:$imeVersion,androidFingerprint:$android}' > "$out/receipt.json"
+      profile:"pixel_6"}' > "$out/receipt.json"
   exit "$result"
 }
 trap cleanup EXIT
@@ -155,7 +149,13 @@ sdk_run() {
 }
 classify_avd_failure() {
   local log=$1
-  if LC_ALL=C grep -Eiq '^([[:space:]]*error: )?(package path is not valid|package .+ contains no system images|system image .+ (not installed|not found))' "$log"; then
+  if LC_ALL=C grep -Eiq '^([[:space:]]*error: )?"?emulator"? package must be installed!$' "$log"; then
+    printf '%s\n' emulator-package-unavailable
+  elif LC_ALL=C grep -Eiq '^([[:space:]]*(warning|error): )?(could not|cannot|failed to|unable to) (find|open|read|parse) .*hardware(-properties\.ini| definitions| configuration)' "$log"; then
+    printf '%s\n' emulator-hardware-definitions
+  elif LC_ALL=C grep -Eiq '^([[:space:]]*error: )?(failed to create sd card in the avd folder\.|an error occurred reading the sd card image\.|an error occurred while creating avd:|failed to (create|write) .+config\.ini)' "$log"; then
+    printf '%s\n' avd-filesystem-or-sd-card
+  elif LC_ALL=C grep -Eiq '^([[:space:]]*error: )?(package path is not valid|package .+ contains no system images|system image .+ (not installed|not found))' "$log"; then
     printf '%s\n' package-unavailable
   elif LC_ALL=C grep -Eiq '^([[:space:]]*error: )?(no device found matching|invalid device (id|definition)|unknown device)' "$log"; then
     printf '%s\n' invalid-device
@@ -163,9 +163,26 @@ classify_avd_failure() {
     printf '%s\n' sdk-root-mismatch
   elif LC_ALL=C grep -Eiq '^([[:space:]]*(warning|error): )?(license for .+ not accepted|licenses? for .+ (have|has) not been accepted|failed to (read|create) .+avd folder|avd name .+ contains invalid characters)' "$log"; then
     printf '%s\n' license-or-setup
+  elif LC_ALL=C grep -Eiq '^([[:space:]]*error: )?AVD not created\.$' "$log"; then
+    printf '%s\n' generic-avd-creation
   else
     printf '%s\n' unclassified
   fi
+}
+registered_sdk_package() {
+  awk -F '|' -v path="$1" -v version="$2" '
+    NF >= 2 {
+      gsub(/^[[:space:]]+|[[:space:]]+$/, "", $1)
+      gsub(/^[[:space:]]+|[[:space:]]+$/, "", $2)
+      if ($1 == path && $2 == version) found = 1
+    }
+    END { exit !found }
+  ' "$3"
+}
+record_avd_creation_markers() {
+  if grep -Fxq 'Auto-selecting single ABI x86_64' "$scratch/sdk-command.log"; then avd_expected_abi_observed=true; fi
+  if [[ -s "$ANDROID_AVD_HOME/composer-trial.ini" ]]; then avd_ini_created=true; fi
+  if [[ -s "$ANDROID_AVD_HOME/composer-trial.avd/config.ini" ]]; then avd_config_created=true; fi
 }
 record_avd_failure() {
   avd_create_cause="$(classify_avd_failure "$scratch/sdk-command.log")"
@@ -176,14 +193,7 @@ record_avd_failure() {
   if timeout 20 "$sdkmanager" --sdk_root="$ANDROID_HOME" --list_installed \
       > "$scratch/sdk-installed.log" 2>&1; then
     sdk_installed_query_ok=true
-    if awk -F '|' -v path="$image_tag" '
-      NF >= 2 {
-        gsub(/^[[:space:]]+|[[:space:]]+$/, "", $1)
-        gsub(/^[[:space:]]+|[[:space:]]+$/, "", $2)
-        if ($1 == path && $2 == "9") found = 1
-      }
-      END { exit !found }
-    ' "$scratch/sdk-installed.log"; then
+    if registered_sdk_package "$image_tag" 9 "$scratch/sdk-installed.log"; then
       sdk_image_registered=true
     fi
   fi
@@ -253,6 +263,27 @@ stage=sdk-emulator-acceleration
 sdk_run "$ANDROID_HOME/emulator/emulator" -accel-check
 grep -qi 'KVM.*usable' "$scratch/sdk-command.log"
 
+hardware_definitions="$ANDROID_HOME/emulator/lib/hardware-properties.ini"
+if [[ -f "$hardware_definitions" && -r "$hardware_definitions" && -s "$hardware_definitions" ]]; then
+  emulator_hardware_readable=true
+fi
+stage=sdk-avd-emulator-registration
+sdk_executable=sdkmanager
+sdk_run timeout 20 "$sdkmanager" --sdk_root="$ANDROID_HOME" --list_installed
+emulator_installed_query_ok=true
+if registered_sdk_package emulator 37.3.10 "$scratch/sdk-command.log"; then
+  emulator_exact_registered=true
+else
+  avd_create_cause=emulator-package-unavailable
+  exit 1
+fi
+stage=sdk-avd-hardware-definitions
+sdk_executable=avdmanager
+if [[ "$emulator_hardware_readable" != true ]]; then
+  avd_create_cause=emulator-hardware-definitions
+  exit 1
+fi
+
 stage=sdk-system-image
 sdk_executable=
 image_path="$ANDROID_HOME/system-images/android-35/google_apis_playstore"
@@ -269,37 +300,13 @@ stage=sdk-avd-create
 sdk_executable=avdmanager
 if sdk_run "$avdmanager" create avd --name composer-trial --package "$image_tag" --device pixel_6 <<< 'no'; then
   avd_create_cause=none
+  record_avd_creation_markers
 else
   result=$?
+  record_avd_creation_markers
   record_avd_failure
   exit "$result"
 fi
-sed -i '/^hw.keyboard[[:space:]]*=/d' "$ANDROID_AVD_HOME/composer-trial.avd/config.ini"
-printf '\nhw.keyboard=no\n' >> "$ANDROID_AVD_HOME/composer-trial.avd/config.ini"
-
-stage=boot
-sdk_executable=
-[[ -z "$(ss -H -ltn '( sport = :5037 or sport = :5554 or sport = :5555 )')" ]]
-adb start-server >/dev/null
-adb_owned=true
-[[ -z "$(adb devices | tail -n +2 | tr -d '[:space:]')" ]]
-emulator -avd composer-trial -port 5554 -no-window -no-audio -no-snapshot -gpu swiftshader \
-  > "$scratch/emulator.log" 2>&1 &
-emulator_pid=$!
-timeout 140 adb -s "$serial" wait-for-device
-for ((attempt=0; attempt<45; attempt++)); do
-  [[ "$(adb -s "$serial" shell getprop sys.boot_completed | tr -d '\r')" == 1 ]] && break
-  sleep 2
-done
-[[ "$attempt" -lt 45 && "$(adb -s "$serial" shell getprop ro.kernel.qemu | tr -d '\r')" == 1 ]]
-image_fingerprint="$(adb -s "$serial" shell getprop ro.build.fingerprint | tr -d '\r')"
-[[ "$image_fingerprint" =~ ^[[:alnum:]_./:-]+$ ]]
-[[ "$(adb -s "$serial" shell getprop ro.build.version.sdk | tr -d '\r')" == 35 ]]
-[[ "$(adb -s "$serial" shell getprop ro.product.cpu.abi | tr -d '\r')" == x86_64 ]]
-stage=chrome-ime
-chrome_version="$(adb -s "$serial" shell dumpsys package com.android.chrome | sed -n 's/.*versionName=\([0-9.]*\).*/\1/p' | tr -d '\r')"
-ime="$(adb -s "$serial" shell settings get secure default_input_method | tr -d '\r')"
-[[ "$chrome_version" =~ ^[0-9]+(\.[0-9]+){3}$ && "$ime" =~ ^[[:alnum:]_.]+/[[:alnum:]_.]+$ ]]
-ime_version="$(adb -s "$serial" shell dumpsys package "${ime%%/*}" | sed -n 's/.*versionName=\([[:alnum:]_.-]*\).*/\1/p' | tr -d '\r')"
-[[ "$ime_version" =~ ^[[:alnum:]_.-]+$ ]]
-stage=preflight-complete
+stage=sdk-avd-generated-files
+[[ "$avd_ini_created" == true && "$avd_config_created" == true ]]
+stage=avd-create-complete
