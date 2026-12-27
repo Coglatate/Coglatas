@@ -2208,6 +2208,84 @@ test.describe('MVP-A P0 Angular frontend smoke', () => {
     await expect(trigger).toBeFocused();
   });
 
+  test('navigates right panel tabs by keyboard without changing notifications or route', async ({ page }) => {
+    let notificationReads = 0;
+    let notificationWrites = 0;
+    const notificationTitle = 'Right panel keyboard notification';
+    await page.route('**/api/notifications**', async (route) => {
+      if (route.request().method() !== 'GET') {
+        notificationWrites += 1;
+        await route.abort();
+        return;
+      }
+      notificationReads += 1;
+      await route.fulfill({
+        json: {
+          items: [{
+            id: 'right-panel-keyboard-notification',
+            title: notificationTitle,
+            body: 'Keyboard navigation fixture',
+            relatedEntityType: 'Announcement',
+            relatedEntityId: 'right-panel-keyboard-announcement',
+            isRead: false,
+            stateVersion: 1,
+          }],
+        },
+      });
+    });
+    await page.goto('/app/workspaces');
+    await waitForWorkspaceShellReady(page);
+    const compactControls = page.getByTestId('mobile-utilities-toggle');
+    if (await compactControls.isVisible()) {
+      await compactControls.click();
+    }
+    await page.getByTestId('right-panel-toggle').click();
+
+    const panel = page.getByTestId('right-panel');
+    const notifications = panel.locator('#right-panel-tab-notifications');
+    const members = panel.locator('#right-panel-tab-members');
+    const notification = panel.getByText(notificationTitle, { exact: true });
+    await expect(notification).toBeVisible();
+    const initialReads = notificationReads;
+
+    await panel.getByTestId('right-panel-close').focus();
+    await pressTabUntilFocused(page, notifications, 5);
+    await expect(notifications).toHaveAttribute('tabindex', '0');
+    await expect(members).toHaveAttribute('tabindex', '-1');
+
+    await page.keyboard.press('ArrowRight');
+    await expect(members).toBeFocused();
+    await expect(members).toHaveAttribute('aria-selected', 'true');
+    await expect(members).toHaveAttribute('tabindex', '0');
+    await expect(notifications).toHaveAttribute('tabindex', '-1');
+    const membersPanel = panel.locator('#right-panel-panel-members');
+    await expect(membersPanel).toBeVisible();
+    await expect(panel.locator('#right-panel-panel-notifications')).toBeHidden();
+    await expect(notification).toHaveCount(0);
+
+    await page.keyboard.press('Tab');
+    await expect(membersPanel).toBeFocused();
+    await page.keyboard.press('Shift+Tab');
+    await expect(members).toBeFocused();
+    await page.keyboard.press('Home');
+    await expect(notifications).toBeFocused();
+    await expect(notifications).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('ArrowLeft');
+    await expect(members).toBeFocused();
+    await page.keyboard.press('ArrowRight');
+    await expect(notifications).toBeFocused();
+    await page.keyboard.press('End');
+    await expect(members).toBeFocused();
+    await page.keyboard.press('Home');
+    await expect(notifications).toBeFocused();
+
+    await expect(notification).toBeVisible();
+    await expect(page).toHaveURL(/\/app\/workspaces$/);
+    expect(initialReads).toBeGreaterThan(0);
+    expect(notificationReads).toBe(initialReads);
+    expect(notificationWrites).toBe(0);
+  });
+
   test('allows keyboard traversal to primary shell areas', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto('/app/workspaces');

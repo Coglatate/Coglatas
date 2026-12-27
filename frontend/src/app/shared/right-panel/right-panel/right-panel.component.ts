@@ -13,6 +13,7 @@ import {
 
 import { AuthSessionSnapshot } from '../../../core/auth/auth-session.facade';
 import { WorkspaceSummary } from '../../../core/workspace/active-workspace.facade';
+import { ContextTabsDirective } from '../../ui/context-tabs/context-tabs.directive';
 import { MembersTabComponent } from '../members-tab/members-tab.component';
 import { NotificationsTabComponent } from '../notifications-tab/notifications-tab.component';
 import { RightPanelFacade } from '../right-panel.facade';
@@ -33,7 +34,7 @@ const DEFAULT_RIGHT_PANEL_SCOPE: RightPanelScope = {
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-right-panel',
   standalone: true,
-  imports: [A11yModule, MembersTabComponent, NotificationsTabComponent],
+  imports: [A11yModule, ContextTabsDirective, MembersTabComponent, NotificationsTabComponent],
   template: `
     @let vm = facade.viewModel();
 
@@ -108,7 +109,7 @@ const DEFAULT_RIGHT_PANEL_SCOPE: RightPanelScope = {
           </p>
         }
 
-        <div class="right-panel__tabs" role="tablist" [attr.aria-label]="i18n.translate('panel.tabs')">
+        <div appContextTabs class="right-panel__tabs" [attr.aria-label]="i18n.translate('panel.tabs')">
           <button
             type="button"
             role="tab"
@@ -116,6 +117,7 @@ const DEFAULT_RIGHT_PANEL_SCOPE: RightPanelScope = {
             class="right-panel__tab"
             [class.right-panel__tab--active]="vm.selectedTab === 'notifications'"
             [attr.aria-selected]="vm.selectedTab === 'notifications'"
+            [attr.tabindex]="vm.selectedTab === 'notifications' ? 0 : -1"
             aria-controls="right-panel-panel-notifications"
             (click)="selectTab('notifications')"
           >
@@ -131,6 +133,7 @@ const DEFAULT_RIGHT_PANEL_SCOPE: RightPanelScope = {
             class="right-panel__tab"
             [class.right-panel__tab--active]="vm.selectedTab === 'members'"
             [attr.aria-selected]="vm.selectedTab === 'members'"
+            [attr.tabindex]="vm.selectedTab === 'members' ? 0 : -1"
             aria-controls="right-panel-panel-members"
             (click)="selectTab('members')"
           >
@@ -138,27 +141,32 @@ const DEFAULT_RIGHT_PANEL_SCOPE: RightPanelScope = {
           </button>
         </div>
 
-        @if (vm.selectedTab === 'notifications') {
-          <div
-            id="right-panel-panel-notifications"
-            role="tabpanel"
-            aria-labelledby="right-panel-tab-notifications"
-          >
+        <div
+          id="right-panel-panel-notifications"
+          role="tabpanel"
+          aria-labelledby="right-panel-tab-notifications"
+          tabindex="0"
+          [hidden]="vm.selectedTab !== 'notifications'"
+        >
+          @if (vm.selectedTab === 'notifications') {
             <app-notifications-tab
               [notifications]="vm.notifications"
               (targetSelected)="openNotificationTarget($event)"
               (markReadRequested)="markNotificationRead($event)"
             />
-          </div>
-        } @else {
-          <div
-            id="right-panel-panel-members"
-            role="tabpanel"
-            aria-labelledby="right-panel-tab-members"
-          >
+          }
+        </div>
+        <div
+          id="right-panel-panel-members"
+          role="tabpanel"
+          aria-labelledby="right-panel-tab-members"
+          tabindex="0"
+          [hidden]="vm.selectedTab !== 'members'"
+        >
+          @if (vm.selectedTab === 'members') {
             <app-members-tab [members]="vm.members" [permission]="vm.permission" />
-          </div>
-        }
+          }
+        </div>
       }
     </div>
   `,

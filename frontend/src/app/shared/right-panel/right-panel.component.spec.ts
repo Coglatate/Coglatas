@@ -75,6 +75,54 @@ describe('RightPanelComponent', () => {
     expect(text).not.toContain('別スコープ参加者');
   });
 
+  it('keeps the right panel tab selection and focus synchronized with one tab stop', async () => {
+    const fixture = await createRightPanel();
+    const host = fixture.nativeElement as HTMLElement;
+    const tabs = Array.from(host.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+    const [notifications, members] = tabs;
+    const expectSelection = (selected: HTMLButtonElement) => {
+      expect(tabs.filter((tab) => tab.tabIndex === 0)).toEqual([selected]);
+      expect(tabs.filter((tab) => tab.getAttribute('aria-selected') === 'true')).toEqual([selected]);
+      for (const tab of tabs) {
+        const panel = host.querySelector<HTMLElement>(`#${tab.getAttribute('aria-controls')}`);
+        expect(panel?.getAttribute('aria-labelledby')).toBe(tab.id);
+        expect(panel?.hidden).toBe(tab !== selected);
+        expect(panel?.childElementCount).toBe(tab === selected ? 1 : 0);
+      }
+    };
+
+    members.focus();
+    expectSelection(members);
+    const transitions = [
+      [members, 'ArrowRight', notifications],
+      [notifications, 'ArrowLeft', members],
+      [members, 'Home', notifications],
+      [notifications, 'End', members],
+    ] as const;
+    for (const [current, key, selected] of transitions) {
+      const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+      current.dispatchEvent(event);
+      fixture.detectChanges();
+      expect(event.defaultPrevented).toBe(true);
+      expect(document.activeElement).toBe(selected);
+      expectSelection(selected);
+    }
+  });
+
+  it.each([{ isComposing: true }, { keyCode: 229 }])('leaves right panel tab navigation to IME during composition (%o)', async (composition) => {
+    const fixture = await createRightPanel();
+    const host = fixture.nativeElement as HTMLElement;
+    const members = host.querySelector<HTMLButtonElement>('#right-panel-tab-members')!;
+    members.focus();
+    const event = new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true, ...composition });
+    members.dispatchEvent(event);
+    fixture.detectChanges();
+
+    expect(event.defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(members);
+    expect(fixture.componentInstance.facade.selectedTab()).toBe('members');
+  });
+
   it('email is not rendered', async () => {
     const memberWithEmail = {
       ...RIGHT_PANEL_MEMBERS[0],
