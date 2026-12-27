@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 
 from issue_migration import GitHub
-from initial_pr_canary_admission import QUARANTINED_PR_NUMBERS
+from pr_label_exclusions import COMPONENT_MIGRATION_HELD as HELD
 from plan_sync import plan_sync
 from preflight_item import prestate
 from provision_minimum import REPOSITORY, REPOSITORY_ID, fingerprint
@@ -16,7 +16,6 @@ from classify import classify
 
 MODE = 'human-selected-pr-component-additions'
 ALLOWED = frozenset({'component: export', 'component: realtime'})
-HELD = QUARANTINED_PR_NUMBERS | {3639}
 NATIVE_FIELDS = {'number', 'id', 'state', 'draft', 'updatedAt', 'head', 'base',
                  'authorId', 'authorLogin', 'authorType', 'fileCount', 'paths', 'labels'}
 

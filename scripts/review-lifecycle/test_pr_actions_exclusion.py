@@ -32,6 +32,10 @@ class API:
 
 class PRExclusionTests(unittest.TestCase):
     def setUp(self):
+        # Simulate the operator's separately verified checkout and remote inventory per test.
+        root = patch.object(worker, 'ROOT', Path(__file__).resolve().parent)
+        root.start()
+        self.addCleanup(root.stop)
         self.environment = patch.dict(worker.os.environ, {'REVIEW_EXTERNAL_WRITERS_DISABLED': 'true'})
         self.environment.start()
         self.addCleanup(self.environment.stop)
@@ -62,6 +66,20 @@ class PRExclusionTests(unittest.TestCase):
         api.active = 0
         api.invalid = '/runs?'
         with self.assertRaises(ValueError):
+            worker.external_writer_gate(api, include_initial_pr=True)
+
+    def test_ordinary_writer_must_be_disabled_and_drained(self):
+        api = API()
+        api.workflows = [{'id': 2, 'path': '.github/workflows/ordinary-pr-labels.yml'}]
+        with self.assertRaisesRegex(ValueError, 'explicitly disabled'):
+            worker.external_writer_gate(api, include_initial_pr=True)
+        api.variables.append({'name': 'ORDINARY_PR_LABEL_WRITES_ENABLED', 'value': 'normal'})
+        with self.assertRaisesRegex(ValueError, 'explicitly disabled'):
+            worker.external_writer_gate(api, include_initial_pr=True)
+        api.variables[-1]['value'] = 'false'
+        worker.external_writer_gate(api, include_initial_pr=True)
+        api.invalid = '/ordinary-pr-labels.yml/runs?'
+        with self.assertRaisesRegex(ValueError, 'active or unknown'):
             worker.external_writer_gate(api, include_initial_pr=True)
 
     def test_incomplete_inventory_and_duplicate_identity_fail_closed(self):
