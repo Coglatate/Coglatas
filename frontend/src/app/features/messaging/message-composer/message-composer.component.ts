@@ -8,7 +8,12 @@ import { MessagingMentionCandidate, MessageSendState } from '../messaging.types'
   selector: 'app-message-composer',
   standalone: true,
   template: `
-    <form class="composer" data-testid="message-composer" (submit)="submit($event)">
+    <form
+      class="composer"
+      data-testid="message-composer"
+      [attr.data-fit-visual-viewport]="fitVisualViewport ? '' : null"
+      (submit)="submit($event)"
+    >
       <label for="message-draft">
         <span>{{ i18n.translate('messaging.composer.label') }}</span>
         <textarea
@@ -89,6 +94,7 @@ import { MessagingMentionCandidate, MessageSendState } from '../messaging.types'
 export class MessageComposerComponent implements OnChanges {
   readonly i18n = injectMessagingI18n();
   @Input() draft = '';
+  @Input() fitVisualViewport = false;
   @Input() disabled = false;
   @Input() sending = false;
   @Input() sendState: MessageSendState = { status: 'idle' };

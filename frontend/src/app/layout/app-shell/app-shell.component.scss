@@ -1,7 +1,9 @@
 :host {
+  --app-shell-usable-viewport-height: var(--app-shell-composer-visual-bottom, 100dvh);
+
   display: block;
   min-width: 0;
-  min-height: 100dvh;
+  min-height: var(--app-shell-usable-viewport-height);
   color: var(--coglatas-color-text-primary);
   background: var(--coglatas-color-bg-canvas);
   font-family: var(--coglatas-font-family);
@@ -17,8 +19,8 @@
     minmax(0, 1fr)
     var(--panel-width, var(--coglatas-shell-right-panel-collapsed-width));
   min-width: 0;
-  height: 100dvh;
-  min-height: 100dvh;
+  height: var(--app-shell-usable-viewport-height);
+  min-height: var(--app-shell-usable-viewport-height);
   overflow: hidden;
 }
 
@@ -116,7 +118,7 @@
   }
 
   .app-shell__body {
-    min-height: calc(100dvh - var(--coglatas-shell-mobile-header-height));
+    min-height: calc(var(--app-shell-usable-viewport-height) - var(--coglatas-shell-mobile-header-height));
   }
 
   .app-shell__main {

@@ -5,6 +5,7 @@ import {
   DestroyRef,
   ElementRef,
   HostListener,
+  afterNextRender,
   computed,
   inject,
   signal,
@@ -24,6 +25,7 @@ import { FeatureMenuComponent } from '../feature-menu/feature-menu.component';
 import { MobileHeaderComponent } from '../mobile-header/mobile-header.component';
 import { TopBarComponent } from '../top-bar/top-bar.component';
 import { AppShellFacade } from './app-shell.facade';
+import { observeComposerVisualViewport } from './composer-visual-viewport';
 
 const NARROW_SHELL = '(max-width: 860px)';
 
@@ -79,12 +81,18 @@ export class AppShellComponent {
   private mobileDrawerReturnFocus: HTMLElement | null = null;
 
   constructor() {
+    const host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+    let refreshComposerViewport: (() => void) | undefined;
+    afterNextRender(() => {
+      refreshComposerViewport = observeComposerVisualViewport(host, NARROW_SHELL, this.destroyRef);
+    });
     this.router.events
       .pipe(
         filter((event): event is NavigationEnd => event instanceof NavigationEnd),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe(() => {
+        refreshComposerViewport?.();
         this.closeMobileDrawer(false);
       });
   }

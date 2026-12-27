@@ -171,6 +171,135 @@ test.describe('Issue #351 mobile Message hierarchy', () => {
   });
 });
 
+test.describe('mobile composer with a fixed layout viewport', () => {
+  for (const { id, path, surface } of [
+    { id: 'mobile-dm-1', path: '/app/dm/mobile-dm-1', surface: 'DM' },
+    {
+      id: 'mobile-channel-1',
+      path: '/app/workspaces/static-workspace-1/channels/mobile-channel-1',
+      surface: 'Channel',
+    },
+  ]) {
+    test(`keeps the ${surface} draft and Send usable through visual-only resize and pan`, async ({ page }, testInfo) => {
+      skipDesktop(testInfo);
+      await page.setViewportSize({ width: 320, height: 800 });
+      await installMessagingApi(page);
+      await installVisualViewportFixture(page);
+      await page.goto(path);
+
+      const draft = page.getByTestId('message-draft');
+      const send = page.getByTestId('send-message');
+      await draft.fill('Visual viewport draft');
+      await expect(draft).toBeFocused();
+      await expect.poll(() => viewportHeights(page)).toEqual({ layout: 800, inner: 800, shell: 800 });
+
+      await setVisualViewport(page, { width: 320, height: 420 });
+      await expect.poll(() => viewportHeights(page)).toEqual({ layout: 800, inner: 800, shell: 420 });
+      await expect.poll(() => isInsideVisualViewport(page, 'message-draft')).toBe(true);
+      await expect.poll(() => isInsideVisualViewport(page, 'send-message')).toBe(true);
+      await expectNoHorizontalOverflow(page);
+
+      await page.keyboard.press('Tab');
+      await expect(page.getByTestId('composer-options-toggle')).toBeFocused();
+      await page.keyboard.press('Tab');
+      await expect(send).toBeFocused();
+      await setVisualViewport(page, { width: 320, height: 420, top: 96 });
+      await expect.poll(() => viewportHeights(page)).toEqual({ layout: 800, inner: 800, shell: 516 });
+      await expect.poll(() => isInsideVisualViewport(page, 'send-message')).toBe(true);
+
+      await setVisualViewport(page, { width: 160, height: 360, scale: 2 });
+      await expect.poll(() => viewportHeights(page)).toEqual({ layout: 800, inner: 800, shell: 800 });
+      await expect(draft).toHaveValue('Visual viewport draft');
+      await expect(send).toBeFocused();
+      await setVisualViewport(page, { width: 320, height: 800 });
+      await expect.poll(() => viewportHeights(page)).toEqual({ layout: 800, inner: 800, shell: 800 });
+
+      await setVisualViewport(page, { width: 320, height: 420 });
+      await expect.poll(() => isInsideVisualViewport(page, 'send-message')).toBe(true);
+      await page.getByTestId('messages-back-link').focus();
+      await expect.poll(() => viewportHeights(page)).toEqual({ layout: 800, inner: 800, shell: 800 });
+      await draft.focus();
+      await expect.poll(() => viewportHeights(page)).toEqual({ layout: 800, inner: 800, shell: 420 });
+      await expect.poll(() => isInsideVisualViewport(page, 'send-message')).toBe(true);
+
+      const requestPromise = page.waitForRequest((request) =>
+        request.method() === 'POST' && request.url().endsWith(`/api/conversations/${id}/messages`));
+      const sendBox = await send.boundingBox();
+      expect(sendBox).not.toBeNull();
+      await page.mouse.click(sendBox!.x + sendBox!.width / 2, sendBox!.y + sendBox!.height / 2);
+      const request = await requestPromise;
+      expect(request.postDataJSON()).toMatchObject({ body: 'Visual viewport draft' });
+      expect(request.headers()['x-csrf-token']).toBe('csrf-message-mobile');
+      await expect(draft).toHaveValue('');
+    });
+  }
+});
+
+test('leaves the desktop Message shell at its normal height on synthetic visual-only resize', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'chromium-desktop', 'Desktop boundary control.');
+  await page.setViewportSize({ width: 1000, height: 800 });
+  await installMessagingApi(page);
+  await installVisualViewportFixture(page);
+  await page.goto('/app/dm/mobile-dm-1');
+  const draft = page.getByTestId('message-draft');
+  await draft.fill('Desktop draft');
+  await setVisualViewport(page, { width: 1000, height: 420 });
+  await expect.poll(() => viewportHeights(page)).toEqual({ layout: 800, inner: 800, shell: 800 });
+  await expect(draft).toBeFocused();
+  await expect(draft).toHaveValue('Desktop draft');
+});
+
+type VisualViewportSample = { width: number; height: number; top?: number; scale?: number };
+
+function installVisualViewportFixture(page: Page): Promise<void> {
+  return page.addInitScript(() => {
+    const viewport = Object.assign(new EventTarget(), {
+      width: innerWidth,
+      height: innerHeight,
+      offsetLeft: 0,
+      offsetTop: 0,
+      scale: 1,
+    });
+    Object.defineProperty(window, 'visualViewport', { configurable: true, value: viewport });
+    window.addEventListener('test-visual-viewport', (event) => {
+      const previousTop = viewport.offsetTop;
+      const sample = (event as CustomEvent<VisualViewportSample>).detail;
+      Object.assign(viewport, {
+        width: sample.width, height: sample.height, offsetTop: sample.top ?? 0, scale: sample.scale ?? 1,
+      });
+      viewport.dispatchEvent(new Event(previousTop === viewport.offsetTop ? 'resize' : 'scroll'));
+    });
+  });
+}
+
+function setVisualViewport(page: Page, sample: VisualViewportSample): Promise<void> {
+  return page.evaluate(async (detail) => {
+    window.dispatchEvent(new CustomEvent('test-visual-viewport', { detail }));
+    // Ensure even negative controls sample after the shell has processed the event.
+    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+  }, sample);
+}
+
+function viewportHeights(page: Page): Promise<{ layout: number; inner: number; shell: number }> {
+  return page.locator('.app-shell').evaluate((shell) => ({
+    layout: document.documentElement.clientHeight,
+    inner: window.innerHeight,
+    shell: Math.round(shell.getBoundingClientRect().height),
+  }));
+}
+
+function isInsideVisualViewport(page: Page, testId: string): Promise<boolean> {
+  return page.getByTestId(testId).evaluate((element) => {
+    const viewport = window.visualViewport!;
+    const rect = element.getBoundingClientRect();
+    const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+    return rect.height > 0 && rect.top >= viewport.offsetTop - 1 &&
+      rect.bottom <= viewport.offsetTop + viewport.height + 1 &&
+      rect.left >= viewport.offsetLeft - 1 && rect.right <= viewport.offsetLeft + viewport.width + 1 &&
+      element.contains(hit);
+  });
+}
+
 function skipDesktop(testInfo: TestInfo): void {
   test.skip(
     testInfo.project.name !== 'chromium-mobile',
