@@ -13,5 +13,5 @@ export class WorkspaceEmptyStateComponent {
   @Input() title = '';
   @Input() message = '';
   @Input() actionLabel: string | null = null;
-  @Output() readonly action = new EventEmitter<void>();
+  @Output() readonly action = new EventEmitter<HTMLButtonElement>();
 }

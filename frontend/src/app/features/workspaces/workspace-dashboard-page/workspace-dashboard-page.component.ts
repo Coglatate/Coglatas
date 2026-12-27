@@ -80,21 +80,24 @@ export class WorkspaceDashboardPageComponent {
     return this.workspaceCreate().status === 'committedPendingActivation';
   }
 
-  openCreateDialog(): void {
+  openCreateDialog(invoker: HTMLButtonElement): void {
     if (!this.canCreateWorkspace()) {
       return;
     }
 
+    // A pointer click may leave focus on the dashboard rather than its button.
+    invoker.focus({ preventScroll: true });
     this.facade.resetWorkspaceCreatePresentation();
     this.createdAnnouncementState.set(null);
     this.createDialogOpen.set(true);
   }
 
-  resumeWorkspaceActivation(): void {
+  resumeWorkspaceActivation(invoker: HTMLButtonElement): void {
     if (!this.hasPendingWorkspaceActivation()) {
       return;
     }
 
+    invoker.focus({ preventScroll: true });
     this.createdAnnouncementState.set(null);
     this.createDialogOpen.set(true);
   }

@@ -239,21 +239,21 @@ describe('WorkspaceDashboardPageComponent', () => {
     );
     const root = fixture.nativeElement as HTMLElement;
     const createHandler = vi.spyOn(fixture.componentInstance, 'createWorkspace');
+    const resume = root.querySelector<HTMLButtonElement>('[data-testid="resume-workspace-activation-action"]')!;
 
-    root
-      .querySelector<HTMLButtonElement>('[data-testid="resume-workspace-activation-action"]')
-      ?.click();
+    root.querySelector<HTMLElement>('[data-testid="workspace-dashboard"]')!.focus();
+    expect(document.activeElement).not.toBe(resume);
+    resume.click();
     fixture.detectChanges();
     root.querySelector<HTMLButtonElement>('.coglatas-dialog__actions button')?.click();
     fixture.detectChanges();
     await fixture.whenStable();
 
     expect(root.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.activeElement).toBe(resume);
     expect(facade.resetWorkspaceCreatePresentation).not.toHaveBeenCalled();
 
-    root
-      .querySelector<HTMLButtonElement>('[data-testid="resume-workspace-activation-action"]')
-      ?.click();
+    resume.click();
     fixture.detectChanges();
     expect(root.querySelector('[data-testid="workspace-create-pending"]')).not.toBeNull();
     expect(root.querySelector('[data-testid="workspace-create-form"]')).toBeNull();
@@ -295,13 +295,19 @@ describe('WorkspaceDashboardPageComponent', () => {
     );
   });
 
-  it('cancels without sending a create request and returns focus to the opener', async () => {
-    const fixture = await renderDashboard(WORKSPACE_DASHBOARD_SCENARIOS.default);
+  it.each([
+    ['dashboard', WORKSPACE_DASHBOARD_SCENARIOS.default, 'create-workspace-action'],
+    ['authorized empty state', {
+      ...WORKSPACE_DASHBOARD_SCENARIOS.noWorkspaceAccess, pageCapabilities: ['createWorkspace'] as const,
+    }, 'workspace-empty-create-action'],
+  ] as const)('restores the unfocused %s pointer opener without creating a Workspace', async (_, dashboard, testId) => {
+    const fixture = await renderDashboard(dashboard);
     const facade = TestBed.inject(WorkspacesFacade);
     const create = vi.spyOn(facade, 'createWorkspace');
     const root = fixture.nativeElement as HTMLElement;
-    const opener = root.querySelector<HTMLButtonElement>('[data-testid="create-workspace-action"]')!;
-    opener.focus();
+    const opener = root.querySelector<HTMLButtonElement>(`[data-testid="${testId}"]`)!;
+    root.querySelector<HTMLElement>('[data-testid="workspace-dashboard"]')!.focus();
+    expect(document.activeElement).not.toBe(opener);
     opener.click();
     fixture.detectChanges();
 

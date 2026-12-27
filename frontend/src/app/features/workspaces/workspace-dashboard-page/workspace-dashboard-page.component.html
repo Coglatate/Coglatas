@@ -15,19 +15,21 @@
 
     @if (hasPendingWorkspaceActivation()) {
       <button
+        #resumeAction
         class="workspace-dashboard__create"
         type="button"
         data-testid="resume-workspace-activation-action"
-        (click)="resumeWorkspaceActivation()"
+        (click)="resumeWorkspaceActivation(resumeAction)"
       >
         {{ i18n.translate('workspace.resume') }}
       </button>
     } @else if (canCreateWorkspace() && vm.status === 'ready') {
       <button
+        #createAction
         class="workspace-dashboard__create"
         type="button"
         data-testid="create-workspace-action"
-        (click)="openCreateDialog()"
+        (click)="openCreateDialog(createAction)"
       >
         {{ i18n.translate('workspace.create') }}
       </button>
@@ -59,7 +61,7 @@
       [title]="i18n.translate('workspace.noAccess')"
       [message]="vm.messageKey ? i18n.translate(vm.messageKey) : vm.message ?? i18n.translate('workspace.needInvitation')"
       [actionLabel]="canCreateWorkspace() && !hasPendingWorkspaceActivation() ? i18n.translate('workspace.create') : null"
-      (action)="openCreateDialog()"
+      (action)="openCreateDialog($event)"
     />
   } @else {
     @if (vm.workspaces.length > 0) {
