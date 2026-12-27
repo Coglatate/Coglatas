@@ -36,6 +36,13 @@ export function screenPoint(xml, { packageName, className, name, names = name ? 
   return matches.length === 1 ? matches[0] : null;
 }
 
+export function chromeFirstRunVisible(xml) {
+  if (!/<hierarchy\b[^>]*>[\s\S]*<\/hierarchy>/u.test(xml)) return null;
+  return [...xml.matchAll(/<node\s+([^>]+)>/gu)].some(([, attributes]) =>
+    /(?:^|\s)package="com\.android\.chrome"/u.test(attributes) &&
+    /(?:^|\s)resource-id="com\.android\.chrome:id\/signin_fre_footer"/u.test(attributes));
+}
+
 export function assertKeyboardGeometry(before, during) {
   assert.equal(before.viewportMeta, 'width=device-width, initial-scale=1, interactive-widget=resizes-content');
   assert.equal(during.viewportMeta, before.viewportMeta);
@@ -152,26 +159,47 @@ async function run([appPort, cdpPort, serial, chromeVersion, receiptPath, produc
   const tap = ([x, y]) => adb('shell', 'input', 'tap', String(x), String(y));
   const chromePoint = (descriptor) => screenPoint(hierarchy(), { packageName: 'com.android.chrome', ...descriptor });
   const receipt = {
-    stage: 'chrome-devtools', keyboard: null, requests: 0, pageErrors: 0,
+    stage: 'chrome-devtools-http', keyboard: null, requests: 0, pageErrors: 0,
     externalRequestsBlocked: 0, unexpectedWritesBlocked: 0, fixtureReadMarkers: 0,
     nativeImeVisible: false,
+    devTools: {
+      httpStatus: null, versionShapeValid: false, versionMatchesPackage: false,
+      websocketLocalOrigin: false, websocketBrowserPath: false,
+      cdpAttached: false, singleContext: false, ordinaryTabFound: false,
+      firstRunMarkerVisible: null,
+    },
   };
   let browser;
   try {
-    const version = await fetch(`${cdpOrigin}/json/version`, {
+    const response = await fetch(`${cdpOrigin}/json/version`, {
       redirect: 'error', signal: AbortSignal.timeout(5_000),
-    }).then((response) => response.json());
+    });
+    receipt.devTools.httpStatus = response.status;
+    receipt.stage = 'chrome-devtools-version';
+    const version = await response.json();
+    receipt.devTools.versionShapeValid = typeof version?.Browser === 'string' &&
+      typeof version?.webSocketDebuggerUrl === 'string';
+    receipt.devTools.versionMatchesPackage = version?.Browser === `Chrome/${chromeVersion}`;
     assert.equal(version.Browser, `Chrome/${chromeVersion}`);
+    receipt.stage = 'chrome-devtools-websocket';
     const debuggerUrl = new URL(version.webSocketDebuggerUrl);
+    receipt.devTools.websocketLocalOrigin = debuggerUrl.origin === `ws://127.0.0.1:${cdpPort}`;
+    receipt.devTools.websocketBrowserPath = /^\/devtools\/browser\/[a-zA-Z0-9-]+$/u.test(debuggerUrl.pathname);
     assert.equal(debuggerUrl.origin, `ws://127.0.0.1:${cdpPort}`);
     assert.match(debuggerUrl.pathname, /^\/devtools\/browser\/[a-zA-Z0-9-]+$/u);
+    receipt.stage = 'chrome-devtools-attach';
     const requireFromProduct = createRequire(join(product, 'package.json'));
     const { chromium } = requireFromProduct('playwright-core');
     browser = await chromium.connectOverCDP(debuggerUrl.href, { timeout: 8_000, noDefaults: true });
+    receipt.devTools.cdpAttached = true;
+    receipt.stage = 'chrome-devtools-tab';
     const contexts = browser.contexts();
+    receipt.devTools.singleContext = contexts.length === 1;
     assert.equal(contexts.length, 1);
     const page = contexts[0].pages().find((tab) => tab.url() === 'about:blank');
+    receipt.devTools.ordinaryTabFound = Boolean(page);
     assert.ok(page, 'Android Chrome must expose its ordinary tab without first-run prompts');
+    receipt.stage = 'composer-fixture';
     page.setDefaultTimeout(6_000);
     page.on('pageerror', () => receipt.pageErrors++);
     const sent = [];
@@ -236,6 +264,15 @@ async function run([appPort, cdpPort, serial, chromeVersion, receiptPath, produc
     assert.equal(receipt.unexpectedWritesBlocked, 0);
     assert.equal(sent.length, 1);
     receipt.stage = 'complete';
+  } catch (error) {
+    if (receipt.stage.startsWith('chrome-devtools-')) {
+      try {
+        receipt.devTools.firstRunMarkerVisible = chromeFirstRunVisible(hierarchy());
+      } catch {
+        // Keep the earlier failure if the bounded native hierarchy read is unavailable.
+      }
+    }
+    throw error;
   } finally {
     try { await browser?.close(); } finally {
       try { adb('shell', 'rm', '-f', xmlPath); } finally {
