@@ -68,7 +68,8 @@ public final class ComposerInstrumentation extends Instrumentation {
         "providerVerified", "initialImeHidden", "draftHintMatched", "draftResourceMatched",
         "draftDomMatched", "draftFocusConfirmed",
         "draftTapped", "imeVisible", "softwareKeyTapped", "letterObserved",
-        "imeVisibleAtSend", "sendTapped", "imeDismissed", "draftRecovered"
+        "imeVisibleAtSend", "sendTapped", "draftClearedBeforeBack", "imeDismissed", "draftRecovered",
+        "recoveryBeforeGboardWindow", "recoveryLastGboardWindow"
     };
 
     private enum Target { DRAFT_EMPTY, DRAFT_TYPED, KEY, SEND }
@@ -122,6 +123,44 @@ public final class ComposerInstrumentation extends Instrumentation {
         }
     }
 
+    private static final class ActivityViewport {
+        final String state;
+        final Viewport viewport;
+
+        ActivityViewport(String state, Viewport viewport) {
+            this.state = state;
+            this.viewport = viewport;
+        }
+    }
+
+    private static final class RecoverySample {
+        final ActivityViewport activity;
+        final Integer gboardWindowId;
+
+        RecoverySample(ActivityViewport activity, Integer gboardWindowId) {
+            this.activity = activity;
+            this.gboardWindowId = gboardWindowId;
+        }
+
+        boolean agrees(RecoverySample other) {
+            Viewport first = activity.viewport;
+            Viewport second = other.activity.viewport;
+            return first != null && second != null && first.imeVisible == second.imeVisible
+                    && first.usable.equals(second.usable)
+                    && (!first.imeVisible || (gboardWindowId != null && gboardWindowId.equals(other.gboardWindowId)));
+        }
+    }
+
+    private static final class DraftCheck {
+        final NativeTarget target;
+        final String failure;
+
+        DraftCheck(NativeTarget target, String failure) {
+            this.target = target;
+            this.failure = failure;
+        }
+    }
+
     private static final class TrialFailure extends RuntimeException {
         final String reason;
 
@@ -149,6 +188,11 @@ public final class ComposerInstrumentation extends Instrumentation {
         result.putString("providerPackage", "");
         result.putString("providerVersion", "");
         result.putString("error", "none");
+        result.putString("recoveryBack", "not-attempted");
+        result.putString("recoveryBeforeActivity", "unobserved");
+        result.putString("recoveryLastActivity", "unobserved");
+        result.putString("recoveryBeforeIme", "unknown");
+        result.putString("recoveryLastIme", "unknown");
         int resultCode = Activity.RESULT_CANCELED;
         try {
             verifyComposer(result);
@@ -220,38 +264,127 @@ public final class ComposerInstrumentation extends Instrumentation {
         result.putBoolean("imeVisibleAtSend", true);
         tap(send);
         result.putBoolean("sendTapped", true);
+        recoverAfterSend(result);
+    }
 
-        stage = "recovery";
-        viewport = readViewport();
-        require(viewport != null, "ime-insets-unavailable");
-        if (viewport.imeVisible) {
+    private void recoverAfterSend(Bundle result) {
+        stage = "recovery-clear";
+        RecoverySample cleared = awaitClearedRecovery(result, false);
+        stage = "recovery-back";
+        RecoverySample immediate = sampleRecovery(result, false);
+        require(immediate.activity.viewport != null, "recovery-back-state-unavailable");
+        if (!immediate.activity.viewport.imeVisible) {
+            result.putString("recoveryBack", "not-needed");
+        } else {
+            require(cleared.agrees(immediate), "recovery-back-state-changed");
             long now = SystemClock.uptimeMillis();
-            require(automation.injectInputEvent(new KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK, 0), true)
+            boolean submitted = automation.injectInputEvent(
+                    new KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK, 0), true)
                     && automation.injectInputEvent(new KeyEvent(now, SystemClock.uptimeMillis(),
-                            KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK, 0), true), "native-back-rejected");
+                            KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK, 0), true);
+            result.putString("recoveryBack", submitted ? "submitted" : "rejected");
+            require(submitted, "native-back-rejected");
         }
-        awaitIme(false);
+        stage = "recovery-verify";
+        awaitClearedRecovery(result, true);
         result.putBoolean("imeDismissed", true);
-        awaitDraft(Target.DRAFT_EMPTY, false);
         result.putBoolean("draftRecovered", true);
     }
 
+    private RecoverySample awaitClearedRecovery(Bundle result, boolean hiddenRequired) {
+        long deadline = SystemClock.uptimeMillis() + WAIT_MS;
+        String failure = "recovery-viewport-unavailable";
+        do {
+            RecoverySample first = sampleRecovery(result, !hiddenRequired);
+            Viewport viewport = first.activity.viewport;
+            if (viewport != null) {
+                failure = "recovery-ime-still-visible";
+                if (!hiddenRequired || !viewport.imeVisible) {
+                    SystemClock.sleep(200);
+                    DraftCheck cleared = checkDraft(Target.DRAFT_EMPTY, viewport, false);
+                    failure = cleared.failure;
+                    if (cleared.target != null) {
+                        if (!hiddenRequired) result.putBoolean("draftClearedBeforeBack", true);
+                        RecoverySample second = sampleRecovery(result, !hiddenRequired);
+                        failure = "recovery-state-unstable";
+                        if (first.agrees(second)) return second;
+                    }
+                }
+            }
+            SystemClock.sleep(200);
+        } while (SystemClock.uptimeMillis() < deadline);
+        throw new TrialFailure(failure);
+    }
+
+    private RecoverySample sampleRecovery(Bundle result, boolean beforeBack) {
+        ActivityViewport state = inspectViewport(true);
+        Integer gboardWindowId = state.viewport != null && state.viewport.imeVisible ? findGboardWindow() : null;
+        String ime = state.viewport == null ? "unknown" : (state.viewport.imeVisible ? "visible" : "hidden");
+        result.putString("recoveryLastActivity", state.state);
+        result.putString("recoveryLastIme", ime);
+        result.putBoolean("recoveryLastGboardWindow", gboardWindowId != null);
+        if (beforeBack) {
+            result.putString("recoveryBeforeActivity", state.state);
+            result.putString("recoveryBeforeIme", ime);
+            result.putBoolean("recoveryBeforeGboardWindow", gboardWindowId != null);
+        }
+        return new RecoverySample(state, gboardWindowId);
+    }
+
+    private Integer findGboardWindow() {
+        Integer match = null;
+        for (AccessibilityWindowInfo window : automation.getWindows()) {
+            if (window.getType() != AccessibilityWindowInfo.TYPE_INPUT_METHOD
+                    || window.getDisplayId() != Display.DEFAULT_DISPLAY) continue;
+            AccessibilityNodeInfo root = window.getRoot();
+            Rect bounds = new Rect();
+            window.getBoundsInScreen(bounds);
+            if (root == null || bounds.isEmpty() || !equal(GBOARD, root.getPackageName())) continue;
+            if (match != null || window.getId() < 0) return null;
+            match = window.getId();
+        }
+        return match;
+    }
+
     private Viewport readViewport() {
-        final Viewport[] viewport = new Viewport[1];
+        return inspectViewport(false).viewport;
+    }
+
+    private ActivityViewport inspectViewport(final boolean requireOwnedPage) {
+        final ActivityViewport[] current = new ActivityViewport[1];
         runOnMainSync(new Runnable() {
             @Override
             public void run() {
-                if (activity.isFinishing() || activity.isDestroyed() || !activity.hasWindowFocus()) return;
+                if (activity.isDestroyed()) {
+                    current[0] = new ActivityViewport("destroyed", null);
+                    return;
+                }
+                if (activity.isFinishing()) {
+                    current[0] = new ActivityViewport("finishing", null);
+                    return;
+                }
+                if (!activity.hasWindowFocus()) {
+                    current[0] = new ActivityViewport("unfocused", null);
+                    return;
+                }
+                if (requireOwnedPage && !isOwnedPage(activity.trialWebView())) {
+                    current[0] = new ActivityViewport("page-unavailable", null);
+                    return;
+                }
                 WindowInsets insets = activity.getWindow().getDecorView().getRootWindowInsets();
-                if (insets == null) return;
+                if (insets == null) {
+                    current[0] = new ActivityViewport("insets-unavailable", null);
+                    return;
+                }
                 Insets occupied = insets.getInsets(
                         WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
                 Rect usable = new Rect(activity.getWindowManager().getCurrentWindowMetrics().getBounds());
                 usable.inset(occupied.left, occupied.top, occupied.right, occupied.bottom);
-                if (!usable.isEmpty()) viewport[0] = new Viewport(usable, insets.isVisible(WindowInsets.Type.ime()));
+                current[0] = usable.isEmpty() ? new ActivityViewport("geometry-unavailable", null)
+                        : new ActivityViewport("focused", new Viewport(usable, insets.isVisible(WindowInsets.Type.ime())));
             }
         });
-        return viewport[0];
+        return current[0];
     }
 
     private void awaitIme(boolean visible) {
@@ -282,36 +415,42 @@ public final class ComposerInstrumentation extends Instrumentation {
         String failure = "dom-anchor-unavailable";
         do {
             Viewport viewport = readViewport();
-            DomDraft first = observeDraft(null, null);
-            if (first != null) {
-                boolean valueMatches = target == Target.DRAFT_EMPTY ? first.value.equals("empty")
-                        : first.value.equals("upper-a") || first.value.equals("lower-a");
+            if (viewport != null && viewport.imeVisible == imeVisible) {
+                DraftCheck draft = checkDraft(target, viewport, imeVisible);
+                failure = draft.failure;
+                if (draft.target != null) return draft.target;
+            } else {
                 failure = "dom-state-unverified";
-                if (viewport != null && viewport.imeVisible == imeVisible && valueMatches
-                        && (!imeVisible || first.focused) && (!localeKnown || first.english == english)) {
-                    failure = "native-bounds-unmatched";
-                    NativeTarget nativeDraft = findUniqueTarget(target, viewport, first);
-                    if (nativeDraft != null) {
-                        double x = (nativeDraft.bounds.exactCenterX() - first.viewBounds.left) / first.density;
-                        double y = (nativeDraft.bounds.exactCenterY() - first.viewBounds.top) / first.density;
-                        DomDraft second = observeDraft(x, y);
-                        Viewport refreshed = readViewport();
-                        failure = "dom-native-recheck-failed";
-                        if (first.agrees(second) && refreshed != null && refreshed.imeVisible == imeVisible
-                                && viewport.usable.equals(refreshed.usable)) {
-                            NativeTarget confirmed = findUniqueTarget(target, refreshed, second);
-                            if (confirmed != null && confirmed.bounds.equals(nativeDraft.bounds)) {
-                                english = second.english;
-                                localeKnown = true;
-                                return confirmed;
-                            }
-                        }
-                    }
-                }
             }
             SystemClock.sleep(200);
         } while (SystemClock.uptimeMillis() < deadline);
         throw new TrialFailure(failure);
+    }
+
+    private DraftCheck checkDraft(Target target, Viewport viewport, boolean requireDraftFocus) {
+        DomDraft first = observeDraft(null, null);
+        if (first == null) return new DraftCheck(null, "dom-anchor-unavailable");
+        boolean valueMatches = target == Target.DRAFT_EMPTY ? first.value.equals("empty")
+                : first.value.equals("upper-a") || first.value.equals("lower-a");
+        if (!valueMatches || (requireDraftFocus && !first.focused) || (localeKnown && first.english != english)) {
+            return new DraftCheck(null, "dom-state-unverified");
+        }
+        NativeTarget nativeDraft = findUniqueTarget(target, viewport, first);
+        if (nativeDraft == null) return new DraftCheck(null, "native-bounds-unmatched");
+        double x = (nativeDraft.bounds.exactCenterX() - first.viewBounds.left) / first.density;
+        double y = (nativeDraft.bounds.exactCenterY() - first.viewBounds.top) / first.density;
+        DomDraft second = observeDraft(x, y);
+        Viewport refreshed = readViewport();
+        if (first.agrees(second) && refreshed != null && refreshed.imeVisible == viewport.imeVisible
+                && viewport.usable.equals(refreshed.usable)) {
+            NativeTarget confirmed = findUniqueTarget(target, refreshed, second);
+            if (confirmed != null && confirmed.bounds.equals(nativeDraft.bounds)) {
+                english = second.english;
+                localeKnown = true;
+                return new DraftCheck(confirmed, "none");
+            }
+        }
+        return new DraftCheck(null, "dom-native-recheck-failed");
     }
 
     private DomDraft observeDraft(final Double x, final Double y) {
