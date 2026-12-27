@@ -147,6 +147,8 @@ export class ProjectDetailFacade {
   private readonly flags = inject(FrontendFeatureFlagsService);
   private readonly continueWorkingHistory = inject(ContinueWorkingHistoryService);
   private readonly state = signal<ProjectDetailViewModel>(this.loading());
+  private readonly scopeGenerationState = signal(0);
+  readonly scopeGeneration = this.scopeGenerationState.asReadonly();
   private projectId: string | null = null;
   private initialLoadWorkspaceId: string | null = null;
   private projectOperational = false;
@@ -1250,6 +1252,7 @@ export class ProjectDetailFacade {
   }
 
   release(): void {
+    this.scopeGenerationState.update((generation) => generation + 1);
     this.settleInitialProjectionAuthorization(false);
     this.projectVisitPending = false;
     this.projectVisitWorkspaceId = null;

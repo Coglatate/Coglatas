@@ -5,7 +5,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
 import { BehaviorSubject } from 'rxjs';
-import { vi } from 'vitest';
+import { onTestFinished, vi } from 'vitest';
 
 import { mapProjectKanbanSnapshot } from '../project-kanban.models';
 import { snapshotDto } from '../project-kanban.test-data';
@@ -578,6 +578,107 @@ describe('ProjectDetailPageComponent canonical Kanban states', () => {
       .querySelector('.project-detail-page__activation-status')).toBeNull();
   });
 
+  it('restores focus to a freshly authorized Draft Activate button without sending a command', async () => {
+    const rendered = await renderDraftActivation();
+    const before = rendered.activateButton()!;
+    before.focus();
+    expect(document.activeElement).toBe(before);
+    await rendered.deny();
+    expect(before.isConnected).toBe(false);
+    expect(rendered.activateButton()).toBeNull();
+    expect(document.activeElement).toBe(document.body);
+
+    await rendered.reauthorize();
+    const after = rendered.activateButton();
+    expect(after).not.toBe(before);
+    expect(after?.disabled).toBe(false);
+    expect(document.activeElement).toBe(after);
+    expect(rendered.facade.activate).not.toHaveBeenCalled();
+  });
+
+  it.each(['overview', 'untrusted', 'secondary', 'completed', 'keyboard', 'interactive', 'second-focus', 'second-input'] as const)(
+    'qualifies only the single Overview ancestor transfer during the live primary Activate pointer gesture (%s)', async (caseName) => {
+      const rendered = await renderDraftActivation();
+      const button = rendered.activateButton()!;
+      const panel = button.closest<HTMLElement>('#project-view-panel-overview')!;
+      const component = rendered.fixture.componentInstance;
+      const pointer = { isTrusted: caseName !== 'untrusted', isPrimary: true, button: caseName === 'secondary' ? 2 : 0,
+        pointerId: 7, target: button };
+      button.focus();
+      // JSDOM cannot dispatch trusted pointers. Keep focus transitions on the actual DOM.
+      component['trackDraftActivationPointer'](pointer);
+      if (caseName === 'completed') { component['endDraftActivationPointer'](pointer); }
+      if (caseName === 'keyboard') { component['cancelDraftActivationPointerForInput']({ isTrusted: true }); }
+
+      const interactive = document.createElement('button');
+      const outside = document.createElement('button');
+      if (caseName === 'interactive') { panel.append(interactive); }
+      if (caseName === 'second-focus') { document.body.append(outside); }
+      try {
+        const target = caseName === 'interactive' ? interactive : panel;
+        target.focus();
+        expect(document.activeElement).toBe(target);
+        if (caseName === 'second-input') { component['cancelDraftActivationPointerForInput']({ isTrusted: true }); }
+        if (caseName === 'second-focus') {
+          outside.focus();
+          expect(document.activeElement).toBe(outside);
+          outside.remove();
+        }
+        await rendered.deny();
+        expect(document.activeElement).toBe(document.body);
+        component['endDraftActivationPointer'](pointer);
+        await rendered.reauthorize();
+
+        expect(document.activeElement).toBe(caseName === 'overview' ? rendered.activateButton() : document.body);
+        expect(rendered.facade.activate).not.toHaveBeenCalled();
+      } finally {
+        interactive.remove();
+        outside.remove();
+      }
+    }
+  );
+
+  it('does not restore Draft focus when another focused control was then removed', async () => {
+    const rendered = await renderDraftActivation();
+    const outside = document.createElement('button');
+    document.body.append(outside);
+    try {
+      rendered.activateButton()!.focus();
+      await rendered.deny();
+      outside.focus();
+      expect(document.activeElement).toBe(outside);
+      outside.remove();
+      expect(document.activeElement).toBe(document.body);
+
+      await rendered.reauthorize();
+      expect(rendered.activateButton()?.disabled).toBe(false);
+      expect(document.activeElement).toBe(document.body);
+      expect(rendered.facade.activate).not.toHaveBeenCalled();
+    } finally {
+      outside.remove();
+    }
+  });
+
+  it.each(['scope-clear', 'route-replacement', 'different-version', 'window-blur'] as const)(
+    'does not restore Draft focus after %s', async (boundary) => {
+      const rendered = await renderDraftActivation();
+      rendered.activateButton()!.focus();
+      await rendered.deny();
+      if (boundary === 'scope-clear') { rendered.facade.scopeGeneration.update((value) => value + 1); }
+      if (boundary === 'route-replacement') {
+        rendered.setProjectId('project-2');
+        rendered.fixture.detectChanges();
+        rendered.setProjectId('project-1');
+      }
+      if (boundary === 'window-blur') { window.dispatchEvent(new Event('blur')); }
+
+      await rendered.reauthorize(boundary === 'different-version' ? { ...draftProject(), versionNo: 2 } : draftProject());
+      expect(rendered.activateButton()?.disabled).toBe(false);
+      expect(document.activeElement).toBe(document.body);
+      expect(rendered.facade.activate).not.toHaveBeenCalled();
+    }
+  );
+
   it('offers New Task only from an operational Project with server create authority', async () => {
     const rendered = await render(kanbanView('ready'));
     const router = TestBed.inject(Router);
@@ -609,6 +710,25 @@ describe('ProjectDetailPageComponent canonical Kanban states', () => {
     expect(rendered.facade.load).toHaveBeenCalledTimes(2);
   });
 });
+
+async function renderDraftActivation() {
+  const activeWindow = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+  onTestFinished(() => activeWindow.mockRestore());
+  const rendered = await render({ ...kanbanView('disabled'), snapshot: null }, scheduleView({ status: 'empty', snapshot: null }), {
+    project: draftProject(), activation: { status: 'idle', message: null }
+  });
+  const update = async (next: Partial<ProjectDetailViewModel>) => {
+    rendered.setView(next);
+    rendered.fixture.detectChanges();
+    await rendered.fixture.whenStable();
+  };
+  return {
+    ...rendered,
+    activateButton: () => (rendered.fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('[data-testid="activate-project"]'),
+    deny: () => update({ status: 'permissionDenied', project: undefined }),
+    reauthorize: (project = draftProject()) => update({ status: 'ready', project })
+  };
+}
 
 async function render(
   kanban: ProjectKanbanViewModel,
@@ -651,6 +771,7 @@ async function render(
   const routeParams = new BehaviorSubject(convertToParamMap({ projectId: 'project-1' }));
   const facade = {
     view: () => viewState(),
+    scopeGeneration: signal(0),
     load: vi.fn(),
     release: vi.fn(),
     retryKanban: vi.fn(),
