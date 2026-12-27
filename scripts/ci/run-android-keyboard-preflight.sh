@@ -41,6 +41,7 @@ artifact_inventory_sha=
 artifact_index_sha=
 webview_apk_sha=
 printf 'null\n' > "$scratch/composer.json"
+printf 'null\n' > "$scratch/webview-checkpoint.json"
 cleanup() {
   local result=$?
   trap - EXIT
@@ -77,7 +78,7 @@ cleanup() {
     --argjson avdIniCreated "$avd_ini_created" --argjson avdConfigCreated "$avd_config_created" \
     --arg mode "$mode" --arg productSource "$product_source" --arg productTree "$product_tree" \
     --arg inventory "$artifact_inventory_sha" --arg indexSha "$artifact_index_sha" --arg apkSha "$webview_apk_sha" \
-    --slurpfile composer "$scratch/composer.json" \
+    --slurpfile composer "$scratch/composer.json" --slurpfile webviewCheckpoint "$scratch/webview-checkpoint.json" \
     --argjson exit "$result" \
     '{scope:(if $mode=="--native-composer" then "Android emulator native keyboard DM fixture"
         elif $mode=="--native-webview" then "Android emulator embedded WebView native keyboard DM fixture"
@@ -103,7 +104,8 @@ cleanup() {
         installedQueryOk:$installedQueryOk,exactImageRegistered:$imageRegistered,
         expectedAbiSelectionObserved:$abiObserved,iniCreated:$avdIniCreated,configCreated:$avdConfigCreated},
       emulator:"37.3.10",adb:"37.0.3",image:"android-35 Google Play x86_64 rev9",
-      profile:"pixel_6"}' > "$out/receipt.json"
+      profile:"pixel_6"}
+      + (if $mode=="--native-webview" then {webViewCheckpoint:$webviewCheckpoint[0]} else {} end)' > "$out/receipt.json"
   exit "$result"
 }
 trap cleanup EXIT
