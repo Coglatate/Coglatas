@@ -4,8 +4,8 @@ umask 077
 
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 source "$script_dir/qualification-pin.sh"
-if [[ "$candidate_source_approved" != true || "$source_scope" != 'pr-3838-candidate' ]]; then
-  echo 'An approved exact stock Shell candidate pin is required.' >&2
+if [[ "$baseline_source_approved" != true || "$source_scope" != 'integration-baseline-8fe7086' ]]; then
+  echo 'An approved exact stock Shell integration baseline pin is required.' >&2
   exit 2
 fi
 [[ "$source_sha" =~ ^[0-9a-f]{40}$ && "$tree_sha" =~ ^[0-9a-f]{40}$ ]]

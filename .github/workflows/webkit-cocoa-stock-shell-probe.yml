@@ -1,4 +1,4 @@
-name: Cocoa WebKit Stock Shell Probe
+name: Cocoa WebKit Stock Shell Baseline Probe
 
 on:
   pull_request:
@@ -59,7 +59,7 @@ jobs:
           node --check "$lane/stock-shell-stage.mjs"
           node "$lane/stock-shell-stage.mjs" check-source
           source "$lane/qualification-pin.sh"
-          [[ "$candidate_source_approved" == true && "$source_scope" == 'pr-3838-candidate' ]]
+          [[ "$baseline_source_approved" == true && "$source_scope" == 'integration-baseline-8fe7086' ]]
           [[ "$source_sha" =~ ^[0-9a-f]{40}$ && "$tree_sha" =~ ^[0-9a-f]{40}$ ]]
           printf 'run=true\n' >> "$GITHUB_OUTPUT"
 
@@ -69,7 +69,7 @@ jobs:
         with:
           global-json-file: global.json
 
-      - name: Build and seal exact Mac-native candidate
+      - name: Build and seal exact Mac-native integration baseline
         if: steps.admission.outputs.run == 'true'
         env:
           EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
@@ -91,7 +91,7 @@ jobs:
         if: always() && steps.admission.outputs.run == 'true'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
-          name: cocoa-stock-shell-observation-${{ github.run_id }}-${{ github.run_attempt }}
+          name: cocoa-stock-shell-baseline-observation-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/cocoa-stock-shell/build-sanitized.json
             ${{ runner.temp }}/cocoa-stock-shell/receipt.json

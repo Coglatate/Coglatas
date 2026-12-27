@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-source_sha=8fe7086f416bfae5c5b4395066b9fc1faf40bad3
-tree_sha=8a1f3c1b47fb3530ac23fed50801b6c1065f065b
+source_sha=9bee4eda2e3226f9437de23df19cba543d31b373
+tree_sha=e812190d0dbd7ab99a3ab11edec6bcb911c73ee6
 [[ "$#" == 1 && "$1" == "${RUNNER_TEMP:?}/cocoa-u22" && ! -e "$1" && ! -L "$1" ]]
 scratch=$1
 mkdir -m 700 -- "$scratch"
@@ -26,7 +26,13 @@ trap finish EXIT
 [[ "$(git rev-parse HEAD)" == "${EXPECTED_HEAD:?}" && -z "$(git status --porcelain)" ]]
 
 stage=product-source
-[[ "$(git rev-parse "$source_sha^{tree}")" == "$tree_sha" ]]
+if ! git cat-file -e "$source_sha^{commit}" 2>/dev/null; then
+  GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --no-tags --depth=1 --no-recurse-submodules \
+    https://github.com/Coglatate/Coglatas.git "$source_sha" || exit 1
+  [[ "$(git rev-parse FETCH_HEAD)" == "$source_sha" ]] || exit 1
+fi
+[[ "$(git rev-parse "$source_sha^{commit}")" == "$source_sha" &&
+   "$(git rev-parse "$source_sha^{tree}")" == "$tree_sha" ]] || exit 1
 git worktree add --detach "$product" "$source_sha"
 cd "$product"
 [[ "$(git rev-parse HEAD)" == "$source_sha" && "$(git rev-parse 'HEAD^{tree}')" == "$tree_sha" ]]

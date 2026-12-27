@@ -1,6 +1,6 @@
 # Strict Cocoa WebKit U-22 runner
 
-Run this evidence-only control inside the existing disposable PostgreSQL and exact Release test-host lifecycle. Give it an exact `8fe7086f416bfae5c5b4395066b9fc1faf40bad3` product checkout with its locked root packages installed and a fresh, existing scratch directory outside that checkout. The product tree is `8a1f3c1b47fb3530ac23fed50801b6c1065f065b`, shared with the tested #3835 checkout.
+Run this evidence-only control inside the existing disposable PostgreSQL and exact Release test-host lifecycle. Give it the landed #3838 integration checkout `9bee4eda2e3226f9437de23df19cba543d31b373` with its locked root packages installed and a fresh, existing scratch directory outside that checkout. The product tree is `e812190d0dbd7ab99a3ab11edec6bcb911c73ee6`, shared with the tested #3838 checkout.
 
 ```sh
 node scripts/ci/cocoa-u22-stage/run.mjs "$product" "$scratch"

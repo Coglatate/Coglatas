@@ -7,8 +7,8 @@ import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { assemblePilot, readReviewedSmoke } from './prepare-u22-task-detail-pilot.mjs';
 
-const productRevision = '8fe7086f416bfae5c5b4395066b9fc1faf40bad3';
-const productTree = '8a1f3c1b47fb3530ac23fed50801b6c1065f065b';
+const productRevision = '9bee4eda2e3226f9437de23df19cba543d31b373';
+const productTree = 'e812190d0dbd7ab99a3ab11edec6bcb911c73ee6';
 const playwrightVersion = '1.64.1';
 const pinnedWebKit = { revision: '2370', browserVersion: '27.2' };
 const project = 'webkit-desktop';

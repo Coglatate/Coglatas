@@ -8,8 +8,8 @@ readonly revision=$source_sha tree=$tree_sha
 pg_version=18.7
 pg_archive_sha=441dfae4280cae3e0425e5f876f80559fb0731c140f1aae22b3e5a54d0411bfd
 
-if [[ "$candidate_source_approved" != true || "$source_scope" != 'pr-3838-candidate' ]]; then
-  echo 'An approved exact stock Shell candidate pin is required.' >&2
+if [[ "$baseline_source_approved" != true || "$source_scope" != 'integration-baseline-8fe7086' ]]; then
+  echo 'An approved exact stock Shell integration baseline pin is required.' >&2
   exit 2
 fi
 if [[ $# != 3 || "$(uname -s)" != Darwin || "$(uname -m)" != arm64 ||

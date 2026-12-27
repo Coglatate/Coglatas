@@ -3,8 +3,8 @@ set -euo pipefail
 umask 077
 
 # Optional evidence runner. Invoke only on the disposable GitHub-hosted macOS job.
-revision=8fe7086f416bfae5c5b4395066b9fc1faf40bad3
-tree=8a1f3c1b47fb3530ac23fed50801b6c1065f065b
+revision=9bee4eda2e3226f9437de23df19cba543d31b373
+tree=e812190d0dbd7ab99a3ab11edec6bcb911c73ee6
 pg_version=18.7
 pg_archive_sha=441dfae4280cae3e0425e5f876f80559fb0731c140f1aae22b3e5a54d0411bfd
 
