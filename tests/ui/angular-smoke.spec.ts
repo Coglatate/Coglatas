@@ -1152,6 +1152,14 @@ test.describe('MVP-A P0 Angular frontend smoke', () => {
     await expect(page.getByText('restricted body snippet must stay hidden')).toHaveCount(0);
     await expect(page.getByText('tenant/private/authorized-report.pdf')).toHaveCount(0);
 
+    const selectPage = page.getByTestId('files-select-this-page');
+    const clearSelection = page.getByTestId('files-clear-selection');
+    await selectPage.focus();
+    await page.keyboard.press('Enter');
+    await expect(clearSelection).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(selectPage).toBeFocused();
+
     const removeType = page.getByRole('button', { name: 'Remove filter Type: PDF' });
     await removeType.focus();
     await page.keyboard.press('Enter');
