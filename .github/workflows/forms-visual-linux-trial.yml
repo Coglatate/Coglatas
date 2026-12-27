@@ -15,7 +15,11 @@ on:
   workflow_dispatch:
     inputs:
       native_ime:
-        description: Verify native Linux Japanese IME composition on the Invite form
+        description: Verify native Linux Japanese IME composition in Invite Storybook
+        type: boolean
+        default: false
+      native_ime_product:
+        description: Verify native Linux Japanese IME composition on the optimized Invite route
         type: boolean
         default: false
       accessibility_matrix:
@@ -32,7 +36,7 @@ jobs:
     if: >-
       (github.event_name == 'workflow_dispatch' || github.workflow == 'Nightly Forms verification' ||
       (github.event.label.name == 'ci' && github.event.pull_request.head.repo.full_name == github.repository)) &&
-      !(github.event_name == 'workflow_dispatch' && inputs.native_ime && !inputs.accessibility_matrix)
+      !(github.event_name == 'workflow_dispatch' && (inputs.native_ime || inputs.native_ime_product) && !inputs.accessibility_matrix)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -69,9 +73,11 @@ jobs:
 
   native-ime:
     name: Verify Linux IBus/Mozc composition on the Invite form
-    if: github.event_name == 'workflow_dispatch' && inputs.native_ime
+    if: github.event_name == 'workflow_dispatch' && (inputs.native_ime || inputs.native_ime_product)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    env:
+      NATIVE_IME_TARGET: ${{ inputs.native_ime_product && 'application' || 'storybook' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -79,7 +85,7 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
         with:
           node-version: '26.15.1'
-      - name: Prepare locked Storybook and headed Chromium
+      - name: Prepare the locked frontend and headed Chromium
         env:
           NODE_OPTIONS: --max-old-space-size=4096
           STORYBOOK_DISABLE_TELEMETRY: '1'
@@ -88,7 +94,12 @@ jobs:
           npm install --global npm@11.17.0 --ignore-scripts --no-audit --no-fund
           bash scripts/ci/npm-ci-retry.sh .
           bash scripts/ci/npm-ci-retry.sh frontend
-          npm --prefix frontend run build-storybook
+          if [[ "$NATIVE_IME_TARGET" == application ]]; then
+            npm --prefix frontend run build
+            npm --prefix frontend run analyze:bundle
+          else
+            npm --prefix frontend run build-storybook
+          fi
           PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/forms-native-ime-browser" \
             node node_modules/playwright/cli.js install chromium --no-shell
       - name: Run the native desktop probe without external network
@@ -98,13 +109,18 @@ jobs:
           mkdir -p "$RUNNER_TEMP/forms-native-ime-evidence"
           docker build --iidfile "$RUNNER_TEMP/forms-native-ime-image" \
             --tag coglatas-forms-native-ime - < infra/docker/forms-native-ime.Dockerfile
+          if [[ "$NATIVE_IME_TARGET" == application ]]; then
+            artifact="$PWD/frontend/dist/coglatas-web"
+          else
+            artifact="$PWD/frontend/storybook-static"
+          fi
           docker run --rm --network none --read-only --cap-drop ALL \
             --security-opt no-new-privileges --user "$(id -u):$(id -g)" \
-            --tmpfs /tmp:rw,exec,nosuid,nodev,mode=1777 --workdir /work \
+            --tmpfs /tmp:rw,exec,nosuid,nodev,mode=1777 --workdir /work --env NATIVE_IME_TARGET \
             --mount "type=bind,src=$PWD/scripts/ci/run-forms-native-ime.sh,dst=/work/scripts/ci/run-forms-native-ime.sh,readonly" \
             --mount "type=bind,src=$PWD/scripts/ci/forms-native-ime.mjs,dst=/work/scripts/ci/forms-native-ime.mjs,readonly" \
             --mount "type=bind,src=$PWD/node_modules,dst=/work/node_modules,readonly" \
-            --mount "type=bind,src=$PWD/frontend/storybook-static,dst=/work/storybook,readonly" \
+            --mount "type=bind,src=$artifact,dst=/work/artifact,readonly" \
             --mount "type=bind,src=$PWD/package-lock.json,dst=/work/package-lock.json,readonly" \
             --mount "type=bind,src=$PWD/frontend/package-lock.json,dst=/work/frontend-package-lock.json,readonly" \
             --mount "type=bind,src=$(command -v node),dst=/usr/local/bin/coglatas-node,readonly" \
