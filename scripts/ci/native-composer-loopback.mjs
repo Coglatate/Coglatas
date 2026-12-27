@@ -26,6 +26,8 @@ function loopbackOrigin(value) {
 }
 
 const hash = data => createHash('sha256').update(data).digest('hex');
+const boundedCounts = values => Object.fromEntries(Object.entries(values)
+  .map(([key, count]) => [key, Math.min(count, 999)]));
 
 export async function parseNativeComposerBody(chunks, requestHeaders) {
   const limit = 2048;
@@ -78,6 +80,9 @@ export async function createNativeComposerFixture({ origin, assetHashes, fetchMa
   const stock = { fixtureReadMarkers: 0 };
   const counts = { sendAttempts: 0, acceptedSends: 0, csrfConfirmed: false, expectedCharacter: false,
     readMarkers: 0, forbiddenWrites: 0, wrongOrigin: 0, deniedRequests: 0, realtimeUnavailable: 0, runtimeConfigFallbacks: 0 };
+  const reads = { entryDocuments: 0, documentNavigations: 0, otherDocuments: 0, scripts: 0, styles: 0,
+    otherAssets: 0, conversationLists: 0, dmDetails: 0, dmMessages: 0, csrf: 0, shell: 0 };
+  const deniedReadTypes = { icon: 0, api: 0, appAsset: 0, other: 0 };
   const registered = new Map();
   await installMobileMessagingFixture({
     // Reuse maintained HTTP fixture handlers. Locale is established by the real browser profile.
@@ -164,7 +169,14 @@ export async function createNativeComposerFixture({ origin, assetHashes, fetchMa
       return method === 'HEAD' ? status(404) : Response.json({ error: 'Endpoint not found.' }, { status: 404, headers });
     }
     if (method === 'GET' && fixtureReads.has(path)) {
-      return respondToFixture(path === csrfPath ? csrfHandler : conversationHandler, method, url, requestHeaders, null);
+      const result = await respondToFixture(path === csrfPath ? csrfHandler : conversationHandler, method, url, requestHeaders, null);
+      if (result.ok) {
+        if (path === detail) reads.dmDetails++;
+        else if (path === messages) reads.dmMessages++;
+        else if (path === csrfPath) reads.csrf++;
+        else reads.conversationLists++;
+      }
+      return result;
     }
     const asset = path.startsWith('/app/') ? path.slice(5) : '';
     const sha = indexRoutes.has(path) ? assetHashes.get('index.html') : assetHashes.get(asset);
@@ -173,13 +185,29 @@ export async function createNativeComposerFixture({ origin, assetHashes, fetchMa
       if (upstream.status !== 200) return status(502);
       const body = method === 'HEAD' ? null : Buffer.from(await upstream.arrayBuffer());
       if (sha && body && hash(body) !== sha) return status(502);
+      if (method === 'GET') {
+        if (path === entry) {
+          reads.entryDocuments++;
+          if (requestHeaders['sec-fetch-mode'] === 'navigate' && requestHeaders['sec-fetch-dest'] === 'document') {
+            reads.documentNavigations++;
+          }
+        } else if (indexRoutes.has(path)) reads.otherDocuments++;
+        else if (asset.endsWith('.js')) reads.scripts++;
+        else if (asset.endsWith('.css')) reads.styles++;
+        else if (sha) reads.otherAssets++;
+        else if (baseReads.has(path)) reads.shell++;
+      }
       const contentType = upstream.headers.get('content-type') ?? 'application/octet-stream';
       return new Response(body, { headers: { ...headers, 'content-type': contentType } });
     }
     counts.deniedRequests++;
+    if (path === '/favicon.ico' || path === '/app/favicon.ico') deniedReadTypes.icon++;
+    else if (path.startsWith('/api/')) deniedReadTypes.api++;
+    else if (path.startsWith('/app/')) deniedReadTypes.appAsset++;
+    else deniedReadTypes.other++;
     return status(404);
   }
-  return { handle, receipt: () => ({ ...counts }) };
+  return { handle, receipt: () => ({ ...counts, reads: boundedCounts(reads), deniedReadTypes: boundedCounts(deniedReadTypes) }) };
 }
 
 async function run([port, upstreamOrigin, manifestPath, inventoryPath, fixtureOption, fixtureModulePath]) {

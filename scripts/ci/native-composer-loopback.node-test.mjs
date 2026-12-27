@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import test from 'node:test';
 import { installMobileMessagingFixture } from './android-composer-keyboard-trial.mjs';
 import { createNativeComposerFixture, parseNativeComposerBody } from './native-composer-loopback.mjs';
+import { summarizeInitialDraftHierarchy } from './native-webview-driver.mjs';
 
 const origin = 'http://127.0.0.1:54190';
 const host = '127.0.0.1:54190';
@@ -12,12 +13,14 @@ const body = { body: 'A', clientRequestId: 'native-fixture-1', mentionedUserIds:
 
 async function isolated() {
   const indexBytes = Buffer.from('<!doctype html><title>offline control bytes</title>');
+  const scriptBytes = Buffer.from('void 0;');
   const assetHashes = new Map([['index.html', createHash('sha256').update(indexBytes).digest('hex')],
-    ['changed.js', 'a'.repeat(64)]]);
+    ['changed.js', 'a'.repeat(64)], ['verified.js', createHash('sha256').update(scriptBytes).digest('hex')]]);
   const forwarded = [];
   const adapter = await createNativeComposerFixture({ origin, assetHashes, installMobileMessagingFixture, async fetchMaintained(request) {
     forwarded.push(request);
     if (request.path === route) return new Response(indexBytes, { headers: { 'content-type': 'text/html' } });
+    if (request.path === '/app/verified.js') return new Response(scriptBytes);
     if (request.path === '/api/auth/me') return Response.json({ userId: 'mock-user-a' });
     return new Response('unexpected bytes');
   } });
@@ -28,12 +31,19 @@ async function isolated() {
 }
 
 test('passes only the original index bytes and stock shell reads', async () => {
-  const { call, indexBytes, forwarded } = await isolated();
+  const { call, receipt, indexBytes, forwarded } = await isolated();
   assert.deepEqual(Buffer.from(await (await call('GET', route)).arrayBuffer()), indexBytes);
+  assert.equal((await call('GET', route, { 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' })).status, 200);
   assert.equal((await (await call('GET', '/api/auth/me')).json()).userId, 'mock-user-a');
+  assert.equal((await call('GET', '/app/verified.js')).status, 200);
   assert.equal((await call('GET', '/app/changed.js')).status, 502);
-  assert.equal((await call('GET', '/app/unapproved')).status, 404);
-  assert.deepEqual(forwarded.map(item => item.path), [route, '/api/auth/me', '/app/changed.js']);
+  for (const denied of ['/favicon.ico', '/api/unapproved', '/app/unapproved', '/other']) {
+    assert.equal((await call('GET', denied)).status, 404);
+  }
+  assert.deepEqual(forwarded.map(item => item.path), [route, route, '/api/auth/me', '/app/verified.js', '/app/changed.js']);
+  assert.deepEqual(receipt().reads, { entryDocuments: 2, documentNavigations: 1, otherDocuments: 0,
+    scripts: 1, styles: 0, otherAssets: 0, conversationLists: 0, dmDetails: 0, dmMessages: 0, csrf: 0, shell: 1 });
+  assert.deepEqual(receipt().deniedReadTypes, { icon: 1, api: 1, appAsset: 1, other: 1 });
 });
 
 test('rejects foreign requests, out-of-scope writes and unsupported realtime without forwarding', async () => {
@@ -71,8 +81,25 @@ test('reuses the maintained DM and CSRF fixtures and accepts one bounded Send on
   assert.deepEqual(receipt(), {
     sendAttempts: 4, acceptedSends: 1, csrfConfirmed: true, expectedCharacter: true, readMarkers: 1,
     forbiddenWrites: 3, wrongOrigin: 0, deniedRequests: 0, realtimeUnavailable: 0, runtimeConfigFallbacks: 0,
+    reads: { entryDocuments: 0, documentNavigations: 0, otherDocuments: 0, scripts: 0, styles: 0,
+      otherAssets: 0, conversationLists: 0, dmDetails: 1, dmMessages: 1, csrf: 1, shell: 0 },
+    deniedReadTypes: { icon: 0, api: 0, appAsset: 0, other: 0 },
   });
   assert.deepEqual(forwarded, []);
+});
+
+test('summarizes draft hierarchy without returning node data', () => {
+  const provider = 'org.coglatas.trial.webview';
+  const node = (pkg, label) => `<node package="${pkg}" class="android.widget.EditText" text="${label}"/>`;
+  const tree = (...nodes) => `<hierarchy rotation="0">${nodes.join('')}</hierarchy>`;
+  assert.deepEqual(summarizeInitialDraftHierarchy('unavailable', provider),
+    { hierarchyAvailable: false, editableCount: null, uniqueKnownLabel: null });
+  assert.deepEqual(summarizeInitialDraftHierarchy(tree(node('another.app', 'Message'), node(provider, 'synthetic private value')), provider),
+    { hierarchyAvailable: true, editableCount: 1, uniqueKnownLabel: false });
+  assert.deepEqual(summarizeInitialDraftHierarchy(tree(node(provider, '本文を入力')), provider),
+    { hierarchyAvailable: true, editableCount: 1, uniqueKnownLabel: true });
+  assert.deepEqual(summarizeInitialDraftHierarchy(tree(node(provider, 'Message'), node(provider, 'メッセージ')), provider),
+    { hierarchyAvailable: true, editableCount: 2, uniqueKnownLabel: false });
 });
 
 test('bounds chunked and declared JSON bodies, validating media type and UTF-8', async () => {

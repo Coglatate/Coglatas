@@ -4,6 +4,23 @@ import { writeFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 
+const emptyDraft = ['Message', 'Enter a message', 'メッセージ', '本文を入力'];
+
+export function summarizeInitialDraftHierarchy(xml, testPackage) {
+  const hierarchyAvailable = /<hierarchy\b[^>]*>[\s\S]*<\/hierarchy>/u.test(xml);
+  if (!hierarchyAvailable) return { hierarchyAvailable, editableCount: null, uniqueKnownLabel: null };
+  let editableCount = 0;
+  let labeledCount = 0;
+  for (const [, node] of xml.matchAll(/<node\s+([^>]+)>/gu)) {
+    const attributes = Object.fromEntries(Array.from(node.matchAll(/([\w-]+)="([^"]*)"/gu),
+      ([, name, value]) => [name, value]));
+    if (attributes.package !== testPackage || attributes.class !== 'android.widget.EditText') continue;
+    editableCount++;
+    if (emptyDraft.some(label => label === attributes.text || label === attributes['content-desc'])) labeledCount++;
+  }
+  return { hierarchyAvailable, editableCount: Math.min(editableCount, 99), uniqueKnownLabel: labeledCount === 1 };
+}
+
 async function waitFor(read, matches, message) {
   for (let attempt = 0; attempt < 10; attempt++) {
     const result = read();
@@ -31,13 +48,29 @@ async function run([serial, testPackage, trialModule, receiptPath]) {
   };
   const find = descriptor => screenPoint(hierarchy(), { packageName: testPackage, ...descriptor });
   const draft = names => find({ className: 'android.widget.EditText', names });
-  const emptyDraft = ['Message', 'Enter a message', 'メッセージ', '本文を入力'];
   const tap = ([x, y]) => adb('shell', 'input', 'tap', String(x), String(y));
-  const receipt = { stage: 'initial-draft', imeVisible: false, softwareKeyTapped: false, letterObserved: false,
-    sendTapped: false, imeDismissed: false, draftRecovered: false };
+  const receipt = { stage: 'initial-ime', imeVisible: false, softwareKeyTapped: false, letterObserved: false,
+    sendTapped: false, imeDismissed: false, draftRecovered: false,
+    initial: { imeVisible: null, hierarchySamples: 0, hierarchyAvailable: null, editableCount: null,
+      uniqueKnownLabel: null, uniqueDraftTarget: null, tapCompleted: false, failure: null } };
   try {
-    assert.equal(imeShown(), false);
-    tap(await waitFor(() => draft(emptyDraft), Boolean, 'Missing unique native draft'));
+    receipt.initial.imeVisible = imeShown();
+    assert.equal(receipt.initial.imeVisible, false);
+    const initialPoint = await waitFor(() => {
+      receipt.stage = 'initial-hierarchy';
+      receipt.initial.hierarchySamples++;
+      Object.assign(receipt.initial, { hierarchyAvailable: null, editableCount: null,
+        uniqueKnownLabel: null, uniqueDraftTarget: null });
+      const xml = hierarchy();
+      Object.assign(receipt.initial, summarizeInitialDraftHierarchy(xml, testPackage));
+      if (receipt.initial.hierarchyAvailable) receipt.stage = 'initial-draft';
+      const target = screenPoint(xml, { packageName: testPackage, className: 'android.widget.EditText', names: emptyDraft });
+      receipt.initial.uniqueDraftTarget = Boolean(target);
+      return target;
+    }, Boolean, 'Missing unique native draft');
+    receipt.stage = 'initial-tap';
+    tap(initialPoint);
+    receipt.initial.tapCompleted = true;
     receipt.stage = 'native-ime';
     await waitFor(imeShown, Boolean, 'Native IME did not appear');
     receipt.imeVisible = true;
@@ -65,6 +98,18 @@ async function run([serial, testPackage, trialModule, receiptPath]) {
     await waitFor(() => draft(emptyDraft), Boolean, 'Native draft did not clear');
     receipt.draftRecovered = true;
     receipt.stage = 'await-fixture-receipt';
+  } catch (error) {
+    if (receipt.stage.startsWith('initial-')) {
+      if (error?.code === 'ETIMEDOUT') receipt.initial.failure = 'adb-timeout';
+      else if (Number.isInteger(error?.status)) receipt.initial.failure = 'adb-exit';
+      else if (error?.code === 'ERR_ASSERTION') {
+        if (receipt.stage === 'initial-ime') receipt.initial.failure = 'ime-already-visible';
+        else if (receipt.stage === 'initial-hierarchy') receipt.initial.failure = 'hierarchy-unavailable';
+        else if (receipt.stage === 'initial-draft') receipt.initial.failure = 'unique-draft-unavailable';
+        else receipt.initial.failure = 'assertion';
+      } else receipt.initial.failure = 'other';
+    }
+    throw error;
   } finally {
     try {
       adb('shell', 'rm', '-f', xmlFile);
