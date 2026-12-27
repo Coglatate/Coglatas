@@ -243,7 +243,7 @@ def validate_repository(
                         )
                         state = "unreviewed-sha"
                     version_token = (reference.version_comment or "").split(maxsplit=1)[0] if reference.version_comment else ""
-                    if version_token != expected_version:
+                    if protected and version_token != expected_version:
                         errors.append(
                             f"{relative}:{reference.line}: protected action pin requires version comment '# {expected_version}'"
                         )
