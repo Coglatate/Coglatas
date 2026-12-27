@@ -18,6 +18,8 @@ chrome_version=
 ime=
 ime_version=
 image_fingerprint=
+sdk_executable=
+missing_libraries=
 cleanup() {
   local result=$?
   trap - EXIT
@@ -49,10 +51,12 @@ cleanup() {
     --arg eventSha "${GITHUB_SHA:-}" --arg runnerImage "${ImageVersion:-}" --arg chrome "$chrome_version" \
     --arg ime "$ime" --arg imeVersion "$ime_version" --arg android "$image_fingerprint" \
     --arg kvmAccess "$kvm_access" --argjson aclPending "$kvm_acl_pending" --argjson aclRestored "$kvm_acl_restored" \
+    --arg sdkExecutable "$sdk_executable" --arg missingLibraries "$missing_libraries" \
     --argjson exit "$result" --argjson released "$released" \
     '{scope:"Android emulator package and IME preflight",stage:$stage,exitCode:$exit,
       workflowHead:$workflowHead,workflowTree:$workflowTree,eventSha:$eventSha,ownedPortsReleased:$released,
       runnerImage:$runnerImage,kvmAccess:$kvmAccess,kvmAclRestoreRequired:$aclPending,kvmAclRestored:$aclRestored,
+      sdkExecutable:$sdkExecutable,missingLibraries:($missingLibraries | split("\n") | map(select(length > 0))),
       emulator:"37.3.10",adb:"37.0.3",image:"android-35 Google Play x86_64 rev9",
       profile:"pixel_6",chrome:$chrome,ime:$ime,imeVersion:$imeVersion,androidFingerprint:$android}' > "$out/receipt.json"
   exit "$result"
@@ -86,7 +90,7 @@ else
   kvm_access=job-uid-acl
 fi
 
-stage=sdk
+stage=sdk-environment
 runner_sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?}}"
 export ANDROID_AVD_HOME="$scratch/avd"
 export ANDROID_USER_HOME="$scratch/android-user"
@@ -103,24 +107,75 @@ fetch_zip() {
   unzip -q "$scratch/sdk.zip" -d "$destination"
   rm -- "$scratch/sdk.zip"
 }
-fetch_zip emulator-linux_x64-16970787.zip 5f7314368fc6c05c937f6991bb4106214dc389e7 "$ANDROID_HOME" 350068887
+read_missing_libraries() {
+  LC_ALL=C sed -nE \
+    -e 's/^[[:space:]]*((lib|ld-)[A-Za-z0-9_.+-]{1,64}\.so(\.[0-9]{1,6}){0,4})[[:space:]]+=>[[:space:]]+not found[[:space:]]*$/\1/p' \
+    -e 's/^.*error while loading shared libraries: ((lib|ld-)[A-Za-z0-9_.+-]{1,64}\.so(\.[0-9]{1,6}){0,4}): cannot open shared object file:.*$/\1/p' "$1" |
+    LC_ALL=C sort -u | awk 'NR <= 8'
+}
+check_loader() {
+  local binary=$1 result=0
+  [[ -x "$binary" ]] || return 127
+  LC_ALL=C ldd "$binary" > "$scratch/sdk-command.log" 2>&1 || result=$?
+  missing_libraries="$(read_missing_libraries "$scratch/sdk-command.log")"
+  if [[ "$result" != 0 ]] && ! grep -Eq '^[[:space:]]*(not a dynamic executable|statically linked)[[:space:]]*$' "$scratch/sdk-command.log"; then
+    return "$result"
+  fi
+  [[ -z "$missing_libraries" ]]
+}
+sdk_run() {
+  local result=0
+  LC_ALL=C "$@" > "$scratch/sdk-command.log" 2>&1 || result=$?
+  if [[ "$result" != 0 ]]; then
+    missing_libraries="$(read_missing_libraries "$scratch/sdk-command.log")"
+  fi
+  return "$result"
+}
+
+avdmanager="$runner_sdk/cmdline-tools/latest/bin/avdmanager"
+stage=sdk-cmdline-tools-version
+sdk_executable=avdmanager
+grep -E '^Pkg.Revision[[:space:]]*=[[:space:]]*12\.0$' "$runner_sdk/cmdline-tools/latest/source.properties" >/dev/null
+stage=sdk-cmdline-tools-executable
+sdk_run "$avdmanager" --help
+
+stage=sdk-adb-archive
+sdk_executable=
 fetch_zip platform-tools_r37.0.3-linux.zip e1579b288a7ae4e9bc28dedec6a154d78b3c04ed "$ANDROID_HOME" 9571024
+stage=sdk-adb-loader
+sdk_executable=adb
+check_loader "$ANDROID_HOME/platform-tools/adb"
+stage=sdk-adb-version
+sdk_run "$ANDROID_HOME/platform-tools/adb" version
+grep -q 'Version 37.0.3-' "$scratch/sdk-command.log"
+
+stage=sdk-emulator-archive
+sdk_executable=
+fetch_zip emulator-linux_x64-16970787.zip 5f7314368fc6c05c937f6991bb4106214dc389e7 "$ANDROID_HOME" 350068887
+stage=sdk-emulator-loader
+sdk_executable=emulator
+check_loader "$ANDROID_HOME/emulator/emulator"
+stage=sdk-emulator-version
+sdk_run "$ANDROID_HOME/emulator/emulator" -version
+grep -q '37.3.10' "$scratch/sdk-command.log"
+stage=sdk-emulator-acceleration
+sdk_run "$ANDROID_HOME/emulator/emulator" -accel-check
+grep -qi 'KVM.*usable' "$scratch/sdk-command.log"
+
+stage=sdk-system-image
+sdk_executable=
 image_path="$ANDROID_HOME/system-images/android-35/google_apis_playstore"
 fetch_zip sys-img/google_apis_playstore/x86_64-35_r09.zip 2f0054868e6aab3c098acd3decba17a82aed4176 "$image_path" 1762061559
 export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
 tr -d '\r' < "$image_path/x86_64/source.properties" | grep -E '^Pkg.Revision[[:space:]]*=[[:space:]]*9$' >/dev/null
-grep -E '^Pkg.Revision[[:space:]]*=[[:space:]]*12\.0$' "$runner_sdk/cmdline-tools/latest/source.properties" >/dev/null
-adb version | grep -q 'Version 37.0.3-'
-emulator -version > "$scratch/emulator-version.log" 2>&1
-grep -q '37.3.10' "$scratch/emulator-version.log"
-emulator -accel-check > "$scratch/accel.log" 2>&1
-grep -qi 'KVM.*usable' "$scratch/accel.log"
-printf 'no\n' | "$runner_sdk/cmdline-tools/latest/bin/avdmanager" create avd --name composer-trial \
-  --package "$image_tag" --device pixel_6 > "$scratch/avd.log" 2>&1
+stage=sdk-avd-create
+sdk_executable=avdmanager
+sdk_run "$avdmanager" create avd --name composer-trial --package "$image_tag" --device pixel_6 <<< 'no'
 sed -i '/^hw.keyboard[[:space:]]*=/d' "$ANDROID_AVD_HOME/composer-trial.avd/config.ini"
 printf '\nhw.keyboard=no\n' >> "$ANDROID_AVD_HOME/composer-trial.avd/config.ini"
 
 stage=boot
+sdk_executable=
 [[ -z "$(ss -H -ltn '( sport = :5037 or sport = :5554 or sport = :5555 )')" ]]
 adb start-server >/dev/null
 adb_owned=true
