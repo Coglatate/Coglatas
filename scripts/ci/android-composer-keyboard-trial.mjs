@@ -53,6 +53,35 @@ export function chromeDevToolsFetchCause(error) {
   }
 }
 
+export function chromeDevToolsSocketState(table) {
+  const rows = table.trim().split(/\r?\n/u);
+  if (!/^Num\s+RefCount\s+Protocol\s+Flags\s+Type\s+St\s+Inode\s+Path\s*$/u.test(rows[0])) return 'unreadable';
+  const fields = rows.slice(1).map((row) => row.trim().split(/\s+/u))
+    .find((row) => row[7] === '@chrome_devtools_remote');
+  if (!fields) return 'missing';
+  return fields[3] === '00010000' && fields[4] === '0001' && fields[5] === '01' ? 'listening' : 'present';
+}
+
+async function waitForChromeDevToolsSocket(readState, readiness) {
+  const started = performance.now();
+  const elapsed = () => Math.ceil(performance.now() - started);
+  while (elapsed() < readiness.budgetMs) {
+    const remaining = readiness.budgetMs - elapsed();
+    if (remaining <= 0) break;
+    const state = readState(Math.min(remaining, 1_000));
+    readiness.initialState ??= state;
+    readiness.lastState = state;
+    readiness.samples++;
+    readiness.elapsedMs = elapsed();
+    if (state === 'listening' && readiness.elapsedMs <= readiness.budgetMs) return;
+    if (readiness.elapsedMs < readiness.budgetMs) {
+      await delay(Math.min(250, readiness.budgetMs - readiness.elapsedMs));
+    }
+  }
+  readiness.elapsedMs = elapsed();
+  assert.fail('Native Chrome DevTools socket did not become ready within its startup budget');
+}
+
 export function assertKeyboardGeometry(before, during) {
   assert.equal(before.viewportMeta, 'width=device-width, initial-scale=1, interactive-widget=resizes-content');
   assert.equal(during.viewportMeta, before.viewportMeta);
@@ -157,7 +186,16 @@ async function run([appPort, cdpPort, serial, chromeVersion, receiptPath, produc
   assert.ok(receiptPath && product);
   const appOrigin = `http://127.0.0.1:${appPort}`;
   const cdpOrigin = `http://127.0.0.1:${cdpPort}`;
-  const adb = (...args) => execFileSync('adb', ['-s', serial, ...args], { encoding: 'utf8', timeout: 10_000 }).trim();
+  const adbWithTimeout = (timeout, ...args) =>
+    execFileSync('adb', ['-s', serial, ...args], { encoding: 'utf8', timeout }).trim();
+  const adb = (...args) => adbWithTimeout(10_000, ...args);
+  const readSocketState = (timeout) => {
+    try {
+      return chromeDevToolsSocketState(adbWithTimeout(timeout, 'shell', 'cat', '/proc/net/unix'));
+    } catch {
+      return 'unreadable';
+    }
+  };
   const imePackage = adb('shell', 'settings', 'get', 'secure', 'default_input_method').split('/')[0];
   assert.match(imePackage, /^[\w.]+$/u);
   const imeShown = () => /\b(?:mInputShown|mIsInputViewShown)=true\b/u.test(adb('shell', 'dumpsys', 'input_method'));
@@ -169,7 +207,7 @@ async function run([appPort, cdpPort, serial, chromeVersion, receiptPath, produc
   const tap = ([x, y]) => adb('shell', 'input', 'tap', String(x), String(y));
   const chromePoint = (descriptor) => screenPoint(hierarchy(), { packageName: 'com.android.chrome', ...descriptor });
   const receipt = {
-    stage: 'chrome-devtools-http', keyboard: null, requests: 0, pageErrors: 0,
+    stage: 'chrome-devtools-ready', keyboard: null, requests: 0, pageErrors: 0,
     externalRequestsBlocked: 0, unexpectedWritesBlocked: 0, fixtureReadMarkers: 0,
     nativeImeVisible: false,
     devTools: {
@@ -177,10 +215,13 @@ async function run([appPort, cdpPort, serial, chromeVersion, receiptPath, produc
       websocketLocalOrigin: false, websocketBrowserPath: false,
       cdpAttached: false, singleContext: false, ordinaryTabFound: false,
       firstRunMarkerVisible: null, httpFailure: null, guestSocketVisible: null,
+      readiness: { budgetMs: 12_000, elapsedMs: 0, samples: 0, initialState: null, lastState: null },
     },
   };
   let browser;
   try {
+    await waitForChromeDevToolsSocket(readSocketState, receipt.devTools.readiness);
+    receipt.stage = 'chrome-devtools-http';
     const response = await fetch(`${cdpOrigin}/json/version`, {
       redirect: 'error', signal: AbortSignal.timeout(5_000),
     });
@@ -277,14 +318,8 @@ async function run([appPort, cdpPort, serial, chromeVersion, receiptPath, produc
   } catch (error) {
     if (receipt.stage === 'chrome-devtools-http') {
       receipt.devTools.httpFailure = chromeDevToolsFetchCause(error);
-      try {
-        const sockets = adb('shell', 'cat', '/proc/net/unix');
-        if (/^Num\s+RefCount\s+Protocol\s+Flags\s+Type\s+St\s+Inode\s+Path\s*$/mu.test(sockets)) {
-          receipt.devTools.guestSocketVisible = /[\t ]@chrome_devtools_remote[\t ]*$/mu.test(sockets);
-        }
-      } catch {
-        // Some guest images restrict the socket table.
-      }
+      const state = readSocketState(1_000);
+      receipt.devTools.guestSocketVisible = state === 'unreadable' ? null : state !== 'missing';
     }
     if (receipt.stage.startsWith('chrome-devtools-')) {
       try {
