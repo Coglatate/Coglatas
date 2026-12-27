@@ -121,32 +121,40 @@ async function attachObserver(field) {
     };
     let preedit = false;
     const lifecycle = [];
+    const untrustedTypes = [];
     const compositionTypes = { compositionstart: 'start', compositionupdate: 'update', compositionend: 'end' };
+    const recordTrust = event => {
+      if (!event.isTrusted) {
+        counts.untrusted += 1;
+        untrustedTypes.push(event.type);
+      }
+    };
     for (const [type, phase] of Object.entries(compositionTypes)) {
       input.addEventListener(type, event => {
         counts[phase] += 1;
-        counts.untrusted += Number(!event.isTrusted);
+        recordTrust(event);
         lifecycle.push(phase);
         preedit = phase !== 'end' && event.data.length > 0;
       });
     }
     input.addEventListener('beforeinput', event => {
-      counts.untrusted += Number(!event.isTrusted);
+      recordTrust(event);
       counts.composingBeforeInput += Number(event.isComposing);
     });
     input.addEventListener('input', event => {
-      counts.untrusted += Number(!event.isTrusted);
+      recordTrust(event);
       counts.composingInput += Number(event.isComposing);
       counts.input += 1;
     });
     input.addEventListener('keydown', event => {
-      counts.untrusted += Number(!event.isTrusted);
+      recordTrust(event);
       counts.trustedKeyDown += Number(event.isTrusted);
     });
     input.form.addEventListener('submit', () => { counts.submit += 1; });
     window.readNativeImeState = () => ({
       counts: { ...counts },
       lifecycle: [...lifecycle],
+      untrustedTypes: [...untrustedTypes],
       preedit,
       documentFocused: document.hasFocus(),
       pristine: input.classList.contains('ng-pristine'),
@@ -227,7 +235,6 @@ async function runCase(page, storyUrl, browserExecutable, name) {
     assert.equal(results.final.lifecycle.at(-1), 'end');
   }
 
-  assert.equal(results.final.counts.untrusted, 0);
   assert.equal(results.final.counts.submit, 0);
   assert.equal(command('ibus', 'engine'), engine);
   assert.equal(page.url(), storyUrl);
@@ -331,6 +338,10 @@ try {
   receipt.stage = 'request boundaries';
   assert.deepEqual(receipt.blockedRequests, { outbound: 0, api: 0, other: 0 });
   assert.equal(receipt.pageErrors, 0);
+  receipt.stage = 'trusted events';
+  for (const results of Object.values(receipt.cases)) {
+    assert.equal(results.final.counts.untrusted, 0);
+  }
   receipt.status = 'pass';
 } catch {
   console.error(`Native IME verification failed during ${receipt.stage}. See the sanitized receipt.`);
