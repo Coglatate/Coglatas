@@ -596,6 +596,48 @@ describe('ProjectDetailPageComponent canonical Kanban states', () => {
     expect(rendered.facade.activate).not.toHaveBeenCalled();
   });
 
+  it.each(['overview', 'untrusted', 'secondary', 'completed', 'keyboard', 'interactive', 'second-focus', 'second-input'] as const)(
+    'qualifies only the single Overview ancestor transfer during the live primary Activate pointer gesture (%s)', async (caseName) => {
+      const rendered = await renderDraftActivation();
+      const button = rendered.activateButton()!;
+      const panel = button.closest<HTMLElement>('#project-view-panel-overview')!;
+      const component = rendered.fixture.componentInstance;
+      const pointer = { isTrusted: caseName !== 'untrusted', isPrimary: true, button: caseName === 'secondary' ? 2 : 0,
+        pointerId: 7, target: button };
+      button.focus();
+      // JSDOM cannot dispatch trusted pointers. Keep focus transitions on the actual DOM.
+      component['trackDraftActivationPointer'](pointer);
+      if (caseName === 'completed') { component['endDraftActivationPointer'](pointer); }
+      if (caseName === 'keyboard') { component['cancelDraftActivationPointerForInput']({ isTrusted: true }); }
+
+      const interactive = document.createElement('button');
+      const outside = document.createElement('button');
+      if (caseName === 'interactive') { panel.append(interactive); }
+      if (caseName === 'second-focus') { document.body.append(outside); }
+      try {
+        const target = caseName === 'interactive' ? interactive : panel;
+        target.focus();
+        expect(document.activeElement).toBe(target);
+        if (caseName === 'second-input') { component['cancelDraftActivationPointerForInput']({ isTrusted: true }); }
+        if (caseName === 'second-focus') {
+          outside.focus();
+          expect(document.activeElement).toBe(outside);
+          outside.remove();
+        }
+        await rendered.deny();
+        expect(document.activeElement).toBe(document.body);
+        component['endDraftActivationPointer'](pointer);
+        await rendered.reauthorize();
+
+        expect(document.activeElement).toBe(caseName === 'overview' ? rendered.activateButton() : document.body);
+        expect(rendered.facade.activate).not.toHaveBeenCalled();
+      } finally {
+        interactive.remove();
+        outside.remove();
+      }
+    }
+  );
+
   it('does not restore Draft focus when another focused control was then removed', async () => {
     const rendered = await renderDraftActivation();
     const outside = document.createElement('button');

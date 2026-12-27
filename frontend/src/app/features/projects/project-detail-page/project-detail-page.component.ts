@@ -50,7 +50,14 @@ interface DraftActivationFocus {
 
 @Component({ selector: 'app-project-detail-page', standalone: true, imports: [RouterLink, NgTemplateOutlet, AppEmptyStateComponent, AppErrorBannerComponent, AppInlineLoadingComponent, AppBreadcrumbsComponent, AppPermissionDeniedComponent, CoglatasKanbanComponent, CoglatasGanttComponent, TaskTableComponent, ProjectArtifactsPanelComponent, ContextTabsDirective], templateUrl: './project-detail-page.component.html', styleUrl: './project-detail-page.component.scss',
   changeDetection: ChangeDetectionStrategy.Eager,
-  host: { '(document:focusin)': 'trackDraftActivationFocus($event)', '(window:blur)': 'clearDraftActivationFocus()' },
+  host: {
+    '(document:focusin)': 'trackDraftActivationFocus($event)',
+    '(document:pointerdown)': 'trackDraftActivationPointer($event)',
+    '(document:pointerup)': 'endDraftActivationPointer($event)',
+    '(document:pointercancel)': 'endDraftActivationPointer($event)',
+    '(document:keydown)': 'cancelDraftActivationPointerForInput($event)',
+    '(window:blur)': 'clearDraftActivationFocus()'
+  },
 })
 export class ProjectDetailPageComponent implements OnDestroy {
   readonly i18n = injectProjectsI18n();
@@ -78,6 +85,7 @@ export class ProjectDetailPageComponent implements OnDestroy {
   private readonly activationAnnouncement = viewChild<ElementRef<HTMLElement>>('activationAnnouncement');
   private readonly pageFocus = viewChild<ElementRef<HTMLElement>>('pageFocus');
   private readonly draftActivationFocus = signal<DraftActivationFocus | null>(null);
+  private draftActivationPointerId: number | null = null;
   private previousActivationStatus = 'idle';
   private activationCompletionInterrupted = false;
   private activationInterruptionFallbackFocused = false;
@@ -271,6 +279,13 @@ export class ProjectDetailPageComponent implements OnDestroy {
 
   protected trackDraftActivationFocus(event: FocusEvent): void {
     const button = this.activationButton()?.nativeElement;
+    const pointerId = this.draftActivationPointerId;
+    this.draftActivationPointerId = null;
+    const pending = this.draftActivationFocus();
+    // WebKit can move focus to the focusable Overview panel during pointerdown on Activate.
+    if (pointerId !== null && pending && button === pending.button && event.relatedTarget === button && event.target &&
+        event.target === button.closest('div#project-view-panel-overview[role="tabpanel"][tabindex="0"]') &&
+        this.isCurrentIdleDraftActivation(pending)) { return; }
     if (event.target === document.body || event.target === document.documentElement) { return; }
     if (!button || event.target !== button) {
       this.clearDraftActivationFocus();
@@ -284,7 +299,43 @@ export class ProjectDetailPageComponent implements OnDestroy {
       scopeGeneration: this.facade.scopeGeneration(), interrupted: false });
   }
 
-  protected clearDraftActivationFocus(): void { this.draftActivationFocus.set(null); }
+  protected trackDraftActivationPointer(event: Pick<PointerEvent, 'isTrusted' | 'isPrimary' | 'button' | 'pointerId' | 'target'>): void {
+    if (!event.isTrusted) { return; }
+    this.cancelDraftActivationPointerForInput(event);
+    const pending = this.draftActivationFocus();
+    if (event.isPrimary && event.button === 0 && pending && document.activeElement === pending.button &&
+        event.target === pending.button &&
+        this.isCurrentIdleDraftActivation(pending)) {
+      this.draftActivationPointerId = event.pointerId;
+    }
+  }
+
+  protected endDraftActivationPointer(event: Pick<PointerEvent, 'isTrusted' | 'pointerId'>): void {
+    if (event.isTrusted && event.pointerId === this.draftActivationPointerId) {
+      this.draftActivationPointerId = null;
+    }
+  }
+
+  protected cancelDraftActivationPointerForInput(event: Pick<Event, 'isTrusted'>): void {
+    if (!event.isTrusted) { return; }
+    this.draftActivationPointerId = null;
+    const pending = this.draftActivationFocus();
+    if (pending && document.activeElement !== pending.button) { this.clearDraftActivationFocus(); }
+  }
+
+  protected clearDraftActivationFocus(): void {
+    this.draftActivationPointerId = null;
+    this.draftActivationFocus.set(null);
+  }
+
+  private isCurrentIdleDraftActivation(pending: DraftActivationFocus): boolean {
+    const { status, project, activation } = this.page();
+    return pending.button === this.activationButton()?.nativeElement && pending.button.isConnected &&
+      !pending.button.disabled && !pending.interrupted && status === 'ready' && activation.status === 'idle' &&
+      this.canActivate() && project?.activationState === 'neverActivated' && project.id === pending.projectId &&
+      project.workspaceId === pending.workspaceId && project.versionNo === pending.version &&
+      this.facade.scopeGeneration() === pending.scopeGeneration;
+  }
 
   private restoreDraftActivationFocus(): void {
     const pending = this.draftActivationFocus();
@@ -296,6 +347,7 @@ export class ProjectDetailPageComponent implements OnDestroy {
       return;
     }
     if (status === 'loading' || status === 'permissionDenied') {
+      this.draftActivationPointerId = null;
       pending.interrupted = true;
       return;
     }
