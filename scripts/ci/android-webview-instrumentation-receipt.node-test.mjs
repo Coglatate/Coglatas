@@ -4,7 +4,8 @@ import { readWebViewInstrumentation } from './android-webview-instrumentation-re
 
 const fields = {
   stage: 'complete', error: 'none', providerPackage: 'com.google.android.webview', providerVersion: '124.0.6367.219',
-  providerVerified: true, initialImeHidden: true, draftHintMatched: true, draftResourceMatched: false,
+  providerVerified: true, initialImeHidden: true, draftDomMatched: true, draftFocusConfirmed: true,
+  draftHintMatched: false, draftResourceMatched: false,
   draftTapped: true, imeVisible: true, softwareKeyTapped: true, letterObserved: true, imeVisibleAtSend: true,
   sendTapped: true, imeDismissed: true, draftRecovered: true,
 };
@@ -16,7 +17,9 @@ test('requires the native result, including the exact provider and explicit acti
   const receipt = readWebViewInstrumentation(output(fields) + terminal);
   assert.equal(receipt.completed, true);
   assert.equal(receipt.draftResourceMatched, false);
-  assert.equal(readWebViewInstrumentation(output({ ...fields, draftHintMatched: false }) + terminal).completed, false);
+  assert.equal(readWebViewInstrumentation(output({ ...fields, draftDomMatched: false }) + terminal).completed, false);
+  assert.equal(readWebViewInstrumentation(output({ ...fields, draftFocusConfirmed: false }) + terminal).completed, false);
+  assert.equal(readWebViewInstrumentation(output({ ...fields, draftHintMatched: undefined }) + terminal).completed, false);
   assert.equal(readWebViewInstrumentation(output({ ...fields, providerPackage: 'org.invalid' }) + terminal).completed, false);
 });
 

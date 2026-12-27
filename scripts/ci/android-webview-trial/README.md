@@ -31,10 +31,11 @@ owned Activity, which always opens
 `http://127.0.0.1:4173/app/dm/mobile-dm-1`; it ignores intent data. The
 terminal result reports the stock provider and fixed input and recovery flags.
 Verify the provider against Android's selected WebView package and verify the
-accepted fixture message in a separate receipt. The native automation uses the
-composer's accessibility hint and exact text value, scopes input to the owned
-Activity and the stock keyboard, and records whether Send fits the usable native
-window while the software keyboard is present.
+accepted fixture message in a separate receipt. The native automation joins the
+exact rendered composer to one editable native control using read-only DOM and
+physical screen bounds. It verifies real focus, exact draft values and browser
+recovery. It scopes taps to the owned Activity and the stock keyboard and checks
+that Send fits the usable native window with the software keyboard visible.
 
 The Activity has no JavaScript bridge, backup, cookies, DOM storage, or saved
 view state. The page runs its own JavaScript. It uses the product's Japanese

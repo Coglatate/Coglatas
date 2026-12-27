@@ -1,9 +1,10 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
-const required = ['providerVerified', 'initialImeHidden', 'draftHintMatched', 'draftTapped', 'imeVisible',
+const required = ['providerVerified', 'initialImeHidden', 'draftDomMatched', 'draftFocusConfirmed', 'draftTapped', 'imeVisible',
   'softwareKeyTapped', 'letterObserved', 'imeVisibleAtSend', 'sendTapped', 'imeDismissed', 'draftRecovered'];
-const flags = [...required, 'draftResourceMatched'];
+const observed = ['draftHintMatched', 'draftResourceMatched'];
+const flags = [...required, ...observed];
 const uniqueFields = new Set(['stage', 'error', 'providerPackage', 'providerVersion', ...flags]);
 
 export function readWebViewInstrumentation(output) {
@@ -36,7 +37,7 @@ export function readWebViewInstrumentation(output) {
   }
   receipt.completed = !duplicate && receipt.terminalCode === -1 && receipt.stage === 'complete' &&
     (error === '' || error === 'none') && Boolean(receipt.providerPackage && receipt.providerVersion) &&
-    required.every(flag => receipt[flag] === true) && receipt.draftResourceMatched !== null;
+    required.every(flag => receipt[flag] === true) && observed.every(flag => receipt[flag] !== null);
   return receipt;
 }
 
