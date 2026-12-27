@@ -9,8 +9,14 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { chromium, expect } from '@playwright/test';
 
 const require = createRequire(import.meta.url);
-const storyRoot = '/work/storybook';
+const artifactRoot = '/work/artifact';
+const target = process.env.NATIVE_IME_TARGET ?? 'storybook';
+assert(['application', 'storybook'].includes(target));
+const product = target === 'application';
 const origin = 'http://127.0.0.1:4178';
+const invitePath = '/app/register/invite';
+const inviteToken = 'native-ime-fixture';
+const inviteEmail = 'native-ime@example.invalid';
 const windowTitle = 'Coglatas native IME proof';
 const plainEngine = 'xkb:us::eng';
 const mozcEngine = 'mozc-jp';
@@ -30,7 +36,8 @@ assert.match(image, /^sha256:[0-9a-f]{64}$/);
 
 const receipt = {
   schema: 1,
-  scope: 'Linux X11 Chromium IBus/Mozc on the synthetic Angular Invite Registration Storybook control',
+  scope: product ? 'Linux X11 Chromium IBus/Mozc on the optimized Angular Invite route with a local validation fixture'
+    : 'Linux X11 Chromium IBus/Mozc on the synthetic Angular Invite Registration Storybook control',
   source, tree, run, attempt, npm, image,
   node: process.versions.node,
   status: 'fail',
@@ -57,14 +64,14 @@ async function sha256(path) {
   return hash.digest('hex');
 }
 
-async function storyInventory(root, prefix = '', files = new Map()) {
+async function artifactInventory(root, prefix = '', files = new Map()) {
   for (const entry of await readdir(root, { withFileTypes: true })) {
     const relative = prefix + entry.name;
     const path = join(root, entry.name);
     if (entry.isDirectory()) {
-      await storyInventory(path, relative + '/', files);
+      await artifactInventory(path, relative + '/', files);
     } else {
-      assert(entry.isFile(), 'Storybook must contain only regular files and directories.');
+      assert(entry.isFile(), 'The frontend artifact must contain only regular files and directories.');
       files.set(relative, await sha256(path));
     }
   }
@@ -179,13 +186,20 @@ async function attachObserver(field) {
   });
 }
 
-async function runCase(page, storyUrl, browserExecutable, name) {
+async function runCase(page, entryUrl, readyUrl, browserExecutable, name) {
   const results = receipt.cases[name] = {};
   const engine = name === 'ordinary' ? plainEngine : mozcEngine;
   results.stage = 'load fixture';
-  await page.goto(storyUrl);
+  await page.goto(entryUrl);
   const field = page.getByTestId('invite-display-name');
   await expect(field).toBeVisible();
+  await expect(page).toHaveURL(readyUrl);
+  if (product) {
+    const email = page.getByTestId('invite-email');
+    await expect(email).toHaveAttribute('readonly', '');
+    await expect(email).toHaveValue(inviteEmail);
+    await expect(field).toHaveAccessibleName('Display name');
+  }
   const submit = page.getByTestId('invite-submit');
   await expect(submit).toBeDisabled();
   await attachObserver(field);
@@ -257,9 +271,15 @@ async function runCase(page, storyUrl, browserExecutable, name) {
 
   assert.equal(results.final.counts.submit, 0);
   assert.equal(command('ibus', 'engine'), engine);
-  assert.equal(page.url(), storyUrl);
+  assert.equal(page.url(), readyUrl);
   await expect(field).toBeFocused();
   await expect(submit).toBeDisabled();
+  if (product) {
+    pressKeys(windowId, 'Tab');
+    await expect(page.getByTestId('invite-password')).toBeFocused();
+    await expect(field).toHaveClass(/\bng-touched\b/);
+    results.touchedByNativeTab = true;
+  }
   results.stage = 'complete';
 }
 
@@ -294,21 +314,30 @@ try {
   };
   assert.equal(receipt.browser.executableSha256, browserExecutableSha256);
 
-  receipt.stage = 'storybook identity';
-  const files = await storyInventory(storyRoot);
+  receipt.stage = 'frontend artifact identity';
+  const files = await artifactInventory(artifactRoot);
   const inventoryHash = createHash('sha256');
   for (const path of [...files.keys()].sort()) {
     inventoryHash.update(JSON.stringify([path, files.get(path)]) + '\n');
   }
-  receipt.storybook = { files: files.size, inventorySha256: inventoryHash.digest('hex') };
-  const index = JSON.parse(await readFile(join(storyRoot, 'index.json'), 'utf8'));
-  const matchingStories = Object.values(index.entries)
-    .filter(entry => entry.title === 'Features/Auth/InviteRegistrationPage' && entry.exportName === 'DefaultValid');
-  assert.equal(matchingStories.length, 1);
-  const storyId = matchingStories[0].id;
-  assert.match(storyId, /^[a-z0-9-]+--default-valid$/);
-  receipt.storybook.story = storyId;
-  const storyUrl = `${origin}/iframe.html?id=${storyId}&viewMode=story`;
+  const inventory = { files: files.size, inventorySha256: inventoryHash.digest('hex') };
+  let entryUrl;
+  let readyUrl;
+  if (product) {
+    assert(files.has('index.html'));
+    receipt.application = { ...inventory, entrySha256: files.get('index.html'), validations: 0 };
+    readyUrl = `${origin}${invitePath}`;
+    entryUrl = `${readyUrl}?token=${inviteToken}`;
+  } else {
+    const index = JSON.parse(await readFile(join(artifactRoot, 'index.json'), 'utf8'));
+    const matchingStories = Object.values(index.entries)
+      .filter(entry => entry.title === 'Features/Auth/InviteRegistrationPage' && entry.exportName === 'DefaultValid');
+    assert.equal(matchingStories.length, 1);
+    const story = matchingStories[0].id;
+    assert.match(story, /^[a-z0-9-]+--default-valid$/);
+    receipt.storybook = { ...inventory, story };
+    entryUrl = readyUrl = `${origin}/iframe.html?id=${story}&viewMode=story`;
+  }
 
   receipt.stage = 'private desktop';
   // Keep the same private US XKB layout when changing IBus engines.
@@ -330,34 +359,56 @@ try {
     viewport: { width: 1180, height: 790 },
     args: ['--ozone-platform=x11', '--gtk-version=3', '--disable-dev-shm-usage']
   });
+  if (product) {
+    await context.addInitScript(() => localStorage.setItem('coglatas.locale', 'en'));
+  }
   await context.route('**/*', async route => {
     const request = route.request();
     const url = new URL(request.url());
-    const path = decodeURIComponent(url.pathname).slice(1);
+    let path = decodeURIComponent(url.pathname).slice(1);
+    const method = request.method();
+    const navigation = request.isNavigationRequest();
+    if (product && url.origin === origin) {
+      if (navigation && url.href === entryUrl) {
+        path = 'index.html';
+      } else if (path.startsWith('app/') && !navigation) {
+        path = path.slice('app/'.length);
+      }
+      if (method === 'GET' && path === 'api/ui/runtime-config.js') {
+        return route.fulfill({ contentType: 'text/javascript', body: 'window.__COGLATAS_FEATURE_FLAGS__ = {};' });
+      }
+      if (method === 'GET' && path === 'api/security/csrf-token') {
+        return route.fulfill({ json: { token: inviteToken, headerName: 'X-CSRF-Token' } });
+      }
+      if (method === 'POST' && path === 'api/invites/validate' && request.postDataJSON()?.token === inviteToken) {
+        receipt.application.validations += 1;
+        return route.fulfill({ json: { valid: true, email: inviteEmail } });
+      }
+    }
     let reason;
     if (url.origin !== origin) {
       reason = 'outbound';
     } else if (path === 'api' || path.startsWith('api/')) {
       reason = 'api';
-    } else if (request.method() !== 'GET' || !files.has(path)
-        || (request.isNavigationRequest() && url.href !== storyUrl)) {
+    } else if (method !== 'GET' || !files.has(path) || (navigation && url.href !== entryUrl)) {
       reason = 'other';
     }
     if (reason) {
       receipt.blockedRequests[reason] += 1;
       await route.abort();
     } else {
-      await route.fulfill({ path: join(storyRoot, path) });
+      await route.fulfill({ path: join(artifactRoot, path) });
     }
   });
   const page = context.pages()[0];
   page.on('pageerror', () => { receipt.pageErrors += 1; });
   for (const name of ['ordinary', 'commit', 'cancel']) {
     receipt.stage = name;
-    await runCase(page, storyUrl, browserExecutable, name);
+    await runCase(page, entryUrl, readyUrl, browserExecutable, name);
   }
   receipt.stage = 'request boundaries';
   assert.deepEqual(receipt.blockedRequests, { outbound: 0, api: 0, other: 0 });
+  if (product) assert.equal(receipt.application.validations, 3);
   assert.equal(receipt.pageErrors, 0);
   receipt.strictAllTrusted = Object.values(receipt.cases).every(result => result.final.counts.untrusted === 0);
   receipt.stage = 'native event provenance';
