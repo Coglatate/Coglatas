@@ -20,7 +20,7 @@ const renderAccount = async (
   return fixture;
 };
 
-const renderLiveAccount = async (): Promise<{
+const renderLiveAccount = async (systemRole: unknown = 'TenantUser'): Promise<{
   fixture: ComponentFixture<AccountPageComponent>;
   httpMock: HttpTestingController;
 }> => {
@@ -36,7 +36,7 @@ const renderLiveAccount = async (): Promise<{
   httpMock.expectOne('/api/auth/me').flush({
     displayName: 'Current User',
     email: 'current@example.test',
-    systemRole: 'TenantUser',
+    systemRole,
     status: 'Active'
   });
   fixture.detectChanges();
@@ -49,6 +49,13 @@ const textContent = (fixture: ComponentFixture<AccountPageComponent>): string =>
 
 const query = <T extends HTMLElement>(fixture: ComponentFixture<AccountPageComponent>, selector: string): T | null =>
   (fixture.nativeElement as HTMLElement).querySelector<T>(selector);
+
+const renderedRole = (fixture: ComponentFixture<AccountPageComponent>): string | undefined => {
+  const profile = query(fixture, '[data-testid="account-profile-panel"]');
+  const terms = Array.from(profile?.querySelectorAll('dt') ?? []);
+  const roleLabel = fixture.componentInstance.i18n.translate('account.role');
+  return terms.find((term) => term.textContent?.trim() === roleLabel)?.nextElementSibling?.textContent?.trim();
+};
 
 const updateInput = (fixture: ComponentFixture<AccountPageComponent>, selector: string, value: string): void => {
   const input = query<HTMLInputElement>(fixture, selector);
@@ -64,6 +71,46 @@ describe('AccountPageComponent', () => {
   afterEach(() => {
     window.localStorage.removeItem('coglatas.locale');
     TestBed.resetTestingModule();
+  });
+
+  it.each([
+    [0, 'User'],
+    [1, 'Staff'],
+    [2, 'Teacher'],
+    [3, 'Administrator'],
+    [4, 'Platform operator'],
+    [5, 'Platform administrator'],
+  ])('displays the numeric self-profile role %i as %s', async (role, label) => {
+    const { fixture, httpMock } = await renderLiveAccount(role);
+    fixture.componentInstance.i18n.setLocale('en');
+    fixture.detectChanges();
+
+    expect(renderedRole(fixture)).toBe(label);
+    httpMock.verify();
+  });
+
+  it('relabels a numeric role on the mounted profile when the language changes', async () => {
+    const { fixture, httpMock } = await renderLiveAccount(0);
+    fixture.componentInstance.i18n.setLocale('en');
+    fixture.detectChanges();
+    expect(renderedRole(fixture)).toBe('User');
+
+    fixture.componentInstance.i18n.setLocale('ja');
+    fixture.detectChanges();
+    expect(renderedRole(fixture)).toBe('ユーザー');
+    httpMock.verify();
+  });
+
+  it.each([
+    ['TenantUser', 'TenantUser'],
+    ['Custom account label', 'Custom account label'],
+    [42, ''],
+    [null, ''],
+  ])('preserves the supplied label or empty role for %o', async (role, label) => {
+    const { fixture, httpMock } = await renderLiveAccount(role);
+
+    expect(renderedRole(fixture)).toBe(label);
+    httpMock.verify();
   });
 
   it('renders own email on the self account page', async () => {
