@@ -9,15 +9,14 @@ const root = '/src/frontend';
 const require = createRequire(path.join(root, 'package.json'));
 const bin = name => path.join(root, 'node_modules', '.bin', name);
 
-for (const name of ['ng', 'esbuild', 'syncfusion-license']) {
+for (const name of ['ng', 'esbuild']) {
   accessSync(bin(name), constants.X_OK);
 }
 
-assert.equal(existsSync(path.join(root, 'node_modules/@syncfusion/ej2-angular-grids')), false,
-  'the standalone Angular Grid must not be installed');
-for (const name of ['ej2-angular-gantt', 'ej2-grids', 'ej2-treegrid']) {
-  accessSync(path.join(root, 'node_modules/@syncfusion', name, 'package.json'), constants.R_OK);
-}
+assert.equal(existsSync(path.join(root, 'node_modules/@syncfusion')), false,
+  'the retired vendor must not be installed');
+assert.equal(existsSync(bin('syncfusion-license')), false, 'the retired license CLI must not be installed');
+accessSync(require.resolve('dhtmlx-gantt'), constants.R_OK);
 
 const esbuild = require('esbuild');
 assert.equal(esbuild.version, '0.28.2');
@@ -42,5 +41,4 @@ const angularVersion = execFileSync(bin('ng'), ['version'], {
 });
 assert.match(angularVersion, /Angular CLI|Angular:/i);
 
-// Do not activate Syncfusion without the protected production build environment.
-console.log('Docker script-free dependency smoke passed (Angular CLI, esbuild, Syncfusion CLI presence, native modules).');
+console.log('Docker script-free dependency smoke passed (Angular CLI, esbuild, DHTMLX, native modules).');

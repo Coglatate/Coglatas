@@ -53,8 +53,6 @@ services:
     build:
       context: ../../..
       dockerfile: Dockerfile
-      secrets:
-        - syncfusion_license
     networks:
       default:
         aliases:
@@ -139,7 +137,3 @@ volumes:
   real_backend_smoke_uploads:
   real_backend_smoke_data_protection:
   real_backend_smoke_node_modules:
-
-secrets:
-  syncfusion_license:
-    environment: SYNCFUSION_LICENSE

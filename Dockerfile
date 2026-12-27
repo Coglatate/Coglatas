@@ -22,27 +22,20 @@ RUN --mount=type=cache,id=coglatas-docker-npm,target=/root/.npm,sharing=locked \
       --allow-remote=none \
       --no-audit \
       --no-fund
-# Test exactly the dependencies from the production Dockerfile without exposing a license.
+# Test the exact production dependencies without exposing build credentials.
 # The PR smoke is a separate target; full production still uses frontend-build.
 FROM frontend-deps AS frontend-unlicensed-smoke
 COPY frontend/ ./
 RUN --network=none node /usr/local/lib/coglatas/verify-docker-frontend-deps.mjs
 RUN CI=1 npm run build \
+    && npm run analyze:bundle \
     && test -s dist/coglatas-web/index.html \
     && test -s dist/coglatas-web/angular-app.marker
 
 FROM frontend-deps AS frontend-build
 COPY frontend/ ./
-RUN --mount=type=secret,id=syncfusion_license,required=true \
-    --mount=type=cache,id=coglatas-docker-angular,target=/src/frontend/.angular/cache,sharing=locked \
-    set -eu; \
-    test -x node_modules/.bin/syncfusion-license || { echo "Syncfusion License CLI is not installed." >&2; exit 1; }; \
-    SYNCFUSION_LICENSE="$(tr -d '\r\n' < /run/secrets/syncfusion_license)"; \
-    test -n "$SYNCFUSION_LICENSE" || { echo "SYNCFUSION_LICENSE is not configured." >&2; exit 1; }; \
-    export SYNCFUSION_LICENSE; \
-    npm run build:licensed; \
-    ! grep -R -F -q -- "$SYNCFUSION_LICENSE" dist || { echo "Syncfusion license material was found in frontend build output." >&2; exit 1; }; \
-    unset SYNCFUSION_LICENSE
+RUN --mount=type=cache,id=coglatas-docker-angular,target=/src/frontend/.angular/cache,sharing=locked \
+    CI=1 npm run build && npm run analyze:bundle
 
 FROM mcr.microsoft.com/dotnet/sdk:11.0.101@sha256:d50f6bd1a60bcc7a16eb0ea542e5663a7ddba5308a35f106c53e5c4465873831 AS build
 WORKDIR /src
@@ -149,12 +142,12 @@ RUN set -eu; \
     for library in /app/runtimes/linux-*/native/libSkiaSharp.so; do \
       test -s "$library"; test -r "$library"; test ! -w "$library"; \
     done
-# Qualify all six real theme files as the final non-root runtime user.
+# Qualify the lazy chart stylesheet and its notice as the final non-root user.
 RUN set -eu; \
-    for theme in base grids treegrid layouts popups gantt; do \
-      asset="/app/wwwroot/assets/vendor/syncfusion/$theme/material3.css"; \
-      test -f "$asset" && test -s "$asset" && test -r "$asset" || { echo "Missing or unreadable theme asset: $theme" >&2; exit 1; }; \
-    done
+    for asset in /app/wwwroot/dhtmlx-chart.css /app/wwwroot/licenses/dhtmlx-gantt.MIT.txt; do \
+      test -f "$asset" && test -s "$asset" && test -r "$asset" && test ! -w "$asset" || exit 1; \
+    done; \
+    test ! -e /app/wwwroot/assets/vendor/syncfusion
 ENV PORT=8080
 EXPOSE 8080
 ENTRYPOINT ["sh", "-c", "exec dotnet Coglatas.Web.dll --urls http://0.0.0.0:${PORT:-8080}"]

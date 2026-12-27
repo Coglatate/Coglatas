@@ -330,7 +330,7 @@ export class CoglatasKanbanComponent extends CoglatasAdapterShellInput implement
           @if (vendorEligible && !vendorLoadError()) {
             <section class="coglatas-gantt__visual" [attr.aria-label]="i18n.translate('projects.copy.optionalVisualTimeline')">
               <h3>{{ i18n.translate('projects.copy.timelineChart') }}</h3>
-              <ng-container #syncfusionGanttHost />
+              <ng-container #ganttRendererHost />
             </section>
           }
 
@@ -643,8 +643,8 @@ export class CoglatasGanttComponent extends CoglatasAdapterShellInput implements
   predecessorTaskId = '';
   formError: keyof typeof PROJECTS_ENGLISH_MESSAGES | '' = '';
 
-  @ViewChild('syncfusionGanttHost', { read: ViewContainerRef })
-  set syncfusionGanttHost(host: ViewContainerRef | undefined) {
+  @ViewChild('ganttRendererHost', { read: ViewContainerRef })
+  set ganttRendererHost(host: ViewContainerRef | undefined) {
     this.vendorHost = host;
     if (host) {void this.loadVendor();}
   }

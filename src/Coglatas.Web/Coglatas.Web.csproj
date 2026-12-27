@@ -48,7 +48,7 @@
           Condition="'$(BuildAngularFrontendOnPublish)' == 'true'">
     <Message Importance="high" Text="Building Angular frontend from $(FrontendProjectDirectory)" />
     <Exec WorkingDirectory="$(FrontendProjectDirectory)" Command="npm ci" />
-    <Exec WorkingDirectory="$(FrontendProjectDirectory)" Command="npm run build:hosted:licensed" />
+    <Exec WorkingDirectory="$(FrontendProjectDirectory)" Command="npm run build:hosted" />
   </Target>
 
 </Project>

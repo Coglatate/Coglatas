@@ -33,7 +33,6 @@ jobs:
       staging_ref: ${{ steps.publish.outputs.staging_ref }}
 
     env:
-      SYNCFUSION_LICENSE: ${{ secrets.SYNCFUSION_LICENSE }}
       DOCKER_BUILDKIT: "1"
       BUILDKIT_PROGRESS: plain
 
@@ -89,25 +88,16 @@ jobs:
           set -euo pipefail
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
 
-      - name: Build licensed release image
+      - name: Build release image
         id: build
         shell: bash
         run: |
           set -euo pipefail
-          test -n "${SYNCFUSION_LICENSE:-}" || {
-            echo "SYNCFUSION_LICENSE is not configured in the protected environment." >&2
-            exit 1
-          }
           image_repository="ghcr.io/${GITHUB_REPOSITORY,,}"
           staging_ref="${image_repository}:sec11-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          license_file="$(mktemp)"
-          trap 'rm -f "$license_file"' EXIT
-          chmod 600 "$license_file"
-          printf '%s' "$SYNCFUSION_LICENSE" > "$license_file"
           docker build \
             --pull \
             --progress=plain \
-            --secret id=syncfusion_license,src="$license_file" \
             --tag "$staging_ref" \
             .
           printf 'staging_ref=%s\n' "$staging_ref" >> "$GITHUB_OUTPUT"
@@ -202,8 +192,7 @@ jobs:
             --metadata-out "$final_out/metadata.json" \
             --normalized-out "$final_out/components.normalized.json" \
             --require-package "curl" \
-            --forbid-value "$COGLATAS_SEC11_FAKE_SECRET" \
-            --forbid-value "$SYNCFUSION_LICENSE"
+            --forbid-value "$COGLATAS_SEC11_FAKE_SECRET"
 
           python3 scripts/ci/verify_sbom.py verify-hashes \
             --metadata "$final_out/metadata.json"
@@ -224,8 +213,7 @@ jobs:
             --metadata-out "$second/metadata.json" \
             --normalized-out "$second/components.normalized.json" \
             --require-package "curl" \
-            --forbid-value "$COGLATAS_SEC11_FAKE_SECRET" \
-            --forbid-value "$SYNCFUSION_LICENSE"
+            --forbid-value "$COGLATAS_SEC11_FAKE_SECRET"
 
           cmp --silent "$final_out/components.normalized.json" "$second/components.normalized.json" || {
             echo "Same immutable registry subject produced a different normalized SBOM projection." >&2

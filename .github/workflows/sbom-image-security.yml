@@ -33,7 +33,6 @@ jobs:
     timeout-minutes: 90
 
     env:
-      SYNCFUSION_LICENSE: ${{ secrets.SYNCFUSION_LICENSE }}
       TARGET_SHA: ${{ github.sha }}
       IMAGE_NAME: coglatas-sbom:${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
       DOCKER_BUILDKIT: "1"
@@ -75,23 +74,14 @@ jobs:
           marker="SEC09_FAKE_SECRET_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}_${GITHUB_JOB}"
           printf 'COGLATAS_SBOM_FAKE_SECRET=%s\n' "$marker" >> "$GITHUB_ENV"
 
-      - name: Build licensed production image
+      - name: Build production image
         if: inputs.reuse_main_artifacts != true
         shell: bash
         run: |
           set -euo pipefail
-          test -n "${SYNCFUSION_LICENSE:-}" || {
-            echo "SYNCFUSION_LICENSE is not configured in the protected environment." >&2
-            exit 1
-          }
-          license_file="$(mktemp)"
-          trap 'rm -f "$license_file"' EXIT
-          chmod 600 "$license_file"
-          printf '%s' "$SYNCFUSION_LICENSE" > "$license_file"
           docker build \
             --pull \
             --progress=plain \
-            --secret id=syncfusion_license,src="$license_file" \
             --tag "$IMAGE_NAME" \
             .
 
@@ -145,8 +135,7 @@ jobs:
             --metadata-out "$final_out/metadata.json" \
             --normalized-out "$final_out/components.normalized.json" \
             --require-package "curl" \
-            --forbid-value "$COGLATAS_SBOM_FAKE_SECRET" \
-            --forbid-value "$SYNCFUSION_LICENSE"
+            --forbid-value "$COGLATAS_SBOM_FAKE_SECRET"
 
           python3 scripts/ci/verify_sbom.py verify-hashes \
             --metadata "$final_out/metadata.json"
@@ -167,8 +156,7 @@ jobs:
             --metadata-out "$second/metadata.json" \
             --normalized-out "$second/components.normalized.json" \
             --require-package "curl" \
-            --forbid-value "$COGLATAS_SBOM_FAKE_SECRET" \
-            --forbid-value "$SYNCFUSION_LICENSE"
+            --forbid-value "$COGLATAS_SBOM_FAKE_SECRET"
 
           cmp --silent "$final_out/components.normalized.json" "$second/components.normalized.json" || {
             echo "Same immutable image digest produced a different normalized component projection." >&2

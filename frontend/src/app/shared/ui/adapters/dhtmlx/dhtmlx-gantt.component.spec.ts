@@ -18,6 +18,55 @@ const contract: CoglatasGanttContract<object> = {
   taskIdentity: () => '', taskLabel: () => '', milestones: [], readOnly: false, permissions, scheduledItems: [item]
 };
 
+describe('DHTMLX canonical projection', () => {
+  it('preserves inclusive dates, hierarchy, unscheduled rows and read-only links', async () => {
+    const gantt = {
+      i18n: { setLocale: vi.fn() }, attachEvent: vi.fn(), templates: {}, config: {},
+      init: vi.fn(), clearAll: vi.fn(), parse: vi.fn(), destructor: vi.fn(),
+      batchUpdate: (update: () => void) => update()
+    };
+    vi.mocked(Gantt.getGanttInstance).mockReset().mockReturnValue(
+      gantt as unknown as ReturnType<typeof Gantt.getGanttInstance>);
+    const child: CoglatasGanttItem = { ...item, taskId: 'child', parentTaskId: 'task' };
+    const unscheduled: CoglatasGanttItem = { ...item, taskId: 'unscheduled', plannedStartDate: null, plannedEndDate: null };
+    const milestone: CoglatasGanttItem = {
+      ...item, taskId: 'milestone', kind: 'milestone', milestoneId: 'milestone', milestoneDate: '2026-12-09',
+      plannedStartDate: null, plannedEndDate: null
+    };
+    const dependency = { type: 'finishToStart' as const, editable: true, version: 1, warnings: [] };
+    const fixture = TestBed.createComponent(DhtmlxGanttComponent);
+    fixture.componentRef.setInput('contract', {
+      ...contract, scheduledItems: [item, child], unscheduledItems: [unscheduled], canonicalMilestones: [milestone],
+      dependencies: [
+        { ...dependency, dependencyId: 'dated', predecessorTaskId: 'child', successorTaskId: 'milestone' },
+        { ...dependency, dependencyId: 'undated', predecessorTaskId: 'task', successorTaskId: 'unscheduled' }
+      ]
+    });
+    fixture.detectChanges();
+    const stylesheet = document.head.querySelector('link[href$="dhtmlx-chart.css"]');
+    expect(gantt.parse).not.toHaveBeenCalled();
+    stylesheet!.dispatchEvent(new Event('load'));
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(gantt.parse).toHaveBeenCalledExactlyOnceWith({
+      data: [
+        expect.objectContaining({ id: 'task', type: 'task', readonly: true, start_date: new Date(2026, 10, 29), end_date: new Date(2026, 11, 5) }),
+        expect.objectContaining({ id: 'child', parent: 'task', readonly: true }),
+        expect.objectContaining({ id: 'unscheduled', unscheduled: true, readonly: true }),
+        expect.objectContaining({ id: 'milestone', type: 'milestone', start_date: new Date(2026, 11, 9), end_date: new Date(2026, 11, 9) })
+      ],
+      links: [{ id: 'dated', source: 'child', target: 'milestone', type: '0', readonly: true }]
+    });
+    expect(gantt.config).toMatchObject({
+      readonly: true, drag_move: false, drag_resize: false, drag_progress: false, drag_links: false, show_unscheduled: true
+    });
+    fixture.destroy();
+    expect(gantt.destructor).toHaveBeenCalledOnce();
+    expect(stylesheet!.isConnected).toBe(false);
+  });
+});
+
 describe('DHTMLX runtime failure boundary', () => {
   it.each(['instance', 'init', 'parse'] as const)('latches a %s failure and releases the partial chart', async (failure) => {
     const fixture = TestBed.createComponent(DhtmlxGanttComponent);

@@ -353,9 +353,8 @@ export function createRosterControl({ sourceSha, projectName, token, directory, 
       }
       if (!reuse) {
         phase = 'IMAGE_BUILD';
-        require(io.environment.SYNCFUSION_LICENSE && io.environment.SYNCFUSION_LICENSE !== 'artifact-reuse-no-build');
         require((await io.docker(['build', '--label', `org.opencontainers.image.revision=${sourceSha}`,
-          '--secret', 'id=syncfusion_license,env=SYNCFUSION_LICENSE', '--tag', io.environment.COGLATAS_APP_IMAGE,
+          '--tag', io.environment.COGLATAS_APP_IMAGE,
           '--file', 'Dockerfile', '.'])).exitCode === 0);
       }
       phase = 'IMAGE_SOURCE_PROOF';

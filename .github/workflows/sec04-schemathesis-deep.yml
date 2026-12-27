@@ -24,7 +24,6 @@ jobs:
 
     env:
       # Existing public security Compose sentinel; no licensed UI is built or tested.
-      SYNCFUSION_LICENSE: compose-config-validation-placeholder
       POSTGRES_DB: coglatas
       POSTGRES_USER: coglatas
       POSTGRES_PASSWORD: ci_dummy_password

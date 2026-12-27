@@ -347,8 +347,7 @@ export async function runRecovery() {
   const password = 'Synthetic!Aa1' + randomBytes(32).toString('base64url'); process.stdout.write('::add-mask::' + password + '\n');
   const env = { PATH: '/usr/local/bin:/usr/bin:/bin', HOME: process.env.HOME,
     COGLATAS_RECOVERY_PRIVATE: privateRoot, COGLATAS_RECOVERY_FIXTURE_PASSWORD: password,
-    COGLATAS_RECOVERY_SOURCE_SEED: 'true', COGLATAS_APP_IMAGE: 'coglatas-logical-recovery:' + nonce,
-    SYNCFUSION_LICENSE: 'not-used-without-build' };
+    COGLATAS_RECOVERY_SOURCE_SEED: 'true', COGLATAS_APP_IMAGE: 'coglatas-logical-recovery:' + nonce };
   const migrationBundle = join(privateRoot, 'tools/migrate');
   const created = new Set(); let stage = 'source', sourceApp, sourceVolumes, sourceSnapshot;
   const enterStage = next => {
@@ -496,8 +495,8 @@ export async function runRecovery() {
     require(/^[a-f0-9]{40}$/.test(receipt.testedCombinedTree) &&
       receipt.testedCombinedTree === receipt.admittedSourceTree, 'SOURCE');
     initialAbsence(names.source); configuration(names.source);
-    enterStage('build'); require(Boolean(process.env.SYNCFUSION_LICENSE), 'BUILD_LICENSE');
-    compose(names.source, ['build', 'app'], { timeout: 1800000, commandEnv: { ...env, SYNCFUSION_LICENSE: process.env.SYNCFUSION_LICENSE } });
+    enterStage('build');
+    compose(names.source, ['build', 'app'], { timeout: 1800000 });
     const built = inspect(env.COGLATAS_APP_IMAGE).Id;
     require(/^sha256:[a-f0-9]{64}$/.test(built), 'APP_IDENTITY');
     env.COGLATAS_APP_IMAGE = built; receipt.appImage = built;
