@@ -1,20 +1,24 @@
-import { A11yModule } from '@angular/cdk/a11y';
+import { A11yModule, CdkTrapFocus } from '@angular/cdk/a11y';
 import {
   ChangeDetectionStrategy,
   Component,
+  DOCUMENT,
   ElementRef,
   EventEmitter,
   HostListener,
+  Injector,
   Input,
   OnChanges,
+  OnDestroy,
   Output,
   SimpleChanges,
+  afterNextRender,
   inject,
   viewChild
 } from '@angular/core';
 
 import { I18nService } from '../../../core/i18n/i18n.service';
-import { consumeModalEscape } from '../../dialog/modal-escape';
+import { activeModal, consumeModalEscape } from '../../dialog/modal-escape';
 
 @Component({
   selector: 'app-coglatas-dialog',
@@ -35,7 +39,6 @@ import { consumeModalEscape } from '../../dialog/modal-escape';
           [attr.aria-busy]="busy"
           tabindex="-1"
           [cdkTrapFocus]="open"
-          [cdkTrapFocusAutoCapture]="open"
           (keydown.escape)="handleEscape($event)"
           (mousedown)="$event.stopPropagation()"
         >
@@ -90,12 +93,15 @@ import { consumeModalEscape } from '../../dialog/modal-escape';
     .coglatas-dialog__confirm--destructive { border-color: var(--coglatas-color-danger, #e26565); background: var(--coglatas-color-danger-subtle); color: var(--coglatas-color-danger); }
   `]
 })
-export class CoglatasDialogComponent implements OnChanges {
+export class CoglatasDialogComponent implements OnChanges, OnDestroy {
   private static nextInstanceId = 0;
 
   protected readonly i18n = inject(I18nService);
+  private readonly document = inject(DOCUMENT);
+  private readonly injector = inject(Injector);
   private readonly instanceId = CoglatasDialogComponent.nextInstanceId++;
   private readonly dialogPanel = viewChild<ElementRef<HTMLElement>>('dialogPanel');
+  private readonly dialogTrap = viewChild(CdkTrapFocus);
   private invocationFocus: HTMLElement | null = null;
   private focusTransition = 0;
 
@@ -119,35 +125,75 @@ export class CoglatasDialogComponent implements OnChanges {
 
   ngOnChanges(changes: SimpleChanges): void {
     const openChange = changes['open'];
-    if (!openChange || openChange.firstChange || openChange.previousValue === openChange.currentValue) {
+    if (!openChange) {
       return;
     }
 
     if (openChange.currentValue) {
-      this.focusTransition += 1;
-      const activeElement = document.activeElement;
-      this.invocationFocus = activeElement instanceof HTMLElement ? activeElement : null;
+      const transition = ++this.focusTransition;
+      const activeElement = this.document.activeElement;
+      if (activeElement && activeElement !== this.document.body && activeElement instanceof HTMLElement) {
+        this.invocationFocus = activeElement;
+      }
+      afterNextRender(() => {
+        if (this.focusTransition === transition) {
+          this.focusOpenPanel();
+        }
+      }, { injector: this.injector });
+    } else if (!openChange.firstChange) {
+      this.restoreFocus();
+    }
+  }
+
+  ngOnDestroy(): void {
+    if (this.open) {
+      this.restoreFocus();
+    }
+  }
+
+  private focusOpenPanel(): void {
+    const panel = this.dialogPanel()?.nativeElement;
+    const trap = this.dialogTrap()?.focusTrap;
+    const focus = this.document.activeElement;
+    const focusedModal = focus?.closest(activeModal);
+    if (!panel?.isConnected || !trap || panel.contains(focus) || panel.querySelector(activeModal)
+        || (focusedModal && !focusedModal.contains(panel))) {
       return;
     }
 
+    trap.focusInitialElement();
+    if (this.document.activeElement === focus && panel.isConnected) {
+      // CDK can leave focus outside when a projected initial target cannot receive it.
+      panel.focus({ preventScroll: true });
+    }
+  }
+
+  private restoreFocus(): void {
     const transition = ++this.focusTransition;
+    const closingPanel = this.dialogPanel()?.nativeElement;
     const returnFocusTo = this.invocationFocus;
-    this.invocationFocus = null;
 
     queueMicrotask(() => {
-      if (this.focusTransition !== transition || this.open) {
+      if (this.focusTransition !== transition) {
+        return;
+      }
+
+      this.invocationFocus = null;
+      const focusedModal = this.document.activeElement?.closest(activeModal);
+      // A replacement dialog can acquire focus in the same render as this close.
+      if (focusedModal && focusedModal !== closingPanel) {
         return;
       }
 
       if (returnFocusTo?.isConnected && !returnFocusTo.matches(':disabled')) {
         returnFocusTo.focus();
-        if (document.activeElement === returnFocusTo) {
+        if (this.document.activeElement === returnFocusTo) {
           return;
         }
       }
 
       if (this.focusReturnFallbackId) {
-        document.getElementById(this.focusReturnFallbackId)?.focus();
+        this.document.getElementById(this.focusReturnFallbackId)?.focus();
       }
     });
   }

@@ -24,13 +24,13 @@ type NestedDialog = 'shared' | 'confirmation';
       [confirmDisabled]="confirmDisabled()"
       [busy]="busy()"
       focusReturnFallbackId="dialog-fallback"
-      (confirm)="confirmCount += 1"
+      (confirm)="handleConfirm()"
       (cancel)="handleCancel()"
       (closed)="closedCount += 1"
     >
       <form id="workspace-form" (submit)="handleSubmit($event)">
         <label for="workspace-name">Workspace name</label>
-        <input id="workspace-name" cdkFocusInitial required />
+        <input id="workspace-name" cdkFocusInitial [disabled]="initialTargetDisabled()" required />
       </form>
       <button data-testid="nested-dialog-trigger" type="button" (click)="nestedOpen.set(true)">Review changes</button>
       @if (nestedDialog() === 'shared') {
@@ -41,6 +41,11 @@ type NestedDialog = 'shared' | 'confirmation';
           title="Review changes" (cancel)="cancelNested()" />
       }
     </app-coglatas-dialog>
+    @if (replacementOpen()) {
+      <app-coglatas-dialog [open]="true" title="Review workspace" (cancel)="replacementOpen.set(false)">
+        <input id="review-input" cdkFocusInitial />
+      </app-coglatas-dialog>
+    }
   `
 })
 class DialogHostComponent {
@@ -48,6 +53,7 @@ class DialogHostComponent {
   readonly description = signal<string | null>('Give the workspace a recognizable name.');
   readonly confirmForm = signal<string | null>(null);
   readonly confirmDisabled = signal(false);
+  readonly initialTargetDisabled = signal(false);
   readonly busy = signal(false);
   readonly showTrigger = signal(true);
   readonly triggerDisabled = signal(false);
@@ -55,11 +61,21 @@ class DialogHostComponent {
   readonly nestedOpen = signal(false);
   readonly nestedBusy = signal(false);
   readonly nestedCloseOnEscape = signal(true);
+  readonly replaceOnConfirm = signal(false);
+  readonly replacementOpen = signal(false);
   confirmCount = 0;
   cancelCount = 0;
   closedCount = 0;
   submitCount = 0;
   nestedCancelCount = 0;
+
+  handleConfirm(): void {
+    this.confirmCount += 1;
+    if (this.replaceOnConfirm()) {
+      this.open.set(false);
+      this.replacementOpen.set(true);
+    }
+  }
 
   handleCancel(): void {
     this.cancelCount += 1;
@@ -160,6 +176,88 @@ describe('CoglatasDialogComponent', () => {
     fixture.detectChanges();
     await Promise.resolve();
 
+    expect(document.activeElement).toBe(trigger);
+    fixture.destroy();
+  });
+
+  it('focuses the panel when the projected initial target is disabled and restores the opener', async () => {
+    const fixture = await createFixture();
+    const trigger = fixture.nativeElement.querySelector('[data-testid="dialog-trigger"]') as HTMLButtonElement;
+    fixture.componentInstance.initialTargetDisabled.set(true);
+    const dialog = await openDialog(fixture);
+
+    expect(dialog.querySelector<HTMLInputElement>('#workspace-name')?.disabled).toBe(true);
+    expect(document.activeElement).toBe(dialog);
+
+    dialog.querySelector<HTMLButtonElement>('.coglatas-dialog__close')!.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(document.activeElement).toBe(trigger);
+
+    fixture.componentInstance.initialTargetDisabled.set(false);
+    const reopened = await openDialog(fixture);
+    expect(document.activeElement).toBe(reopened.querySelector('#workspace-name'));
+    fixture.destroy();
+  });
+
+  it('keeps focus in a replacement dialog opened by the closing dialog', async () => {
+    const fixture = await createFixture();
+    fixture.componentInstance.replaceOnConfirm.set(true);
+    const dialog = await openDialog(fixture);
+    const confirm = dialog.querySelector<HTMLButtonElement>('.coglatas-dialog__confirm')!;
+    confirm.focus();
+    const focused: EventTarget[] = [];
+    (fixture.nativeElement as HTMLElement).addEventListener('focusin', (event) => {
+      if (event.target) {
+        focused.push(event.target);
+      }
+    });
+    confirm.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const reviewInput = fixture.nativeElement.querySelector('#review-input');
+    expect(dialog.isConnected).toBe(false);
+    expect(fixture.componentInstance.confirmCount).toBe(1);
+    expect(document.activeElement).toBe(reviewInput);
+    expect(focused).toEqual([reviewInput]);
+    fixture.destroy();
+  });
+
+  it('captures the opener when mounted open and restores it when destroyed open', async () => {
+    const fixture = await createFixture();
+    const trigger = fixture.nativeElement.querySelector('[data-testid="dialog-trigger"]') as HTMLButtonElement;
+    trigger.focus();
+    fixture.componentInstance.replacementOpen.set(true);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const dialog = fixture.nativeElement.querySelector('[role="dialog"]') as HTMLElement;
+    expect(document.activeElement).toBe(dialog.querySelector('#review-input'));
+    dialog.querySelector<HTMLButtonElement>('.coglatas-dialog__close')!.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(dialog.isConnected).toBe(false);
+    expect(document.activeElement).toBe(trigger);
+    fixture.destroy();
+  });
+
+  it('preserves the opener through a reopen before the previous close restores focus', async () => {
+    const fixture = await createFixture();
+    const trigger = fixture.nativeElement.querySelector('[data-testid="dialog-trigger"]') as HTMLButtonElement;
+    await openDialog(fixture);
+
+    fixture.componentInstance.open.set(false);
+    fixture.detectChanges();
+    fixture.componentInstance.open.set(true);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(document.activeElement).toBe(fixture.nativeElement.querySelector('#workspace-name'));
+
+    fixture.componentInstance.open.set(false);
+    fixture.detectChanges();
+    await fixture.whenStable();
     expect(document.activeElement).toBe(trigger);
     fixture.destroy();
   });
