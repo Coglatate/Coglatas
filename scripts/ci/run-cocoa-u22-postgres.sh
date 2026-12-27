@@ -8,7 +8,7 @@ tree=e812190d0dbd7ab99a3ab11edec6bcb911c73ee6
 pg_version=18.7
 pg_archive_sha=441dfae4280cae3e0425e5f876f80559fb0731c140f1aae22b3e5a54d0411bfd
 
-if [[ $# != 4 || "$(uname -s)" != Darwin || "$(uname -m)" != arm64 ||
+if [[ ( $# != 4 && $# != 5 ) || "$(uname -s)" != Darwin || "$(uname -m)" != arm64 ||
     "${GITHUB_ACTIONS:-}" != true || "${RUNNER_ENVIRONMENT:-}" != github-hosted ||
     "${RUNNER_OS:-}" != macOS || "${RUNNER_ARCH:-}" != ARM64 || "$EUID" == 0 ]]; then
   echo 'The Cocoa U-22 helper requires four paths and the standard hosted macOS ARM64 job.' >&2
@@ -19,6 +19,15 @@ product=$1
 scratch=$2
 manifest=$3
 entry=$4
+arm=repository-pinned
+expected_playwright=1.64.1
+expected_webkit=2370
+if [[ $# = 5 ]]; then
+  [[ "$5" = --prospective-r2413 ]] || exit 2
+  arm=prospective-r2413
+  expected_playwright=1.66.1
+  expected_webkit=2413
+fi
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 if [[ "$scratch" != /* || "$scratch" = / || ! -d "$scratch" || ! -O "$scratch" ||
     -L "$scratch" || "$(cd "$scratch" && pwd -P)" != "$scratch" ||
@@ -168,8 +177,8 @@ finish() {
     status=failed
     result=1
   fi
-  printf '{"scope":"cocoa-u22-strict","source":"%s","tree":"%s","status":"%s","stage":"%s","postgresOrigin":"%s","postgresVersion":%s,"migrations":%s,"fixtureVerified":%s,"unauthenticatedArchiveProbeStatus":%s,"runnerAttempts":%s,"runnerExit":%s,"runnerReceiptsVerified":%s,"cleanup":{"hostStopped":%s,"databaseDropped":%s,"clusterStopped":%s,"failed":%s}}\n' \
-    "$revision" "$tree" "$status" "$stage" "$pg_origin" "$observed_pg_version" "$migrations" "$fixture_verified" \
+  printf '{"scope":"cocoa-u22-strict","source":"%s","tree":"%s","engineArm":"%s","playwrightVersion":"%s","webkitRevision":"%s","status":"%s","stage":"%s","postgresOrigin":"%s","postgresVersion":%s,"migrations":%s,"fixtureVerified":%s,"unauthenticatedArchiveProbeStatus":%s,"runnerAttempts":%s,"runnerExit":%s,"runnerReceiptsVerified":%s,"cleanup":{"hostStopped":%s,"databaseDropped":%s,"clusterStopped":%s,"failed":%s}}\n' \
+    "$revision" "$tree" "$arm" "$expected_playwright" "$expected_webkit" "$status" "$stage" "$pg_origin" "$observed_pg_version" "$migrations" "$fixture_verified" \
     "$archive_probe" "$runner_attempts" "$runner_exit" "$runner_receipts_verified" \
     "$host_stopped" "$database_dropped" "$cluster_stopped" "$cleanup_failed" \
     >"$private/receipt.tmp" && mv "$private/receipt.tmp" "$scratch/receipt.json" || result=1
@@ -398,6 +407,9 @@ strict_browser() (
   export PLAYWRIGHT_BASE_URL="$origin" COGLATAS_REAL_BACKEND_SMOKE=1
   export COGLATAS_BROWSER_SMOKE_EMAIL=e2e-user@example.test COGLATAS_BROWSER_SMOKE_PASSWORD="$seed_password"
   cd "$product" || exit 1
+  if [[ "$arm" = prospective-r2413 ]]; then
+    exec "$node_bin" "$entry" "$product" "$private/playwright" --prospective-r2413
+  fi
   exec "$node_bin" "$entry" "$product" "$private/playwright"
 )
 stage=prepare-owned-runner-output
@@ -410,12 +422,12 @@ run_bounded 420 strict_browser >"$private/browser.log" 2>&1 || runner_exit=$?
 if [[ "$runner_exit" != 0 ]]; then exit 1; fi
 
 verify_runner_receipts() {
-  "$node_bin" --input-type=module - "$private/playwright/cocoa-u22" "$revision" "$tree" <<'NODE'
+  "$node_bin" --input-type=module - "$private/playwright/cocoa-u22" "$revision" "$tree" "$arm" "$expected_playwright" "$expected_webkit" <<'NODE'
 import assert from 'node:assert/strict';
 import { lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 
-const [root, productRevision, productTree] = process.argv.slice(2);
+const [root, productRevision, productTree, arm, playwrightVersion, webkitRevision] = process.argv.slice(2);
 function receipt(filename) {
   const path = join(root, filename);
   const stat = lstatSync(path);
@@ -428,11 +440,20 @@ function requireFields(value, expected) {
 const stage = receipt('staging-sanitized.json');
 requireFields(stage, {
   scope: 'Exact Cocoa WebKit U-22 strict PostgreSQL journey',
-  productRevision, productTree, playwrightVersion: '1.64.1', project: 'webkit-desktop',
+  productRevision, productTree, playwrightVersion, project: 'webkit-desktop',
   platform: 'darwin', architecture: 'arm64', mode: 'runtime', workers: 1, retries: 0,
   stage: 'complete', status: 'passed', discovered: 1, testRuns: 1,
 });
-requireFields(stage.webkit, { revision: '2370', browserVersion: '27.2' });
+requireFields(stage.webkit, { revision: webkitRevision, browserVersion: '27.2' });
+if (arm === 'prospective-r2413') {
+  requireFields(stage, { engineArm: arm });
+  requireFields(stage.prospectiveEngine, {
+    name: arm, version: playwrightVersion, revision: webkitRevision, moduleResolution: 'single-scratch-graph',
+  });
+  assert.match(stage.prospectiveEngine.lockfileSha256, /^[0-9a-f]{64}$/u);
+} else {
+  requireFields(stage, { engineArm: undefined, prospectiveEngine: undefined });
+}
 const browser = receipt('browser-sanitized.json');
 requireFields(browser, { scope: 'optional real U-22 Task-detail diagnostic', status: 'passed', discovered: 1 });
 assert(Array.isArray(browser.attempts) && browser.attempts.length === 1);

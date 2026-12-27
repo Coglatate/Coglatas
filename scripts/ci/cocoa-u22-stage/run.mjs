@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { assemblePilot, readReviewedSmoke } from './prepare-u22-task-detail-pilot.mjs';
+import { prospective, verifyProspectiveResolution } from './prospective-r2413.mjs';
 
 const productRevision = '9bee4eda2e3226f9437de23df19cba543d31b373';
 const productTree = 'e812190d0dbd7ab99a3ab11edec6bcb911c73ee6';
@@ -48,7 +49,7 @@ function browserEnvironment(origin, receipt) {
   });
 }
 
-function stageInputs(product, discoveryOnly) {
+function stageInputs(product, discoveryOnly, useProspective) {
   const git = (...args) => execFileSync('git', ['-C', product, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
   assert.equal(realpathSync(git('rev-parse', '--show-toplevel').trim()), product);
   assert.equal(git('rev-parse', 'HEAD').trim(), productRevision);
@@ -65,19 +66,25 @@ function stageInputs(product, discoveryOnly) {
   const modules = realpathSync(join(product, 'node_modules'));
   if (!discoveryOnly) assert.ok(contains(product, modules));
   const lock = JSON.parse(readFileSync(join(product, 'package-lock.json'), 'utf8'));
+  let prospectiveEngine;
   for (const name of ['@playwright/test', 'playwright', 'playwright-core']) {
     assert.equal(lock.packages['node_modules/' + name].version, playwrightVersion);
-    assert.equal(JSON.parse(readFileSync(join(modules, name, 'package.json'), 'utf8')).version, playwrightVersion);
+    if (!useProspective) assert.equal(JSON.parse(readFileSync(join(modules, name, 'package.json'), 'utf8')).version, playwrightVersion);
+  }
+  if (useProspective) {
+    prospectiveEngine = verifyProspectiveResolution(product);
+    assert.deepEqual(JSON.parse(readFileSync(join(dirname(product), 'prospective-engine-sanitized.json'), 'utf8')), prospectiveEngine);
   }
   const catalog = JSON.parse(readFileSync(join(modules, 'playwright-core/browsers.json'), 'utf8'));
   const webkit = catalog.browsers.find(entry => entry.name === 'webkit');
-  assert.deepEqual({ revision: webkit.revision, browserVersion: webkit.browserVersion }, pinnedWebKit);
-  if (!discoveryOnly) {
+  const expectedWebKit = useProspective ? { revision: prospective.revision, browserVersion: prospective.browserVersion } : pinnedWebKit;
+  assert.deepEqual({ revision: webkit.revision, browserVersion: webkit.browserVersion }, expectedWebKit);
+  if (!discoveryOnly && !useProspective) {
     const require = createRequire(join(product, 'package.json'));
     const executable = realpathSync(require('playwright').webkit.executablePath());
     assert.match(executable, /[/\\]webkit-2370[/\\]/u);
   }
-  return { maintained, modules };
+  return { maintained, modules, prospectiveEngine };
 }
 
 function scopedFiles(product, owned, modules) {
@@ -99,7 +106,8 @@ function scopedFiles(product, owned, modules) {
   const spec = original.replace(/(\bfrom\s*)(['"])(\.\.?\/[^'"]+)\2/gu,
     (_, prefix, _quote, url) => prefix + importFile(join(product, 'tests/ui', url)));
   const name = 'u22-task-detail-pilot.spec.ts';
-  writeNew(join(tests, name), spec);
+  const specPath = join(tests, name);
+  writeNew(specPath, spec);
   const reporter = join(lane, 'u22-pilot-sanitized-reporter.mjs');
   const config = [
     'import maintained from ' + importFile(join(product, 'playwright.config.ts')) + ';',
@@ -118,13 +126,14 @@ function scopedFiles(product, owned, modules) {
   ].join('\n');
   const configPath = join(restricted, 'playwright.u22.config.ts');
   writeNew(configPath, config);
-  return { restricted, configPath, originalSha256: digest(original), overlaySha256: digest(spec),
+  return { restricted, configPath, specPath, originalSha256: digest(original), overlaySha256: digest(spec),
     configSha256: digest(config), reporterSha256: digest(readFileSync(reporter)) };
 }
 
 function run([productArg, scratchArg, mode, ...extra]) {
-  assert.ok(productArg && scratchArg && !extra.length && (mode === undefined || mode === '--discover'));
+  assert.ok(productArg && scratchArg && !extra.length && [undefined, '--discover', '--prospective-r2413'].includes(mode));
   const discoveryOnly = mode === '--discover';
+  const useProspective = mode === '--prospective-r2413';
   assert.ok(discoveryOnly || process.platform === 'darwin');
   const product = realpathSync(productArg);
   const scratch = realpathSync(scratchArg);
@@ -136,6 +145,11 @@ function run([productArg, scratchArg, mode, ...extra]) {
   const receipt = { scope, productRevision, productTree, playwrightVersion, webkit: pinnedWebKit, project,
     platform: process.platform, architecture: process.arch, mode: discoveryOnly ? 'discovery-only' : 'runtime',
     workers: 1, retries: 0, stage: 'preflight', status: 'failed', discovered: 0, testRuns: 0 };
+  if (useProspective) {
+    receipt.engineArm = prospective.name;
+    receipt.playwrightVersion = prospective.version;
+    receipt.webkit = { revision: prospective.revision, browserVersion: prospective.browserVersion };
+  }
   try {
     const origin = process.env.PLAYWRIGHT_BASE_URL ?? (discoveryOnly ? 'http://127.0.0.1:1' : '');
     assert.match(origin, /^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/u);
@@ -148,8 +162,12 @@ function run([productArg, scratchArg, mode, ...extra]) {
       assert.ok(env.COGLATAS_BROWSER_SMOKE_PASSWORD);
     }
     receipt.stage = 'verify-product-and-toolchain';
-    const { maintained, modules } = stageInputs(product, discoveryOnly);
-    const { restricted, configPath, ...hashes } = scopedFiles(product, owned, modules);
+    const { maintained, modules, prospectiveEngine } = stageInputs(product, discoveryOnly, useProspective);
+    const { restricted, configPath, specPath, ...hashes } = scopedFiles(product, owned, modules);
+    if (useProspective) {
+      assert.deepEqual(verifyProspectiveResolution(product, [configPath, specPath]), prospectiveEngine);
+      receipt.prospectiveEngine = prospectiveEngine;
+    }
     Object.assign(receipt, { maintained, ...hashes });
     const args = [join(modules, '@playwright/test/cli.js'), 'test', '--config', configPath, `--project=${project}`];
     receipt.stage = 'discover-one-case';
@@ -182,7 +200,7 @@ function run([productArg, scratchArg, mode, ...extra]) {
       assert.equal(attempt?.engine, project);
       assert.equal(strict.discovered, 1);
       assert.equal(strict.attempts.length, 1);
-      if (strict.status === 'passed') assert.equal(attempt.diagnostic?.browserVersion, pinnedWebKit.browserVersion);
+      if (strict.status === 'passed') assert.equal(attempt.diagnostic?.browserVersion, receipt.webkit.browserVersion);
       assert.equal(strict.status, 'passed');
     } else {
       assert.fail('Missing strict result.');
