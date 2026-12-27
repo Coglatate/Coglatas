@@ -2560,11 +2560,51 @@ test.describe('MVP-A P0 Angular frontend smoke', () => {
     });
     await expect(page.getByTestId('task-save-success')).toBeVisible();
     await expectNoDocumentHorizontalOverflow(page);
+    const feedback = page.locator('app-task-editor .task-editor__note, app-task-editor .task-editor__success');
+    async function expectReadableFeedback() {
+      const observations = await feedback.evaluateAll(elements => {
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = 1;
+        const context = canvas.getContext('2d', { willReadFrequently: true })!;
+        function measureColor(color: string) {
+          context.clearRect(0, 0, 1, 1);
+          context.fillStyle = color;
+          context.fillRect(0, 0, 1, 1);
+          const [red, green, blue, alpha] = context.getImageData(0, 0, 1, 1).data;
+          const linear = (channel: number) => {
+            const value = channel / 255;
+            return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+          };
+          return { luminance: 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue), alpha };
+        }
+
+        return elements.map(element => {
+          const style = getComputedStyle(element);
+          const text = measureColor(style.color);
+          const surface = measureColor(style.backgroundColor);
+          const brighter = Math.max(text.luminance, surface.luminance);
+          const darker = Math.min(text.luminance, surface.luminance);
+          return {
+            testId: element.getAttribute('data-testid'),
+            opaque: text.alpha === 255 && surface.alpha === 255,
+            contrast: (brighter + 0.05) / (darker + 0.05)
+          };
+        });
+      });
+      expect(observations.length).toBeGreaterThanOrEqual(2);
+      for (const { testId, opaque, contrast } of observations) {
+        expect(opaque, `${testId} paints an opaque text and surface color`).toBe(true);
+        expect(contrast, `${testId} text contrast`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+
     await expectNoAccessibilityViolations(page, '[data-testid="task-brief-fields"]');
+    await expectReadableFeedback();
     await page.getByTestId('mobile-utilities-toggle').click();
     await page.getByTestId('theme-toggle').click();
     await expect(page.locator('html')).toHaveAttribute('data-coglatas-theme', 'dark');
     await expectNoAccessibilityViolations(page, '[data-testid="task-brief-fields"]');
+    await expectReadableFeedback();
     await expectHealthyAngularPage(page);
   });
 

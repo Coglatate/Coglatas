@@ -308,7 +308,7 @@ export const integerRangeValidator = (min: number, max: number): ValidatorFn => 
       }
 
       .task-editor small {
-        color: #a33131;
+        color: var(--coglatas-color-danger);
       }
 
       .task-editor__note,
@@ -316,19 +316,20 @@ export const integerRangeValidator = (min: number, max: number): ValidatorFn => 
       .task-editor__error,
       .task-editor__success {
         padding: 0.75rem;
-        border: 1px solid #c7d0df;
+        border: 1px solid var(--coglatas-color-border-default);
         border-radius: 0.5rem;
-        background: #f7f9fc;
+        background: var(--coglatas-color-bg-surface-subtle);
+        color: var(--coglatas-color-text-primary);
       }
 
       .task-editor__error {
-        border-color: #efb4b4;
-        background: #fff5f5;
+        border-color: var(--coglatas-color-danger);
+        background: var(--coglatas-color-danger-subtle);
       }
 
       .task-editor__success {
-        border-color: #86bf91;
-        background: #f1fbf3;
+        border-color: var(--coglatas-color-success);
+        background: var(--coglatas-color-success-subtle);
       }
 
       .task-editor__recoverable h2,
