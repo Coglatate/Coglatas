@@ -24,9 +24,13 @@ public final class ComposerActivity extends Activity {
     private static final String TAG = "CoglatasWebViewTrial";
     private static final String HOST = "127.0.0.1";
     private static final int PORT = 4173;
-    private static final String ROUTE = "http://" + HOST + ":" + PORT + "/app/dm/mobile-dm-1";
+    static final String ROUTE = "http://" + HOST + ":" + PORT + "/app/dm/mobile-dm-1";
     private FrameLayout root;
     private WebView webView;
+
+    WebView trialWebView() {
+        return webView;
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {

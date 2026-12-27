@@ -18,9 +18,16 @@ import android.view.MotionEvent;
 import android.view.WindowInsets;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
+import android.webkit.ValueCallback;
 import android.webkit.WebView;
 
+import org.json.JSONException;
+import org.json.JSONObject;
+import org.json.JSONTokener;
+
 import java.util.ArrayDeque;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 /** Instrumentation for one owned emulator, Activity and stock IME. */
 public final class ComposerInstrumentation extends Instrumentation {
@@ -32,10 +39,34 @@ public final class ComposerInstrumentation extends Instrumentation {
     private static final String DESCRIPTION_EN =
             "Enter to send · Shift+Enter for a new line · No sending during IME composition";
     private static final String DESCRIPTION_JA = "Enterで送信 · Shift+Enterで改行 · IME変換中は送信されません";
+    private static final String DRAFT_QUERY =
+            "(function(x,y){"
+            + "if(window!==window.top||location.href!==" + JSONObject.quote(ComposerActivity.ROUTE)
+            + "||document.visibilityState!=='visible')return null;"
+            + "const nodes=document.querySelectorAll('#message-draft');"
+            + "if(nodes.length!==1)return null;const d=nodes[0];"
+            + "if(!(d instanceof HTMLTextAreaElement)||d.dataset.testid!=='message-draft'"
+            + "||d.matches(':disabled')||d.readOnly)return null;"
+            + "const label=document.querySelector('label[for=message-draft] > span');"
+            + "const name=label?.textContent.trim();"
+            + "const en=name==='Message'&&d.placeholder==='Enter a message';"
+            + "const ja=name==='メッセージ'&&d.placeholder==='本文を入力';"
+            + "if(!en&&!ja)return null;"
+            + "const r=d.getBoundingClientRect(),v=visualViewport,s=getComputedStyle(d);"
+            + "if(!v||s.visibility!=='visible'||Number(s.opacity)<=0||!r.width||!r.height)return null;"
+            + "const hit=document.elementFromPoint(x===null?(r.left+r.right)/2:x,y===null?(r.top+r.bottom)/2:y);"
+            + "if(hit!==d)return null;"
+            + "return JSON.stringify({left:r.left,top:r.top,right:r.right,bottom:r.bottom,"
+            + "width:v.width,height:v.height,scale:v.scale,offsetLeft:v.offsetLeft,offsetTop:v.offsetTop,"
+            + "density:devicePixelRatio,english:en,focused:document.activeElement===d,"
+            + "value:d.value===''?'empty':d.value==='A'?'upper-a':d.value==='a'?'lower-a':'other'});})";
     private static final long WAIT_MS = 10_000;
+    private static final long DOM_WAIT_MS = 1_200;
+    private static final int EDGE_TOLERANCE = 4;
     private static final int MAX_NODES = 2_048;
     private static final String[] FLAGS = {
         "providerVerified", "initialImeHidden", "draftHintMatched", "draftResourceMatched",
+        "draftDomMatched", "draftFocusConfirmed",
         "draftTapped", "imeVisible", "softwareKeyTapped", "letterObserved",
         "imeVisibleAtSend", "sendTapped", "imeDismissed", "draftRecovered"
     };
@@ -44,15 +75,40 @@ public final class ComposerInstrumentation extends Instrumentation {
 
     private static final class NativeTarget {
         final Rect bounds;
-        final boolean english;
+        final boolean hintMatched;
         final boolean resourceMatched;
         final boolean valueMatches;
 
-        NativeTarget(Rect bounds, boolean english, boolean resourceMatched, boolean valueMatches) {
+        NativeTarget(Rect bounds, boolean hintMatched, boolean resourceMatched, boolean valueMatches) {
             this.bounds = bounds;
-            this.english = english;
+            this.hintMatched = hintMatched;
             this.resourceMatched = resourceMatched;
             this.valueMatches = valueMatches;
+        }
+    }
+
+    private static final class DomDraft {
+        final Rect viewBounds;
+        final Rect targetBounds;
+        final double density;
+        final boolean english;
+        final boolean focused;
+        final String value;
+
+        DomDraft(Rect viewBounds, Rect targetBounds, double density,
+                boolean english, boolean focused, String value) {
+            this.viewBounds = viewBounds;
+            this.targetBounds = targetBounds;
+            this.density = density;
+            this.english = english;
+            this.focused = focused;
+            this.value = value;
+        }
+
+        boolean agrees(DomDraft other) {
+            return other != null && viewBounds.equals(other.viewBounds) && targetBounds.equals(other.targetBounds)
+                    && density == other.density && english == other.english && focused == other.focused
+                    && value.equals(other.value);
         }
     }
 
@@ -136,10 +192,9 @@ public final class ComposerInstrumentation extends Instrumentation {
         result.putBoolean("initialImeHidden", true);
 
         stage = "initial-draft";
-        NativeTarget draft = awaitTarget(Target.DRAFT_EMPTY, false);
-        english = draft.english;
-        localeKnown = true;
-        result.putBoolean("draftHintMatched", true);
+        NativeTarget draft = awaitDraft(Target.DRAFT_EMPTY, false);
+        result.putBoolean("draftDomMatched", true);
+        result.putBoolean("draftHintMatched", draft.hintMatched);
         result.putBoolean("draftResourceMatched", draft.resourceMatched);
         stage = "draft-tap";
         tap(draft);
@@ -148,11 +203,14 @@ public final class ComposerInstrumentation extends Instrumentation {
         stage = "native-ime";
         awaitIme(true);
         result.putBoolean("imeVisible", true);
+        stage = "draft-focus";
+        awaitDraft(Target.DRAFT_EMPTY, true);
+        result.putBoolean("draftFocusConfirmed", true);
         stage = "native-key";
         tap(awaitTarget(Target.KEY, true));
         result.putBoolean("softwareKeyTapped", true);
         stage = "typed-draft";
-        awaitTarget(Target.DRAFT_TYPED, true);
+        awaitDraft(Target.DRAFT_TYPED, true);
         result.putBoolean("letterObserved", true);
 
         stage = "native-send";
@@ -174,7 +232,7 @@ public final class ComposerInstrumentation extends Instrumentation {
         }
         awaitIme(false);
         result.putBoolean("imeDismissed", true);
-        awaitTarget(Target.DRAFT_EMPTY, false);
+        awaitDraft(Target.DRAFT_EMPTY, false);
         result.putBoolean("draftRecovered", true);
     }
 
@@ -211,7 +269,7 @@ public final class ComposerInstrumentation extends Instrumentation {
         do {
             Viewport viewport = readViewport();
             if (viewport != null && viewport.imeVisible == imeVisible) {
-                NativeTarget match = findUniqueTarget(target, viewport);
+                NativeTarget match = findUniqueTarget(target, viewport, null);
                 if (match != null) return match;
             }
             SystemClock.sleep(200);
@@ -219,7 +277,119 @@ public final class ComposerInstrumentation extends Instrumentation {
         throw new TrialFailure("unique-native-target-unavailable");
     }
 
-    private NativeTarget findUniqueTarget(Target target, Viewport viewport) {
+    private NativeTarget awaitDraft(Target target, boolean imeVisible) {
+        long deadline = SystemClock.uptimeMillis() + WAIT_MS;
+        String failure = "dom-anchor-unavailable";
+        do {
+            Viewport viewport = readViewport();
+            DomDraft first = observeDraft(null, null);
+            if (first != null) {
+                boolean valueMatches = target == Target.DRAFT_EMPTY ? first.value.equals("empty")
+                        : first.value.equals("upper-a") || first.value.equals("lower-a");
+                failure = "dom-state-unverified";
+                if (viewport != null && viewport.imeVisible == imeVisible && valueMatches
+                        && (!imeVisible || first.focused) && (!localeKnown || first.english == english)) {
+                    failure = "native-bounds-unmatched";
+                    NativeTarget nativeDraft = findUniqueTarget(target, viewport, first);
+                    if (nativeDraft != null) {
+                        double x = (nativeDraft.bounds.exactCenterX() - first.viewBounds.left) / first.density;
+                        double y = (nativeDraft.bounds.exactCenterY() - first.viewBounds.top) / first.density;
+                        DomDraft second = observeDraft(x, y);
+                        Viewport refreshed = readViewport();
+                        failure = "dom-native-recheck-failed";
+                        if (first.agrees(second) && refreshed != null && refreshed.imeVisible == imeVisible
+                                && viewport.usable.equals(refreshed.usable)) {
+                            NativeTarget confirmed = findUniqueTarget(target, refreshed, second);
+                            if (confirmed != null && confirmed.bounds.equals(nativeDraft.bounds)) {
+                                english = second.english;
+                                localeKnown = true;
+                                return confirmed;
+                            }
+                        }
+                    }
+                }
+            }
+            SystemClock.sleep(200);
+        } while (SystemClock.uptimeMillis() < deadline);
+        throw new TrialFailure(failure);
+    }
+
+    private DomDraft observeDraft(final Double x, final Double y) {
+        if (x != null && (y == null || !Double.isFinite(x) || !Double.isFinite(y) || x < 0 || y < 0)) return null;
+        final CountDownLatch done = new CountDownLatch(1);
+        final DomDraft[] snapshot = new DomDraft[1];
+        runOnMainSync(new Runnable() {
+            @Override
+            public void run() {
+                final WebView view = activity.trialWebView();
+                if (!isOwnedPage(view)) {
+                    done.countDown();
+                    return;
+                }
+                // The optional point comes only from a previously corroborated native rectangle.
+                String point = x == null ? "(null,null)" : "(" + x + "," + y + ")";
+                view.evaluateJavascript(DRAFT_QUERY + point, new ValueCallback<String>() {
+                    @Override
+                    public void onReceiveValue(String value) {
+                        try {
+                            if (isOwnedPage(view)) snapshot[0] = decodeDraft(view, value);
+                        } catch (JSONException | RuntimeException ignored) {
+                            // Treat unreadable results as unavailable and never publish page data.
+                        } finally {
+                            done.countDown();
+                        }
+                    }
+                });
+            }
+        });
+        try {
+            return done.await(DOM_WAIT_MS, TimeUnit.MILLISECONDS) ? snapshot[0] : null;
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new TrialFailure("dom-observation-interrupted");
+        }
+    }
+
+    private boolean isOwnedPage(WebView view) {
+        return view != null && view == activity.trialWebView() && view.isAttachedToWindow() && view.isShown()
+                && activity.hasWindowFocus() && ComposerActivity.ROUTE.equals(view.getUrl());
+    }
+
+    private static DomDraft decodeDraft(WebView view, String response) throws JSONException {
+        if (response == null || response.length() > 1_024) return null;
+        Object decoded = new JSONTokener(response).nextValue();
+        if (!(decoded instanceof String)) return null;
+        JSONObject sample = new JSONObject((String) decoded);
+        double density = sample.getDouble("density");
+        double width = sample.getDouble("width");
+        double height = sample.getDouble("height");
+        double left = sample.getDouble("left");
+        double top = sample.getDouble("top");
+        double right = sample.getDouble("right");
+        double bottom = sample.getDouble("bottom");
+        if (!(density > 0 && Double.isFinite(density) && width > 0 && height > 0 && left >= 0 && top >= 0
+                && right > left && bottom > top && right <= width && bottom <= height
+                && Math.abs(sample.getDouble("scale") - 1) <= 0.01
+                && Math.abs(sample.getDouble("offsetLeft")) <= 0.01 && Math.abs(sample.getDouble("offsetTop")) <= 0.01
+                && Math.abs(density - view.getResources().getDisplayMetrics().density) <= 0.02
+                && Math.abs(width * density - view.getWidth()) <= EDGE_TOLERANCE
+                && Math.abs(height * density - view.getHeight()) <= EDGE_TOLERANCE)) return null;
+        Rect visible = new Rect();
+        if (!view.getLocalVisibleRect(visible) || !visible.equals(new Rect(0, 0, view.getWidth(), view.getHeight()))
+                || view.getPaddingLeft() != 0 || view.getPaddingTop() != 0
+                || view.getPaddingRight() != 0 || view.getPaddingBottom() != 0
+                || view.getScaleX() != 1 || view.getScaleY() != 1 || view.getRotation() != 0) return null;
+        int[] screen = new int[2];
+        view.getLocationOnScreen(screen);
+        Rect viewBounds = new Rect(screen[0], screen[1], screen[0] + view.getWidth(), screen[1] + view.getHeight());
+        Rect target = new Rect(screen[0] + (int) Math.floor(left * density), screen[1] + (int) Math.floor(top * density),
+                screen[0] + (int) Math.ceil(right * density), screen[1] + (int) Math.ceil(bottom * density));
+        if (target.isEmpty() || !viewBounds.contains(target)) return null;
+        return new DomDraft(viewBounds, target, density,
+                sample.getBoolean("english"), sample.getBoolean("focused"), sample.getString("value"));
+    }
+
+    private NativeTarget findUniqueTarget(Target target, Viewport viewport, DomDraft dom) {
         boolean keyboard = target == Target.KEY;
         String packageName = keyboard ? GBOARD : APP;
         int windowType = keyboard ? AccessibilityWindowInfo.TYPE_INPUT_METHOD : AccessibilityWindowInfo.TYPE_APPLICATION;
@@ -238,7 +408,7 @@ public final class ComposerInstrumentation extends Instrumentation {
                 if (++visited > MAX_NODES) return null;
                 AccessibilityNodeInfo node = nodes.remove();
                 if (!equal(packageName, node.getPackageName())) continue;
-                NativeTarget candidate = matchNode(target, node, windowBounds);
+                NativeTarget candidate = matchNode(target, node, windowBounds, dom);
                 if (candidate != null) {
                     if (match != null) return null;
                     match = candidate;
@@ -253,7 +423,7 @@ public final class ComposerInstrumentation extends Instrumentation {
         return match != null && match.valueMatches ? match : null;
     }
 
-    private NativeTarget matchNode(Target target, AccessibilityNodeInfo node, Rect windowBounds) {
+    private NativeTarget matchNode(Target target, AccessibilityNodeInfo node, Rect windowBounds, DomDraft dom) {
         if (!node.isVisibleToUser() || !node.isEnabled()) return null;
         Rect bounds = new Rect();
         node.getBoundsInScreen(bounds);
@@ -264,19 +434,25 @@ public final class ComposerInstrumentation extends Instrumentation {
         }
         if (target == Target.SEND) {
             return equal("android.widget.Button", node.getClassName()) && node.isClickable()
-                    && named(node, english ? "Send" : "送信") ? new NativeTarget(bounds, english, false, true) : null;
+                    && named(node, english ? "Send" : "送信") ? new NativeTarget(bounds, false, false, true) : null;
         }
-        if (!equal("android.widget.EditText", node.getClassName()) || !node.isEditable()) return null;
+        if (dom == null || !equal("android.widget.EditText", node.getClassName()) || !node.isEditable()
+                || !dom.viewBounds.contains(bounds) || !agreeOnEdges(bounds, dom.targetBounds)) return null;
         CharSequence hint = node.getHintText();
-        boolean hintEn = equal(HINT_EN, hint) || equal(HINT_EN + " " + DESCRIPTION_EN, hint);
-        boolean hintJa = equal(HINT_JA, hint) || equal(HINT_JA + " " + DESCRIPTION_JA, hint);
-        if ((!hintEn && !hintJa) || (localeKnown && english != hintEn)) return null;
-        String id = node.getViewIdResourceName();
-        if (id != null && !id.isEmpty() && !"message-draft".equals(id)) return null;
+        String expectedHint = dom.english ? HINT_EN : HINT_JA;
+        String description = dom.english ? DESCRIPTION_EN : DESCRIPTION_JA;
+        boolean hintMatched = equal(expectedHint, hint) || equal(expectedHint + " " + description, hint);
         CharSequence value = node.getText();
-        boolean valueMatches = target == Target.DRAFT_EMPTY ? value == null || value.length() == 0
-                : equal("A", value) || equal("a", value);
-        return new NativeTarget(bounds, hintEn, "message-draft".equals(id), valueMatches);
+        boolean valueMatches = (dom.value.equals("empty") && (value == null || value.length() == 0))
+                || (dom.value.equals("upper-a") && equal("A", value)) || (dom.value.equals("lower-a") && equal("a", value));
+        return new NativeTarget(bounds, hintMatched, "message-draft".equals(node.getViewIdResourceName()), valueMatches);
+    }
+
+    private static boolean agreeOnEdges(Rect first, Rect second) {
+        return Math.abs(first.left - second.left) <= EDGE_TOLERANCE
+                && Math.abs(first.top - second.top) <= EDGE_TOLERANCE
+                && Math.abs(first.right - second.right) <= EDGE_TOLERANCE
+                && Math.abs(first.bottom - second.bottom) <= EDGE_TOLERANCE;
     }
 
     private static boolean named(AccessibilityNodeInfo node, String value) {
