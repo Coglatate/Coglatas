@@ -31,6 +31,12 @@ Classifications use the following repository evidence.
 - Audit directories and exact authentication and capability-grant files support
   their component labels. Infrastructure, deployment, shared UI and runtime
   boundaries support additional architecture layers.
+- Exact access-decision services support authorization. The invalidation
+  publisher and current-state target resolvers support reauthorization.
+  Dedicated Student Record field-access and data-classification policies,
+  event participant editors, and the conversation read action support their
+  corresponding component labels. Shared modules, including application
+  startup with health routes, need more specific evidence.
 - Source suffixes and specific manifests identify technologies. The Angular
   rules cover the active app and its Angular configuration. The JavaScript
   rules include npm manifests and lockfiles. PostgreSQL rules cover the
@@ -41,6 +47,10 @@ Classifications use the following repository evidence.
   mocked specs. A test-only work type requires
   every path in a complete file list to match a test category. Documentation-only
   work retains its separate whole-list check.
+- Dedicated runner, merge-queue, cache, artifact restore and deployment files
+  provide CI evidence. Specific accessibility, smoke and compatibility specs
+  supply those test categories. Workflow changes alone do not imply test-only
+  work or affect the repository's operational CI selectors.
 - Hosted `src/Coglatas.Web/wwwroot/` output stays outside source-path rules.
   Its presence keeps an item eligible for further investigation. Native PR
   capture includes deleted paths and both sides of renames. A guarded apply
@@ -117,3 +127,6 @@ Any event-driven caller requires its own trusted event boundary, independent
 authorization and lifecycle reconciliation; it must not treat a passing CI run
 or issue title/body as authorization. Native Issue Type API access may be
 unavailable; errors leave labels unchanged.
+
+See [ordinary PR label automation](ORDINARY-PR-LABELS.md) for the scheduled
+qualification, additive writer, and operation and recovery steps.

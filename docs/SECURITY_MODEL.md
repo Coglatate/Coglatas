@@ -120,7 +120,7 @@ qualification record; an unqualified implementation candidate is not completion.
 
 <!-- coderabbit-ai-generated-section:v1:8f78efb5d75f76dc5c9d3e9d87a0a289d7be73ea81b022aeba91472fba42d65e -->
 
-- Logout revokes the current session. Password changes keep the session that made the change and revoke the others.
+- Logout revokes the current session. Password changes revoke every prior session and issue the submitting browser a new session and HttpOnly cookie. The response remains a status-only confirmation.
 - Login and existing-account invite acceptance take the same PostgreSQL account row lock as system role changes. They check the observed credentials and account generation against the stored account before issuing a session. A role change revokes previously issued sessions, and subsequent successful sign-ins receive the current role. Bulk revocation advances the account generation in the same database save as the security change. A session with an earlier generation cannot authenticate, even if the revocation query did not see it. After both cookie role claims match the persisted account role, the request identity receives the current role and its derived capabilities.
 - Apply migration `20261129000000_BindSessionsToAccountGeneration` with old app instances stopped. The migration revokes active sessions issued before the change, so existing users must sign in again.
 
@@ -178,6 +178,10 @@ that is directly reachable from untrusted clients.
 <!-- coderabbit-ai-generated-section:v1:0d9f74acf70f5b3e39118e448da775658565c1b52ac3007220b4353959318bb9 -->
 
 Controllers provide coarse `[Authorize]` checks. Resource authorization is generally implemented in application services.
+
+Group listing uses the canonical Workspace view decision before loading groups.
+Missing and deleted Workspaces return the same not-found result for every actor.
+Archived history requires active membership even for a SystemAdmin.
 
 A Group Owner or Admin role grants management only while the actor can view the
 Group's stored parent Workspace. Workspace managers retain their existing

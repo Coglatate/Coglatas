@@ -5,10 +5,10 @@ import re
 
 from apply_initial_pr import REPOSITORY, REPOSITORY_ID, repository
 from lifecycle_additive_ledger import digest
+from pr_label_exclusions import QUARANTINED_PR_NUMBERS
 
 REGISTER_REF = 'refs/heads/initial-pr-canary-pr-write-authorization'
 REGISTER_PATH = 'governance/initial-pr-canary-authorizations.json'
-QUARANTINED_PR_NUMBERS = frozenset({1399, 2596, 3647, 3680})
 MAX_REGISTER_BYTES = 32_768
 RECORD_FIELDS = {'repositoryId', 'runId', 'attempt', 'number', 'headSha',
                  'mainSha', 'planSha256', 'state'}
