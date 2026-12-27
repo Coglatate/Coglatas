@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { assemblePilot, readReviewedSmoke } from './prepare-u22-task-detail-pilot.mjs';
+import { instrumentProjectCreate } from './project-create-observer.mjs';
 import { prospective, verifyProspectiveResolution } from './prospective-r2413.mjs';
 
 const productRevision = 'ca0fdc2ef1d940e959cd22d1be412c6c6994d586';
@@ -87,7 +88,7 @@ function stageInputs(product, discoveryOnly, useProspective) {
   return { maintained, modules, prospectiveEngine };
 }
 
-function scopedFiles(product, owned, modules) {
+function scopedFiles(product, owned, modules, observeProjectCreate) {
   const restricted = join(owned, 'restricted');
   const tests = join(restricted, 'tests');
   mkdirSync(restricted, { mode: 0o700 });
@@ -103,8 +104,10 @@ function scopedFiles(product, owned, modules) {
   };
   const fragment = readFileSync(join(lane, 'u22-task-detail-pilot.fragment.ts'), 'utf8').replaceAll('\r\n', '\n');
   const original = assemblePilot(readReviewedSmoke(product, productRevision), fragment);
-  const spec = original.replace(/(\bfrom\s*)(['"])(\.\.?\/[^'"]+)\2/gu,
+  let spec = original.replace(/(\bfrom\s*)(['"])(\.\.?\/[^'"]+)\2/gu,
     (_, prefix, _quote, url) => prefix + importFile(join(product, 'tests/ui', url)));
+  const observer = join(lane, 'project-create-observer.mjs');
+  if (observeProjectCreate) spec = instrumentProjectCreate(spec, pathToFileURL(observer).href);
   const name = 'u22-task-detail-pilot.spec.ts';
   const specPath = join(tests, name);
   writeNew(specPath, spec);
@@ -127,13 +130,16 @@ function scopedFiles(product, owned, modules) {
   const configPath = join(restricted, 'playwright.u22.config.ts');
   writeNew(configPath, config);
   return { restricted, configPath, specPath, originalSha256: digest(original), overlaySha256: digest(spec),
-    configSha256: digest(config), reporterSha256: digest(readFileSync(reporter)) };
+    configSha256: digest(config), reporterSha256: digest(readFileSync(reporter)),
+    ...(observeProjectCreate && { projectCreateObserverSha256: digest(readFileSync(observer)) }) };
 }
 
 function run([productArg, scratchArg, mode, ...extra]) {
-  assert.ok(productArg && scratchArg && !extra.length && [undefined, '--discover', '--prospective-r2413'].includes(mode));
+  assert.ok(productArg && scratchArg && !extra.length &&
+    [undefined, '--discover', '--prospective-r2413', '--prospective-project-create-observation'].includes(mode));
   const discoveryOnly = mode === '--discover';
-  const useProspective = mode === '--prospective-r2413';
+  const observeProjectCreate = mode === '--prospective-project-create-observation';
+  const useProspective = mode === '--prospective-r2413' || observeProjectCreate;
   assert.ok(discoveryOnly || process.platform === 'darwin');
   const product = realpathSync(productArg);
   const scratch = realpathSync(scratchArg);
@@ -150,6 +156,7 @@ function run([productArg, scratchArg, mode, ...extra]) {
     receipt.playwrightVersion = prospective.version;
     receipt.webkit = { revision: prospective.revision, browserVersion: prospective.browserVersion };
   }
+  if (observeProjectCreate) receipt.projectCreateObservation = true;
   try {
     const origin = process.env.PLAYWRIGHT_BASE_URL ?? (discoveryOnly ? 'http://127.0.0.1:1' : '');
     assert.match(origin, /^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/u);
@@ -163,7 +170,7 @@ function run([productArg, scratchArg, mode, ...extra]) {
     }
     receipt.stage = 'verify-product-and-toolchain';
     const { maintained, modules, prospectiveEngine } = stageInputs(product, discoveryOnly, useProspective);
-    const { restricted, configPath, specPath, ...hashes } = scopedFiles(product, owned, modules);
+    const { restricted, configPath, specPath, ...hashes } = scopedFiles(product, owned, modules, observeProjectCreate);
     if (useProspective) {
       assert.deepEqual(verifyProspectiveResolution(product, [configPath, specPath]), prospectiveEngine);
       receipt.prospectiveEngine = prospectiveEngine;

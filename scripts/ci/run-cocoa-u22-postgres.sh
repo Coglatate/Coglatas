@@ -22,8 +22,12 @@ entry=$4
 arm=repository-pinned
 expected_playwright=1.64.1
 expected_webkit=2370
+project_create_observation=false
 if [[ $# = 5 ]]; then
-  [[ "$5" = --prospective-r2413 ]] || exit 2
+  [[ "$5" = --prospective-r2413 || "$5" = --prospective-project-create-observation ]] || exit 2
+  if [[ "$5" = --prospective-project-create-observation ]]; then
+    project_create_observation=true
+  fi
   arm=prospective-r2413
   expected_playwright=1.66.1
   expected_webkit=2413
@@ -407,6 +411,9 @@ strict_browser() (
   export PLAYWRIGHT_BASE_URL="$origin" COGLATAS_REAL_BACKEND_SMOKE=1
   export COGLATAS_BROWSER_SMOKE_EMAIL=e2e-user@example.test COGLATAS_BROWSER_SMOKE_PASSWORD="$seed_password"
   cd "$product" || exit 1
+  if [[ "$project_create_observation" = true ]]; then
+    exec "$node_bin" "$entry" "$product" "$private/playwright" --prospective-project-create-observation
+  fi
   if [[ "$arm" = prospective-r2413 ]]; then
     exec "$node_bin" "$entry" "$product" "$private/playwright" --prospective-r2413
   fi

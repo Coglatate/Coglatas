@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { sanitizeProjectObservation } from './project-create-observer.mjs';
 
 const title = 'U-22 completes the same-lineage Workspace, Project, and Task journey through the real backend';
 const statuses = new Set(['passed', 'failed', 'timedOut', 'skipped', 'interrupted']);
@@ -76,8 +77,10 @@ function safeAttachment(result, destination) {
       const value = raw.checkpoints?.[name];
       return typeof value === 'boolean' || Number.isSafeInteger(value) ? [[name, value]] : [];
     }));
+    const projectCreate = raw.projectCreateObservation === undefined ? {} :
+      { projectCreateObservation: sanitizeProjectObservation(raw.projectCreateObservation) };
     return {
-      status: raw.status, stage: raw.stage, checkpoints,
+      status: raw.status, stage: raw.stage, checkpoints, ...projectCreate,
       browserVersion: typeof raw.browserVersion === 'string' && /^[0-9.]+$/u.test(raw.browserVersion) ? raw.browserVersion : null,
     };
   } catch {
