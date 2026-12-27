@@ -26,6 +26,7 @@ jobs:
       - name: Verify the isolated Android runner, browser package and IME
         env:
           EXPECTED_WORKFLOW_SHA: ${{ github.event.pull_request.head.sha }}
+          PREFLIGHT_RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: bash scripts/ci/run-android-keyboard-preflight.sh
       - name: Upload sanitized Android receipt
         if: always()

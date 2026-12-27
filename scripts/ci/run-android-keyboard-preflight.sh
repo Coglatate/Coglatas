@@ -11,6 +11,9 @@ emulator_pid=
 adb_owned=false
 workflow_head=
 workflow_tree=
+kvm_access=
+kvm_acl_pending=false
+kvm_acl_restored=false
 chrome_version=
 ime=
 ime_version=
@@ -22,6 +25,14 @@ cleanup() {
   if [[ -n "$emulator_pid" ]]; then adb -s "$serial" emu kill >/dev/null 2>&1; fi
   if [[ -n "$emulator_pid" ]]; then kill "$emulator_pid" >/dev/null 2>&1; wait "$emulator_pid" 2>/dev/null; fi
   if [[ "$adb_owned" == true ]]; then adb kill-server >/dev/null 2>&1; fi
+  if [[ "$kvm_acl_pending" == true && -c /dev/kvm && ! -L /dev/kvm ]]; then
+    if getfacl -cn -- /dev/kvm | cmp -s - "$scratch/kvm-acl"; then
+      kvm_acl_restored=true
+    elif sudo -n -- setfacl --no-mask --set-file=- -- /dev/kvm < "$scratch/kvm-acl" &&
+        getfacl -cn -- /dev/kvm | cmp -s - "$scratch/kvm-acl"; then
+      kvm_acl_restored=true
+    fi
+  fi
   local released=false
   if [[ "$adb_owned" == true ]] && [[ -z "$(ss -H -ltn '( sport = :5037 or sport = :5554 or sport = :5555 )')" ]]; then
     released=true
@@ -30,13 +41,19 @@ cleanup() {
     result=1
     stage=cleanup
   fi
+  if [[ "$result" == 0 && "$kvm_acl_pending" == true && "$kvm_acl_restored" != true ]]; then
+    result=1
+    stage=kvm-acl-cleanup
+  fi
   jq -n --arg stage "$stage" --arg workflowHead "$workflow_head" --arg workflowTree "$workflow_tree" \
     --arg eventSha "${GITHUB_SHA:-}" --arg runnerImage "${ImageVersion:-}" --arg chrome "$chrome_version" \
     --arg ime "$ime" --arg imeVersion "$ime_version" --arg android "$image_fingerprint" \
+    --arg kvmAccess "$kvm_access" --argjson aclPending "$kvm_acl_pending" --argjson aclRestored "$kvm_acl_restored" \
     --argjson exit "$result" --argjson released "$released" \
     '{scope:"Android emulator package and IME preflight",stage:$stage,exitCode:$exit,
       workflowHead:$workflowHead,workflowTree:$workflowTree,eventSha:$eventSha,ownedPortsReleased:$released,
-      runnerImage:$runnerImage,emulator:"37.3.10",adb:"37.0.3",image:"android-35 Google Play x86_64 rev9",
+      runnerImage:$runnerImage,kvmAccess:$kvmAccess,kvmAclRestoreRequired:$aclPending,kvmAclRestored:$aclRestored,
+      emulator:"37.3.10",adb:"37.0.3",image:"android-35 Google Play x86_64 rev9",
       profile:"pixel_6",chrome:$chrome,ime:$ime,imeVersion:$imeVersion,androidFingerprint:$android}' > "$out/receipt.json"
   exit "$result"
 }
@@ -47,9 +64,27 @@ trap cleanup EXIT
 workflow_head="$EXPECTED_WORKFLOW_SHA"
 workflow_tree="$(git rev-parse 'HEAD^{tree}')"
 [[ "$workflow_tree" =~ ^[a-f0-9]{40}$ ]]
-stage=runner
-[[ "${RUNNER_OS:-}" == Linux && "${RUNNER_ARCH:-}" == X64 && -n "${ImageVersion:-}" ]]
-[[ -r /dev/kvm && -w /dev/kvm ]]
+stage=runner-metadata
+[[ "${PREFLIGHT_RUNNER_ENVIRONMENT:-}" == github-hosted &&
+   "${RUNNER_OS:-}" == Linux && "${RUNNER_ARCH:-}" == X64 && -n "${ImageVersion:-}" ]]
+stage=kvm-device
+[[ -c /dev/kvm && ! -L /dev/kvm ]]
+if [[ -r /dev/kvm && -w /dev/kvm ]]; then
+  kvm_access=existing
+else
+  kvm_access=denied
+  stage=kvm-acl-tools
+  command -v getfacl >/dev/null
+  command -v setfacl >/dev/null
+  command -v sudo >/dev/null
+  stage=kvm-acl-grant
+  getfacl -cn -- /dev/kvm > "$scratch/kvm-acl"
+  kvm_acl_pending=true
+  sudo -n -- setfacl --no-mask -m "u:$UID:rw" -- /dev/kvm
+  stage=kvm-acl-effective
+  [[ -r /dev/kvm && -w /dev/kvm ]]
+  kvm_access=job-uid-acl
+fi
 
 stage=sdk
 runner_sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?}}"
