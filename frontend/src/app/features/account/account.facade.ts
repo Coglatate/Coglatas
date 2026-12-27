@@ -73,7 +73,7 @@ export class AccountFacade {
             ownEmail: stringValue(user.email),
             accountStatus,
             accountStatusLabel: accountStatusLabel(accountStatus),
-            roleSummary: stringValue(user.systemRole) ?? '',
+            roleSummary: typeof user.systemRole === 'number' ? user.systemRole : stringValue(user.systemRole) ?? '',
             tenantSummary: 'Current tenant',
             workspaceSummary: 'Live API',
           },

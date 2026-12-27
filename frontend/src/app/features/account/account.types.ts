@@ -7,7 +7,7 @@ export interface AccountProfileViewModel {
   readonly ownEmail?: string;
   readonly accountStatus: AccountStatus;
   readonly accountStatusLabel: string;
-  readonly roleSummary: string;
+  readonly roleSummary: string | number;
   readonly tenantSummary: string;
   readonly workspaceSummary: string;
 }
