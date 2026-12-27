@@ -1,8 +1,8 @@
 # AQ Azure VM continuous deployment
 
-This opt-in pipeline deploys the exact licensed runtime produced by a successful
+This opt-in pipeline deploys the exact runtime produced by a successful
 current Main CI push (or a Qodana-only failed run under the explicit synthetic-data test exception described below). It does not build the Angular or runtime image on the VM,
-publish the licensed image publicly, silently enable any AQ feature flags or
+publish the image publicly, silently enable any AQ feature flags or
 certify the release. It does not supersede the existing AQ acceptance decision. Keep
 AQ_AZURE_CD_ENABLED unset until the owner approves the applicable deployment
 scope and verifies the target with synthetic data. This is a new single-tenant
