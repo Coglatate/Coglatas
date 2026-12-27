@@ -1,0 +1,24 @@
+name: AutoLabel Shadow
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr-number:
+        description: Open pull request targeting main
+        required: true
+        type: number
+
+permissions: {}
+
+jobs:
+  observe:
+    if: github.repository == 'Coglatate/Coglatas' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    uses: Coglatate/AutoLabel/.github/workflows/shadow.yml@f73e4b14a242141f4237b44260cdf64577f3b84ebcecc0647e7d671d97e822bf
+    with:
+      tool-revision: f73e4b14a242141f4237b44260cdf64577f3b84ebcecc0647e7d671d97e822bf
+      kind: pull-request
+      number: ${{ inputs.pr-number }}
