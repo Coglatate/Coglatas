@@ -1,3 +1,4 @@
+@let visibleOptions = options;
 <section class="task-create-page" data-testid="task-create-page" tabindex="-1">
   @if (navigationPending) {
     <section class="task-create-page__pending" role="status" data-testid="task-create-pending">
@@ -13,7 +14,7 @@
         <button type="button" (click)="returnToProject()">{{ t('Return to Project') }}</button>
       </app-form-actions>
     </section>
-  } @else if (optionsState().status === 'loading' || optionsState().status === 'idle') {
+  } @else if ((optionsState().status === 'loading' || optionsState().status === 'idle') && !preservingDraftDuringRefresh) {
     <app-inline-loading [label]="t('Checking Task creation options')" />
   } @else if (optionsState().status === 'denied') {
     <app-permission-denied [title]="optionsState().message ?? t('Task creation is not available for this Project.')" />
@@ -33,12 +34,16 @@
         <button type="button" (click)="returnToProject()">{{ t('Back to Project') }}</button>
       </app-form-actions>
     </section>
-  } @else if (options; as options) {
+  } @else if (visibleOptions || preservingDraftDuringRefresh) {
     <header class="task-create-page__header">
       <div>
         <p class="task-create-page__eyebrow">{{ t('Project task') }}</p>
         <h1>{{ t('Create Task') }}</h1>
-        <p>{{ t('Create a Task for') }} <strong>{{ options.projectTitle }}</strong>.</p>
+        @if (visibleOptions) {
+          <p>{{ t('Create a Task for') }} <strong>{{ visibleOptions.projectTitle }}</strong>.</p>
+        } @else {
+          <app-inline-loading [label]="t('Checking Task creation options')" />
+        }
       </div>
       <button type="button" class="task-create-page__back" (click)="returnToProject()">{{ t('Back to Project') }}</button>
     </header>
@@ -47,10 +52,11 @@
       class="task-create-page__form"
       [formGroup]="form"
       novalidate
+      [attr.aria-busy]="preservingDraftDuringRefresh ? 'true' : null"
       (ngSubmit)="submit()"
       data-testid="task-create-form"
     >
-      @if (summaryErrors.length > 0 || createState().message) {
+      @if (visibleOptions && (summaryErrors.length > 0 || createState().message)) {
         <section
           #errorSummary
           id="task-create-error-summary"
@@ -83,25 +89,27 @@
         </section>
       }
 
-      <section class="task-create-page__context" aria-labelledby="task-create-context-title">
-        <h2 id="task-create-context-title">{{ t('Project context') }}</h2>
-        <dl>
-          <div>
-            <dt>{{ t('Project') }}</dt>
-            <dd>{{ options.projectTitle }}</dd>
-          </div>
-          <div>
-            <dt>{{ t('Initial Task state') }}</dt>
-            <dd>{{ t('Created through the Project workflow. This form does not start a runtime or retrieve sources.') }}</dd>
-          </div>
-          <div>
-            <dt>{{ t('Source policy') }}</dt>
-            <dd>{{ t('Server-authorized Project default, inherited unless an authorized Task override is selected.') }}</dd>
-          </div>
-        </dl>
-      </section>
+      @if (visibleOptions) {
+        <section class="task-create-page__context" aria-labelledby="task-create-context-title">
+          <h2 id="task-create-context-title">{{ t('Project context') }}</h2>
+          <dl>
+            <div>
+              <dt>{{ t('Project') }}</dt>
+              <dd>{{ visibleOptions.projectTitle }}</dd>
+            </div>
+            <div>
+              <dt>{{ t('Initial Task state') }}</dt>
+              <dd>{{ t('Created through the Project workflow. This form does not start a runtime or retrieve sources.') }}</dd>
+            </div>
+            <div>
+              <dt>{{ t('Source policy') }}</dt>
+              <dd>{{ t('Server-authorized Project default, inherited unless an authorized Task override is selected.') }}</dd>
+            </div>
+          </dl>
+        </section>
+      }
 
-      @if (optionsChangedNotice()) {
+      @if (visibleOptions && optionsChangedNotice()) {
         <p class="task-create-page__selection-notice" role="status" data-testid="task-create-options-changed">
           {{ optionsChangedNotice() }} {{ t('Review the remaining named choices before creating the Task.') }}
         </p>
@@ -156,45 +164,47 @@
             <app-field-error [id]="'task-create-priority-errors'" [messages]="fieldErrors('priority')" />
           </div>
 
-          <div>
-            <label for="task-create-milestone">{{ t('Milestone') }} <span>{{ t('(optional)') }}</span></label>
-            <p id="task-create-milestone-help" class="task-create-page__help">{{ t('Only named Milestones authorized for this Project are listed.') }}</p>
-            <select
-              id="task-create-milestone"
-              formControlName="milestoneId"
-              [attr.aria-invalid]="fieldInvalid('milestoneId') ? 'true' : null"
-              [attr.aria-describedby]="fieldInvalid('milestoneId') ? 'task-create-milestone-help task-create-milestoneId-errors' : 'task-create-milestone-help'"
-              data-testid="task-create-milestone"
-            >
-              <option value="">{{ t('No Milestone') }}</option>
-              @for (milestone of options.milestones; track milestone.id) {
-                <option [value]="milestone.id">{{ milestone.title }}</option>
-              }
-            </select>
-            <app-field-error [id]="'task-create-milestoneId-errors'" [messages]="fieldErrors('milestoneId')" />
-          </div>
-
-          <div>
-            <label for="task-create-primaryAssigneeUserId">{{ t('Primary assignee') }} <span>{{ t('(optional)') }}</span></label>
-            @if (options.assignees.length > 0) {
-              <p id="task-create-primaryAssigneeUserId-help" class="task-create-page__help">{{ t('Only people eligible for this Project are listed.') }}</p>
+          @if (visibleOptions) {
+            <div>
+              <label for="task-create-milestone">{{ t('Milestone') }} <span>{{ t('(optional)') }}</span></label>
+              <p id="task-create-milestone-help" class="task-create-page__help">{{ t('Only named Milestones authorized for this Project are listed.') }}</p>
               <select
-                id="task-create-primaryAssigneeUserId"
-                formControlName="primaryAssigneeUserId"
-                [attr.aria-invalid]="fieldInvalid('primaryAssigneeUserId') ? 'true' : null"
-                [attr.aria-describedby]="fieldInvalid('primaryAssigneeUserId') ? 'task-create-primaryAssigneeUserId-help task-create-primaryAssigneeUserId-errors' : 'task-create-primaryAssigneeUserId-help'"
-                data-testid="task-create-primary-assignee"
+                id="task-create-milestone"
+                formControlName="milestoneId"
+                [attr.aria-invalid]="fieldInvalid('milestoneId') ? 'true' : null"
+                [attr.aria-describedby]="fieldInvalid('milestoneId') ? 'task-create-milestone-help task-create-milestoneId-errors' : 'task-create-milestone-help'"
+                data-testid="task-create-milestone"
               >
-                <option value="">{{ t('No primary assignee') }}</option>
-                @for (assignee of options.assignees; track assignee.userId) {
-                  <option [value]="assignee.userId">{{ assignee.displayName }}</option>
+                <option value="">{{ t('No Milestone') }}</option>
+                @for (milestone of visibleOptions.milestones; track milestone.id) {
+                  <option [value]="milestone.id">{{ milestone.title }}</option>
                 }
               </select>
-            } @else {
-              <p id="task-create-primaryAssigneeUserId-help" class="task-create-page__help">{{ t('No assignee option is currently authorized. This Task will be created unassigned.') }}</p>
-            }
-            <app-field-error [id]="'task-create-primaryAssigneeUserId-errors'" [messages]="fieldErrors('primaryAssigneeUserId')" />
-          </div>
+              <app-field-error [id]="'task-create-milestoneId-errors'" [messages]="fieldErrors('milestoneId')" />
+            </div>
+
+            <div>
+              <label for="task-create-primaryAssigneeUserId">{{ t('Primary assignee') }} <span>{{ t('(optional)') }}</span></label>
+              @if (visibleOptions.assignees.length > 0) {
+                <p id="task-create-primaryAssigneeUserId-help" class="task-create-page__help">{{ t('Only people eligible for this Project are listed.') }}</p>
+                <select
+                  id="task-create-primaryAssigneeUserId"
+                  formControlName="primaryAssigneeUserId"
+                  [attr.aria-invalid]="fieldInvalid('primaryAssigneeUserId') ? 'true' : null"
+                  [attr.aria-describedby]="fieldInvalid('primaryAssigneeUserId') ? 'task-create-primaryAssigneeUserId-help task-create-primaryAssigneeUserId-errors' : 'task-create-primaryAssigneeUserId-help'"
+                  data-testid="task-create-primary-assignee"
+                >
+                  <option value="">{{ t('No primary assignee') }}</option>
+                  @for (assignee of visibleOptions.assignees; track assignee.userId) {
+                    <option [value]="assignee.userId">{{ assignee.displayName }}</option>
+                  }
+                </select>
+              } @else {
+                <p id="task-create-primaryAssigneeUserId-help" class="task-create-page__help">{{ t('No assignee option is currently authorized. This Task will be created unassigned.') }}</p>
+              }
+              <app-field-error [id]="'task-create-primaryAssigneeUserId-errors'" [messages]="fieldErrors('primaryAssigneeUserId')" />
+            </div>
+          }
         </div>
 
         <div class="task-create-page__dates">
@@ -236,93 +246,95 @@
         [constraintsErrors]="fieldErrors('constraints')"
       />
 
-      <fieldset id="task-create-sourceScopeMode" class="task-create-page__scope" tabindex="-1" aria-describedby="task-create-scope-help">
-        <legend>{{ t('Active source scope') }}</legend>
-        <p id="task-create-scope-help" class="task-create-page__help">
-          {{ t('This is a policy-only scope for a future approved runtime. No URLs, source content, provider setting, or runtime action is available here.') }}
-        </p>
-        <dl class="task-create-page__policy" [attr.aria-label]="t('Project default source policy')">
-          <div>
-            <dt>{{ t('Web') }}</dt>
-            <dd>{{ policyLabel(options.projectScope.policy.webEnabled) }}</dd>
-          </div>
-          <div>
-            <dt>{{ t('Project files') }}</dt>
-            <dd>{{ policyLabel(options.projectScope.policy.projectFilesEnabled) }}</dd>
-          </div>
-        </dl>
-
-        @if (canManageTaskScope) {
-          <p class="task-create-page__scope-note">{{ t('Choose whether this Task inherits the Project default or stores one complete Task-specific policy.') }}</p>
-          <div class="task-create-page__scope-modes" role="radiogroup" [attr.aria-label]="t('Source policy ownership')">
-            <label>
-              <input
-                id="task-create-sourceScopeMode-inherit"
-                type="radio"
-                name="sourceScopeMode"
-                [checked]="sourceScopeMode === 'Inherit'"
-                (change)="setSourceScopeMode('Inherit')"
-              />
-              {{ t('Inherit Project default') }}
-            </label>
-            <label>
-              <input
-                type="radio"
-                id="task-create-sourceScopeMode-override"
-                name="sourceScopeMode"
-                [checked]="sourceScopeMode === 'TaskOverride'"
-                (change)="setSourceScopeMode('TaskOverride')"
-                data-testid="task-create-source-override"
-              />
-              {{ t('Task-specific policy') }}
-            </label>
-          </div>
-          @if (sourceScopeMode === 'TaskOverride') {
-            <div class="task-create-page__scope-controls" data-testid="task-create-scope-controls">
-              <label><input type="checkbox" formControlName="webEnabled" /> {{ t('Web enabled') }}</label>
-              <label><input type="checkbox" formControlName="projectFilesEnabled" /> {{ t('Authorized Project files enabled') }}</label>
-            </div>
-          } @else {
-            <p class="task-create-page__scope-note" role="status">{{ t('This Task will inherit the current Project default policy.') }}</p>
-          }
-        } @else {
-          <p class="task-create-page__scope-note" role="status">{{ t('This Task will inherit the current Project default policy. Only a Project manager can choose a Task-specific policy.') }}</p>
-        }
-        <app-field-error [id]="'task-create-sourceScopeMode-errors'" [messages]="fieldErrors('sourceScopeMode')" />
-      </fieldset>
-
-      <section
-        class="task-create-page__draft"
-        aria-labelledby="task-create-quality-title"
-        data-testid="task-create-quality-checklist"
-      >
-        <header>
-          <h2 id="task-create-quality-title">{{ t('Pre-create quality checklist') }}</h2>
-          <p class="task-create-page__help">
-            {{ t('Advisory only: {{covered}} of {{total}} items are covered. You can still create this Task with items missing.', {covered: i18n.formatNumber(qualityChecklistCompletedCount), total: i18n.formatNumber(qualityChecklist.length)}) }}
+      @if (visibleOptions) {
+        <fieldset id="task-create-sourceScopeMode" class="task-create-page__scope" tabindex="-1" aria-describedby="task-create-scope-help">
+          <legend>{{ t('Active source scope') }}</legend>
+          <p id="task-create-scope-help" class="task-create-page__help">
+            {{ t('This is a policy-only scope for a future approved runtime. No URLs, source content, provider setting, or runtime action is available here.') }}
           </p>
-        </header>
-        <ul class="task-create-page__quality-list">
-          @for (item of qualityChecklist; track item.id) {
-            <li
-              class="task-create-page__quality-item"
-              [class.task-create-page__quality-item--complete]="item.status === 'complete'"
-              [class.task-create-page__quality-item--missing]="item.status === 'missing'"
-              [attr.data-testid]="'task-create-quality-' + item.id"
-            >
-              <div>
-                <strong>{{ item.label }}</strong>
-                <p>{{ item.detail }}</p>
+          <dl class="task-create-page__policy" [attr.aria-label]="t('Project default source policy')">
+            <div>
+              <dt>{{ t('Web') }}</dt>
+              <dd>{{ policyLabel(visibleOptions.projectScope.policy.webEnabled) }}</dd>
+            </div>
+            <div>
+              <dt>{{ t('Project files') }}</dt>
+              <dd>{{ policyLabel(visibleOptions.projectScope.policy.projectFilesEnabled) }}</dd>
+            </div>
+          </dl>
+
+          @if (canManageTaskScope) {
+            <p class="task-create-page__scope-note">{{ t('Choose whether this Task inherits the Project default or stores one complete Task-specific policy.') }}</p>
+            <div class="task-create-page__scope-modes" role="radiogroup" [attr.aria-label]="t('Source policy ownership')">
+              <label>
+                <input
+                  id="task-create-sourceScopeMode-inherit"
+                  type="radio"
+                  name="sourceScopeMode"
+                  [checked]="sourceScopeMode === 'Inherit'"
+                  (change)="setSourceScopeMode('Inherit')"
+                />
+                {{ t('Inherit Project default') }}
+              </label>
+              <label>
+                <input
+                  type="radio"
+                  id="task-create-sourceScopeMode-override"
+                  name="sourceScopeMode"
+                  [checked]="sourceScopeMode === 'TaskOverride'"
+                  (change)="setSourceScopeMode('TaskOverride')"
+                  data-testid="task-create-source-override"
+                />
+                {{ t('Task-specific policy') }}
+              </label>
+            </div>
+            @if (sourceScopeMode === 'TaskOverride') {
+              <div class="task-create-page__scope-controls" data-testid="task-create-scope-controls">
+                <label><input type="checkbox" formControlName="webEnabled" /> {{ t('Web enabled') }}</label>
+                <label><input type="checkbox" formControlName="projectFilesEnabled" /> {{ t('Authorized Project files enabled') }}</label>
               </div>
-              @if (item.status === 'complete') {
-                <span class="task-create-page__quality-status" [attr.aria-label]="t('Covered')">{{ t('Covered') }}</span>
-              } @else {
-                <button type="button" [id]="'task-create-quality-action-' + item.id" (click)="focusQualityItem(item.id)">{{ item.actionLabel }}</button>
-              }
-            </li>
+            } @else {
+              <p class="task-create-page__scope-note" role="status">{{ t('This Task will inherit the current Project default policy.') }}</p>
+            }
+          } @else {
+            <p class="task-create-page__scope-note" role="status">{{ t('This Task will inherit the current Project default policy. Only a Project manager can choose a Task-specific policy.') }}</p>
           }
-        </ul>
-      </section>
+          <app-field-error [id]="'task-create-sourceScopeMode-errors'" [messages]="fieldErrors('sourceScopeMode')" />
+        </fieldset>
+
+        <section
+          class="task-create-page__draft"
+          aria-labelledby="task-create-quality-title"
+          data-testid="task-create-quality-checklist"
+        >
+          <header>
+            <h2 id="task-create-quality-title">{{ t('Pre-create quality checklist') }}</h2>
+            <p class="task-create-page__help">
+              {{ t('Advisory only: {{covered}} of {{total}} items are covered. You can still create this Task with items missing.', {covered: i18n.formatNumber(qualityChecklistCompletedCount), total: i18n.formatNumber(qualityChecklist.length)}) }}
+            </p>
+          </header>
+          <ul class="task-create-page__quality-list">
+            @for (item of qualityChecklist; track item.id) {
+              <li
+                class="task-create-page__quality-item"
+                [class.task-create-page__quality-item--complete]="item.status === 'complete'"
+                [class.task-create-page__quality-item--missing]="item.status === 'missing'"
+                [attr.data-testid]="'task-create-quality-' + item.id"
+              >
+                <div>
+                  <strong>{{ item.label }}</strong>
+                  <p>{{ item.detail }}</p>
+                </div>
+                @if (item.status === 'complete') {
+                  <span class="task-create-page__quality-status" [attr.aria-label]="t('Covered')">{{ t('Covered') }}</span>
+                } @else {
+                  <button type="button" [id]="'task-create-quality-action-' + item.id" (click)="focusQualityItem(item.id)">{{ item.actionLabel }}</button>
+                }
+              </li>
+            }
+          </ul>
+        </section>
+      }
 
       <section class="task-create-page__draft" aria-live="polite" data-testid="task-create-unsent-draft">
         @if (unsentDraft) {
@@ -346,7 +358,7 @@
 
       <app-form-actions align="end">
         <button type="button" [disabled]="busy" (click)="requestCancel()">{{ t('Cancel') }}</button>
-        <button type="submit" [disabled]="busy" data-testid="task-create-submit">
+        <button type="submit" [disabled]="busy || !visibleOptions" data-testid="task-create-submit">
           {{ busy ? t('Creating Task…') : t('Create Task') }}
         </button>
       </app-form-actions>
