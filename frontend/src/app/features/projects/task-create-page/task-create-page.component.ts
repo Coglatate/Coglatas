@@ -213,6 +213,12 @@ export class TaskCreatePageComponent {
     return this.optionsState().status === 'ready' ? (this.optionsState().data ?? null) : null;
   }
 
+  get preservingDraftDuringRefresh(): boolean {
+    const state = this.optionsState();
+    return state.status === 'loading' && state.retainDraftControls === true &&
+      state.projectId === this.currentProjectId && this.initializedProjectId() === this.currentProjectId;
+  }
+
   get busy(): boolean {
     return this.createState().status === 'submitting';
   }

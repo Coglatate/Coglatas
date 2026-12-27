@@ -46,6 +46,7 @@ export interface TaskCreateOptionsViewModel {
   readonly status: TaskCreateOptionsStatus;
   readonly projectId?: string;
   readonly data?: TaskCreateOptions;
+  readonly retainDraftControls?: true;
   readonly message?: string;
   readonly requestId?: string;
 }
@@ -338,11 +339,19 @@ export class TaskCreateFacade {
     return true;
   }
 
-  private async loadOptions(projectId: string, identityKey: string): Promise<boolean> {
+  private async loadOptions(projectId: string, identityKey: string, backgroundRefresh = false): Promise<boolean> {
     this.cancelOptionsRequest();
     const cancellation = this.optionsCancellation;
     const generation = this.scopeGeneration;
-    this.optionsState.set({ status: 'loading', projectId });
+    const previous = this.optionsState();
+    // Background refresh can keep the local draft editable, but never carries protected options forward.
+    const retainDraftControls = backgroundRefresh && previous.status === 'ready' &&
+      previous.projectId === projectId && !!this.scopeWorkspaceId &&
+      previous.data?.workspaceId === this.scopeWorkspaceId &&
+      this.isProjectScopeCurrent(generation, identityKey, projectId);
+    this.optionsState.set(retainDraftControls
+      ? { status: 'loading', projectId, retainDraftControls: true }
+      : { status: 'loading', projectId });
 
     try {
       const options = await firstValueFrom(
@@ -470,7 +479,7 @@ export class TaskCreateFacade {
       return;
     }
     this.refreshInFlight = true;
-    await this.loadOptions(projectId, identityKey);
+    await this.loadOptions(projectId, identityKey, true);
   }
 
   private clearProtectedState(reason: ProtectedStateClearReason): void {

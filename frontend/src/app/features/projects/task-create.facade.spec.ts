@@ -325,6 +325,9 @@ describe('TaskCreateFacade', () => {
 
     const refresh = http.expectOne(`/api/projects/${projectId}/tasks/create-options`);
     expect(refresh.request.method).toBe('GET');
+    expect(facade.options()).toEqual({ status: 'loading', projectId, retainDraftControls: true });
+    await expect(facade.createTask(input)).resolves.toBe(false);
+    http.expectNone((request) => request.method === 'POST' && request.url.endsWith('/tasks/create'));
     refresh.flush({
       ...optionsEnvelope,
       requestId: 'task-create-options-refresh',
@@ -348,6 +351,7 @@ describe('TaskCreateFacade', () => {
 
     const catchUp = catchUpAfterAuthorization();
     const freshOptions = http.expectOne(`/api/projects/${projectId}/tasks/create-options`);
+    expect(facade.options()).toEqual({ status: 'loading', projectId });
     freshOptions.flush({
       ...optionsEnvelope,
       requestId: 'task-create-options-reauthorized',

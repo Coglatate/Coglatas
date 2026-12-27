@@ -618,6 +618,55 @@ describe('TaskCreatePageComponent', () => {
     expect(facade.createTask).not.toHaveBeenCalled();
   });
 
+  it('keeps the description mounted and editable while withholding protected choices during a background refresh', async () => {
+    const root = fixture.nativeElement as HTMLElement;
+    const description = root.querySelector<HTMLTextAreaElement>('#task-create-description')!;
+    component.form.controls.title.setValue('Task draft');
+    description.focus();
+    facade.options.set({ status: 'loading', projectId, retainDraftControls: true });
+    await settleView();
+
+    expect(root.querySelector('#task-create-description')).toBe(description);
+    expect(document.activeElement).toBe(description);
+    expect(root.textContent).not.toContain('Evidence Project');
+    expect(root.textContent).not.toContain('Project member');
+    expect(root.textContent).not.toContain('Evidence milestone');
+    expect(root.querySelector('#task-create-sourceScopeMode')).toBeNull();
+    expect(root.querySelector<HTMLButtonElement>('[data-testid="task-create-submit"]')?.disabled).toBe(true);
+    description.value = 'A description entered during the refresh';
+    description.dispatchEvent(new Event('input', { bubbles: true }));
+    component.submit();
+    expect(facade.createTask).not.toHaveBeenCalled();
+
+    facade.options.set(readyOptions());
+    await settleView();
+    expect(root.querySelector('#task-create-description')).toBe(description);
+    expect(document.activeElement).toBe(description);
+    expect(description.value).toBe('A description entered during the refresh');
+    expect(root.querySelector<HTMLButtonElement>('[data-testid="task-create-submit"]')?.disabled).toBe(false);
+    component.submit();
+    expect(facade.createTask).toHaveBeenCalledOnce();
+    expect(facade.createTask).toHaveBeenCalledWith(expect.objectContaining({
+      description: 'A description entered during the refresh',
+    }));
+  });
+
+  it.each(['idle', 'denied'] as const)('removes the visible local draft when its background refresh reaches %s', async (status) => {
+    const root = fixture.nativeElement as HTMLElement;
+    component.form.controls.description.setValue('A local draft before authority changes');
+    facade.options.set({ status: 'loading', projectId, retainDraftControls: true });
+    await settleView();
+    const description = root.querySelector<HTMLTextAreaElement>('#task-create-description')!;
+    expect(description.value).toBe('A local draft before authority changes');
+
+    facade.options.set({ status, projectId });
+    await settleView();
+    expect(description.isConnected).toBe(false);
+    expect(root.querySelector('#task-create-description')).toBeNull();
+    component.submit();
+    expect(facade.createTask).not.toHaveBeenCalled();
+  });
+
   it.each(['denied', 'error'] as const)('does not focus an obsolete title when initial loading ends in %s', async (status) => {
     await remountLoadingRoute();
     facade.options.set(readyOptions());
