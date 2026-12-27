@@ -97,7 +97,7 @@ export class AppMentionInputComponent implements OnChanges {
   }
 
   onKeydown(event: KeyboardEvent): void {
-    if (!this.candidates().length) {return;}
+    if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || !this.candidates().length) {return;}
     if (event.key === 'ArrowDown') { event.preventDefault(); this.selectedIndex.update(index => Math.min(index + 1, this.candidates().length - 1)); }
     else if (event.key === 'ArrowUp') { event.preventDefault(); this.selectedIndex.update(index => Math.max(index - 1, 0)); }
     else if (event.key === 'Enter') { event.preventDefault(); this.select(this.candidates()[this.selectedIndex()]); }
