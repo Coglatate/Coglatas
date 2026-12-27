@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import test from 'node:test';
 import { installMobileMessagingFixture } from './android-composer-keyboard-trial.mjs';
 import { createNativeComposerFixture, parseNativeComposerBody } from './native-composer-loopback.mjs';
-import { summarizeInitialDraftHierarchy } from './native-webview-driver.mjs';
+import { summarizeInitialDraftHierarchy, webViewDraftPoint } from './native-webview-driver.mjs';
 
 const origin = 'http://127.0.0.1:54190';
 const host = '127.0.0.1:54190';
@@ -93,13 +93,33 @@ test('summarizes draft hierarchy without returning node data', () => {
   const node = (pkg, label) => `<node package="${pkg}" class="android.widget.EditText" text="${label}"/>`;
   const tree = (...nodes) => `<hierarchy rotation="0">${nodes.join('')}</hierarchy>`;
   assert.deepEqual(summarizeInitialDraftHierarchy('unavailable', provider),
-    { hierarchyAvailable: false, editableCount: null, uniqueKnownLabel: null });
+    { hierarchyAvailable: false, editableCount: null, uniqueKnownLabel: null, uniqueResourceId: null });
   assert.deepEqual(summarizeInitialDraftHierarchy(tree(node('another.app', 'Message'), node(provider, 'synthetic private value')), provider),
-    { hierarchyAvailable: true, editableCount: 1, uniqueKnownLabel: false });
+    { hierarchyAvailable: true, editableCount: 1, uniqueKnownLabel: false, uniqueResourceId: false });
   assert.deepEqual(summarizeInitialDraftHierarchy(tree(node(provider, '本文を入力')), provider),
-    { hierarchyAvailable: true, editableCount: 1, uniqueKnownLabel: true });
+    { hierarchyAvailable: true, editableCount: 1, uniqueKnownLabel: true, uniqueResourceId: false });
   assert.deepEqual(summarizeInitialDraftHierarchy(tree(node(provider, 'Message'), node(provider, 'メッセージ')), provider),
-    { hierarchyAvailable: true, editableCount: 2, uniqueKnownLabel: false });
+    { hierarchyAvailable: true, editableCount: 2, uniqueKnownLabel: false, uniqueResourceId: false });
+});
+
+test('proves WebView draft identity and exact phase values through its resource ID', () => {
+  const provider = 'org.coglatas.trial.webview';
+  const node = ({ pkg = provider, id = 'message-draft', className = 'android.widget.EditText',
+    enabled = 'true', bounds = '[4,12][44,32]', text = '' } = {}) =>
+    `<node package="${pkg}" class="${className}" resource-id="${id}" enabled="${enabled}" bounds="${bounds}" text="${text}"/>`;
+  const tree = (...nodes) => `<hierarchy rotation="0">${nodes.join('')}</hierarchy>`;
+  assert.deepEqual(webViewDraftPoint(tree(node()), provider, ['']), [24, 22]);
+  assert.equal(summarizeInitialDraftHierarchy(tree(node()), provider).uniqueResourceId, true);
+  assert.deepEqual(webViewDraftPoint(tree(node({ text: 'a' })), provider, ['A', 'a']), [24, 22]);
+  assert.equal(webViewDraftPoint(tree(node({ text: 'a' })), provider, ['']), null);
+  assert.equal(webViewDraftPoint(tree(node()), provider, ['A', 'a']), null);
+  for (const invalid of [node({ id: 'other-draft' }), node({ id: '' }), node({ pkg: 'another.app' }),
+    node({ className: 'android.widget.TextView' }), node({ enabled: 'false' }), node({ bounds: '[4,12][4,12]' })]) {
+    assert.equal(webViewDraftPoint(tree(invalid), provider, ['']), null);
+  }
+  assert.equal(webViewDraftPoint(tree(node(), node()), provider, ['']), null);
+  assert.equal(webViewDraftPoint(tree(node(), node({ enabled: 'false' })), provider, ['']), null);
+  assert.equal(webViewDraftPoint(node(), provider, ['']), null);
 });
 
 test('bounds chunked and declared JSON bodies, validating media type and UTF-8', async () => {

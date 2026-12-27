@@ -4,21 +4,38 @@ import { writeFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 
-const emptyDraft = ['Message', 'Enter a message', 'メッセージ', '本文を入力'];
+const draftLabels = ['Message', 'Enter a message', 'メッセージ', '本文を入力'];
+const hasHierarchy = xml => /<hierarchy\b[^>]*>[\s\S]*<\/hierarchy>/u.test(xml);
+
+function appEditTexts(xml, testPackage) {
+  return Array.from(xml.matchAll(/<node\s+([^>]+)>/gu), ([, node]) =>
+    Object.fromEntries(Array.from(node.matchAll(/([\w-]+)="([^"]*)"/gu), ([, name, value]) => [name, value])))
+    .filter(attributes => attributes.package === testPackage && attributes.class === 'android.widget.EditText');
+}
+
+export function webViewDraftPoint(xml, testPackage, expectedValues) {
+  if (!hasHierarchy(xml)) return null;
+  const matches = appEditTexts(xml, testPackage).filter(attributes => attributes['resource-id'] === 'message-draft');
+  if (matches.length !== 1) return null;
+  const [draft] = matches;
+  if (draft.enabled !== 'true' || !expectedValues.includes(draft.text)) return null;
+  const bounds = /^\[(\d+),(\d+)\]\[(\d+),(\d+)\]$/u.exec(draft.bounds ?? '');
+  if (!bounds) return null;
+  const [left, top, right, bottom] = bounds.slice(1).map(Number);
+  if (![left, top, right, bottom].every(Number.isSafeInteger) || right <= left || bottom <= top) return null;
+  return [left + Math.floor((right - left) / 2), top + Math.floor((bottom - top) / 2)];
+}
 
 export function summarizeInitialDraftHierarchy(xml, testPackage) {
-  const hierarchyAvailable = /<hierarchy\b[^>]*>[\s\S]*<\/hierarchy>/u.test(xml);
-  if (!hierarchyAvailable) return { hierarchyAvailable, editableCount: null, uniqueKnownLabel: null };
-  let editableCount = 0;
-  let labeledCount = 0;
-  for (const [, node] of xml.matchAll(/<node\s+([^>]+)>/gu)) {
-    const attributes = Object.fromEntries(Array.from(node.matchAll(/([\w-]+)="([^"]*)"/gu),
-      ([, name, value]) => [name, value]));
-    if (attributes.package !== testPackage || attributes.class !== 'android.widget.EditText') continue;
-    editableCount++;
-    if (emptyDraft.some(label => label === attributes.text || label === attributes['content-desc'])) labeledCount++;
+  const hierarchyAvailable = hasHierarchy(xml);
+  if (!hierarchyAvailable) {
+    return { hierarchyAvailable, editableCount: null, uniqueKnownLabel: null, uniqueResourceId: null };
   }
-  return { hierarchyAvailable, editableCount: Math.min(editableCount, 99), uniqueKnownLabel: labeledCount === 1 };
+  const inputs = appEditTexts(xml, testPackage);
+  return { hierarchyAvailable, editableCount: Math.min(inputs.length, 99),
+    uniqueKnownLabel: inputs.filter(({ text, 'content-desc': description }) =>
+      draftLabels.some(label => label === text || label === description)).length === 1,
+    uniqueResourceId: inputs.filter(input => input['resource-id'] === 'message-draft').length === 1 };
 }
 
 async function waitFor(read, matches, message) {
@@ -47,12 +64,12 @@ async function run([serial, testPackage, trialModule, receiptPath]) {
     return adb('shell', 'cat', xmlFile);
   };
   const find = descriptor => screenPoint(hierarchy(), { packageName: testPackage, ...descriptor });
-  const draft = names => find({ className: 'android.widget.EditText', names });
+  const draft = expectedValues => webViewDraftPoint(hierarchy(), testPackage, expectedValues);
   const tap = ([x, y]) => adb('shell', 'input', 'tap', String(x), String(y));
   const receipt = { stage: 'initial-ime', imeVisible: false, softwareKeyTapped: false, letterObserved: false,
     sendTapped: false, imeDismissed: false, draftRecovered: false,
     initial: { imeVisible: null, hierarchySamples: 0, hierarchyAvailable: null, editableCount: null,
-      uniqueKnownLabel: null, uniqueDraftTarget: null, tapCompleted: false, failure: null } };
+      uniqueKnownLabel: null, uniqueResourceId: null, uniqueDraftTarget: null, tapCompleted: false, failure: null } };
   try {
     receipt.initial.imeVisible = imeShown();
     assert.equal(receipt.initial.imeVisible, false);
@@ -60,11 +77,11 @@ async function run([serial, testPackage, trialModule, receiptPath]) {
       receipt.stage = 'initial-hierarchy';
       receipt.initial.hierarchySamples++;
       Object.assign(receipt.initial, { hierarchyAvailable: null, editableCount: null,
-        uniqueKnownLabel: null, uniqueDraftTarget: null });
+        uniqueKnownLabel: null, uniqueResourceId: null, uniqueDraftTarget: null });
       const xml = hierarchy();
       Object.assign(receipt.initial, summarizeInitialDraftHierarchy(xml, testPackage));
       if (receipt.initial.hierarchyAvailable) receipt.stage = 'initial-draft';
-      const target = screenPoint(xml, { packageName: testPackage, className: 'android.widget.EditText', names: emptyDraft });
+      const target = webViewDraftPoint(xml, testPackage, ['']);
       receipt.initial.uniqueDraftTarget = Boolean(target);
       return target;
     }, Boolean, 'Missing unique native draft');
@@ -95,7 +112,7 @@ async function run([serial, testPackage, trialModule, receiptPath]) {
     if (imeShown()) adb('shell', 'input', 'keyevent', 'KEYCODE_BACK');
     await waitFor(imeShown, visible => !visible, 'Native IME did not dismiss');
     receipt.imeDismissed = true;
-    await waitFor(() => draft(emptyDraft), Boolean, 'Native draft did not clear');
+    await waitFor(() => draft(['']), Boolean, 'Native draft did not clear');
     receipt.draftRecovered = true;
     receipt.stage = 'await-fixture-receipt';
   } catch (error) {
