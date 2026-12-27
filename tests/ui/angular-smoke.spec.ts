@@ -2158,6 +2158,37 @@ test.describe('MVP-A P0 Angular frontend smoke', () => {
     await expect(toggle).toBeFocused();
   });
 
+  test('keeps Workspace navigation closed and keyboard-operable at 768px', async ({ page }) => {
+    await page.setViewportSize({ width: 768, height: 1024 });
+    await page.goto('/app/workspaces');
+
+    await waitForWorkspaceShellReady(page, { mobile: true });
+    const toggle = page.getByTestId('mobile-nav-toggle');
+    const drawer = page.getByTestId('mobile-navigation');
+    const header = page.getByTestId('mobile-header');
+    await expect(header).toContainText('Static Workspace');
+    await expect(drawer).toHaveAttribute('inert', '');
+    await expect(drawer).toHaveAttribute('aria-hidden', 'true');
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expectNoDocumentHorizontalOverflow(page);
+
+    await pressTabUntilFocused(page, toggle);
+    await page.keyboard.press('Enter');
+    await expect(drawer).not.toHaveAttribute('inert');
+    await expect(drawer).toHaveAttribute('aria-hidden', 'false');
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(drawer.getByRole('link', { name: 'Coglatas', exact: true })).toBeFocused();
+    await expectNoDocumentHorizontalOverflow(page);
+
+    await page.keyboard.press('Escape');
+    await expect(drawer).toHaveAttribute('inert', '');
+    await expect(drawer).toHaveAttribute('aria-hidden', 'true');
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(toggle).toBeFocused();
+    await expect(page).toHaveURL(/\/app\/workspaces$/);
+    await expect(header).toContainText('Static Workspace');
+  });
+
   test('right panel opens as a drawer on mobile and returns focus when closed', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/app/workspaces');
