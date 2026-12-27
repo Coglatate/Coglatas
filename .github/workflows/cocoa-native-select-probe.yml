@@ -1,4 +1,4 @@
-name: Cocoa WebKit Native Select Probe
+name: Cocoa WebKit Native Select Headed Probe
 
 on:
   pull_request:
@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 jobs:
-  native-select:
+  native-select-headed:
     if: >-
       github.repository == 'Coglatate/Coglatas' &&
       github.event.pull_request.base.repo.full_name == github.repository &&
@@ -27,7 +27,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.event.pull_request.head.sha }}
-          fetch-depth: 2
+          fetch-depth: 3
           persist-credentials: false
 
       - name: Set up repository Node.js
@@ -36,17 +36,17 @@ jobs:
           node-version: '26.15.1'
           package-manager-cache: false
 
-      - name: Observe trusted key sequences on a native select
+      - name: Observe trusted key sequences on a headed native select
         env:
           EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
           RUNNER_ENVIRONMENT: ${{ runner.environment }}
-        run: node scripts/ci/cocoa-native-select-probe.mjs --run "$GITHUB_WORKSPACE" "$RUNNER_TEMP/cocoa-native-select.json"
+        run: node scripts/ci/cocoa-native-select-probe.mjs --run-headed "$GITHUB_WORKSPACE" "$RUNNER_TEMP/cocoa-native-select-headed.json"
 
-      - name: Retain sanitized native select receipt
+      - name: Retain sanitized headed native select receipt
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
-          name: cocoa-native-select-observation
-          path: ${{ runner.temp }}/cocoa-native-select.json
+          name: cocoa-native-select-headed-observation
+          path: ${{ runner.temp }}/cocoa-native-select-headed.json
           if-no-files-found: error
           retention-days: 14

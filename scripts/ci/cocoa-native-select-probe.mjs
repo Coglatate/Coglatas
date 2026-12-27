@@ -10,8 +10,14 @@ import { pathToFileURL } from 'node:url';
 const playwrightVersion = '1.64.1';
 const webkitRevision = '2370';
 const webkitVersion = '27.2';
-const parentRevision = '9bee4eda2e3226f9437de23df19cba543d31b373';
-const parentTree = 'e812190d0dbd7ab99a3ab11edec6bcb911c73ee6';
+const headlessComparator = {
+  source: '9adc31b0a1f5b14456784b4c75fa0acd10874459',
+  tree: '89bb39a14f7b152aca7a910f0930df6385ff470b',
+  run: 52082845930,
+  attempt: 1,
+};
+const landedRevision = '9bee4eda2e3226f9437de23df19cba543d31b373';
+const landedTree = 'e812190d0dbd7ab99a3ab11edec6bcb911c73ee6';
 const documentPath = '/native-select';
 const actionLimit = 3_000;
 const fixture = `<!doctype html><html lang="en"><meta charset="utf-8"><title>Native select capability control</title>
@@ -57,10 +63,14 @@ function verifySource(checkout, report) {
   report.tree = git('rev-parse', 'HEAD^{tree}');
   report.parent = git('rev-parse', 'HEAD^');
   report.parentTree = git('rev-parse', 'HEAD^^{tree}');
+  report.landedAncestor = git('rev-parse', 'HEAD^^');
+  report.landedTree = git('rev-parse', 'HEAD^^^{tree}');
   assert.match(process.env.EXPECTED_HEAD ?? '', /^[a-f0-9]{40}$/u);
   assert.equal(report.source, process.env.EXPECTED_HEAD);
-  assert.equal(report.parent, parentRevision);
-  assert.equal(report.parentTree, parentTree);
+  assert.equal(report.parent, headlessComparator.source);
+  assert.equal(report.parentTree, headlessComparator.tree);
+  assert.equal(report.landedAncestor, landedRevision);
+  assert.equal(report.landedTree, landedTree);
   assert.equal(git('status', '--porcelain', '--untracked-files=no'), '');
 }
 
@@ -85,7 +95,7 @@ async function loadExactBrowser(checkout, report) {
   assert(executable.split(sep).includes(`webkit-${webkitRevision}`));
   await access(executable);
   report.stage = 'launch-locked-webkit';
-  const browser = await webkit.launch({ headless: true, timeout: 12_000 });
+  const browser = await webkit.launch({ headless: false, timeout: 12_000 });
   report.browserVersion = browser.version();
   return browser;
 }
@@ -165,7 +175,7 @@ async function observeCase(browser, origin, spec, result) {
 }
 
 async function run(checkout, receiptPath) {
-  const report = { scope: 'standalone native HTML select capability only', headless: true, fixtureSha256:
+  const report = { scope: 'standalone native HTML select capability only', mode: 'headed', headless: false, headlessComparator, fixtureSha256:
     createHash('sha256').update(fixture).digest('hex'), playwright: playwrightVersion, webkitRevision,
     platform: process.platform, arch: process.arch, runnerArch: process.env.RUNNER_ARCH, image: process.env.ImageOS,
     imageVersion: process.env.ImageVersion, run: process.env.GITHUB_RUN_ID, attempt: process.env.GITHUB_RUN_ATTEMPT,
@@ -236,6 +246,6 @@ async function run(checkout, receiptPath) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   assert.equal(process.argv.length, 5);
-  assert.equal(process.argv[2], '--run');
+  assert.equal(process.argv[2], '--run-headed');
   await run(resolve(process.argv[3]), resolve(process.argv[4]));
 }
