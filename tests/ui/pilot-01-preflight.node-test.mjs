@@ -70,8 +70,15 @@ test('Hub-degraded My Tasks uses a valid HTTP scope without changing application
   const smoke = source('tests/ui/real-backend-smoke.spec.ts');
   assert.match(smoke, /name: 'All Workspaces', exact: true/);
   assert.match(smoke, /isPagedResponse\(body\) && body\.scope === 'AllWorkspaces'/);
-  assert.match(smoke, /remainingAuthorizedWorkspaceCount/);
-  assert.match(smoke, /revoked Workspace must be absent from the authoritative directory/);
+});
+
+test('Task revocation reconciles My Tasks with the current authorized Workspace directory', () => {
+  const smoke = source('tests/ui/real-backend-smoke.spec.ts');
+  assert.match(smoke, /await expectPr03cMyTasksAfterRevocation\(page, evidence, \{ taskId, workspaceId, projectId \}\)/);
+  assert.match(smoke, /recordFetchJson\(page, evidence, 'pr03c-current-workspace-directory', '\/api\/workspaces'/);
+  assert.match(smoke, /expect\(authorizedIds\.has\(revoked\.workspaceId\),[^\n]+\)\.toBe\(false\)/);
+  assert.match(smoke, /expect\(all\.availableWorkspaceCount,[^\n]+\)\.toBe\(authorizedIds\.size\)/);
+  assert.match(smoke, /expect\(all\.totalCount,[^\n]+\)\.toBe\(scopedTotal\)/);
 });
 
 test('Pilot-01 checks every Workspace mutation phase and never treats server errors as denial', () => {
