@@ -92,6 +92,9 @@ public sealed partial class Wpc02CCanonicalProjectCreatePostgreSqlTests
             if (gate!.Failure == Rejection.CapabilityDenied)
                 return Result<CanonicalProjectCreateResponse>.Failure(new ApplicationErrorDetail(
                     "CapabilityDenied", "You are not allowed to create projects in this Workspace.", Target: "workspace"));
+            if (gate.Failure == Rejection.InvalidStateTransition)
+                return Result<CanonicalProjectCreateResponse>.Failure(new ApplicationErrorDetail(
+                    "InvalidStateTransition", "Archived Workspaces are read-only.", Target: "workspace.status"));
             if (gate.Failure == Rejection.NotFound)
                 return Result<CanonicalProjectCreateResponse>.Failure(new ApplicationErrorDetail(
                     "NotFound", "The requested resource was not found."));

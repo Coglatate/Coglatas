@@ -1387,8 +1387,9 @@ public sealed partial class TaskV1Pr05KanbanHostedHttpTests
             HttpMethod method,
             string path,
             T body,
-            bool includeCsrf = true) =>
-            SendAsync(method, path, JsonContent.Create(body), includeCsrf);
+            bool includeCsrf = true,
+            string? requestKey = null) =>
+            SendAsync(method, path, JsonContent.Create(body), includeCsrf, requestKey);
 
         public void Dispose() => client.Dispose();
 
@@ -1396,9 +1397,12 @@ public sealed partial class TaskV1Pr05KanbanHostedHttpTests
             HttpMethod method,
             string path,
             HttpContent? content,
-            bool includeCsrf)
+            bool includeCsrf,
+            string? requestKey = null)
         {
             using var request = new HttpRequestMessage(method, path);
+            if (requestKey != null)
+                request.Headers.Add("Idempotency-Key", requestKey);
             request.Content = content;
             request.Headers.TryAddWithoutValidation("X-Tenant-Slug", tenantSlug);
             if (includeCsrf)

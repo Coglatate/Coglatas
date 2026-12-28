@@ -1,6 +1,8 @@
 using System.Net;
 using System.Text.Json;
 using Coglatas.Domain.Enums;
+using Coglatas.Application.Common.Tenancy;
+using Coglatas.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
 namespace Coglatas.Tests.PostgreSql;
@@ -10,13 +12,13 @@ public sealed partial class TaskV1Pr05KanbanHostedHttpTests
     [PostgreSqlFact]
     public async Task IamHostedProjectContract()
     {
-        var reference = new Dictionary<HttpStatusCode, string>();
+        var reference = new Dictionary<(HttpStatusCode, string), string>();
         foreach (var mode in new[] { "direct", "framework", "bridge", "typed" })
         {
             await RunAsync(mode);
         }
 
-        async Task CompareAsync(HttpResponseMessage response)
+        async Task CompareAsync(HttpResponseMessage response, string variant = "")
         {
             using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
             var envelope = json.RootElement;
@@ -24,8 +26,8 @@ public sealed partial class TaskV1Pr05KanbanHostedHttpTests
             Assert.False(string.IsNullOrEmpty(envelope.GetProperty("requestId").GetString()));
             Assert.False(string.IsNullOrEmpty(envelope.GetProperty("traceId").GetString()));
             var error = envelope.GetProperty("error").GetRawText();
-            if (!reference.TryAdd(response.StatusCode, error))
-                Assert.Equal(reference[response.StatusCode], error);
+            if (!reference.TryAdd((response.StatusCode, variant), error))
+                Assert.Equal(reference[(response.StatusCode, variant)], error);
         }
 
         Task RunAsync(string mode) =>
@@ -50,6 +52,46 @@ public sealed partial class TaskV1Pr05KanbanHostedHttpTests
                 using var denied = await actor.SendJsonAsync(HttpMethod.Post, path, new { title = "Denied" });
                 Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
                 await CompareAsync(denied);
+                using var missing = await actor.SendJsonAsync(HttpMethod.Post, path,
+                    new { title = "Missing", groupId = Guid.NewGuid() });
+                Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+                await CompareAsync(missing, "group");
+
+                var tenant = new CurrentTenantService();
+                tenant.SetTenant(g.TenantA.Id, g.TenantA.Slug);
+                await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
+                    .UseNpgsql(database).Options, tenant);
+                var workspace = await db.Workspaces.SingleAsync(w => w.Id == g.Workspace.Id);
+                workspace.Status = WorkspaceStatus.Archived;
+                await db.SaveChangesAsync();
+                using var archived = await actor.SendJsonAsync(HttpMethod.Post, path, new { title = "Archived" });
+                Assert.Equal(HttpStatusCode.Conflict, archived.StatusCode);
+                await CompareAsync(archived, "archive");
+                workspace.Status = WorkspaceStatus.Active;
+                var member = await db.WorkspaceMembers.SingleAsync(m =>
+                    m.UserId == g.Manager.Id && m.WorkspaceId == workspace.Id);
+                member.Role = WorkspaceRole.Owner;
+                await db.SaveChangesAsync();
+
+                var key = Guid.NewGuid().ToString("N");
+                var before = await db.OutboxEvents.CountAsync(e => e.EventType == "Security.AuthorizationStateChanged.v1");
+                var request = new { title = "Hosted IAM project" };
+                using var created = await actor.SendJsonAsync(HttpMethod.Post, path, request, requestKey: key);
+                Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+                using var replay = await actor.SendJsonAsync(HttpMethod.Post, path, request, requestKey: key);
+                Assert.Equal(HttpStatusCode.Created, replay.StatusCode);
+                Assert.NotNull(created.Headers.Location);
+                Assert.Equal(created.Headers.Location, replay.Headers.Location);
+                using var conflict = await actor.SendJsonAsync(HttpMethod.Post, path,
+                    new { title = "Different" }, requestKey: key);
+                Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
+                await CompareAsync(conflict, "retry");
+                var project = await db.Projects.SingleAsync(p => p.Name == request.title);
+                Assert.Equal(1, await db.ProjectMembers.CountAsync(m => m.ProjectId == project.Id));
+                Assert.Equal(1, await db.AuditLogs.CountAsync(a =>
+                    a.EntityId == project.Id && a.Action == "ProjectCreated"));
+                Assert.Equal(before + 1, await db.OutboxEvents.CountAsync(e =>
+                    e.EventType == "Security.AuthorizationStateChanged.v1"));
                 await app.SetWorkspaceMembershipStatusAsync(g.TenantA, g.Workspace, g.Manager, MembershipStatus.Suspended);
                 using var hiddenPost = await actor.SendJsonAsync(HttpMethod.Post, path, new { title = "Hidden" });
                 Assert.Equal(HttpStatusCode.NotFound, hiddenPost.StatusCode);
