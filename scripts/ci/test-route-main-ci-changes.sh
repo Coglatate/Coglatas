@@ -948,3 +948,15 @@ echo change > "$repo/frontend/src/app/features/aq/aq-api.ts"
 api_head="$(commit_all "$repo" api)"
 output="$(route_repo "$repo" "$workspace_head" "$api_head")"
 assert_eq '["basic","cross-tenant","workspace-survey"]' "$(value_of "$output" aq_pr_profiles)" "AQ API all profiles"
+
+repo="$tmp_root/contract-review"
+init_repo "$repo" OpenApi
+base="$(commit_all "$repo" base)"
+for input in scripts/contracts/review.mjs src/Coglatas.Domain/Enums/WorkspaceRole.cs; do
+  mkdir -p "$repo/$(dirname "$input")"
+  echo change > "$repo/$input"
+  head="$(commit_all "$repo" contract)"
+  output="$(route_repo "$repo" "$base" "$head")"
+  assert_routes "$output" "$input" avmig_contract=true security=true
+  base="$head"
+done
