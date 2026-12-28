@@ -58,3 +58,13 @@ and `Std.UriTemplate` 2.0.13. Product package adoption and CI enforcement
 remain subject to #804 tool and runtime review, including license,
 supply-chain and platform evidence. Removing the standalone upload and
 pilot files rolls back the experiment.
+
+## Angular evaluation
+
+The same operation generated five TypeScript files in the local trial.
+Kiota reported Preview maturity and recommended
+`@microsoft/kiota-bundle@1.0.0-preview.116`. Angular's existing HttpClient
+layer owns cookie and CSRF orchestration. A generated transport adoption
+would require separate Angular runtime review and browser compatibility
+evidence. Defer that adoption. The backend contract and raw fixtures can
+still be used to check the Angular DTO and HTTP boundaries.
