@@ -133,6 +133,10 @@ class CompileContracts(unittest.TestCase):
         self.assertFalse(any("docker.sock" in a or "privileged" in a or "host" == a for a in args))
         self.assertEqual("/input/config.json", args[-1])
 
+    def test_compiler_image_defaults_to_a_numeric_non_root_identity(self):
+        dockerfile = (ROOT / m.DOCKERFILE).read_text(encoding="utf-8")
+        self.assertRegex(dockerfile, r"(?m)^USER 10001:10001$")
+
     def test_mount_delimiter_injection_is_rejected(self):
         with self.assertRaises(m.Rejected):
             m.compiler_command("sha256:" + "d" * 64, Path("/var/lib/coglatas-sec15-test/input,readonly=false"), Path("/var/lib/coglatas-sec15-test/output"))

@@ -7,5 +7,5 @@ WORKDIR /source
 COPY src ./src
 RUN dotnet restore src/compiler/Restler.CompilerExe/Restler.CompilerExe.fsproj --locked-mode --disable-parallel \
  && dotnet publish src/compiler/Restler.CompilerExe/Restler.CompilerExe.fsproj --no-restore -c Release -f net8.0 -o /compiler
-USER non-root
+USER 10001:10001
 ENTRYPOINT ["dotnet", "/compiler/Restler.CompilerExe.dll"]
