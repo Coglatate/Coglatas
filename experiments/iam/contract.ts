@@ -1,0 +1,37 @@
+// Experiment only. Authentication supplies the subject and trusted context.
+export type Subject = { kind: 'user' | 'service', id: string };
+export interface Request {
+  subject: Subject;
+  tenant: string;
+  resource: { kind: string, id: string, workspace?: string };
+  action: string;
+  context: Readonly<Record<string, string | boolean>>;
+}
+export interface Revision {
+  policy: string;
+  authority: string | null;
+}
+export type Decision = Revision & {
+  evaluatedAtUtc: string;
+  completeness: 'none' | 'partial' | 'complete';
+} & (
+  | { outcome: 'allow', reason: 'authorized' }
+  | { outcome: 'deny', reason: 'unavailable-resource' | 'not-authorized' }
+  | { outcome: 'indeterminate', reason: 'dependency' | 'cancelled' | 'stale' }
+);
+export type Path = 'direct' | 'inherited' | 'relationship' | 'conditional' | 'expired' | 'revoked';
+export interface Policies {
+  supports(action: string, resourceKind: string): boolean;
+  current(tenant: string, signal: AbortSignal): Promise<Revision>;
+  decide(request: Request, signal: AbortSignal): Promise<Decision>;
+}
+export interface AuthorizedPage<T> {
+  // The adapter must apply the predicate before counting and slicing.
+  list(request: Request, search: string, offset: number, limit: number, signal: AbortSignal):
+    Promise<{ redactedItems: readonly T[], total: number, revision: Revision }>;
+}
+export interface Inspection {
+  // Reauthorize the inspector and evaluate the target on the server in one call.
+  inspect(inspector: Subject, target: Request, signal: AbortSignal):
+    Promise<{ hidden: true } | { hidden: false, decision: Decision, disclosedPaths: readonly Path[] }>;
+}

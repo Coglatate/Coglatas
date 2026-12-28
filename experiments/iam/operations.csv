@@ -1,0 +1,19 @@
+operation,actor,scope,authority,delegated_keys,conditions,disclosure,effects,evidence,open
+project.create-options,session user,workspace,manager or managed group or delegated,project.create|project.visibility.manage,active tenant user and memberships,allowed groups and visibility,read,CanonicalProjectCreateService and WPC02C,HTTP parity
+project.create,session user,workspace,manager or matching group or delegated,project.create|project.visibility.manage,active scope and separate visibility check,hidden workspace or denied action,project owner membership audit idempotency outbox,Probe.cs,commit race
+workspace.create,session user,tenant,tenant manager or delegated,workspace.create,current tenant,creator projection,workspace owner general conversation audit outbox,WorkspaceAuthorizationService and AI_CONTEXT,concurrent changes
+grant.issue,tenant manager,tenant or workspace,current tenant management,dynamic key parameter,subject scope expiry,grant administration,slot and audit,CapabilityGrantService,unknown stored keys
+registration.shared,link recipient,workspace,link admission,survey.own.author,link eligibility,session,conditional grant,AuthService,concurrent expiry
+survey.manage,session user,workspace,event authority,survey.manage,managed event,operation specific,operation specific,AqManagedEventAuthorization,owner restrictions
+audit.metadata,reviewer,tenant,independent sensitive access,audit.sensitive_metadata.view,current audit authority,sensitive fields only by separate decision,read,AuditAuthorizationService,platform branch
+outbox.replay,operator,tenant,session and capability,realtime.outbox.replay,recheck after lock,operator result,replay,OutboxReplayService,rollback
+hub.subscribe,session user,user or tenant or resource,exact own scope or current resource visibility,,session and flags,subscription result,group registration,HubSubscriptionAuthorizer,delivery after revoke
+search.workspace,session user,tenant,scoped SQL predicate,,active membership branch,filtered rows,read,DbSearchService,all branches and counts
+file.shared,session user,workspace,direction-specific eligibility,,current scope,no recipient metadata,read,FileSharedProjectionHttpTests,test host only
+feedback.invite,recipient,presentation,viewer grant,,decision deadline and expiry,recipient action,invitation state,FeedbackInvitationService,external lifecycle
+notification.open,recipient,tenant,target resolution,,current visibility,resource-specific,read,AI_CONTEXT,delivery race
+message.thread,participant,conversation,parent visibility and posting,,same conversation,redacted tombstones,message,AI_CONTEXT,legacy nesting
+task.create,session user,project,task authority,,separate assignment and source checks,authorized options,task watches audit invalidations,AI_CONTEXT,current-state races
+announcement.publish,worker,tenant,recheck author and audience,,due scheduled draft,authorized audience,announcement,AI_CONTEXT,service credential
+integration.token,workload,unknown,unresolved,,unknown,unknown,unknown,#3877,admission
+workflow.approve,unknown,unknown,unresolved,,unknown,unknown,unknown,#3879,operation mapping
