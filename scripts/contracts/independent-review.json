@@ -1,0 +1,94 @@
+{
+  "reviewedFoundation": "88b682c4309e24cfc7a7ac6ce5b0c36f762ead8f",
+  "reviewedQualification": "139ad712a9ceb013345de32d7a6863528a6c630b",
+  "findings": [
+    {
+      "id": "CE-01",
+      "severity": "high",
+      "subsystem": "extraction and semantic comparison",
+      "evidence": "All security schemes were copied into every slice. Nested component pointers were rejected even when resolvable.",
+      "reproduction": "Run node --test scripts/contracts/review.test.mjs against the original implementation with the new security and component fixture.",
+      "correction": "Collect schemes named in effective requirements. Validate nested JSON Pointers and retain owning components and transitive references.",
+      "status": "implemented",
+      "verification": "Fixture and export check passed on Windows.",
+      "remainingRisk": "External and top-level path-item references fail closed. Cross-operation links and callback handling need dedicated qualification."
+    },
+    {
+      "id": "CE-02",
+      "severity": "high",
+      "subsystem": "CI baseline and routing",
+      "evidence": "A candidate ledger could absorb its own new debt. Changes to the prebuilt exporter, primary verifier and central packages did not explicitly route the contract producer.",
+      "reproduction": "Inspect the old workflow ledger input and run the added router cases against the old router.",
+      "correction": "Compare to the immutable event base ledger where present. Route exporter, verifier, package configuration and ADR inputs.",
+      "status": "implemented",
+      "verification": "Six scoped routing fixtures passed. The full Windows Git Bash harness failed on its pre-existing newline filename fixture.",
+      "remainingRisk": "Requires Linux and exact-head hosted verification. Initial adoption uses the submitted seed ledger if there is no base ledger."
+    },
+    {
+      "id": "CE-03",
+      "severity": "medium",
+      "subsystem": "operation identity and inventory",
+      "evidence": "Case-insensitive export collision rules were inconsistent with the inventory. The prior tests did not exercise path-derived identity behavior.",
+      "reproduction": "Run OperationIdTests and compare the case-insensitive uniqueness rules in the exporter and audit.",
+      "correction": "Align collision detection and add seven identity cases. Retain the route convention and explicit overrides.",
+      "status": "implemented",
+      "verification": "Seven C# tests passed. Fresh export contained 568 unique IDs, with repeat hash parity.",
+      "remainingRisk": "Cross-platform parity and full host refactor cases remain open. Route syntax collisions require deliberate disambiguation."
+    },
+    {
+      "id": "CE-04",
+      "severity": "high",
+      "subsystem": "response metadata and debt",
+      "evidence": "394 success bodies need review. Static metadata alone cannot establish what a broad action result serializes.",
+      "reproduction": "Export and run audit.mjs against the retained ledger. Inspect the generated summary and operation inventory.",
+      "correction": "Report read, command and stream triage hints without changing the baseline. Remediate shared patterns only after runtime evidence.",
+      "status": "partially implemented",
+      "verification": "Fresh inventory reproduced the historical count. Representative PostgreSQL HTTP fixture passed.",
+      "remainingRisk": "Bulk response classification, production authentication, media negotiation and complete exception evidence remain under issue 3863."
+    },
+    {
+      "id": "CE-05",
+      "severity": "high",
+      "subsystem": "generated C# mutation DTOs",
+      "evidence": "Deserialization and reserialization of omitted goal and explicitly null goal produce the same raw generated DTO payload.",
+      "reproduction": "Build and execute the isolated Probe.cs.txt fixture documented in the qualification draft.",
+      "correction": "Keep an application-owned intent type and explicit handwritten final request projection.",
+      "status": "raw generated writes rejected",
+      "verification": "Retained executable independently repeated the negative control. Handwritten protocol passed the PostgreSQL HTTP fixture.",
+      "remainingRisk": "Avalonia adapter integration, in-flight cancellation and compile-time adapter bypass prevention remain unqualified."
+    },
+    {
+      "id": "CE-06",
+      "severity": "high",
+      "subsystem": "generator dependency approval",
+      "evidence": "The historical exact combined lock has six npm findings. The isolated TypeScript lock has zero reported findings.",
+      "reproduction": "Run npm audit --package-lock-only --json with each exact lock and matching manifest.",
+      "correction": "Reject the combined graph and retain the isolated TypeScript read pilot proposal under issue 804.",
+      "status": "combined graph rejected; pilot proposed",
+      "verification": "Combined graph audit exited 1. Isolated audit exited 0.",
+      "remainingRisk": "Exact package approval, signer verification, licenses and SBOM reconciliation remain open. C# graph remains unqualified."
+    },
+    {
+      "id": "CE-07",
+      "severity": "high",
+      "subsystem": "hosted CI",
+      "evidence": "The original foundation checks failed ReSharper and the security runtime job. ReSharper reported fixture disposal and redundant qualifiers among changed-scope findings.",
+      "reproduction": "Inspect foundation run 52324874818 and its ReSharper SARIF within the repository.",
+      "correction": "Pass the disposable host explicitly through the fixture helper and remove the changed-scope redundant qualifiers.",
+      "status": "implemented; hosted verification open",
+      "verification": "Local regression checks cover the same fixture. Hosted results are required for gate qualification.",
+      "remainingRisk": "Security runtime failure and exact-head hosted acceptance remain open."
+    },
+    {
+      "id": "CE-08",
+      "severity": "medium",
+      "subsystem": "semantic comparison",
+      "evidence": "A required boolean becoming true and parameter-array changes were not consistently elevated for compatibility review.",
+      "reproduction": "Run the structural mutations fixture in review.test.mjs.",
+      "correction": "Classify required boolean additions and parameter arrays conservatively as potential validation breaks.",
+      "status": "implemented",
+      "verification": "CLI mutation fixtures passed.",
+      "remainingRisk": "No directional break proof or runtime behavior claim. Review composed schemas and ordered arrays manually."
+    }
+  ]
+}

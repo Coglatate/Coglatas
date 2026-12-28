@@ -124,8 +124,14 @@ for (const [path, item] of entries(doc.paths))
       findings,
     });
   }
+const idCounts = new Map();
+for (const { operationId } of rows) {
+  if (!operationId) continue;
+  const key = operationId.trim().toLowerCase();
+  idCounts.set(key, (idCounts.get(key) ?? 0) + 1);
+}
 for (const r of rows) {
-  if (r.operationId && rows.filter((x) => x.operationId === r.operationId).length > 1)
+  if (r.operationId && idCounts.get(r.operationId.trim().toLowerCase()) > 1)
     r.findings.push({ category: 'duplicate-id', severity: 'high', evidence: r.operationId });
   r.contractStatus = r.findings.some((f) => !['error-body-review', 'auth-review'].includes(f.category))
     ? 'incomplete'
@@ -217,6 +223,15 @@ function counts(rs) {
     missingId: has('missing-id'),
     duplicateId: has('duplicate-id'),
     missingSuccess: has('success-schema'),
+    successReviewByHint: Object.fromEntries(
+      ['read-review', 'possible-empty', 'possible-stream'].map((hint) => [
+        hint,
+        {
+          operations: n((r) => r.missing.some((item) => item.kind === hint)),
+          responses: rs.flatMap((r) => r.missing).filter((item) => item.kind === hint).length,
+        },
+      ]),
+    ),
     confirmedJson: has('confirmed-json'),
     noErrors: has('error-status'),
     errorSchemaReview: has('error-body-review'),

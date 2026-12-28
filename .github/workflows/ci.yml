@@ -276,12 +276,22 @@ jobs:
         if: needs.changes.outputs.avmig_contract == 'true'
         continue-on-error: true
         shell: bash
+        env:
+          CONTRACT_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         run: |
           set -euo pipefail
           spec=artifacts/openapi/coglatas-openapi.json
           node --test scripts/contracts/review.test.mjs
           node scripts/contracts/review.mjs check "$spec" --coglatas
-          node scripts/contracts/audit.mjs "$spec" artifacts/contract-review scripts/contracts/ledger.json
+          baseline=scripts/contracts/ledger.json
+          if [[ -n "$CONTRACT_BASE_SHA" ]]; then
+            git cat-file -e "$CONTRACT_BASE_SHA^{commit}"
+            if git cat-file -e "$CONTRACT_BASE_SHA:$baseline" 2>/dev/null; then
+              git show "$CONTRACT_BASE_SHA:$baseline" > "$RUNNER_TEMP/contract-base-ledger.json"
+              baseline="$RUNNER_TEMP/contract-base-ledger.json"
+            fi
+          fi
+          node scripts/contracts/audit.mjs "$spec" artifacts/contract-review "$baseline"
 
       - name: Package PR security OpenAPI build output
         if: needs.changes.outputs.avmig_contract == 'true'

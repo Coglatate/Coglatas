@@ -8,7 +8,7 @@ internal static partial class OperationIds
     public static void Assign(OpenApiDocument document)
     {
         var assigned = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var (path, item) in document.Paths!)
+        foreach (var (path, item) in document.Paths)
         {
             if (item.Operations is null) continue;
             foreach (var (method, operation) in item.Operations)

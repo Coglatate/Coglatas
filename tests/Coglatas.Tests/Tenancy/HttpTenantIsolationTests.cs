@@ -19,6 +19,7 @@ using Coglatas.Infrastructure.Audit;
 using Coglatas.Infrastructure.Files;
 using Coglatas.Infrastructure.Persistence;
 using Coglatas.Infrastructure.Security;
+using Coglatas.Tests.PostgreSql;
 using Coglatas.Tests.SecurityArchitecture;
 using Coglatas.Web.Controllers;
 using Coglatas.Web.Extensions;
@@ -5469,11 +5470,11 @@ public sealed class HttpTenantIsolationTests
         Assert.Equal(expectedStatus, response.StatusCode);
     }
 
-    [Coglatas.Tests.PostgreSql.PostgreSqlFact]
+    [PostgreSqlFact]
     [Trait("Category", "PostgreSQLIntegration")]
     public Task WorkspaceAndTaskContractOnPostgreSql() =>
-        Coglatas.Tests.PostgreSql.PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(
-            Coglatas.Tests.PostgreSql.PostgreSqlTestEnvironment.RequireConnectionString(), VerifyTaskContractAsync);
+        PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(
+            PostgreSqlTestEnvironment.RequireConnectionString(), VerifyTaskContractAsync);
 
     private static async Task VerifyTaskContractAsync(string connection)
     {
@@ -5507,7 +5508,7 @@ public sealed class HttpTenantIsolationTests
         var edits = vectors.RootElement.EnumerateArray().Where(row => row.TryGetProperty("wire", out _))
             .ToDictionary(row => row.GetProperty("op").GetString()!, row => row.GetProperty("wire"));
 
-        async Task<HttpResponseMessage> PatchAsync(string intent, long expected, bool otherTenant = false)
+        async Task<HttpResponseMessage> PatchAsync(HttpTenantIsolationTestApp host, string intent, long expected, bool otherTenant = false)
         {
             var body = edits[intent].Deserialize<Dictionary<string, object?>>()!;
             body.Add("expectedVersion", expected);
@@ -5516,8 +5517,8 @@ public sealed class HttpTenantIsolationTests
             body.Add("progressPercent", 0);
             using var payload = JsonContent(JsonSerializer.Serialize(body));
             return otherTenant
-                ? await app.SendAsync(data.TenantBOwner, data.TenantB.Slug, path, HttpMethod.Patch, payload)
-                : await app.SendAsync(data.TenantAOwner, data.TenantA.Slug, path, HttpMethod.Patch, payload);
+                ? await host.SendAsync(data.TenantBOwner, data.TenantB.Slug, path, HttpMethod.Patch, payload)
+                : await host.SendAsync(data.TenantAOwner, data.TenantA.Slug, path, HttpMethod.Patch, payload);
         }
 
         using var cancelled = new CancellationTokenSource();
@@ -5526,12 +5527,13 @@ public sealed class HttpTenantIsolationTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
             app.Client.PatchAsync(path, cancelledBody, cancelled.Token));
 
-        using var denied = await PatchAsync("set", version, true);
+        using var denied = await PatchAsync(app, "set", version, true);
         Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
-        using var anonymous = await app.Client.PatchAsync(path, JsonContent("{}"));
+        using var anonymousBody = JsonContent("{}");
+        using var anonymous = await app.Client.PatchAsync(path, anonymousBody);
         Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
 
-        var race = await Task.WhenAll(PatchAsync("set", version), PatchAsync("set", version));
+        var race = await Task.WhenAll(PatchAsync(app, "set", version), PatchAsync(app, "set", version));
         using var winner = Assert.Single(race, response => response.StatusCode == HttpStatusCode.OK);
         using var loser = Assert.Single(race, response => response.StatusCode == HttpStatusCode.Conflict);
         using var conflict = JsonDocument.Parse(await loser.Content.ReadAsStringAsync());
@@ -5541,11 +5543,11 @@ public sealed class HttpTenantIsolationTests
         var current = updated.RootElement.GetProperty("version").GetInt64();
         Assert.Equal(version + 1, current);
         await app.CheckGoalAsync("review");
-        using var stale = await PatchAsync("clear", version);
+        using var stale = await PatchAsync(app, "clear", version);
         Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
         foreach (var intent in new[] { "keep", "clear" })
         {
-            using var response = await PatchAsync(intent, current);
+            using var response = await PatchAsync(app, intent, current);
             response.EnsureSuccessStatusCode();
             using var result = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
             current = result.RootElement.GetProperty("version").GetInt64();
@@ -5637,7 +5639,7 @@ public sealed class HttpTenantIsolationTests
             });
             AddInfrastructureLikeServices(builder.Services, builder.Configuration);
             if (contractDatabase is not null)
-                builder.Services.AddScoped<Coglatas.Application.Workspaces.IWorkspaceDashboardQuery, WorkspaceDashboardQuery>();
+                builder.Services.AddScoped<IWorkspaceDashboardQuery, WorkspaceDashboardQuery>();
             if (workspaceInitializationAvailable)
             {
                 builder.Services.AddScoped<IWorkspaceRequiredInitialization, NoopWorkspaceInitializationForCoordinatorTests>();

@@ -13,6 +13,7 @@ using Coglatas.Application.SurveyFeedback;
 using Coglatas.Application.SurveyFeedback.Csv;
 using Coglatas.Application.TenantAdministration;
 using Coglatas.Application.Workspaces;
+using Coglatas.Domain.Enums;
 using Coglatas.Web.Controllers;
 using Microsoft.AspNetCore.OpenApi;
 using Microsoft.OpenApi;
@@ -77,7 +78,7 @@ public sealed class SecurityOpenApiSchemaTransformer : IOpenApiSchemaTransformer
                     new OpenApiSchema
                     {
                         Type = JsonSchemaType.String,
-                        Enum = [.. Enum.GetNames<Coglatas.Domain.Enums.WorkspaceRole>().Select(name => JsonValue.Create(name))]
+                        Enum = [.. Enum.GetNames<WorkspaceRole>().Select(name => JsonValue.Create(name))]
                     }
                 ]
             };

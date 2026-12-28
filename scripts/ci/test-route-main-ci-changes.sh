@@ -952,7 +952,9 @@ assert_eq '["basic","cross-tenant","workspace-survey"]' "$(value_of "$output" aq
 repo="$tmp_root/contract-review"
 init_repo "$repo" OpenApi
 base="$(commit_all "$repo" base)"
-for input in scripts/contracts/review.mjs src/Coglatas.Domain/Enums/WorkspaceRole.cs; do
+for input in scripts/contracts/review.mjs src/Coglatas.Domain/Enums/WorkspaceRole.cs \
+  scripts/ci/generate-security-openapi-from-prebuilt.sh scripts/ci/verify-openapi.py \
+  Directory.Packages.props docs/decisions/contract-engineering.md; do
   mkdir -p "$repo/$(dirname "$input")"
   echo change > "$repo/$input"
   head="$(commit_all "$repo" contract)"

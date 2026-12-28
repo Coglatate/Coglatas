@@ -15,6 +15,8 @@ const json = (value, indent) =>
 const cache = new WeakMap();
 function operations(d) {
   if (cache.has(d)) return cache.get(d);
+  for (const [path, item] of Object.entries(d.paths))
+    assert(!item.$ref, 'Referenced top-level path items are unsupported: ' + path + ' ' + item.$ref);
   const ops = sorted(
     Object.entries(d.paths).flatMap(([path, item]) =>
       Object.entries(item)
@@ -29,32 +31,52 @@ function operations(d) {
 // Follow component cycles once. Reject unsupported refs instead of returning a partial packet.
 function subset(d, keys, names = []) {
   const all = operations(d);
-  const { paths, components, tags, ...root } = d;
-  const result = { ...root, paths: {}, components: { securitySchemes: components?.securitySchemes } };
+  const { paths, components = {}, tags, security, webhooks, ...root } = d;
+  const result = { ...root, paths: {}, components: Object.create(null) };
+  const queue = new Set(names.map((name) => ['schemas', name]).map(componentRef));
+  function componentRef([kind, name]) {
+    return '#/components/' + kind + '/' + encodeURIComponent(name.replaceAll('~', '~0').replaceAll('/', '~1'));
+  }
+  function requireSchemes(requirements) {
+    for (const requirement of requirements ?? [])
+      for (const name of Object.keys(requirement))
+        queue.add(componentRef(['securitySchemes', name]));
+  }
   for (const key of keys) {
     const { path, v, op } = all[key];
+    if (op.security === undefined && security !== undefined) result.security = security;
+    requireSchemes(op.security ?? security);
     result.paths[path] ??= Object.fromEntries(
       Object.entries(paths[path]).filter(([verb]) => !Object.hasOwn(all, verb.toUpperCase() + ' ' + path)),
     );
     result.paths[path][v] = op;
   }
-  const queue = new Set(names.map((n) => '#/components/schemas/' + n));
   function scan(x) {
     if (!x || typeof x !== 'object') return;
     if (typeof x.$ref === 'string') queue.add(x.$ref);
-    for (const ref of Object.values(x.discriminator?.mapping ?? {}))
-      queue.add(ref.startsWith('#') ? ref : '#/components/schemas/' + ref);
+    for (const ref of Object.values(x.discriminator?.mapping ?? {})) {
+      assert.equal(typeof ref, 'string', 'Invalid discriminator mapping');
+      queue.add(/^[\w.-]+$/.test(ref) ? componentRef(['schemas', ref]) : ref);
+    }
     Object.values(x).forEach(scan);
   }
   scan(result);
   for (const ref of queue) {
-    const match = /^#\/components\/([\w-]+)\/([\w.-]+)$/.exec(ref);
-    assert(
-      match && Object.hasOwn(components, match[1]) && Object.hasOwn(components[match[1]], match[2]),
-      ref,
-    );
-    const [, kind, name] = match;
+    assert(ref.startsWith('#/'), 'Unsupported OpenAPI reference: ' + ref);
+    const pointer = decodeURIComponent(ref.slice(1));
+    const tokens = pointer.split('/').slice(1).map((token) => {
+      assert(!/~(?![01])/.test(token), 'Invalid JSON Pointer: ' + ref);
+      return token.replaceAll('~1', '/').replaceAll('~0', '~');
+    });
+    const [root, kind, name] = tokens;
+    assert(root === 'components' && tokens.length >= 3, 'Unsupported OpenAPI reference: ' + ref);
+    let target = d;
+    for (const token of tokens) {
+      assert(target && Object.hasOwn(target, token), 'Unresolved OpenAPI reference: ' + ref);
+      target = target[token];
+    }
     result.components[kind] ??= Object.create(null);
+    if (Object.hasOwn(result.components[kind], name)) continue;
     result.components[kind][name] = components[kind][name];
     scan(components[kind][name]);
   }
@@ -86,6 +108,7 @@ function changes(a, b, path = [], result = []) {
                 'maxLength',
                 'pattern',
                 'additionalProperties',
+                'parameters',
               ].includes(key)
             ? 'validation'
             : ['type', 'format', 'enum', 'nullable', 'oneOf', 'anyOf'].includes(key)
@@ -102,7 +125,8 @@ function changes(a, b, path = [], result = []) {
             (category === 'serialization' && a !== undefined) ||
             category === 'authorization' ||
             (category === 'validation' && key !== 'required') ||
-            (key === 'required' && Array.isArray(b) && b.some((x) => !a?.includes(x)))
+            (category === 'validation' && key === 'required' &&
+              (b === true || (Array.isArray(b) && b.some((x) => !Array.isArray(a) || !a.includes(x)))))
           ? 'potential-breaking'
           : 'review';
   result.push({ path, category, risk, before: a, after: b });
