@@ -15,7 +15,7 @@ echo "c5c4eaa125fb86348107e90faedee4fb8dfcd69b02eede3d035a7dd798e73a74  $tmp/ope
 chmod +x "$tmp/opengrep"
 git clone https://github.com/opengrep/opengrep-rules.git "$tmp/rules"
 git -C "$tmp/rules" checkout --detach f1d2b562b414783763fd02a6ed2736eaed622efa
-"$tmp/opengrep" scan --metrics=off --disable-version-check --strict --config "$tmp/rules/csharp" --config "$tmp/rules/javascript" --config "$tmp/rules/typescript" --sarif --output "$tmp/results.sarif" .
+"$tmp/opengrep" scan --strict --config "$tmp/rules/csharp" --config "$tmp/rules/javascript" --config "$tmp/rules/typescript" --sarif --output "$tmp/results.sarif" .
 ```
 
 Stop if installation or checksum verification fails. Review findings and scanner errors before enabling a required check. Update engine, digest and rule revision through reviewed changes. Keep existing Trivy, Gitleaks, dependency and Qodana checks in place.
