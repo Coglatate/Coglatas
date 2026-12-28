@@ -1,0 +1,8 @@
+[
+ {"op":"keep","wire":{}},
+ {"op":"clear","wire":{"goal":null}},
+ {"op":"set","value":"review","wire":{"goal":"review"}},
+ {"op":"set","value":null,"reject":true},
+ {"op":"delete","reject":true},
+ {"op":"clear","field":"expectedVersion","reject":true}
+]

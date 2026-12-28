@@ -1,7 +1,29 @@
+import intents from './task-intent.json';
 import { toCreateTaskRequestDto, toUpdateTaskRequestDto } from './projects.api';
 import { mapTaskDtoToRecord } from './projects.mapper';
 
 describe('Task Brief API contract', () => {
+  it('preserves goal intent on the shared Task PATCH wire vectors', () => {
+    for (const intent of intents) {
+      const encode = () => {
+        if ('field' in intent) throw new Error('Unexpected target');
+        if (intent.op === 'keep') return {};
+        if (intent.op === 'clear') return { goal: '' };
+        if (intent.op === 'set' && typeof intent.value === 'string') return { goal: intent.value };
+        throw new Error('Invalid intent');
+      };
+      if (intent.reject) {
+        expect(encode).toThrow();
+        continue;
+      }
+      const request = toUpdateTaskRequestDto({
+        title: 'Brief', description: '', priority: 'medium', startDate: '', dueDate: '',
+        progressPercent: 0, expectedVersion: '1', ...encode()
+      });
+      expect(JSON.parse(JSON.stringify({ goal: request.goal }))).toEqual(intent.wire);
+    }
+  });
+
   it('maps canonical values only when the backend supplies truthful taskSpecific provenance', () => {
     const task = mapTaskDtoToRecord({
       id: 'task-1',
