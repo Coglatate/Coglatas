@@ -108,3 +108,30 @@ node scripts/contracts/benchmark-session.mjs B handler "$BASE_SHA" ../ce-b-handl
 ```
 
 The second command creates a clean detached worktree and emits the exact revision, prompt and empty measurements. Repeat it for the same task and revision with A, C, D and E, using a fresh directory each time. Prepare the same test inputs and acceptance criteria before any session and vary workflow order across repetitions. Record values from the actual agent host and verifier. Leave unavailable measurements null. This review checked receipt and worktree parity and did not collect independent agent execution measurements.
+
+## Adoption follow-up
+
+### Measured CLI pilot
+
+Six independent Codex CLI 0.180.0 sessions used clean detached worktrees at `6d90bb97b6de2173a3c9d2779f67a37e1092a810`. Workflow A used the handwritten prompt. Workflow B used targeted extraction and comparison. Both received the same OpenAPI artifact and task prompt within each pair. The order was A/B for the handler rename, B/A for operation-ID review and A/B for mutation diagnosis. Sessions used the ChatGPT account's default CLI model, low reasoning effort, no delegation, ephemeral mode and workspace-write. The event stream did not identify the model. Cache conditions were uncontrolled. Two startup attempts selected an unsupported model and returned no usage. The successful CLI launches used the account default.
+
+| Task | Workflow | Input | Cached input | Output | Reasoning subset | Total | Wall seconds |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Handler rename | A | 63,327 | 57,858 | 383 | 8 | 63,710 | 30.677 |
+| Handler rename | B | 76,590 | 68,913 | 517 | 14 | 77,107 | 27.301 |
+| Operation-ID review | B | 76,249 | 68,170 | 494 | 0 | 76,743 | 31.837 |
+| Operation-ID review | A | 115,951 | 95,714 | 555 | 0 | 116,506 | 55.803 |
+| Mutation diagnosis | A | 143,574 | 123,226 | 590 | 0 | 144,164 | 38.052 |
+| Mutation diagnosis | B | 116,136 | 95,848 | 434 | 0 | 116,570 | 55.638 |
+
+Total is provider-reported input plus output. Cached input and reasoning output are subsets. These values include attempts to recover from blocked command execution. Each receipt records one completed turn. Command approval blocked repository access in the nested CLI. Handler worktrees had zero handwritten or generated changes. Read-only final responses available for diagnosis and review were preliminary. Zero sessions met the task acceptance standard. No test run, verified compatibility regression, implementation duration or context byte count is reported for these sessions.
+
+Across the blocked trials, A used a median 116,506 tokens (63,710–144,164) and B used 77,107 (76,743–116,570). Median wall time was 38.052 s for A and 31.837 s for B, with ranges 30.677–55.803 and 27.301–55.638. These are blocked-session measurements. Contract Engineering efficiency, incremental TypeScript and C# generation value, context shifts and recurring cost remain unestablished. Keep targeted extraction and review as the advisory API workflow. Keep handwritten consumers as the default. Stop this campaign at the approved six measured sessions. Resume only with working repository command permissions and shared functional acceptance checks. Expansion to C, D and E requires decision-relevant evidence from a successful A/B comparison.
+
+### Workspace TypeScript read pilot
+
+**CONDITIONAL — SPECIFIC REQUIREMENTS REMAIN.** The isolated pilot commit is `87bd73b3a3401e003d6ccbd0e7312cab58d8eb4d` on local branch `codex/workspace-dashboard-typescript-pilot`. It adds a generated declaration for `GET /api/workspaces` and types the existing Angular HTTP call. The handwritten runtime mapper continues validating untrusted payloads. The same existing Workspace API, facade and dashboard component suites passed 75 tests with the pilot and again at the original qualification commit. HTTP behavior with migrated PostgreSQL 18.7 and test authentication was exercised separately. Real Angular-to-backend parity, in-flight cancellation under real transport, and production identity remain open. Roll back by reverting the pilot commit. The declaration is type-only and no package manifest or runtime dependency changes.
+
+The reviewed lock SHA-256 is `21044abce4b0604ee99f22e503631286ff9be6e34340b5ddcd252ef5eb7860c9`. Against the public npm registry, locked installation with lifecycle scripts disabled installed 33 dependencies. Audit reported zero findings. Signature validation verified 33 registry signatures and five attestations. The CycloneDX inventory reports 26 MIT, three ISC, two Apache-2.0, one Python-2.0 and one MIT OR CC0-1.0. Direct pins are openapi-typescript 7.13.0 and TypeScript 5.9.3. Scope is isolated build-time generation from a trusted local OpenAPI slice. Registry signatures and attestations establish provenance signals for this lock. Maintenance, license acceptance and upgrade authorization remain owner decisions.
+
+Use `npm ci --ignore-scripts`, `npm audit --package-lock-only --json`, `npm audit signatures` and `npm sbom --sbom-format cyclonedx` in the isolated locked directory. Extract `V1WorkspacesGet --spec` with the foundation tool and pass the local slice to the pinned CLI. When trialing an upgrade, keep its lock separate, repeat the registry and license checks, compare the generated declaration and raw export, run the same Angular and real HTTP checks, then obtain review for the revised lock. The handwritten adapter remains the replacement.
