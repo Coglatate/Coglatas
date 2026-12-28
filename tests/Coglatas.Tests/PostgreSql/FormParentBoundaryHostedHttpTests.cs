@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using Coglatas.Application.Common.Tenancy;
 using Coglatas.Application.Forms;
 using Coglatas.Application.Groups;
@@ -6,6 +7,7 @@ using Coglatas.Application.Projects;
 using Coglatas.Application.Workspaces;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
+using Coglatas.Web;
 using Coglatas.Web.Configuration;
 using Coglatas.Web.Controllers;
 using Microsoft.EntityFrameworkCore;
@@ -82,6 +84,76 @@ public sealed class FormParentBoundaryHostedHttpTests
                     Assert.Contains("Project not found.", await rejectedByExistingValidator.Content.ReadAsStringAsync(), StringComparison.Ordinal);
                 }
                 Assert.Equal(before, await StateAsync(database, form.Id));
+            });
+
+    [PostgreSqlFact]
+    [Trait("Category", "PostgreSQLIntegration")]
+    public Task QuestionCreationDistinguishesUnmatchedRouteFromTypedInputAndDurableWrite() =>
+        PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(
+            PostgreSqlTestEnvironment.RequireConnectionString(), async database =>
+            {
+                // The legacy API fallback is explicitly composed on the real authenticated
+                // admission fixture. No controller, authorization or repository replacement.
+                await using var host = await ConversationAdmissionHostedHttpTests.AdmissionHost.CreateAsync(
+                    database, configureFixture: app => AngularSpaFallback.MapEndpointFallback(app, app.Environment.ContentRootPath));
+                var form = new InternalForm
+                {
+                    TenantId = host.Tenant.Id, WorkspaceId = host.Workspace.Id,
+                    CreatedByUserId = host.Actor.Id, Title = "Synthetic question routing control", Status = FormStatus.Draft
+                };
+                await using (var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database))
+                {
+                    db.InternalForms.Add(form);
+                    await db.SaveChangesAsync();
+                }
+
+                await host.LoginAsync();
+                var before = await StateAsync(database, form.Id);
+                Assert.Equal(0, before.Questions);
+                var valid = new CreateFormQuestionRequest("Synthetic typed question", FormQuestionType.ShortText, SortOrder: 7);
+                var invalid = new
+                {
+                    questionText = valid.QuestionText,
+                    questionType = valid.QuestionType,
+                    isRequired = false,
+                    sortOrder = "not-an-integer"
+                };
+                const string unmatched = "/api/forms/formId/questions";
+                var matched = $"/api/forms/{form.Id:D}/questions";
+
+                // Ordinary typed and wrong-type inputs on an unmatched route both
+                // receive the fixed fallback envelope rather than an MVC action result.
+                foreach (var body in new object[] { valid, invalid })
+                {
+                    using var response = await host.PostAsync(unmatched, body);
+                    Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+                    Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
+                    using var envelope = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+                    Assert.Equal("NotFound", envelope.RootElement.GetProperty("code").GetString());
+                    Assert.Equal("Endpoint not found.", envelope.RootElement.GetProperty("message").GetString());
+                    Assert.False(string.IsNullOrWhiteSpace(envelope.RootElement.GetProperty("traceId").GetString()));
+                    Assert.Equal(before, await StateAsync(database, form.Id));
+                }
+
+                // The actual GUID-constrained action must reject a non-integer
+                // value before any question or audit is persisted.
+                using (var rejected = await host.PostAsync(matched, invalid))
+                {
+                    Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+                    Assert.Equal(before, await StateAsync(database, form.Id));
+                }
+
+                // Positive control: the same authenticated, CSRF-aware fixture
+                // reaches the real controller and EF store with a valid integer.
+                using (var accepted = await host.PostAsync(matched, valid))
+                    Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
+                await using var reader = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+                var question = await reader.FormQuestions.AsNoTracking().SingleAsync(row => row.FormId == form.Id);
+                Assert.Equal(valid.QuestionText, question.QuestionText);
+                Assert.Equal(valid.SortOrder, question.SortOrder);
+                Assert.Equal(valid.QuestionType, question.QuestionType);
+                var after = await StateAsync(database, form.Id);
+                Assert.Equal(before with { Questions = 1, FormAudits = before.FormAudits + 1 }, after);
             });
 
     private static Task AssertParentTransitionAsync(bool retainedGroupManager) =>
@@ -161,7 +233,7 @@ public sealed class FormParentBoundaryHostedHttpTests
                     if (groupId.HasValue)
                     {
                         // A retained child management role must not replace lost parent access.
-                        Assert.True(await scope.ServiceProvider.GetRequiredService<IGroupAuthorizationService>()
+                        Assert.False(await scope.ServiceProvider.GetRequiredService<IGroupAuthorizationService>()
                             .CanManageGroup(host.Actor.Id, groupId.Value));
                     }
                 }

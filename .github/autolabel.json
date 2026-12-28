@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "repository": "Coglatate/Coglatas",
+  "repositoryId": 1261244608,
+  "baseBranch": "main",
+  "registry": {
+    "layer: backend": {
+      "color": "006B75",
+      "description": "Architecture layer: backend",
+      "kind": "pull-request",
+      "owner": "pr-technical-classifier",
+      "protected": false,
+      "additive": false
+    }
+  },
+  "excludedPrefixes": [
+    "src/Coglatas.Web/wwwroot/"
+  ],
+  "pathRules": [
+    {
+      "prefix": "src/Coglatas.Domain/",
+      "labels": [
+        "layer: backend"
+      ]
+    },
+    {
+      "prefix": "src/Coglatas.Application/",
+      "labels": [
+        "layer: backend"
+      ]
+    },
+    {
+      "prefix": "src/Coglatas.Infrastructure/",
+      "labels": [
+        "layer: backend"
+      ]
+    },
+    {
+      "prefix": "src/Coglatas.Web/",
+      "labels": [
+        "layer: backend"
+      ]
+    }
+  ]
+}

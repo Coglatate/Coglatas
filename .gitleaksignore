@@ -49,3 +49,9 @@ cc32f99f5424f193cee1c7ed2f726e1a7b3e3f47:docs/verification/webwave-independent-q
 # Future fixtures generate that canary at runtime. Preserve the exact historical
 # commit/path/rule/line only; all other commits and values remain scanned.
 ba7f74f63c70659642afef16c6d954e0e98a7089:scripts/ci/test-workspace-icon-disclosure-policy.py:generic-api-key:90
+
+# AQ Forms D02-A, PR #2347: the historical match names a browser sessionStorage
+# entry for a synthetic survey attempt. The literal grants no access. Retain
+# the first failed PR CI and Publication Readiness runs (47782322930 and
+# 47782322807) and scope the disposition to this immutable finding.
+8ee866d0ff6e4a097f7e086462197649ba041161:frontend/src/app/features/aq/aq-public-survey.ts:generic-api-key:27

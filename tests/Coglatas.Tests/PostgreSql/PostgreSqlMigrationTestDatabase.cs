@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using Coglatas.Application.Common.Tenancy;
+using Coglatas.Domain.Entities;
 using Coglatas.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -10,13 +12,138 @@ namespace Coglatas.Tests.PostgreSql;
 /// <summary>Creates isolated PostgreSQL databases for provider and migration scenarios.</summary>
 internal static class PostgreSqlMigrationTestDatabase
 {
+    private const string TemporaryDatabasePrefix = "coglatas_taskv1_migration_";
     private const string UseMigratedTemplateEnvironmentVariable = "COGLATAS_TEST_USE_MIGRATED_TEMPLATE";
     private static readonly SemaphoreSlim MigratedTemplateGate = new(1, 1);
-    private static string? migratedTemplateDatabaseName;
-    private static string? migratedTemplateServerIdentity;
+    private static string? _migratedTemplateDatabaseName;
+    private static string? _migratedTemplateServerIdentity;
+
+    internal static async Task InsertPreSessionGenerationUsersAsync(AppDbContext db, params User[] users)
+    {
+        foreach (var user in users)
+        {
+            var status = user.Status.ToString();
+            var systemRole = user.SystemRole.ToString();
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO users ("Id", "DisplayName", "Email", "NormalizedEmail", "PasswordHash",
+                                   "Status", "SystemRole", "FailedLoginAttempts", "CreatedAt")
+                VALUES ({user.Id}, {user.DisplayName}, {user.Email}, {user.NormalizedEmail}, {user.PasswordHash},
+                        {status}, {systemRole}, {user.FailedLoginAttempts}, CURRENT_TIMESTAMP)
+                """);
+        }
+    }
 
     public static Task WithTemporaryDatabaseAsync(string connectionString, Func<string, Task> scenario) =>
         WithTemporaryDatabaseCoreAsync(connectionString, templateDatabaseName: null, scenario);
+
+    public static Task WithTemporarySnapshotCloneAsync(string connectionString, string snapshotConnectionString,
+        Func<string, Task> scenario)
+    {
+        var snapshot = RequireTemporarySnapshot(connectionString, snapshotConnectionString);
+
+        // The caller closes the fixture host and its contexts before the snapshot.
+        ClearPool(snapshotConnectionString);
+        return WithTemporaryDatabaseCoreAsync(connectionString, snapshot.Database, scenario);
+    }
+
+    public static async Task WithTemporaryLogicalRestoreAsync(string connectionString, string snapshotConnectionString,
+        string postgresBin, Func<string, Task> scenario)
+    {
+        var snapshot = RequireTemporarySnapshot(connectionString, snapshotConnectionString);
+        if (snapshot.Host != "127.0.0.1")
+            throw new InvalidOperationException("Manual logical recovery requires an isolated loopback PostgreSQL instance.");
+
+        var directory = Directory.CreateTempSubdirectory("coglatas-logical-restore-");
+        var archive = Path.Combine(directory.FullName, "database.dump");
+        var sourceSchema = Path.Combine(directory.FullName, "source-schema.sql");
+        var targetSchema = Path.Combine(directory.FullName, "target-schema.sql");
+        // Keep pg_dump's generated wrapper token identical for this one comparison.
+        var restrictKey = "--restrict-key=" + Guid.NewGuid().ToString("N");
+        try
+        {
+            ClearPool(snapshotConnectionString);
+            await DumpSchemaAsync(snapshot, sourceSchema);
+            await RunPostgresToolAsync(postgresBin, "pg_dump", snapshot,
+                "--format=custom", "--file", archive);
+            await WithTemporaryDatabaseAsync(connectionString, async target =>
+            {
+                var restored = new NpgsqlConnectionStringBuilder(target);
+                await RunPostgresToolAsync(postgresBin, "pg_restore", restored,
+                    "--exit-on-error", "--single-transaction", archive);
+                await DumpSchemaAsync(restored, targetSchema);
+                var expected = await File.ReadAllBytesAsync(sourceSchema);
+                var actual = await File.ReadAllBytesAsync(targetSchema);
+                Assert.True(expected.AsSpan().SequenceEqual(actual),
+                    $"Logical restore schema-only dumps differ. Source bytes: {expected.Length}; restored bytes: {actual.Length}.");
+                await scenario(target);
+            });
+        }
+        finally
+        {
+            File.Delete(archive);
+            File.Delete(sourceSchema);
+            File.Delete(targetSchema);
+            directory.Delete();
+        }
+
+        Task DumpSchemaAsync(NpgsqlConnectionStringBuilder database, string path) =>
+            RunPostgresToolAsync(postgresBin, "pg_dump", database, "--schema-only", restrictKey, "--file", path);
+    }
+
+    private static NpgsqlConnectionStringBuilder RequireTemporarySnapshot(string connectionString, string snapshotConnectionString)
+    {
+        var server = new NpgsqlConnectionStringBuilder(connectionString);
+        var snapshot = new NpgsqlConnectionStringBuilder(snapshotConnectionString);
+        var name = snapshot.Database;
+        if (name is null || !name.StartsWith(TemporaryDatabasePrefix, StringComparison.Ordinal) ||
+            !Guid.TryParseExact(name[TemporaryDatabasePrefix.Length..], "N", out _) ||
+            !string.Equals(server.Host, snapshot.Host, StringComparison.Ordinal) || server.Port != snapshot.Port ||
+            !string.Equals(server.Username, snapshot.Username, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException("The restore fixture must use this harness's temporary database.");
+        }
+        return snapshot;
+    }
+
+    private static async Task RunPostgresToolAsync(string postgresBin, string name, NpgsqlConnectionStringBuilder database,
+        params string[] arguments)
+    {
+        var executable = Path.Combine(Path.GetFullPath(postgresBin), OperatingSystem.IsWindows() ? name + ".exe" : name);
+        var start = new ProcessStartInfo(executable)
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            Environment = { ["PGPASSWORD"] = database.Password ?? string.Empty },
+        };
+        foreach (var argument in new[]
+        {
+            "--host", database.Host!, "--port", database.Port.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            "--username", database.Username!, "--dbname", database.Database!, "--no-password",
+        }.Concat(arguments))
+            start.ArgumentList.Add(argument);
+
+        using var process = Process.Start(start) ?? throw new InvalidOperationException($"Could not start {name}.");
+        var stdout = process.StandardOutput.BaseStream.CopyToAsync(Stream.Null);
+        var stderr = process.StandardError.BaseStream.CopyToAsync(Stream.Null);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+        try
+        {
+            await process.WaitForExitAsync(timeout.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            if (!process.HasExited)
+                process.Kill(entireProcessTree: true);
+            await process.WaitForExitAsync(CancellationToken.None);
+            throw new TimeoutException($"{name} did not complete within two minutes.");
+        }
+        finally
+        {
+            await Task.WhenAll(stdout, stderr);
+        }
+        Assert.True(process.ExitCode == 0, $"{name} failed with exit code {process.ExitCode}.");
+    }
 
     /// <summary>
     /// Creates an isolated database that is already at the latest migration when the CI template
@@ -46,7 +173,7 @@ internal static class PostgreSqlMigrationTestDatabase
         string? templateDatabaseName,
         Func<string, Task> scenario)
     {
-        var databaseName = $"coglatas_taskv1_migration_{Guid.NewGuid():N}";
+        var databaseName = $"{TemporaryDatabasePrefix}{Guid.NewGuid():N}";
         var source = new NpgsqlConnectionStringBuilder(connectionString);
         var temporary = new NpgsqlConnectionStringBuilder(connectionString) { Database = databaseName }.ConnectionString;
 
@@ -71,13 +198,13 @@ internal static class PostgreSqlMigrationTestDatabase
         await MigratedTemplateGate.WaitAsync();
         try
         {
-            if (migratedTemplateDatabaseName is not null)
+            if (_migratedTemplateDatabaseName is not null)
             {
-                if (!string.Equals(migratedTemplateServerIdentity, serverIdentity, StringComparison.Ordinal))
+                if (!string.Equals(_migratedTemplateServerIdentity, serverIdentity, StringComparison.Ordinal))
                     throw new InvalidOperationException(
                         "The migrated PostgreSQL test template cannot be reused across different server identities.");
 
-                return migratedTemplateDatabaseName;
+                return _migratedTemplateDatabaseName;
             }
 
             var templateDatabaseName = $"coglatas_test_template_{Environment.ProcessId}_{Guid.NewGuid():N}";
@@ -101,8 +228,8 @@ internal static class PostgreSqlMigrationTestDatabase
                 throw;
             }
 
-            migratedTemplateDatabaseName = templateDatabaseName;
-            migratedTemplateServerIdentity = serverIdentity;
+            _migratedTemplateDatabaseName = templateDatabaseName;
+            _migratedTemplateServerIdentity = serverIdentity;
             return templateDatabaseName;
         }
         finally

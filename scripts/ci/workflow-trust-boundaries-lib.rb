@@ -14,12 +14,13 @@ CONTROL_RUNNER = 'GOV-RUNNER-001'
 TRUST_REGISTRY_PATH = 'governance/workflow-trust-policy.json'
 
 class YamlNode
-  attr_reader :kind, :value, :line
+  attr_reader :kind, :value, :line, :inline_end_column
 
-  def initialize(kind, value, line)
+  def initialize(kind, value, line, inline_end_column: nil)
     @kind = kind
     @value = value
     @line = line || 1
+    @inline_end_column = inline_end_column
   end
 
   def map?
@@ -41,14 +42,24 @@ class YamlNode
   def scalar
     scalar? ? value : nil
   end
+
+  def to_data
+    return value.transform_values(&:to_data) if map?
+    return value.map(&:to_data) if seq?
+
+    value
+  end
 end
 
 class WorkflowYamlParser
   class ParseError < StandardError; end
 
-  def self.parse(path)
-    text = path.read(encoding: 'UTF-8')
-    stream = Psych.parse_stream(text, filename: path.to_s)
+  def self.parse(path, text: path.read(encoding: 'UTF-8'))
+    parse_text(text, path.to_s)
+  end
+
+  def self.parse_text(text, filename)
+    stream = Psych.parse_stream(text, filename: filename)
     docs = stream.children
     raise ParseError, 'YAML must contain exactly one document' unless docs.length == 1
 
@@ -79,7 +90,8 @@ class WorkflowYamlParser
     when Psych::Nodes::Sequence
       YamlNode.new(:seq, node.children.map { |child| convert(child) }, node.start_line + 1)
     when Psych::Nodes::Scalar
-      YamlNode.new(:scalar, node.value, node.start_line + 1)
+      end_column = node.end_column if node.start_line == node.end_line
+      YamlNode.new(:scalar, node.value, node.start_line + 1, inline_end_column: end_column)
     when Psych::Nodes::Alias
       raise ParseError, "YAML aliases are rejected fail-closed at line #{node.start_line + 1}"
     else
@@ -97,6 +109,8 @@ Finding = Struct.new(:control_id, :path, :line, :message, keyword_init: true) do
 end
 
 class WorkflowTrustValidator
+  class OutsideRepository < StandardError; end
+
   UNTRUSTED_EVENTS = Set['pull_request', 'pull_request_review'].freeze
   PRIVILEGED_EVENTS = Set['workflow_run', 'workflow_dispatch', 'push', 'release'].freeze
   SECRET_EXPR = /\$\{\{[^}]*\bsecrets\./i
@@ -108,39 +122,49 @@ class WorkflowTrustValidator
   attr_reader :root, :findings
 
   def initialize(root)
-    @root = Pathname.new(root)
+    @root = Pathname.new(root).expand_path
+    # The checkout root is supplied by the trusted caller and may be absolute.
+    # Containment is enforced on every input path by repository_path.
     @findings = []
     @documents = {}
     @allowlist = []
   end
 
   def validate
+    @root = root.realpath
     policy = load_policy
     load_allowlist(policy)
-    paths = Dir[root.join(WORKFLOW_GLOB).to_s].sort.map { |p| Pathname.new(p) }
+    paths = Dir.glob(WORKFLOW_GLOB, base: root).sort.map { |name| root.join(name) }
     if paths.empty?
       add(CONTROL_TRUST, '.github/workflows', 1, 'no workflow YAML files found; validation is fail-closed')
       return findings
     end
 
     paths.each { |path| load_document(path) }
+    @untrusted_workflows = untrusted_workflow_paths(local_reusable_callees)
     @documents.each { |relative, document| validate_workflow(relative, document) }
     validate_allowlist_usage
-    validate_local_reusable_edges
     findings.sort_by! { |f| [f.path, f.line, f.control_id, f.message] }
-  rescue Errno::ENOENT, JSON::ParserError => e
+  rescue Errno::ENOENT, Errno::ELOOP, OutsideRepository, JSON::ParserError => e
     add(CONTROL_TRUST, 'governance/policy.json', 1, "cannot load governance policy: #{e.message}")
     findings
   end
 
   private
 
+  def repository_path(name)
+    resolved = root.join(name).realpath
+    return resolved if resolved.ascend.include?(root)
+
+    raise OutsideRepository, "#{name} resolves outside the repository"
+  end
+
   def add(control_id, path, line, message)
     findings << Finding.new(control_id: control_id, path: path.to_s, line: line || 1, message: message)
   end
 
   def load_policy
-    JSON.parse(root.join('governance/policy.json').read(encoding: 'UTF-8'))
+    JSON.parse(repository_path('governance/policy.json').read(encoding: 'UTF-8'))
   end
 
   def control(policy, id)
@@ -172,7 +196,7 @@ class WorkflowTrustValidator
     canonical = expected_permission['write_permissions_allowlist']
     raise JSON::ParserError, "#{CONTROL_PERMISSION} write_permissions_allowlist must be an array" unless canonical.is_a?(Array)
 
-    registry = JSON.parse(root.join(TRUST_REGISTRY_PATH).read(encoding: 'UTF-8'))
+    registry = JSON.parse(repository_path(TRUST_REGISTRY_PATH).read(encoding: 'UTF-8'))
     unless registry['source_controls'] == [CONTROL_PERMISSION, CONTROL_TRUST, CONTROL_RUNNER]
       raise JSON::ParserError, "#{TRUST_REGISTRY_PATH} must bind exactly to GOV-04 source controls"
     end
@@ -201,8 +225,9 @@ class WorkflowTrustValidator
   end
 
   def load_document(path)
-    @documents[relative(path)] = WorkflowYamlParser.parse(path)
-  rescue WorkflowYamlParser::ParseError => e
+    name = relative(path)
+    @documents[name] = WorkflowYamlParser.parse(repository_path(name))
+  rescue OutsideRepository, Errno::ENOENT, Errno::ELOOP, WorkflowYamlParser::ParseError => e
     line = e.message[/line (\d+)/, 1]&.to_i || 1
     add(CONTROL_TRUST, relative(path), line, e.message)
   end
@@ -228,7 +253,7 @@ class WorkflowTrustValidator
       add(CONTROL_TRUST, path, on_node&.line || doc.line, 'pull_request_target is forbidden by GOV-TRUST-001')
     end
 
-    untrusted = !(events & UNTRUSTED_EVENTS).empty?
+    untrusted = @untrusted_workflows.include?(path)
     workflow_run = events.include?('workflow_run')
 
     jobs.value.each do |job_id, job|
@@ -441,13 +466,12 @@ class WorkflowTrustValidator
     end
   end
 
-  def validate_local_reusable_edges
+  def local_reusable_callees
+    callees = Hash.new { |paths, path| paths[path] = [] }
     @documents.each do |caller_path, caller|
-      events = event_names(caller['on'])
-      inherited_untrusted = !(events & UNTRUSTED_EVENTS).empty?
       jobs = caller['jobs']
       next unless jobs&.map?
-      jobs.value.each do |job_id, job|
+      jobs.value.each_value do |job|
         next unless job.map?
         uses = job['uses']
         next unless uses&.scalar?
@@ -462,18 +486,24 @@ class WorkflowTrustValidator
         end
         unless event_names(callee['on']).include?('workflow_call')
           add(CONTROL_TRUST, caller_path, uses.line, "local reusable workflow #{target.inspect} must declare workflow_call")
+          next
         end
-        next unless inherited_untrusted
-
-        callee_jobs = callee['jobs']
-        next unless callee_jobs&.map?
-        callee_jobs.value.each do |callee_job_id, callee_job|
-          next unless callee_job.map?
-          validate_untrusted_job(callee_path, callee_job_id, callee_job)
-          validate_checkout_steps(callee_path, callee_job_id, callee_job, untrusted: true, workflow_run: false)
-        end
+        callees[caller_path] << callee_path
       end
     end
+    callees
+  end
+
+  def untrusted_workflow_paths(callees)
+    pending = @documents.keys.select { |path| !(event_names(@documents[path]['on']) & UNTRUSTED_EVENTS).empty? }
+    untrusted = Set.new(pending)
+    # A workflow_call definition retains the caller's trust restrictions.
+    until pending.empty?
+      callees.fetch(pending.pop, []).each do |path|
+        pending << path if untrusted.add?(path)
+      end
+    end
+    untrusted
   end
 
   def scalar_values(node)

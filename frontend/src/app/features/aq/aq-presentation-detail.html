@@ -1,0 +1,59 @@
+<section class="aq-page" [attr.lang]="localeTag()" aria-labelledby="aq-presentation-detail-heading">
+  <nav class="aq-actions" [attr.aria-label]="labels().navigation">
+    <a [routerLink]="['/aq/manage', ids().eventId]">{{ labels().management }}</a>
+    <a [routerLink]="['/aq/manage', ids().eventId, 'schedule']">{{ labels().schedule }}</a>
+    <a [routerLink]="['/aq/manage', ids().eventId, 'presentations']">{{ presentationLabels().presentations }}</a>
+    @if (detail()) {
+      <a [routerLink]="['/aq/feedback', ids().presentationId]">{{ presentationLabels().presentationOpenFeedback }}</a>
+    }
+  </nav>
+  <header class="aq-header">
+    <h1 #heading id="aq-presentation-detail-heading" tabindex="-1">{{ detail()?.current?.presentation?.title ?? labels().heading }}</h1>
+    @if (detail()?.event?.title; as eventTitle) { <p class="aq-meta">{{ eventTitle }}</p> }
+  </header>
+  @if (loading()) { <p role="status">{{ labels().loading }}</p> }
+  @if (unavailable()) {
+    <p role="alert">{{ labels().unavailable }}</p>
+    <button type="button" (click)="load()">{{ labels().reload }}</button>
+  }
+  @if (detail(); as view) {
+    @let item = view.current.presentation;
+    <section aria-labelledby="aq-presentation-overview">
+      <h2 id="aq-presentation-overview">{{ labels().heading }}</h2>
+      <p class="aq-actions">
+        <time [attr.datetime]="item.startAt">{{ display(item.startAt) }}</time> –
+        <time [attr.datetime]="item.endAt">{{ display(item.endAt) }}</time>
+      </p>
+      @if (item.venue) { <p>{{ item.venue }}</p> }
+      @if (feedback(); as notice) {
+        <p [attr.role]="notice === 'presentationSaved' ? 'status' : 'alert'">{{ presentationLabels()[notice] }}</p>
+      }
+      @if (feedback() === 'presentationConflict') {
+        <button type="button" (click)="load()">{{ presentationLabels().presentationReload }}</button>
+      } @else if (editorOpen()) {
+        <form (submit)="saveTitle($event, titleInput.value)">
+          <fieldset class="aq-grid" [disabled]="saving()">
+            <legend>{{ labels().rename }}</legend>
+            <label>{{ presentationLabels().presentationTitle }}
+              <input #titleInput required maxlength="200" [value]="item.title">
+            </label>
+            <button type="submit" class="aq-primary">{{ presentationLabels().presentationSave }}</button>
+          </fieldset>
+          <button type="button" [disabled]="saving()" (click)="closeTitle()">{{ presentationLabels().presentationCancel }}</button>
+        </form>
+      } @else {
+        <button #editTitleButton type="button" [disabled]="participantsOpen()" (click)="startTitle()">{{ labels().rename }}</button>
+      }
+    </section>
+    <section aria-labelledby="aq-presentation-participants">
+      <h2 id="aq-presentation-participants">{{ labels().participants }}</h2>
+      @if (participantsOpen() && view.event.projectId; as projectId) {
+        <app-aq-participant-editor [presentationId]="item.id" [projectId]="projectId" [title]="item.title"
+          (closed)="closeParticipants()" (accessLost)="closeParticipants(true)" />
+      } @else {
+        @if (participantsUnavailable()) { <p role="alert">{{ labels().participantUnavailable }}</p> }
+        <button #participantButton type="button" [disabled]="editorOpen() || saving()" (click)="openParticipants()">{{ assignmentLabels().edit }}</button>
+      }
+    </section>
+  }
+</section>

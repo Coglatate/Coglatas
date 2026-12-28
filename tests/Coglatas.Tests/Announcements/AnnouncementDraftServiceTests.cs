@@ -221,7 +221,7 @@ public sealed partial class AnnouncementDraftServiceTests
         public Guid TenantId { get; }
         private Guid WorkspaceId { get; }
 
-        public static async Task<Fixture> CreateAsync()
+        public static async Task<Fixture> CreateAsync(string scheduleZoneId = "Asia/Tokyo")
         {
             var tenantId = Guid.NewGuid();
             var workspaceId = Guid.NewGuid();
@@ -251,7 +251,7 @@ public sealed partial class AnnouncementDraftServiceTests
                 new AnnouncementDraftRepository(db, tenant),
                 new TestAnnouncementRepository(db),
                 audiences,
-                new TestScheduleTimeZoneResolver(),
+                new TestScheduleTimeZoneResolver(scheduleZoneId),
                 new EfCreateIdempotencyCoordinator(db),
                 currentUser,
                 tenant,
@@ -316,13 +316,13 @@ public sealed partial class AnnouncementDraftServiceTests
         private bool Next() => Outcomes.TryDequeue(out var value) ? value : IsAllowed;
     }
 
-    private sealed class TestScheduleTimeZoneResolver : IAnnouncementScheduleTimeZoneResolver
+    private sealed class TestScheduleTimeZoneResolver(string zoneId = "Asia/Tokyo") : IAnnouncementScheduleTimeZoneResolver
     {
         public Task<TimeZoneInfo> ResolveAsync(
             Guid tenantId,
             Guid? workspaceId,
             CancellationToken cancellationToken = default) =>
-            Task.FromResult(TimeZoneInfo.FindSystemTimeZoneById("Asia/Tokyo"));
+            Task.FromResult(TimeZoneInfo.FindSystemTimeZoneById(zoneId));
     }
 
     private sealed class TestAnnouncementRepository(AppDbContext db) : IAnnouncementRepository

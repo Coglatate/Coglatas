@@ -1,0 +1,42 @@
+<section class="aq-page" [attr.lang]="localeTag()" aria-labelledby="aq-event-feedback-heading">
+  <nav class="aq-actions" [attr.aria-label]="labels().navigation">
+    <a [routerLink]="['/aq/manage', eventId()]">{{ labels().overview }}</a>
+    @if (event()) {
+      <a [routerLink]="['/aq/manage', eventId(), 'analytics']">{{ labels().analytics }}</a>
+    }
+  </nav>
+  <header class="aq-header">
+    <h1 id="aq-event-feedback-heading">{{ labels().title }}</h1>
+    @if (event()?.title; as title) { <p class="aq-meta">{{ title }}</p> }
+  </header>
+  @if (loading()) { <p role="status">{{ labels().loading }}</p> }
+  @if (unavailable()) {
+    <p role="alert">{{ labels().unavailable }}</p>
+    <button type="button" (click)="load()">{{ labels().reload }}</button>
+  }
+  @if (event()) {
+    @if (presentations().length) {
+      <p id="aq-event-feedback-presentation-help">{{ labels().reviewPrompt }}</p>
+      <label>{{ labels().choose }}
+        <select #picker [value]="selected()?.id ?? ''" aria-describedby="aq-event-feedback-presentation-help"
+          (change)="select(picker.value)">
+          <option value="">{{ labels().placeholder }}</option>
+          @for (presentation of presentations(); track presentation.id) {
+            <option [value]="presentation.id">{{ presentation.title }}</option>
+          }
+        </select>
+      </label>
+    } @else if (!loading() && !cursor()) {
+      <p role="status">{{ labels().empty }}</p>
+    }
+    @if (pageError()) { <p role="alert">{{ labels().pageError }}</p> }
+    @if (cursor()) {
+      <button type="button" class="aq-more" [disabled]="loading()" (click)="loadMore()">{{ labels().more }}</button>
+    }
+    @if (selected(); as presentation) {
+      @for (item of [presentation]; track item.id) {
+        <app-aq-feedback-inbox [presentationId]="item.id" [presentationTitle]="item.title" />
+      }
+    }
+  }
+</section>

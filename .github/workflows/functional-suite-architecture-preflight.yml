@@ -65,6 +65,7 @@ jobs:
       - name: Reject stale, incomplete and quarantined Functional evidence
         run: |
           python3 scripts/ci/test-functional-evidence.py
+          python3 scripts/ci/test-functional-dotnet-build.py
           python3 scripts/ci/test-functional-diagnostics.py
           python3 scripts/ci/test-functional-setup-failure-probe.py
           python3 scripts/ci/validate-functional-quarantine.py

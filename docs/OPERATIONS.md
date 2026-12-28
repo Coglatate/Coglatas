@@ -431,6 +431,27 @@ Untested backups are not backups. Each pilot environment must record at least on
 
 Future tenant-level restore must never overwrite another tenant, must import into a staging area before merge, and must audit every restore operation.
 
+### Synthetic AQ Forms restore checkpoint
+
+In an AQ Forms restore drill, keep the restored environment disconnected from
+respondents and operators before step 6. Record the backup's recovery point and
+the Product revision. Use synthetic data with known post-backup changes so the
+test can verify which decisions need to be carried forward.
+
+Compare the restored state with the later evidence for hiding, Void, access
+revocation and erasure. Check each decision's scope and revision before replay.
+Keep the restored app closed if the evidence is missing, inconsistent, or
+cannot be replayed. During rehearsal, interrupt a replay before commit, verify
+that it rolled back, and retry the same decisions. After replay, check that
+hidden content and voided results stay suppressed, revoked viewers cannot
+read, and campaign and target capacity still count accepted submissions.
+
+The PostgreSQL AQ fixture covers hide, Void and access revocation. Track
+erasure reconciliation, operational replay tooling and a full restore-and-reopen
+drill until each has matching evidence. Real school data retention and erasure
+remain subject to EXT01. School pilot and production reopening require their own
+authority.
+
 ## Incident Notes
 
 Capture:

@@ -6,6 +6,11 @@
       <p class="account-page__eyebrow">{{ i18n.translate('account.eyebrow') }}</p>
       <h1>{{ i18n.translate('account.eyebrow') }}</h1>
     </div>
+    @if (canManageGrants()) {
+      <a routerLink="/admin/capability-grants">
+        {{ i18n.locale() === 'ja' ? '権限の付与' : 'Capability grants' }}
+      </a>
+    }
   </header>
 
   @if (accountPage.status === 'loading') {

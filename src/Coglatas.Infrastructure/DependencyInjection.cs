@@ -1,3 +1,4 @@
+using Coglatas.Application.Auth;
 using Coglatas.Application.Common.Interfaces;
 using Coglatas.Application.Messaging;
 using Coglatas.Infrastructure.Files;
@@ -45,6 +46,9 @@ public static class DependencyInjection
         services.AddScoped<IIntegrationRepository, IntegrationRepository>();
         services.AddScoped<Application.Admin.IAdminRepository, AdminRepository>();
         services.AddScoped<IInviteRepository, InviteRepository>();
+        services.AddScoped<ISharedRegistrationLinkRepository, SharedRegistrationLinkRepository>();
+        services.AddScoped<ISharedRegistrationService, AuthService>();
+        services.AddScoped<SharedRegistrationLinkManager>();
         services.AddScoped<ISessionRepository, SessionRepository>();
         services.AddScoped<IWorkspaceRepository, WorkspaceRepository>();
         services.AddScoped<IWorkspaceMemberManagementReadRepository, WorkspaceMemberManagementReadRepository>();

@@ -1,3 +1,6 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using Coglatas.Domain.Common;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
 using Coglatas.Domain.ProjectIde;
@@ -13,15 +16,18 @@ namespace Coglatas.Tests.SecurityArchitecture;
 /// Source-model backed synthetic rows. These are PostgreSQL policy probes, not
 /// approved resource, field, capability or worker authorization contracts.
 /// </summary>
-internal static class SecurityArchitectureRlsRowFixtures
+internal static partial class SecurityArchitectureRlsRowFixtures
 {
     internal sealed record RowSql(string Sql, IReadOnlyList<(string Name, object Value, string Type)> Parameters);
     internal sealed record Seed(Guid Tenant, Dictionary<string, object> Entities, RowSql? Insert = null);
 
-    public static async Task<Seed> SeedAsync(string database, Guid tenant, string? insertTarget = null)
+    public static async Task<Seed> SeedAsync(string database, Guid tenant, string? insertTarget = null,
+        bool historicalForms = false, bool mainSurveyBaseline = false, bool seedSharedRegistration = true)
     {
         await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
-        var types = db.Model.GetEntityTypes().Where(type => type.GetTableName() is not null).ToArray();
+        var types = db.Model.GetEntityTypes().Where(type => type.GetTableName() is not null
+            && !SurveySourceTypes.Contains(type.ClrType)
+            && type.ClrType != typeof(SharedRegistrationLink)).ToArray();
         var rows = types.ToDictionary(type => type, Create);
         foreach (var (type, row) in rows)
         {
@@ -51,6 +57,22 @@ internal static class SecurityArchitectureRlsRowFixtures
         foreach (var (type, row) in rows)
             if (type.FindProperty("TenantId") is { } property) Set(property, row, tenant);
         ConfigureSourceInvariants(byTable, tenant);
+        // Shared links have a validated factory, a unique hash, and a composite scope FK.
+        // Historical source schemas do not contain this relation; never synthesize it there.
+        // A targeted older-migration probe may explicitly omit this unrelated fixture.
+        if (seedSharedRegistration && await PostgreSqlMigrationTestDatabase.ScalarAsync<bool>(database,
+            "SELECT to_regclass('public.shared_registration_links') IS NOT NULL"))
+        {
+            var workspace = (Workspace)byTable["workspaces"];
+            var actor = (User)byTable["users"];
+            var now = DateTimeOffset.UtcNow;
+            var link = SharedRegistrationLink.Create(tenant, workspace.Id, actor.Id,
+                Convert.ToHexString(SHA256.HashData(tenant.ToByteArray())), 10, 7, now)
+                ?? throw new InvalidOperationException("Shared registration source fixture settings are invalid.");
+            link.CreatedAt = now;
+            rows.Add(db.Model.FindEntityType(typeof(SharedRegistrationLink))!, link);
+            byTable.Add("shared_registration_links", link);
+        }
         var runType = types.Single(type => type.ClrType == typeof(SecurityEvaluationRun));
         var ruleType = types.Single(type => type.ClrType == typeof(SecurityEvaluationRuleRecord));
         var context = SourceRevisionContext.Committed(new(new(new(tenant), new(((Project)byTable["projects"]).Id), BranchId.New()), RevisionId.New()));
@@ -66,31 +88,231 @@ internal static class SecurityArchitectureRlsRowFixtures
         rows[runType] = byTable["security_evaluation_runs"] = run;
         rows[ruleType] = byTable["security_evaluation_rule_results"] = rule;
 
-        // Save parents before children so database trigger dependencies observe actual persisted rows.
-        var target = insertTarget is null ? null : types.SingleOrDefault(type => type.GetTableName() == insertTarget);
-        var pending = target is null ? types.ToList() : Ancestors(target).Where(type => type != target).ToList();
+        var hasQuestionDrafts = await PostgreSqlMigrationTestDatabase.ScalarAsync<bool>(database,
+            "SELECT to_regclass('public.survey_question_drafts') IS NOT NULL");
+        var hasArtifactReservations = await PostgreSqlMigrationTestDatabase.ScalarAsync<bool>(database,
+            "SELECT to_regclass('public.survey_feedback_export_artifact_reservations') IS NOT NULL");
+        var hasStoredGrants = await PostgreSqlMigrationTestDatabase.ScalarAsync<bool>(database,
+            "SELECT to_regclass('public.survey_feedback_export_stored_grants') IS NOT NULL");
+        var hasExportPublicationVersionRef = await PostgreSqlMigrationTestDatabase.ScalarAsync<bool>(database, """
+            SELECT EXISTS (SELECT 1 FROM information_schema.columns
+                WHERE table_schema = 'public' AND table_name = 'survey_feedback_export_requests'
+                  AND column_name = 'PublicationVersionRef')
+            """);
+        var hasWorkspaceContentLocalization = await PostgreSqlMigrationTestDatabase.ScalarAsync<bool>(database, """
+            SELECT EXISTS (SELECT 1 FROM information_schema.columns
+                WHERE table_schema = 'public' AND table_name = 'form_versions'
+                  AND column_name = 'WorkspaceLocalizedContentSnapshotJson')
+            """);
+        var hasDefaultTemplatePolicies = await PostgreSqlMigrationTestDatabase.ScalarAsync<bool>(database,
+            "SELECT to_regclass('public.survey_default_template_policies') IS NOT NULL");
+        var survey = historicalForms ? null : CreateSurveySourceRows(byTable, tenant, hasQuestionDrafts,
+            hasArtifactReservations, hasStoredGrants, hasDefaultTemplatePolicies);
+        if (survey is not null)
+        {
+            foreach (var row in survey.Rows)
+            {
+                var type = db.Model.FindEntityType(row.GetType())!;
+                rows.Add(type, row);
+                byTable.Add(type.GetTableName()!, row);
+            }
+        }
+
+        // Persist present parents before children, including the nullable and SQL-only dependencies
+        // of the survey graph and the compatibility view's ordinary-question snapshot.
+        var parents = rows.Keys.ToDictionary(type => type,
+            type => SourceParents(type, rows[type], historicalForms).ToHashSet());
+        var target = insertTarget is null ? null : rows.Keys.SingleOrDefault(type => type.GetTableName() == insertTarget);
+        var pending = target is null ? rows.Keys.ToList() : Ancestors(target, parents).Where(type => type != target).ToList();
+        var viewerGrantType = db.Model.FindEntityType(typeof(FeedbackViewerGrant))!;
+        if (survey is not null && (pending.Contains(viewerGrantType) || target == viewerGrantType))
+        {
+            var userType = db.Model.FindEntityType(typeof(User))!;
+            await InsertAsync(database, InsertCommand(userType, survey.FeedbackRecipient, historicalForms));
+        }
         var saved = new HashSet<IEntityType>();
+        var failed = new HashSet<IEntityType>();
         var errors = new List<string>();
         while (pending.Count > 0)
         {
-            var ready = pending.Where(type => type.GetForeignKeys().Where(key => key.IsRequired)
-                .All(key => key.PrincipalEntityType == type || saved.Contains(key.PrincipalEntityType))).ToArray();
+            var ready = pending.Where(type => parents[type].All(parent =>
+                parent == type || saved.Contains(parent) || failed.Contains(parent))).ToArray();
             if (ready.Length == 0) throw new InvalidOperationException("Synthetic required-parent cycle requires an explicit fixture.");
             foreach (var type in ready)
             {
-                var row = rows[type];
-                try { await InsertAsync(database, type, row); }
+                pending.Remove(type);
+                if (parents[type].Overlaps(failed))
+                {
+                    failed.Add(type);
+                    continue;
+                }
+
+                try
+                {
+                    await InsertAsync(database, InsertCommand(type, rows[type], historicalForms, mainSurveyBaseline: mainSurveyBaseline,
+                        hasWorkspaceContentLocalization: hasWorkspaceContentLocalization,
+                        hasExportPublicationVersionRef: hasExportPublicationVersionRef));
+                    saved.Add(type);
+                    if (survey is not null && rows[type] is PublishedSurveySchema)
+                        await PublishSurveyTargetAsync(database, survey);
+                }
                 catch (PostgresException error)
                 {
-                    errors.Add(type.GetTableName() + ": " + error.SqlState + " / " + error.ConstraintName);
+                    saved.Remove(type);
+                    failed.Add(type);
+                    errors.Add(type.GetTableName() + ": " + error.SqlState + " / " + error.ConstraintName + " / " + error.Routine);
                 }
-                saved.Add(type);
-                pending.Remove(type);
             }
         }
         if (errors.Count > 0) throw new InvalidOperationException("Synthetic source fixture failures: " + string.Join("; ", errors));
-        var insert = target is null ? await SeedSqlAdaptersAsync(database, byTable, tenant, insertTarget) : InsertCommand(target, rows[target]);
+        if (survey is not null && saved.Any(type => type.ClrType == typeof(PublishedSurveySchema)))
+            byTable["survey_targets"] = survey.PublishedTarget;
+        if (survey is not null && insertTarget is null && await PostgreSqlMigrationTestDatabase.ScalarAsync<bool>(database,
+            "SELECT to_regclass('public.workspace_survey_publications') IS NOT NULL"))
+        {
+            var workspace = (Workspace)byTable["workspaces"];
+            var actor = (User)byTable["users"];
+            var now = DateTimeOffset.UtcNow;
+            var definition = FormDefinition.Create(tenant, actor.Id, workspace.Id, null, null, FormPurpose.Survey,
+                "Synthetic Workspace survey");
+            var version = FormVersion.Publish(definition, 1,
+                [new SurveyField("feedback", "Synthetic feedback", SurveyFieldType.Text, true, [])], now);
+            var publication = WorkspaceSurveyPublication.Publish(workspace, definition, version);
+            var hasWorkspaceSubmissionReview = await PostgreSqlMigrationTestDatabase.ScalarAsync<bool>(database, """
+                SELECT EXISTS (SELECT 1 FROM information_schema.columns
+                    WHERE table_schema = 'public' AND table_name = 'workspace_survey_publications'
+                      AND column_name = 'RequiresConfirmation')
+                """);
+            foreach (var row in new AuditableEntity[] { definition, version, version.Fields.Single(), publication })
+            {
+                row.CreatedAt = now;
+                await InsertAsync(database, InsertCommand(db.Model.FindEntityType(row.GetType())!, row, historicalForms,
+                    mainSurveyBaseline: mainSurveyBaseline, hasWorkspaceSubmissionReview: hasWorkspaceSubmissionReview,
+                    hasWorkspaceContentLocalization: hasWorkspaceContentLocalization));
+            }
+            byTable["workspace_survey_publications"] = publication;
+            if (mainSurveyBaseline)
+            {
+                await SeedWorkspaceSurveyHistoryAsync(database, db.Model, workspace, publication, version, actor.Id, now,
+                    hasExportPublicationVersionRef);
+                await SeedCommonBranchHistoryAsync(database, db.Model, (Project)byTable["projects"], actor.Id, now);
+            }
+            if (await PostgreSqlMigrationTestDatabase.ScalarAsync<bool>(database,
+                "SELECT to_regclass('public.survey_published_headers') IS NOT NULL"))
+                await SeedPublishedHeadersAsync(database, db.Model, byTable, survey.PublishedTarget, publication, workspace, actor, now);
+        }
+
+        var insert = target is null
+            ? await SeedSqlAdaptersAsync(database, byTable, tenant, insertTarget)
+            : InsertCommand(target, rows[target], historicalForms, hasWorkspaceContentLocalization: hasWorkspaceContentLocalization,
+                hasExportPublicationVersionRef: hasExportPublicationVersionRef);
         return new Seed(tenant, byTable, insert);
+    }
+
+    private static async Task SeedWorkspaceSurveyHistoryAsync(string database, IModel model, Workspace workspace,
+        WorkspaceSurveyPublication publication, FormVersion version, Guid actor, DateTimeOffset now,
+        bool hasExportPublicationVersionRef)
+    {
+        var submission = FormSubmission.SubmitWorkspaceSurvey(publication, version,
+            new Dictionary<string, JsonElement> { ["feedback"] = JsonSerializer.SerializeToElement("Synthetic Workspace answer") }, now);
+        var receipt = SubmissionIdempotency.Record(submission, SurveyDigest(publication.TenantId, "workspace-key"),
+            SurveyDigest(publication.TenantId, "workspace-intent"), JsonSerializer.Serialize(new { submissionId = submission.Id }));
+        var code = SurveyPublicCode.ForWorkspaceSurvey(publication, SurveyDigest(publication.TenantId, "workspace-code"), "synthetic-reprint");
+        var export = SurveyFeedbackExportRequest.PrepareWorkspaceSurvey(Guid.NewGuid(), publication, version, actor, "aggregate",
+            "[\"responseCount\"]", SurveyDigest(publication.TenantId, "workspace-export"), "synthetic-workspace-export", now.AddMinutes(5));
+        foreach (var row in new AuditableEntity[] { submission, submission.Values.Single(), receipt, code, export })
+        {
+            row.CreatedAt = now;
+            await InsertAsync(database, InsertCommand(model.FindEntityType(row.GetType())!, row, historicalForms: false,
+                hasExportPublicationVersionRef: hasExportPublicationVersionRef));
+        }
+
+        var template = SurveyTemplate.Create(publication.TenantId, SurveyTemplateScope.Workspace, workspace.Id);
+        var templateVersion = template.Publish(template.Revision, version, "Synthetic Workspace template", now);
+        var appearance = SurveyWorkspaceAppearance.Create(workspace);
+        appearance.Replace("""{"actionBackground":"#143C75"}""");
+        foreach (var row in new Entity[] { template, templateVersion, appearance })
+            await InsertAsync(database, InsertCommand(model.FindEntityType(row.GetType())!, row, historicalForms: false));
+    }
+
+    private static async Task SeedCommonBranchHistoryAsync(string database, IModel model, Project project,
+        Guid actor, DateTimeOffset now)
+    {
+        var definition = FormDefinition.Create(project.TenantId, actor, null, null, project.Id, FormPurpose.Survey,
+            "Synthetic reviewed Event common questions");
+        var fields = new[]
+        {
+            new SurveyField("continue", "Continue?", SurveyFieldType.Boolean, true, []),
+            new SurveyField("details", "Details", SurveyFieldType.Text, false, [])
+        };
+        var draft = SurveyQuestionDraft.Create(definition);
+        using var rules = JsonDocument.Parse("""
+            [{"fieldKey":"continue","transitions":[
+                {"condition":{"kind":"comparison","fieldKey":"continue","comparison":"equal","operand":false},
+                 "destination":{"kind":"complete"}}
+            ]}]
+            """);
+        draft.ReplaceQuestionsAndBranchRules(fields, null, rules.RootElement);
+        var version = FormVersion.Publish(definition, 1, fields, now);
+        var snapshot = SurveyBranchReviewSnapshot.Freeze(definition, draft, now);
+        var graph = SurveyCommonBranchGraphVersion.Bind(version, snapshot, now);
+        Entity[] rows = [definition, version, .. version.Fields, draft, snapshot, graph];
+        foreach (var row in rows)
+        {
+            if (row is AuditableEntity audit)
+                audit.CreatedAt = now;
+            await InsertAsync(database, InsertCommand(model.FindEntityType(row.GetType())!, row,
+                historicalForms: false, mainSurveyBaseline: true));
+        }
+    }
+
+    private static async Task SeedPublishedHeadersAsync(string database, IModel model, Dictionary<string, object> byTable,
+        SurveyTarget target, WorkspaceSurveyPublication publication, Workspace workspace, User actor, DateTimeOffset now)
+    {
+        var hasEventHeader = await PostgreSqlMigrationTestDatabase.ScalarAsync<bool>(database, """
+            SELECT EXISTS (SELECT 1 FROM information_schema.columns
+                WHERE table_schema = 'public' AND table_name = 'survey_published_headers'
+                  AND column_name = 'SurveyTargetId')
+            """);
+        var source = Convert.FromBase64String(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAAA3NCSVQICAjb4U/gAAAAAXNSR0IArs4c6QAAAAxJREFUCJljaGpqAgADEAGHdPDmYAAAAABJRU5ErkJggg==");
+        var representation = Convert.FromBase64String("UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA");
+        var sourceDigest = Convert.ToHexStringLower(SHA256.HashData(source));
+        var file = new FileObject
+        {
+            TenantId = workspace.TenantId, WorkspaceId = workspace.Id, UploadedByUserId = actor.Id,
+            OriginalFileName = "synthetic-header.png", ContentType = "image/png", SizeBytes = source.Length,
+            HashSha256 = sourceDigest,
+            StorageKey = $"synthetic-rls-header/{workspace.Id:N}", Classification = DataClassification.Internal,
+            CreatedAt = now
+        };
+        var attachment = new Attachment
+        {
+            TenantId = workspace.TenantId, FileObjectId = file.Id, WorkspaceId = workspace.Id,
+            OwnerType = AttachmentOwnerType.Workspace, OwnerId = workspace.Id, OwnerUserId = actor.Id,
+            UploadedByUserId = actor.Id, FileName = file.OriginalFileName, StoredFileName = file.OriginalFileName,
+            FilePath = file.StorageKey, ContentType = file.ContentType, Extension = ".png", SizeBytes = file.SizeBytes,
+            StorageProvider = "synthetic", StorageKey = file.StorageKey, ScanStatus = FileScanStatus.Clean, CreatedAt = now
+        };
+        await InsertAsync(database, InsertCommand(model.FindEntityType(typeof(FileObject))!, file, historicalForms: false));
+        await InsertAsync(database, InsertCommand(model.FindEntityType(typeof(Attachment))!, attachment, historicalForms: false));
+
+        var asset = new FormDesignAsset(file.Id, sourceDigest, false, "Synthetic header");
+        // The file ledger trigger creates the initial version with the FileObject identity.
+        var workspaceHeader = SurveyPublishedHeader.Approve(publication, workspace, asset, file.Id,
+            file.SharingVersion, DataClassification.Internal, representation, actor.Id, now);
+        workspaceHeader.CreatedAt = now;
+        var headerType = model.FindEntityType(typeof(SurveyPublishedHeader))!;
+        await InsertAsync(database, InsertCommand(headerType, workspaceHeader, historicalForms: false, workspaceOnlyHeader: !hasEventHeader));
+        byTable["survey_published_headers"] = workspaceHeader;
+        if (hasEventHeader)
+        {
+            var schema = (PublishedSurveySchema)byTable["published_survey_schemas"];
+            var eventHeader = SurveyPublishedHeader.Approve(target, schema, workspace, asset, file.Id,
+                file.SharingVersion, DataClassification.Internal, representation, actor.Id, now);
+            eventHeader.CreatedAt = now;
+            await InsertAsync(database, InsertCommand(headerType, eventHeader, historicalForms: false));
+        }
     }
 
     private static object Create(IEntityType type) => type.ClrType == typeof(OutboxEvent)
@@ -112,21 +334,43 @@ internal static class SecurityArchitectureRlsRowFixtures
         }
     }
 
-    private static IReadOnlySet<IEntityType> Ancestors(IEntityType target)
+    private static IEnumerable<IEntityType> SourceParents(IEntityType type, object row, bool historicalForms)
+    {
+        var orderOptionalParents = row is InternalForm
+            || !historicalForms && (SurveySourceTypes.Contains(type.ClrType) || row is ActivityEvent);
+        foreach (var key in type.GetForeignKeys())
+        {
+            if (key.IsRequired || (orderOptionalParents
+                && key.Properties.All(property => property.PropertyInfo?.GetValue(row) is not null)))
+            {
+                yield return key.PrincipalEntityType;
+            }
+        }
+
+        if (!historicalForms)
+        {
+            if (row is FormResponse)
+                yield return type.Model.FindEntityType(typeof(FormQuestion))!;
+            if (row is SurveyProgramEntry)
+                yield return type.Model.FindEntityType(typeof(PublishedSurveySchema))!;
+        }
+    }
+
+    private static IReadOnlySet<IEntityType> Ancestors(
+        IEntityType target, Dictionary<IEntityType, HashSet<IEntityType>> parents)
     {
         var result = new HashSet<IEntityType>();
         void Add(IEntityType type)
         {
             if (!result.Add(type)) return;
-            foreach (var key in type.GetForeignKeys().Where(key => key.IsRequired)) Add(key.PrincipalEntityType);
+            foreach (var parent in parents[type]) Add(parent);
         }
         Add(target);
         return result;
     }
 
-    private static async Task InsertAsync(string database, IEntityType type, object row)
+    private static async Task InsertAsync(string database, RowSql insert)
     {
-        var insert = InsertCommand(type, row);
         await using var connection = new NpgsqlConnection(database);
         await connection.OpenAsync();
         await using var command = new NpgsqlCommand(insert.Sql, connection);
@@ -139,10 +383,38 @@ internal static class SecurityArchitectureRlsRowFixtures
         await command.ExecuteNonQueryAsync();
     }
 
-    private static RowSql InsertCommand(IEntityType type, object row)
+    private static RowSql InsertCommand(IEntityType type, object row, bool historicalForms,
+        bool workspaceOnlyHeader = false, bool mainSurveyBaseline = false, bool hasWorkspaceSubmissionReview = true,
+        bool hasWorkspaceContentLocalization = true, bool hasExportPublicationVersionRef = true)
     {
         var table = StoreObjectIdentifier.Table(type.GetTableName()!, type.GetSchema());
-        var properties = type.GetProperties().Where(property => property.GetComputedColumnSql() is null).ToArray();
+        var isSurveySource = SurveySourceTypes.Contains(type.ClrType);
+        var properties = type.GetProperties().Where(property => property.GetComputedColumnSql() is null
+            && !(isSurveySource && property.IsShadowProperty() && property.TryGetDefaultValue(out _))
+            // These synthetic forms use the database defaults; older schemas lack both columns.
+            && !(row is FormDefinition { WorkspaceTeachersExcluded: false, WorkspaceAdministratorsExcluded: false, WorkspaceSharingRevision: 1 } &&
+                property.Name is nameof(FormDefinition.WorkspaceTeachersExcluded) or
+                    nameof(FormDefinition.WorkspaceAdministratorsExcluded) or nameof(FormDefinition.WorkspaceSharingRevision))
+            && !(workspaceOnlyHeader && property.Name is
+                nameof(SurveyPublishedHeader.SurveyTargetId) or nameof(SurveyPublishedHeader.PublishedSurveySchemaId))
+            && !(!hasWorkspaceSubmissionReview && row is WorkspaceSurveyPublication &&
+                property.Name == nameof(WorkspaceSurveyPublication.RequiresConfirmation))
+            && !((mainSurveyBaseline || !hasWorkspaceContentLocalization) && (row, property.Name) is
+                (FormDefinition, nameof(FormDefinition.WorkspaceContentSettingsJson)) or
+                (FormVersion, nameof(FormVersion.WorkspaceLocalizedContentSnapshotJson)))
+            && !(mainSurveyBaseline && (row, property.Name) is
+                (FormDefinition, nameof(FormDefinition.WorkspaceConfirmationMessage)) or
+                (FormVersion, nameof(FormVersion.WorkspaceConfirmationMessage) or nameof(FormVersion.WorkspaceAppearanceSnapshotJson)
+                    or nameof(FormVersion.WorkspaceBranchSnapshotJson)) or
+                (PublishedSurveySchema, nameof(PublishedSurveySchema.PublicBranchGraphVersionId)) or
+                (WorkspaceSurveyPublication, nameof(WorkspaceSurveyPublication.ReceptionOpensAtUtc)
+                    or nameof(WorkspaceSurveyPublication.ReceptionClosesAtUtc)))
+            && !(!hasExportPublicationVersionRef && row is SurveyFeedbackExportRequest &&
+                property.Name == nameof(SurveyFeedbackExportRequest.PublicationVersionRef))
+            && !(historicalForms && (row, property.Name) is
+                (FormResponse, nameof(FormResponse.MaskRespondent)) or
+                (User, nameof(User.SessionGeneration)) or
+                (Session, nameof(Session.AccountGeneration)))).ToArray();
         var sql = "INSERT INTO public.\"" + table.Name + "\" (" +
             string.Join(",", properties.Select(property => "\"" + property.GetColumnName(table) + "\"")) + ") VALUES (" +
             string.Join(",", properties.Select((_, i) => "@p" + i)) + ")";
@@ -177,6 +449,9 @@ internal static class SecurityArchitectureRlsRowFixtures
         var workspace = ((Workspace)rows["workspaces"]).Id;
         var project = ((Project)rows["projects"]).Id;
         var task = ((TaskItem)rows["task_items"]).Id;
+        // A legacy form must already have one owning scope before the canonical cutover.
+        ((InternalForm)rows["internal_forms"]).ProjectId = project;
+        ((FormAnswer)rows["form_answers"]).AnswerText = "Synthetic ordinary answer";
         foreach (var row in rows.Values)
         {
             // Several persisted duplicated scope fields deliberately have no standalone FK.

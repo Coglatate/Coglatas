@@ -3,6 +3,7 @@ branch = True
 parallel = True
 include =
     ${SONAR_PYTHON_SOURCE_ROOT?}/scripts/ci/verify-sonar-dotnet-coverage.py
+    ${SONAR_PYTHON_SOURCE_ROOT?}/scripts/ci/verify-sonar-windows-coverage.py
     ${SONAR_PYTHON_SOURCE_ROOT?}/scripts/ci/required_check_contract.py
     ${SONAR_PYTHON_SOURCE_ROOT?}/scripts/ci/check-publication-readiness.py
     ${SONAR_PYTHON_SOURCE_ROOT?}/scripts/ci/check-coglatas-rename.py
@@ -11,11 +12,13 @@ include =
     ${SONAR_PYTHON_SOURCE_ROOT?}/scripts/ci/verify_sbom.py
     ${SONAR_PYTHON_SOURCE_ROOT?}/scripts/ci/verify_grype_sbom_source.py
     ${SONAR_PYTHON_SOURCE_ROOT?}/scripts/security/finding_policy.py
+    ${SONAR_PYTHON_SOURCE_ROOT?}/scripts/security/sec17_realtime_finding_candidate.py
     ${SONAR_PYTHON_SOURCE_ROOT?}/scripts/security/schemathesis_policy.py
     ${SONAR_PYTHON_SOURCE_ROOT?}/scripts/ci/run-sec04-deep-ci.py
     ${SONAR_PYTHON_SOURCE_ROOT?}/scripts/ci/run-sec15-restler-compile.py
     ${SONAR_PYTHON_SOURCE_ROOT?}/scripts/ci/sec17_deep_execution.py
     ${SONAR_PYTHON_SOURCE_ROOT?}/scripts/ci/sec17_file_policy_execution.py
+    ${SONAR_PYTHON_SOURCE_ROOT?}/scripts/ci/sec_arch_evidence.py
     ${SONAR_PYTHON_SOURCE_ROOT?}/scripts/ci/runtime_image_identity.py
     ${SONAR_PYTHON_SOURCE_ROOT?}/scripts/ci/verify-acceptance-image-reuse.py
     ${SONAR_PYTHON_SOURCE_ROOT?}/scripts/ci/release_image_graph.py
@@ -41,6 +44,7 @@ include =
     ${SONAR_PYTHON_SOURCE_ROOT?}/scripts/performance/db-ci.py
     ${SONAR_PYTHON_SOURCE_ROOT?}/scripts/ci/thread_probe_diagnostics.py
     ${SONAR_PYTHON_SOURCE_ROOT?}/scripts/ci/sonar-python-coverage-bootstrap/sitecustomize.py
+    ${SONAR_PYTHON_SOURCE_ROOT?}/scripts/ci/run-synthetic-logical-recovery-ci.py
     ${SONAR_PYTHON_SOURCE_ROOT?}/scripts/ci/specification_contract.py
     ${SONAR_PYTHON_SOURCE_ROOT?}/scripts/ci/specification_contract_check.py
     ${SONAR_PYTHON_SOURCE_ROOT?}/scripts/ci/sec_arch_http_accounting.py
@@ -65,6 +69,7 @@ include =
     ${SONAR_PYTHON_SOURCE_ROOT?}/scripts/performance/api_diagnostics.py
     ${SONAR_PYTHON_SOURCE_ROOT?}/scripts/performance/common.py
     ${SONAR_PYTHON_SOURCE_ROOT?}/scripts/performance/environment_class.py
+    ${SONAR_PYTHON_SOURCE_ROOT?}/scripts/performance/github_repository.py
     ${SONAR_PYTHON_SOURCE_ROOT?}/scripts/performance/announcement-diagnostic.py
     ${SONAR_PYTHON_SOURCE_ROOT?}/scripts/performance/assurance_policy.py
     ${SONAR_PYTHON_SOURCE_ROOT?}/scripts/performance/collect-environment.py

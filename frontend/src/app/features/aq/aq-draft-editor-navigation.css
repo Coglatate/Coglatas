@@ -1,0 +1,42 @@
+.aq-editor-views {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .35rem;
+  margin-block: .75rem 1rem;
+  padding-block-end: .5rem;
+  border-block-end: 1px solid var(--coglatas-color-border-default);
+}
+
+.aq-editor-views button {
+  border: 1px solid var(--coglatas-color-border-default);
+  background: var(--coglatas-color-bg-control);
+  color: inherit;
+  font: inherit;
+  min-block-size: 2.75rem;
+  padding: .4rem .9rem;
+  border-radius: .4rem;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.aq-editor-views button:hover {
+  background: var(--coglatas-color-bg-hover);
+}
+
+.aq-editor-views button[aria-pressed=true] {
+  border-color: var(--coglatas-color-action-primary);
+  color: var(--coglatas-color-text-heading);
+  font-weight: 700;
+}
+
+@container aq-draft (width < 42rem) {
+  .aq-editor-views {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  }
+
+  .aq-editor-views button {
+    min-inline-size: 0;
+    padding-inline: .5rem;
+  }
+}

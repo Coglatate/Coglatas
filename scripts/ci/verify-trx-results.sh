@@ -56,24 +56,6 @@ if [[ ! "$minimum_total" =~ ^[0-9]+$ ]]; then
   usage_error "--minimum-total must be a non-negative integer."
 fi
 
-extract_attribute() {
-  local tag="$1"
-  local attribute_name="$2"
-
-  printf '%s\n' "$tag" | awk -v attribute_name="$attribute_name" '
-    {
-      pattern = attribute_name "[[:space:]]*=[[:space:]]*\"[^\"]*\""
-      if (match($0, pattern)) {
-        value = substr($0, RSTART, RLENGTH)
-        sub("^[^\"]*\"", "", value)
-        sub("\"$", "", value)
-        print value
-        exit
-      }
-    }
-  '
-}
-
 extract_counters_tag() {
   awk '
     BEGIN {
@@ -197,7 +179,11 @@ else
 
     declare -A counters=()
     for counter_name in "${counter_names[@]}"; do
-      counter_value="$(extract_attribute "$counters_tag" "$counter_name")"
+      counter_pattern="[[:space:]]${counter_name}[[:space:]]*=[[:space:]]*\"([^\"]*)\""
+      counter_value=""
+      if [[ "$counters_tag" =~ $counter_pattern ]]; then
+        counter_value="${BASH_REMATCH[1]}"
+      fi
       if [[ -z "$counter_value" ]]; then
         errors+=("TRX Counters attribute is missing: $counter_name")
       elif [[ ! "$counter_value" =~ ^[0-9]+$ ]]; then
@@ -256,7 +242,8 @@ else
       executed_test_names="$(extract_executed_test_names)"
       declare -A seen_required_tests=()
       while IFS= read -r manifest_line || [[ -n "$manifest_line" ]]; do
-        required_test_name="$(printf '%s' "$manifest_line" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
+        required_test_name="${manifest_line#"${manifest_line%%[![:space:]]*}"}"
+        required_test_name="${required_test_name%"${required_test_name##*[![:space:]]}"}"
         if [[ -z "$required_test_name" || "$required_test_name" == \#* ]]; then
           continue
         fi
@@ -266,7 +253,7 @@ else
           duplicate_required_tests+=("$required_test_name")
         fi
         seen_required_tests["$required_test_name"]=1
-        if ! printf '%s\n' "$executed_test_names" | grep -F -- "$required_test_name" >/dev/null; then
+        if [[ "$executed_test_names" != *"$required_test_name"* ]]; then
           missing_tests+=("$required_test_name")
         fi
       done < "$required_tests_file"

@@ -124,7 +124,7 @@ def resolve_build(repository, head, api=None, *, clock=None, sleep=None, evidenc
         receipt.update(producerRunId=identity[0], producerRunAttempt=identity[1])
         status, conclusion = run.get("status"), run.get("conclusion")
         receipt["observations"].append({"status": status, "conclusion": conclusion})
-        if not ((status in ("queued", "in_progress") and conclusion is None)
+        if not ((status in ("queued", "in_progress", "pending") and conclusion is None)
                 or (status == "completed" and conclusion in ("success", "failure"))):
             raise PerformanceContractError("exact-main producer cancelled or invalid")
         jobs = fetch(f"/actions/runs/{identity[0]}/attempts/{identity[1]}/jobs?per_page=100", "jobs")
@@ -156,7 +156,7 @@ def resolve_build(repository, head, api=None, *, clock=None, sleep=None, evidenc
             final = max(final_runs, key=lambda r: r["id"])
             if (type(final.get("run_attempt")) is not int
                     or (final["id"], final.get("run_attempt")) != identity
-                    or not ((final.get("status") in ("queued", "in_progress") and final.get("conclusion") is None)
+                    or not ((final.get("status") in ("queued", "in_progress", "pending") and final.get("conclusion") is None)
                             or (final.get("status") == "completed" and final.get("conclusion") in ("success", "failure")))):
                 raise PerformanceContractError("exact-main producer changed during artifact validation")
             remaining()

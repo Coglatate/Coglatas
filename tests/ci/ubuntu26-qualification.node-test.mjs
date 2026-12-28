@@ -7,6 +7,7 @@ const WORKFLOW = '.github/workflows/ubuntu26-qualification.yml';
 const RUNNER = "${{ (matrix.os == 'ubuntu-26.04' && 'ubuntu-26.04') || 'ubuntu-24.04' }}";
 const MATRIX = ['ubuntu-24.04', 'ubuntu-26.04'];
 const PATHS = [WORKFLOW, 'governance/workflow-trust-policy.json',
+  'tests/ci/os-portability-contract.node-test.mjs',
   'tests/ci/ubuntu26-qualification.node-test.mjs', 'docs/ci/ubuntu26-qualification.md'];
 const COMMANDS = {
   npm_toolchain: 'npm install --global npm@11.17.0 --no-audit --no-fund --ignore-scripts',

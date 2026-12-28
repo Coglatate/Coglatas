@@ -62,8 +62,10 @@ coverage accounting; silent removal is not completion.
 
 `scripts/ci/sec_arch_reconcile.py` independently binds downloaded execution and
 producer ZIP bytes to expected GitHub artifact digests, exact candidate/run/attempt,
-the producer source/build stamp, all five compiled assemblies and the environment
-fingerprint. It streams a bounded hashed snapshot and never extracts archive paths.
+the producer source/build stamp, the receipt's versioned assembly scope, and the
+environment fingerprint. Version 2 also verifies all six copies at the paths used
+by the execution job. The reconciler streams a bounded hashed snapshot and never
+extracts archive paths.
 The original receipt and outcomes remain unchanged, including FAIL/ERROR.
 Expected identities/digests must be obtained independently from reviewed GitHub
 run/artifact provenance. This offline check does not authenticate that provenance,
@@ -78,6 +80,31 @@ python scripts/ci/sec_arch_reconcile.py --producer <producer.zip> --execution <e
 
 Keep downloaded artifacts and detailed reconciliation reports in private review
 storage. A historical Main or PR test-merge report cannot qualify a different SHA.
+
+For a reviewed PR CI `dotnet-release-build` producer, use
+`--producer-profile pr-dotnet-release-v1` with a version 2 receipt. Obtain the
+run, attempt, artifact IDs, original ZIP lengths and digests from GitHub
+independently of the archives. The PR head in GitHub run metadata and the
+execution commit in the receipt serve different purposes. Pass the reviewed
+execution commit to `--candidate-sha` and retain its tree separately.
+Stream each original ZIP into private storage with a download client configured
+for a byte limit and transfer deadline, and compare the actual lengths with the
+artifact metadata. A reviewed artifact redirect can be read with
+`curl --fail --max-filesize 3221225472 --max-time 600 --output` for the producer
+and a 536870912 byte ceiling for the execution ZIP. Treat the redirect URL as a
+temporary credential and keep it out of review records and logs.
+
+The explicit profile accepts up to 3 GiB of original producer ZIP bytes and up
+to 3 GiB of stored member data, with a separately limited ZIP directory and
+exactly two ZIP members. It permits one nested uncompressed TAR, with up to
+30,000 headers, 512 MiB per TAR member, 4 KiB per GNU long-name record and
+32 MiB per required assembly. It reads the TAR in at most 1 MiB chunks, checks
+the 600-second producer deadline while processing, and closes the private
+temporary snapshot on success, rejection or interruption. Budget up to 3 GiB for
+the source ZIP and another 3 GiB for its snapshot. The regular 512 MiB ZIP and
+1 GiB expansion limits still apply to the execution receipt and the default
+producer profile. The trusted Main resolver keeps its existing profile and
+workflow authority.
 
 `scripts/ci/sec_arch_github_provenance.py` resolves current HTTPS GitHub API run,
 attempt, workflow, required producer/backend/security jobs and exact artifact IDs

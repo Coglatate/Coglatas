@@ -121,6 +121,167 @@ public sealed class WorkspaceChannelTransportPostgreSqlTests
     }
 
     /// <summary>
+    /// SEC-17: revoking private Conversation membership must not revoke an
+    /// otherwise authorized Workspace membership or leave stale Hub delivery.
+    /// Uses HTTP, migrated PostgreSQL, Outbox and actual WebSocket receivers.
+    /// </summary>
+    [PostgreSqlFact]
+    [Trait("Category", "PostgreSQLIntegration")]
+    [Trait("Scope", "SEC17")]
+    public async Task PrivateWorkspaceChannelMemberRemovalRevokesBothLiveAndFreshSocketAuthority()
+    {
+        await PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(
+            PostgreSqlTestEnvironment.RequireConnectionString(), async database =>
+        {
+            await using var app = await SecurityArchitectureSignalRFixture.StartAsync(database);
+            using var ownerClient = await app.LoginAsync("owner", SecurityCiFixtureSeed.TenantASlug,
+                SecurityCiFixtureSeed.TenantAOwnerEmail);
+            using var memberClient = await app.LoginAsync("member", SecurityCiFixtureSeed.TenantASlug,
+                SecurityCiFixtureSeed.TenantAMemberEmail);
+            var workspaceScope = await CreateCanonicalScopeAsync(ownerClient, database);
+            var channelRoute = $"/api/workspaces/{workspaceScope.Workspace:D}/chat-channels";
+
+            Guid privateId;
+            using (var request = new HttpRequestMessage(HttpMethod.Post, channelRoute))
+            {
+                request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString("D"));
+                request.Content = JsonContent.Create(new
+                {
+                    name = "SEC17 synthetic private member removal " + Guid.NewGuid().ToString("N"),
+                    visibility = "Private"
+                });
+                using var created = await ownerClient.SendAsync(request);
+                Assert.Equal(HttpStatusCode.OK, created.StatusCode);
+                using var json = JsonDocument.Parse(await created.Content.ReadAsStringAsync());
+                privateId = json.RootElement.GetProperty("id").GetGuid();
+                Assert.Equal("Private", json.RootElement.GetProperty("visibility").GetString());
+                Assert.True(json.RootElement.GetProperty("isMember").GetBoolean());
+            }
+            var privateScope = new ChannelScope(workspaceScope.Tenant, workspaceScope.Workspace, privateId);
+            using (var invited = await ownerClient.PostAsJsonAsync(
+                $"{channelRoute}/{privateId:D}/members",
+                new { userId = SecurityCiFixtureSeed.TenantAMemberUserId }))
+                Assert.Equal(HttpStatusCode.OK, invited.StatusCode);
+
+            // Drain real authorization invalidations before observing live delivery.
+            await SettleAuthorizationEventsAsync(app, database);
+            await using var owner = await app.ConnectAsync(ownerClient, "owner", SecurityCiFixtureSeed.TenantASlug);
+            await using var member = await app.ConnectAsync(memberClient, "member", SecurityCiFixtureSeed.TenantASlug);
+            var controls = SecurityArchitectureSignalRControlRecorder.Create(GetType());
+            Assert.True(await owner.SubscribeAsync("SubscribeConversation", privateId));
+            Assert.True(await member.SubscribeAsync("SubscribeUser"));
+            Assert.True(await member.SubscribeAsync("SubscribeWorkspace", workspaceScope.Workspace));
+            Assert.True(await member.SubscribeAsync("SubscribeConversation", privateId));
+
+            var before = await PostMessageAsync(ownerClient, database, privateScope);
+            await AssertDeliveredAsync(app, before.Event, "Messaging.MessageCreated.v1", owner, member);
+            controls.ObservePositive("Messaging.MessageCreated.v1", RealtimeSubscriptionType.Conversation,
+                "PRIVATE_MEMBER_PRE_REMOVAL_DELIVERY", member, before.Event);
+            using (var history = await memberClient.GetAsync($"/api/conversations/{privateId:D}/messages"))
+                Assert.Equal(HttpStatusCode.OK, history.StatusCode);
+
+            // Remove the Conversation participant using the real scoped service,
+            // leaving the member's current Workspace permission untouched.
+            Guid[] priorAuthorizationEvents;
+            await using (var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database))
+                priorAuthorizationEvents = await db.OutboxEvents.AsNoTracking()
+                    .Where(row => row.EventType == "Security.AuthorizationStateChanged.v1")
+                    .Select(row => row.Id).ToArrayAsync();
+            using (var removed = await ownerClient.DeleteAsync(
+                $"/api/conversations/{privateId:D}/members/{SecurityCiFixtureSeed.TenantAMemberUserId:D}"))
+                Assert.Equal(HttpStatusCode.OK, removed.StatusCode);
+            Guid invalidationId;
+            await using (var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database))
+            {
+                invalidationId = await db.OutboxEvents.AsNoTracking()
+                    .Where(row => row.EventType == "Security.AuthorizationStateChanged.v1" &&
+                        row.AggregateId == SecurityCiFixtureSeed.TenantAMemberUserId && !priorAuthorizationEvents.Contains(row.Id))
+                    .Select(row => row.Id).SingleAsync();
+            }
+            await AssertDeliveredAsync(app, invalidationId, "Security.AuthorizationStateChanged.v1", member);
+            var oldConversation = await member.InvokeAsync("UnsubscribeConversation", privateId);
+            controls.ObserveInvocation("UnsubscribeConversation", oldConversation, expectedAllowed: true, "NotSubscribed");
+            var oldWorkspace = await member.InvokeAsync("UnsubscribeWorkspace", workspaceScope.Workspace);
+            controls.ObserveInvocation("UnsubscribeWorkspace", oldWorkspace, expectedAllowed: true, "NotSubscribed");
+            await using (var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database))
+            {
+                var invalidation = await db.OutboxEvents.AsNoTracking().SingleAsync(row => row.Id == invalidationId);
+                Assert.Equal(OutboxEventStatus.Delivered, invalidation.Status);
+                var routes = JsonSerializer.Deserialize<RealtimeRoutingTarget[]>(invalidation.RoutingJson,
+                    new JsonSerializerOptions(JsonSerializerDefaults.Web));
+                var route = Assert.Single(routes!);
+                Assert.Equal(RealtimeSubscriptionType.User, route.SubscriptionType);
+                Assert.Equal(SecurityCiFixtureSeed.TenantAMemberUserId, route.ResourceId);
+                using var envelope = JsonDocument.Parse(invalidation.PayloadJson);
+                var payload = envelope.RootElement.GetProperty("payload");
+                Assert.Equal(SecurityCiFixtureSeed.TenantAMemberUserId,
+                    payload.GetProperty("affectedUserId").GetGuid());
+                Assert.Equal("conversation", payload.GetProperty("scopeType").GetString());
+                Assert.Equal(privateId, payload.GetProperty("scopeId").GetGuid());
+                Assert.Equal("revoked", payload.GetProperty("change").GetString());
+                Assert.Equal(5, payload.EnumerateObject().Count());
+            }
+            await using (var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database))
+            {
+                var workspaceMember = await db.WorkspaceMembers.AsNoTracking().SingleAsync(row =>
+                    row.WorkspaceId == workspaceScope.Workspace &&
+                    row.UserId == SecurityCiFixtureSeed.TenantAMemberUserId);
+                Assert.Equal(MembershipStatus.Active, workspaceMember.Status);
+                var removedMember = await db.ConversationMembers.AsNoTracking().SingleAsync(row =>
+                    row.ConversationId == privateId && row.UserId == SecurityCiFixtureSeed.TenantAMemberUserId);
+                Assert.NotNull(removedMember.LeftAt);
+                Assert.NotNull(removedMember.RemovedAt);
+            }
+
+            Assert.True(await member.SubscribeAsync("SubscribeWorkspace", workspaceScope.Workspace));
+            var denied = await member.InvokeAsync("SubscribeConversation", privateId);
+            controls.ObserveInvocation("SubscribeConversation", denied, expectedAllowed: false, "AccessDenied");
+            await AssertBodyDeniedAsync(memberClient, privateScope, before.Message);
+
+            var afterRemoval = await PostMessageAsync(ownerClient, database, privateScope);
+            await AssertDeliveredAsync(app, afterRemoval.Event, "Messaging.MessageCreated.v1", owner);
+            await AssertExcludedAsync(member, afterRemoval.Event);
+            controls.ObserveIsolation("Messaging.MessageCreated.v1", RealtimeSubscriptionType.Conversation,
+                "PRIVATE_MEMBERSHIP_REMOVED_WORKSPACE_ACTIVE", owner, afterRemoval.Event, member, afterRemoval.Event);
+
+            await using var fresh = await app.ConnectAsync(memberClient, "member", SecurityCiFixtureSeed.TenantASlug);
+            Assert.True(await fresh.SubscribeAsync("SubscribeWorkspace", workspaceScope.Workspace));
+            var freshDenied = await fresh.InvokeAsync("SubscribeConversation", privateId);
+            controls.ObserveInvocation("SubscribeConversation", freshDenied, expectedAllowed: false, "AccessDenied");
+
+            var afterReconnect = await PostMessageAsync(ownerClient, database, privateScope);
+            await AssertDeliveredAsync(app, afterReconnect.Event, "Messaging.MessageCreated.v1", owner);
+            await AssertExcludedAsync(member, afterReconnect.Event);
+            await AssertExcludedAsync(fresh, afterReconnect.Event);
+            controls.ObserveIsolation("Messaging.MessageCreated.v1", RealtimeSubscriptionType.Conversation,
+                "PRIVATE_MEMBER_RECONNECT_DENIED", owner, afterReconnect.Event, fresh, afterReconnect.Event);
+
+            // Restore membership without resubscribing either existing socket.
+            using (var reinvited = await ownerClient.PostAsJsonAsync(
+                $"{channelRoute}/{privateId:D}/members",
+                new { userId = SecurityCiFixtureSeed.TenantAMemberUserId }))
+                Assert.Equal(HttpStatusCode.OK, reinvited.StatusCode);
+            await SettleAuthorizationEventsAsync(app, database);
+            var afterReinviteBeforeResubscribe = await PostMessageAsync(ownerClient, database, privateScope);
+            await AssertDeliveredAsync(app, afterReinviteBeforeResubscribe.Event,
+                "Messaging.MessageCreated.v1", owner);
+            await AssertExcludedAsync(member, afterReinviteBeforeResubscribe.Event);
+            await AssertExcludedAsync(fresh, afterReinviteBeforeResubscribe.Event);
+            controls.ObserveIsolation("Messaging.MessageCreated.v1", RealtimeSubscriptionType.Conversation,
+                "REINVITE_DOES_NOT_RESTORE_REMOVED_SOCKET_SUBSCRIPTIONS", owner,
+                afterReinviteBeforeResubscribe.Event, member, afterReinviteBeforeResubscribe.Event);
+
+            Assert.True(await member.SubscribeAsync("SubscribeConversation", privateId));
+            Assert.True(await fresh.SubscribeAsync("SubscribeConversation", privateId));
+            var afterResubscribe = await PostMessageAsync(ownerClient, database, privateScope);
+            await AssertDeliveredAsync(app, afterResubscribe.Event, "Messaging.MessageCreated.v1", owner, member, fresh);
+            controls.ObservePositive("Messaging.MessageCreated.v1", RealtimeSubscriptionType.Conversation,
+                "CURRENT_PRIVATE_REINVITATION_DELIVERY", member, afterResubscribe.Event);
+            await controls.SaveAsync();
+        });
+    }
+
+    /// <summary>
     /// SEC-17: Workspace admission alone is not private-channel subscription
     /// authority. Uses real HTTP, migrated PostgreSQL, the real Hub/dispatcher
     /// and actual WebSocket receivers; only synthetic fixture actors and data.
@@ -273,6 +434,200 @@ public sealed class WorkspaceChannelTransportPostgreSqlTests
                 .Where(row => row.EventType == "Security.AuthorizationStateChanged.v1")
                 .Select(row => row.Id).ToArrayAsync();
         foreach (var id in events) await app.WaitDeliveredAsync(id);
+    }
+
+    [PostgreSqlFact]
+    [Trait("Category", "PostgreSQLIntegration")]
+    [Trait("Scope", "SEC17")]
+    public async Task PrivateChannelThreadReplyAndReplayRequireCurrentConversationMembership()
+    {
+        await PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(
+            PostgreSqlTestEnvironment.RequireConnectionString(), async database =>
+        {
+            await using var app = await SecurityArchitectureSignalRFixture.StartAsync(database);
+            using var ownerClient = await app.LoginAsync("owner", SecurityCiFixtureSeed.TenantASlug,
+                SecurityCiFixtureSeed.TenantAOwnerEmail);
+            using var memberClient = await app.LoginAsync("member", SecurityCiFixtureSeed.TenantASlug,
+                SecurityCiFixtureSeed.TenantAMemberEmail);
+            using var betaClient = await app.LoginAsync("beta", SecurityCiFixtureSeed.TenantBSlug,
+                SecurityCiFixtureSeed.TenantBOwnerEmail);
+            var workspaceScope = await CreateCanonicalScopeAsync(ownerClient, database);
+            var route = $"/api/workspaces/{workspaceScope.Workspace:D}/chat-channels";
+            Guid conversation;
+            using (var request = new HttpRequestMessage(HttpMethod.Post, route))
+            {
+                request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString("D"));
+                request.Content = JsonContent.Create(new
+                {
+                    name = "Synthetic protected Thread " + Guid.NewGuid().ToString("N"), visibility = "Private"
+                });
+                using var created = await ownerClient.SendAsync(request);
+                Assert.Equal(HttpStatusCode.OK, created.StatusCode);
+                using var json = JsonDocument.Parse(await created.Content.ReadAsStringAsync());
+                conversation = json.RootElement.GetProperty("id").GetGuid();
+                Assert.Equal("Private", json.RootElement.GetProperty("visibility").GetString());
+            }
+            var scope = workspaceScope with { Conversation = conversation };
+            var invitationRoute = $"{route}/{conversation:D}/members";
+            using (var invited = await ownerClient.PostAsJsonAsync(invitationRoute,
+                new { userId = SecurityCiFixtureSeed.TenantAMemberUserId }))
+                Assert.Equal(HttpStatusCode.OK, invited.StatusCode);
+            await SettleThreadAuthorizationAsync(app, database);
+
+            await using var owner = await app.ConnectAsync(ownerClient, "owner", SecurityCiFixtureSeed.TenantASlug);
+            await using var member = await app.ConnectAsync(memberClient, "member", SecurityCiFixtureSeed.TenantASlug);
+            await using var beta = await app.ConnectAsync(betaClient, "beta", SecurityCiFixtureSeed.TenantBSlug);
+            await SubscribeAsync(owner, conversation);
+            await SubscribeAsync(member, conversation);
+            await AssertSubscriptionDeniedAsync(beta, conversation);
+            var controls = SecurityArchitectureSignalRControlRecorder.Create(GetType());
+            var root = await PostMessageAsync(ownerClient, database, scope);
+            await AssertDeliveredAsync(app, root.Event, "Messaging.MessageCreated.v1", owner, member);
+            var before = await PostReplyAsync(memberClient, database, root.Message);
+            var beforeThread = await LatestEventAsync(database, "Messaging.ThreadChanged.v1", root.Message);
+            await AssertDeliveredAsync(app, before.Event, "Messaging.MessageCreated.v1", owner, member);
+            await AssertDeliveredAsync(app, beforeThread, "Messaging.ThreadChanged.v1", owner, member);
+            await AssertPrivateThreadReplyAsync(memberClient, scope, root.Message, before.Message);
+
+            using (var removed = await ownerClient.DeleteAsync(
+                $"/api/conversations/{conversation:D}/members/{SecurityCiFixtureSeed.TenantAMemberUserId:D}"))
+                Assert.Equal(HttpStatusCode.OK, removed.StatusCode);
+            await SettleThreadAuthorizationAsync(app, database);
+            await using (var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database))
+            {
+                Assert.True(await db.WorkspaceMembers.AsNoTracking().AnyAsync(row =>
+                    row.WorkspaceId == scope.Workspace && row.UserId == SecurityCiFixtureSeed.TenantAMemberUserId &&
+                    row.Status == MembershipStatus.Active));
+                var removed = await db.ConversationMembers.AsNoTracking().SingleAsync(row =>
+                    row.ConversationId == conversation && row.UserId == SecurityCiFixtureSeed.TenantAMemberUserId);
+                Assert.NotNull(removed.LeftAt);
+                Assert.NotNull(removed.RemovedAt);
+            }
+            Assert.True(await member.SubscribeAsync("SubscribeWorkspace", scope.Workspace));
+            await AssertSubscriptionDeniedAsync(member, conversation);
+            await AssertBodyDeniedAsync(memberClient, scope, root.Message);
+            var beforeDenied = await ThreadWriteCountsAsync(database, scope, root.Message);
+            var deniedRequest = Guid.NewGuid();
+            using (var deniedReply = await memberClient.PostAsJsonAsync($"/api/messages/{root.Message:D}/thread/messages",
+                new { body = "Synthetic protected denied reply", clientRequestId = deniedRequest }))
+            {
+                Assert.Equal(HttpStatusCode.BadRequest, deniedReply.StatusCode);
+                using var error = JsonDocument.Parse(await deniedReply.Content.ReadAsStringAsync());
+                Assert.Single(error.RootElement.EnumerateObject());
+                Assert.Equal("Message thread not found.", error.RootElement.GetProperty("error").GetString());
+            }
+            var afterDenied = await ThreadWriteCountsAsync(database, scope, root.Message);
+            Assert.Equal(beforeDenied.Messages, afterDenied.Messages);
+            Assert.Equal(beforeDenied.Events, afterDenied.Events);
+            Assert.Equal(beforeDenied.SuccessAudits, afterDenied.SuccessAudits);
+            Assert.Equal(beforeDenied.DeniedAudits + 1, afterDenied.DeniedAudits);
+            await using (var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database))
+                Assert.False(await db.Messages.AsNoTracking().AnyAsync(row => row.ClientRequestId == deniedRequest));
+
+            var after = await PostReplyAsync(ownerClient, database, root.Message);
+            var afterThread = await LatestEventAsync(database, "Messaging.ThreadChanged.v1", root.Message);
+            await AssertDeliveredAsync(app, after.Event, "Messaging.MessageCreated.v1", owner);
+            await AssertDeliveredAsync(app, afterThread, "Messaging.ThreadChanged.v1", owner);
+            await AssertExcludedAsync(member, after.Event, afterThread);
+            await AssertExcludedAsync(beta, after.Event, afterThread);
+            foreach (var (id, type) in new[] { (after.Event, "Messaging.MessageCreated.v1"),
+                         (afterThread, "Messaging.ThreadChanged.v1") })
+            {
+                controls.ObserveIsolation(type, RealtimeSubscriptionType.Conversation,
+                    "PRIVATE_REMOVED_MEMBER_THREAD_DELIVERY", owner, id, member, id);
+                controls.ObserveIsolation(type, RealtimeSubscriptionType.Conversation,
+                    "PRIVATE_THREAD_CROSS_TENANT", owner, id, beta, id);
+            }
+
+            await using var fresh = await app.ConnectAsync(memberClient, "member", SecurityCiFixtureSeed.TenantASlug);
+            Assert.True(await fresh.SubscribeAsync("SubscribeWorkspace", scope.Workspace));
+            await AssertSubscriptionDeniedAsync(fresh, conversation);
+            // Replay a business-produced reply and Thread hint previously received
+            // by the removed member. Counts must stay fixed on that live socket.
+            var priorMemberReplyCount = member.DeliveryCount(before.Event);
+            var priorMemberThreadCount = member.DeliveryCount(beforeThread);
+            Assert.True(priorMemberReplyCount > 0);
+            Assert.True(priorMemberThreadCount > 0);
+            await ReplayThreadEventsAsync(app, database, owner, before.Event, beforeThread);
+            Assert.True(await member.SubscribeAsync("SubscribeUser"));
+            Assert.Equal(priorMemberReplyCount, member.DeliveryCount(before.Event));
+            Assert.Equal(priorMemberThreadCount, member.DeliveryCount(beforeThread));
+            await AssertExcludedAsync(fresh, before.Event, beforeThread);
+            await AssertExcludedAsync(beta, before.Event, beforeThread);
+            controls.ObserveIsolation("Messaging.MessageCreated.v1", RealtimeSubscriptionType.Conversation,
+                "PRIVATE_REPLY_REPLAY_AFTER_REMOVAL_RECONNECT", owner, before.Event, fresh, before.Event);
+            controls.ObserveIsolation("Messaging.ThreadChanged.v1", RealtimeSubscriptionType.Conversation,
+                "PRIVATE_THREAD_REPLAY_AFTER_REMOVAL_RECONNECT", owner, beforeThread, fresh, beforeThread);
+
+            // Current invitation, rather than a retained session or old event ID,
+            // restores read/subscription authority and both replay deliveries.
+            using (var invited = await ownerClient.PostAsJsonAsync(invitationRoute,
+                new { userId = SecurityCiFixtureSeed.TenantAMemberUserId }))
+                Assert.Equal(HttpStatusCode.OK, invited.StatusCode);
+            await SettleThreadAuthorizationAsync(app, database);
+            await SubscribeAsync(member, conversation);
+            await SubscribeAsync(owner, conversation);
+            await AssertPrivateThreadReplyAsync(memberClient, scope, root.Message, after.Message);
+            await ReplayThreadEventsAsync(app, database, owner, before.Event, beforeThread);
+            await member.WaitEventAsync(before.Event, priorMemberReplyCount + 1);
+            await member.WaitEventAsync(beforeThread, priorMemberThreadCount + 1);
+            controls.ObservePositive("Messaging.MessageCreated.v1", RealtimeSubscriptionType.Conversation,
+                "CURRENT_PRIVATE_REINVITATION_REPLY_REPLAY", member, before.Event);
+            controls.ObservePositive("Messaging.ThreadChanged.v1", RealtimeSubscriptionType.Conversation,
+                "CURRENT_PRIVATE_REINVITATION_THREAD_REPLAY", member, beforeThread);
+            await controls.SaveAsync();
+        });
+    }
+
+    private static async Task AssertPrivateThreadReplyAsync(HttpClient client, ChannelScope scope, Guid root, Guid reply)
+    {
+        await AssertCatchUpAsync(client, scope, root, root);
+        using var response = await client.GetAsync($"/api/messages/{root:D}/thread?anchorReplyMessageId={reply:D}");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal(root, json.RootElement.GetProperty("rootMessage").GetProperty("id").GetGuid());
+        // A boolean assertion keeps protected DTO bodies out of failure output.
+        var expectedReplyObserved = json.RootElement.GetProperty("replies").EnumerateArray().Any(row =>
+            row.GetProperty("id").GetGuid() == reply && row.GetProperty("threadRootMessageId").GetGuid() == root);
+        Assert.True(expectedReplyObserved, "The authorized Thread response must include the expected scoped reply.");
+    }
+
+    private static async Task<(int Messages, int Events, int SuccessAudits, int DeniedAudits)> ThreadWriteCountsAsync(
+        string database, ChannelScope scope, Guid root)
+    {
+        await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+        return (await db.Messages.CountAsync(row => row.ConversationId == scope.Conversation),
+            await db.OutboxEvents.CountAsync(row => row.TenantId == scope.Tenant &&
+                (row.EventType == "Messaging.MessageCreated.v1" || row.EventType == "Messaging.ThreadChanged.v1")),
+            await db.AuditLogs.CountAsync(row => row.WorkspaceId == scope.Workspace &&
+                (row.Action == "communication.message_posted" || row.Action == "communication.thread_reply_posted")),
+            await db.AuditLogs.CountAsync(row => row.EntityId == root && row.Action == "MessageThreadReplyDenied"));
+    }
+
+    private static async Task SettleThreadAuthorizationAsync(SecurityArchitectureSignalRFixture app, string database)
+    {
+        await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+        var ids = await db.OutboxEvents.AsNoTracking().Where(row => row.EventType == "Security.AuthorizationStateChanged.v1")
+            .Select(row => row.Id).ToArrayAsync();
+        foreach (var id in ids) await app.WaitDeliveredAsync(id);
+    }
+
+    private static async Task ReplayThreadEventsAsync(SecurityArchitectureSignalRFixture app, string database,
+        RealtimeSocket owner, params Guid[] ids)
+    {
+        var counts = ids.Select(owner.DeliveryCount).ToArray();
+        var started = DateTimeOffset.UtcNow;
+        await using (var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database))
+        {
+            var repository = new OutboxEventRepository(db);
+            foreach (var id in ids) Assert.True(await repository.ReplayAsync(id, started));
+            await db.SaveChangesAsync();
+        }
+        for (var index = 0; index < ids.Length; index++)
+        {
+            await app.WaitDeliveredAsync(ids[index], started);
+            await owner.WaitEventAsync(ids[index], counts[index] + 1);
+        }
     }
 
     private sealed record ChannelScope(Guid Tenant, Guid Workspace, Guid Conversation);

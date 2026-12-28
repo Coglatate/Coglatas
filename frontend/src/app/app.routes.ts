@@ -1,3 +1,4 @@
+import { confirmAqDraftExit } from './features/aq/aq-draft-exit.guard';
 import { Routes } from '@angular/router';
 
 import { authSessionGuard } from './core/auth/auth-session.guard';
@@ -8,6 +9,15 @@ import { AppShellComponent } from './layout/app-shell/app-shell.component';
 import { AppPermissionDeniedComponent } from './shared/permission/app-permission-denied/app-permission-denied.component';
 
 export const routes: Routes = [
+  {
+    path: 'aq/events/:code',
+    loadComponent: () => import('./features/aq/aq-public-program').then(module => module.AqPublicProgram),
+  },
+  {
+    path: 'aq/surveys/:code',
+    data: { inlineThemeControl: true },
+    loadComponent: () => import('./features/aq/aq-public-survey').then(module => module.AqPublicSurvey),
+  },
   {
     path: 'signin',
     pathMatch: 'full',
@@ -43,6 +53,77 @@ export const routes: Routes = [
         path: '',
         pathMatch: 'full',
         redirectTo: 'workspaces'
+      },
+      {
+        path: 'aq/feedback',
+        loadComponent: () => import('./features/aq/aq-feedback').then(module => module.AqFeedbackHome),
+      },
+      {
+        path: 'aq/feedback/inbox',
+        loadComponent: () => import('./features/aq/aq-feedback').then(module => module.AqFeedbackInbox),
+      },
+      {
+        path: 'aq/feedback/:presentationId',
+        loadComponent: () => import('./features/aq/aq-feedback').then(module => module.AqFeedbackDetail),
+      },
+      {
+        path: 'aq/forms',
+        loadComponent: () => import('./features/aq/aq-forms-home').then(module => module.AqFormsHome),
+      },
+      {
+        path: 'aq/manage',
+        loadComponent: () => import('./features/aq/aq-management-index').then(module => module.AqManagementIndex),
+      },
+      {
+        path: 'aq/manage/:eventId/presentations',
+        loadComponent: () => import('./features/aq/aq-event-presentations').then(module => module.AqEventPresentations),
+      },
+      {
+        path: 'aq/manage/:eventId/presentations/:presentationId',
+        loadComponent: () => import('./features/aq/aq-presentation-detail').then(module => module.AqPresentationDetail),
+      },
+      {
+        path: 'aq/manage/:eventId/general',
+        loadComponent: () => import('./features/aq/aq-event-general').then(module => module.AqEventGeneral),
+      },
+      {
+        path: 'aq/manage/:eventId/schedule',
+        loadComponent: () => import('./features/aq/aq-event-schedule').then(module => module.AqEventSchedule),
+      },
+      {
+        path: 'aq/manage/:eventId/reception',
+        loadComponent: () => import('./features/aq/aq-event-reception').then(module => module.AqEventReception),
+        canDeactivate: [confirmAqDraftExit],
+      },
+      {
+        path: 'aq/manage/:eventId/participants',
+        loadComponent: () => import('./features/aq/aq-event-participants').then(module => module.AqEventParticipants),
+      },
+      {
+        path: 'aq/manage/:eventId/evaluation-forms',
+        data: { workspace: 'evaluation' },
+        loadComponent: () => import('./features/aq/aq-management').then(module => module.AqManagement),
+      },
+      {
+        path: 'aq/manage/:eventId/publication',
+        data: { workspace: 'publication' },
+        loadComponent: () => import('./features/aq/aq-management').then(module => module.AqManagement),
+      },
+      {
+        path: 'aq/manage/:eventId/analytics',
+        loadComponent: () => import('./features/aq/aq-event-analytics').then(module => module.AqEventAnalytics),
+      },
+      {
+        path: 'aq/manage/:eventId/feedback',
+        loadComponent: () => import('./features/aq/aq-event-feedback').then(module => module.AqEventFeedback),
+      },
+      {
+        path: 'aq/manage/:eventId/exports',
+        loadComponent: () => import('./features/aq/aq-event-exports').then(module => module.AqEventExports),
+      },
+      {
+        path: 'aq/manage/:eventId',
+        loadComponent: () => import('./features/aq/aq-management').then(module => module.AqManagement),
       },
       {
         path: 'home',
@@ -124,6 +205,40 @@ export const routes: Routes = [
           import(
             './features/workspaces/workspace-research-quick-create-page/workspace-research-quick-create-page.component'
           ).then((m) => m.WorkspaceResearchQuickCreatePageComponent)
+      },
+      {
+        path: 'workspaces/:workspaceId/survey-templates',
+        canActivate: [workspaceContextGuard],
+        loadComponent: () => import('./features/aq/aq-personal-templates').then(module => module.AqPersonalTemplates),
+      },
+      {
+        path: 'workspaces/:workspaceId/scoped-surveys/:ownerType/:ownerId',
+        canActivate: [workspaceContextGuard],
+        canDeactivate: [confirmAqDraftExit],
+        loadComponent: () => import('./features/aq/aq-scoped-surveys').then(module => module.AqScopedSurveys),
+      },
+      {
+        path: 'workspaces/:workspaceId/scoped-surveys',
+        canActivate: [workspaceContextGuard],
+        canDeactivate: [confirmAqDraftExit],
+        loadComponent: () => import('./features/aq/aq-scoped-surveys').then(module => module.AqScopedSurveys),
+      },
+      {
+        path: 'workspaces/:workspaceId/survey-forms/new',
+        canActivate: [workspaceContextGuard],
+        loadComponent: () => import('./features/aq/aq-survey-creation').then(module => module.AqSurveyCreation),
+      },
+      {
+        path: 'workspaces/:workspaceId/survey-forms/:formId/edit',
+        canActivate: [workspaceContextGuard],
+        canDeactivate: [confirmAqDraftExit],
+        data: { surveyWorkspaceView: 'edit' },
+        loadComponent: () => import('./features/aq/aq-workspace-surveys').then(module => module.AqWorkspaceSurveys),
+      },
+      {
+        path: 'workspaces/:workspaceId/survey-forms',
+        canActivate: [workspaceContextGuard],
+        loadComponent: () => import('./features/aq/aq-workspace-surveys').then(module => module.AqWorkspaceSurveys),
       },
       {
         path: 'workspaces/:workspaceId/projects',
@@ -258,6 +373,13 @@ export const routes: Routes = [
         path: 'admin/audit',
         loadComponent: () =>
           import('./features/admin/audit-log-page/audit-log-page.component').then((m) => m.AuditLogPageComponent)
+      },
+      {
+        path: 'admin/capability-grants',
+        loadComponent: () =>
+          import('./features/admin/capability-grants/capability-grants.component').then(
+            (module) => module.CapabilityGrantsComponent
+          )
       },
       {
         path: 'admin/invites',

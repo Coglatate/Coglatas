@@ -22,6 +22,10 @@ export class SignalrRealtimeTransport implements RealtimeTransport {
   readonly authorizationInvalidations$ = this.authorizationInvalidations.asObservable();
   readonly statuses$ = this.statuses.asObservable();
 
+  get connectionId(): string | null {
+    return this.connection?.state === 'Connected' ? this.connection.connectionId : null;
+  }
+
   async start(): Promise<void> {
     const connection = this.connection ?? await this.createConnection();
     if (connection.state === 'Connected' || connection.state === 'Connecting' || connection.state === 'Reconnecting') {

@@ -1,0 +1,97 @@
+name: Main Source Security
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  source-security:
+    name: Main Source Security
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+    steps:
+      - name: Checkout trusted main revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Download main build artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: main-dotnet-build
+          path: ${{ runner.temp }}/main-build-artifacts
+
+      - name: Restore prebuilt .NET outputs
+        run: bash scripts/ci/restore-main-dotnet-build.sh "$RUNNER_TEMP/main-build-artifacts" "$GITHUB_SHA" "$GITHUB_WORKSPACE"
+
+      - name: Set up .NET SDK
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6
+        with:
+          global-json-file: global.json
+
+      - name: Restore NuGet packages
+        run: dotnet restore Coglatas.slnx --disable-parallel --verbosity minimal
+
+      - name: Reject vulnerable NuGet packages
+        shell: bash
+        run: |
+          set +e
+          dotnet list Coglatas.slnx package --vulnerable --include-transitive > dotnet-vulnerable-packages.txt 2>&1
+          status=$?
+          set -e
+          cat dotnet-vulnerable-packages.txt
+          if grep -q "has the following vulnerable packages" dotnet-vulnerable-packages.txt; then
+            exit 1
+          fi
+          exit "$status"
+
+      - name: Scan repository filesystem with Trivy
+        shell: bash
+        run: |
+          set +e
+          docker run --rm \
+            -v "$PWD:/repo" \
+            aquasec/trivy:0.65.0 \
+            fs --db-repository ghcr.io/aquasecurity/trivy-db:2 --scanners vuln \
+            --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \
+            --format table --output /repo/trivy-filesystem-report.txt \
+            /repo
+          status=$?
+          set -e
+          cat trivy-filesystem-report.txt
+          exit "$status"
+
+      - name: Scan current main history with Gitleaks
+        shell: bash
+        run: |
+          set -euo pipefail
+          set +e
+          docker run --rm \
+            -v "$PWD:/repo" \
+            zricethezav/gitleaks:v8.24.3 \
+            detect --source /repo --redact --verbose \
+            --log-opts="$GITHUB_SHA" \
+            --report-format json \
+            --report-path /repo/gitleaks-report.json
+          status=$?
+          set -e
+          [[ -f gitleaks-report.json ]] || printf '[]\n' > gitleaks-report.json
+          exit "$status"
+
+      - name: Upload source and dependency scan reports
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: main-source-security-evidence
+          path: |
+            dotnet-vulnerable-packages.txt
+            trivy-filesystem-report.txt
+            gitleaks-report.json
+          if-no-files-found: warn
+          retention-days: 7

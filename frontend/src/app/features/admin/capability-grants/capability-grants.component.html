@@ -1,0 +1,79 @@
+<section class="aq-page" [attr.lang]="i18n.localeTag()">
+  <a routerLink="/account">{{ copy().back }}</a>
+  <h1>{{ copy().title }}</h1>
+  @if (requestError(); as error) { <p role="alert">{{ error }}</p> }
+  @if (!scope()) {
+    <p role="status">{{ copy().denied }}</p>
+  } @else {
+    <button type="button" (click)="reload()" [disabled]="pending()">{{ copy().refresh }}</button>
+    @let current = view();
+    @if (!current || current.status === 'loading') {
+      <p role="status">{{ copy().loading }}</p>
+    } @else if (current.status === 'denied') {
+      <p role="alert">{{ copy().denied }}</p>
+    } @else if (current.status === 'failed') {
+      <p role="alert">{{ copy().failed }}</p>
+    } @else if (current.status === 'ready') {
+      <ul class="aq-list">
+        @for (grant of current.grants; track grant.id) {
+          <li>
+            <p><strong>{{ grant.capabilityKey }}</strong> · {{ subjectName(grant.subjectUserId) }}</p>
+            <p>{{ copy().scope }} · {{ scopeName(grant) }}</p>
+            <p>{{ copy()[status(grant)] }} · {{ (grant.expiresAt | date:'medium') ?? copy().forever }}</p>
+            @if (!grant.revokedAt) {
+              <button type="button" (click)="reviewRevoke(grant)" [disabled]="pending()">
+                {{ copy().revoke }}
+              </button>
+            }
+          </li>
+        } @empty { <li>{{ copy().empty }}</li> }
+      </ul>
+      @if (proposal(); as command) {
+        @let slot = command.kind === 'grant' ? command.request : command.grant;
+        <section class="aq-panel" aria-live="polite">
+          <p>{{ slot.capabilityKey }} · {{ subjectName(slot.subjectUserId) }} · {{ scopeName(slot) }}</p>
+          <p>{{ (slot.expiresAt | date:'medium') ?? copy().forever }}</p>
+          @if (command.kind === 'grant' && existingSlot(slot)) { <p>{{ copy().existing }}</p> }
+          <button type="button" (click)="confirm()" [disabled]="pending()">
+            {{ command.kind === 'grant' ? copy().confirm : copy().confirmRevoke }}
+          </button>
+          <button type="button" (click)="cancel()">{{ copy().cancel }}</button>
+        </section>
+      }
+      <h2>{{ copy().issue }}</h2>
+      <form (submit)="review($event, subject.value, capabilityKey.value, scopeId.value, expiry.value)">
+        <fieldset [disabled]="pending()">
+          <label>{{ copy().subject }}
+            <select #subject required>
+              <option value="">{{ copy().missing }}</option>
+              @for (user of current.subjects; track user.userId) {
+                @if (user.active) { <option [value]="user.userId">{{ user.displayName }} · {{ user.userId }}</option> }
+              }
+            </select>
+          </label>
+          <label>{{ copy().capability }}
+            <select #capabilityKey required (change)="capability.set(capabilityKey.value); scopeId.value = ''">
+              <option value="">{{ copy().missing }}</option>
+              @for (item of capabilities; track item.key) {
+                <option [value]="item.key">{{ item.key }}</option>
+              }
+            </select>
+          </label>
+          <label>{{ copy().scope }}
+            <select #scopeId required>
+              <option value="">{{ copy().missing }}</option>
+              @if (scopes().includes(0)) { <option value="tenant">{{ copy().tenant }}</option> }
+              @if (scopes().includes(1)) {
+                @for (workspace of workspaces(); track workspace.id) {
+                  <option [value]="workspace.id">{{ copy().workspace }} · {{ workspace.displayName }}</option>
+                }
+              }
+            </select>
+          </label>
+          <label>{{ copy().expiry }} <input #expiry type="datetime-local" /></label>
+          <button type="submit">{{ copy().review }}</button>
+        </fieldset>
+      </form>
+    }
+  }
+</section>

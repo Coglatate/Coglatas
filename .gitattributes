@@ -4,3 +4,12 @@
 /scripts/security/run-sec14-browser-fixture.mjs text eol=lf
 /scripts/ci/sec14_browser_evidence.py text eol=lf
 /tests/ui/actor-replacement-real.mjs -text whitespace=cr-at-eol
+
+# Structural DB evidence hashes these inputs as checked-out bytes.
+/performance/datasets.json text eol=lf
+/performance/db-scenarios.json text eol=lf
+/performance/environment.json text eol=lf
+/performance/comparison-policy.json text eol=lf
+/scripts/performance/db-probe.py text eol=lf
+/scripts/performance/db_gate.py text eol=lf
+/src/Coglatas.Infrastructure/Persistence/PerformanceDbCapture.cs text eol=lf

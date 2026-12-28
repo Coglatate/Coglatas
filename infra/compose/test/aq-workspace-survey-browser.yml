@@ -1,0 +1,20 @@
+# Apply after the basic AQ browser overlay in its own disposable Compose project.
+services:
+  postgres:
+    environment:
+      POSTGRES_DB: ${AQ_WORKSPACE_BROWSER_DATABASE:?Disposable Workspace Survey database required}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U coglatas_smoke -d ${AQ_WORKSPACE_BROWSER_DATABASE:?Disposable Workspace Survey database required}"]
+  migrate:
+    environment:
+      ConnectionStrings__DefaultConnection: Host=postgres;Port=5432;Database=${AQ_WORKSPACE_BROWSER_DATABASE:?Disposable Workspace Survey database required};Username=coglatas_smoke;Password=coglatas_smoke_password
+  app:
+    environment:
+      ConnectionStrings__DefaultConnection: Host=postgres;Port=5432;Database=${AQ_WORKSPACE_BROWSER_DATABASE:?Disposable Workspace Survey database required};Username=coglatas_smoke;Password=coglatas_smoke_password
+      AQ__EnableWorkspaceSurveyExports: "true"
+      FileStorage__RootPath: /aq-workspace-export-fixture
+    tmpfs:
+      - /aq-workspace-export-fixture:mode=1777
+  real-backend-playwright:
+    environment:
+      AQ_BROWSER_PROFILE: workspace-survey

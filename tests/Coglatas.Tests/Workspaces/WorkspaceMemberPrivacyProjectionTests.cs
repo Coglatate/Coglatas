@@ -20,8 +20,8 @@ public sealed class WorkspaceMemberPrivacyProjectionTests
     public async Task OrdinaryListOmitsEmailAndRemovedMemberships()
     {
         var workspaceId = Guid.NewGuid();
-        var active = Member(workspaceId, "Active Member", "active@example.test", MembershipStatus.Active);
-        var removed = Member(workspaceId, "Removed Member", "removed@example.test", MembershipStatus.Suspended);
+        var active = CreateMember(workspaceId, "Active Member", "active@example.test", MembershipStatus.Active);
+        var removed = CreateMember(workspaceId, "Removed Member", "removed@example.test", MembershipStatus.Suspended);
         var repository = new WorkspaceRepositoryStub
         {
             Members = [active, removed]
@@ -34,6 +34,7 @@ public sealed class WorkspaceMemberPrivacyProjectionTests
         var member = Assert.Single(result.Value!);
         Assert.Equal(active.UserId, member.UserId);
         Assert.Equal(active.User!.DisplayName, member.DisplayName);
+        Assert.Equal(active.Role, member.Role);
         Assert.Equal(MembershipStatus.Active, member.Status);
         Assert.DoesNotContain(
             typeof(WorkspaceMemberResponse).GetProperties(),
@@ -54,7 +55,7 @@ public sealed class WorkspaceMemberPrivacyProjectionTests
         var workspaceId = Guid.NewGuid();
         var repository = new WorkspaceRepositoryStub
         {
-            Member = Member(workspaceId, "Hidden Member", "hidden@example.test", MembershipStatus.Active)
+            Member = CreateMember(workspaceId, "Hidden Member", "hidden@example.test", MembershipStatus.Active)
         };
         var service = ProjectionService(repository, canView: false, canManage: false);
 
@@ -71,7 +72,7 @@ public sealed class WorkspaceMemberPrivacyProjectionTests
         var workspaceId = Guid.NewGuid();
         var repository = new WorkspaceRepositoryStub
         {
-            Member = Member(workspaceId, "Removed Member", "removed@example.test", MembershipStatus.Suspended)
+            Member = CreateMember(workspaceId, "Removed Member", "removed@example.test", MembershipStatus.Suspended)
         };
         var service = ProjectionService(repository, canView: true, canManage: false);
 
@@ -88,7 +89,7 @@ public sealed class WorkspaceMemberPrivacyProjectionTests
         var workspaceId = Guid.NewGuid();
         var repository = new WorkspaceRepositoryStub
         {
-            Members = [Member(workspaceId, "Member", "member@example.test", MembershipStatus.Active)]
+            Members = [CreateMember(workspaceId, "Member", "member@example.test", MembershipStatus.Active)]
         };
         var service = ProjectionService(repository, canView: true, canManage: false);
 
@@ -103,7 +104,7 @@ public sealed class WorkspaceMemberPrivacyProjectionTests
     public async Task ManagementProjectionReturnsEmailOnlyAfterManageCapability()
     {
         var workspaceId = Guid.NewGuid();
-        var active = Member(workspaceId, "Managed Member", "managed@example.test", MembershipStatus.Active);
+        var active = CreateMember(workspaceId, "Managed Member", "managed@example.test", MembershipStatus.Active);
         var repository = new WorkspaceRepositoryStub
         {
             Members = [active]
@@ -114,7 +115,11 @@ public sealed class WorkspaceMemberPrivacyProjectionTests
 
         Assert.True(result.IsSuccess);
         var member = Assert.Single(result.Value!);
-        Assert.Equal(active.User!.Email, member.Email);
+        Assert.Equal(active.UserId, member.UserId);
+        Assert.Equal(active.User!.DisplayName, member.DisplayName);
+        Assert.Equal(active.User.Email, member.Email);
+        Assert.Equal(active.Role, member.Role);
+        Assert.Equal(active.JoinedAt, member.JoinedAt);
         Assert.Equal(active.User.Status, member.AccountStatus);
         Assert.Equal(active.Status, member.Status);
     }
@@ -183,7 +188,7 @@ public sealed class WorkspaceMemberPrivacyProjectionTests
             new CurrentUserStub(Guid.NewGuid()));
     }
 
-    private static WorkspaceMember Member(
+    private static WorkspaceMember CreateMember(
         Guid workspaceId,
         string displayName,
         string email,

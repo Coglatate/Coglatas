@@ -2,15 +2,23 @@
 
 Issue #629 defines a three-layer, fail-closed contract for merge-blocking status contexts:
 
-1. **Static topology** — repository workflows/jobs must continue to emit the registered context without event-level path filtering, job-level broad skips, undeclared dependency-induced skips, or `continue-on-error` masking. A required workflow job may depend only on prerequisites explicitly registered in `governance/required-checks.json`; the validator follows each prerequisite chain recursively. Conditional work is allowed only with the exact registered routing predicate and an `always()` aggregate that checks the result.
+1. **Static topology** — repository workflows/jobs must continue to emit the registered context without event-level path filtering, job-level broad skips, undeclared dependency-induced skips, or `continue-on-error` masking. A required workflow job may depend only on prerequisites explicitly registered in `governance/required-checks.json`; the validator checks each reachable prerequisite once per registered gate and limits the number of prerequisite diagnostics so shared dependencies cannot amplify validation work. Conditional work is allowed only with the exact registered routing predicate and an `always()` aggregate that checks the result.
 2. **Live ruleset topology** — the active default-branch ruleset must require exactly the registered contexts, with strict required-status-check semantics and the registered integration identity where GitHub supports pinning it.
 3. **Exact-head evidence** — only results attached to the PR's authoritative `.head.sha`, re-fetched from the Pull Request API by trusted default-branch code, can satisfy a gate.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:121d685903152886a4e1fdf3746ec3318e05ab22800ac213d5ccc193a09eb4ae -->
+
 `governance/policy.json` / `GOV-CHECKS-001` remains authoritative for which logical checks are required. `governance/required-checks.json` is the operational registry: it adds a stable logical gate ID, producer identity, source workflow/job, trigger contract, scope, accepted conclusion, timeout/staleness policy, ruleset integration binding, explicit same-workflow prerequisites, and rename state. `scripts/ci/check-required-pr-checks.py` rejects a registry projection that differs from `GOV-CHECKS-001` and rejects any prerequisite topology not declared by the registry.
+
+Static job validation uses the workflow trust checker's Ruby/Psych syntax parser. Quoted keys have the same meaning as plain keys, and duplicate keys are rejected. Local static checks require Ruby with Psych; the live API evaluator still runs with Python alone.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ## Required-job prerequisites
 
-The registry declares `dotnet-build` as the prerequisite of both `build-test` and `security-scan`, and `frontend-build` as the prerequisite of `frontend-test`. Both producers depend on the shared `changes` preflight/router job. The consumers use `always()` and require producer success before consuming their artifacts, so a failed or cancelled producer still results in an explicit failed required check.
+The registry declares `backend-execution` as the prerequisite of `build-test`, `dotnet-build` as the prerequisite of `security-scan`, and `frontend-build` as the prerequisite of `frontend-test`. Backend execution depends on `dotnet-build`, and both build producers depend on the shared `changes` preflight/router job. Backend execution uses the exact registered `!cancelled()` predicate so a superseded run can stop the expensive work. The unconditional `build-test` verdict requires backend execution to succeed and emit a completion marker for the same candidate SHA. The other required consumers use `always()` and require producer success before consuming their artifacts.
 
 `functional-fast` and `performance-fast` also use `always()`. Their expensive prerequisites may use only the exact predicates in `conditional_prerequisites`; the router itself remains unconditional. Functional NOT_APPLICABLE requires a successful router, a validated documentation-only reason and skipped runtime/suite jobs. API performance applies its independently validated route contract. Unknown or invalid diffs execute the suites. Missing, failed or cancelled routed work cannot satisfy either aggregate. The validator rejects changed predicates, undeclared conditional jobs, failure masking, cycles and missing prerequisites.
 

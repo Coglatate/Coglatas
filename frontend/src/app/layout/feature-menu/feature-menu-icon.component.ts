@@ -49,6 +49,7 @@ export class FeatureMenuIconComponent {
     if (this.destination === 'home') { return NAVIGATION_ICONS['workspaces']; }
     if (this.destination === 'workspaces') { return NAVIGATION_ICONS['projects']; }
     if (this.destination === 'dm') { return NAVIGATION_ICONS['messages']; }
+    if (this.destination === 'forms') { return NAVIGATION_ICONS['audit']; }
     return NAVIGATION_ICONS[this.destination === 'tasks' ? 'my-tasks' : this.destination] ?? NAVIGATION_ICONS['fallback'];
   }
 }

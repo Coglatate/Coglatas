@@ -48,7 +48,8 @@ import {
         inset: 0;
         display: grid;
         place-items: center;
-        background: rgb(15 23 42 / 0.45);
+        overflow: auto;
+        background: var(--coglatas-color-overlay);
         padding: 1rem;
         z-index: 50;
       }
@@ -58,10 +59,10 @@ import {
         gap: 1rem;
         width: min(100%, 28rem);
         border-radius: 8px;
-        background: white;
+        background: var(--coglatas-color-bg-elevated);
         padding: 1.25rem;
-        color: #0f172a;
-        box-shadow: 0 24px 60px rgb(15 23 42 / 0.2);
+        color: var(--coglatas-color-text-primary);
+        box-shadow: var(--coglatas-shadow-floating);
       }
 
       h2,
@@ -86,16 +87,21 @@ import {
         font-weight: 700;
       }
 
+      :is(button, textarea):focus-visible {
+        outline: var(--coglatas-focus-outline);
+        outline-offset: var(--coglatas-focus-offset);
+      }
+
       .dialog__secondary {
-        border: 1px solid #cbd5e1;
-        background: white;
-        color: #334155;
+        border: 1px solid var(--coglatas-color-text-muted);
+        background: var(--coglatas-color-bg-elevated);
+        color: var(--coglatas-color-text-primary);
       }
 
       .dialog__primary {
-        border: 1px solid #b91c1c;
-        background: #b91c1c;
-        color: white;
+        border: 1px solid var(--coglatas-color-danger);
+        background: var(--coglatas-color-danger-subtle);
+        color: var(--coglatas-color-danger);
       }
     `
   ],

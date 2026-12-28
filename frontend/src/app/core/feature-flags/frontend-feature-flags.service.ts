@@ -2,6 +2,7 @@ import { DOCUMENT } from '@angular/common';
 import { Injectable, computed, inject, signal } from '@angular/core';
 
 export interface FrontendRuntimeFlags {
+  readonly 'aq.syntheticAttemptReferences'?: boolean;
   readonly 'frontend.designSystemV04'?: boolean;
   readonly 'frontend.syncfusionGrid'?: boolean;
   readonly 'frontend.syncfusionUploader'?: boolean;
@@ -22,6 +23,7 @@ declare global {
 export class FrontendFeatureFlagsService {
   private readonly document = inject(DOCUMENT);
   private readonly values = signal<FrontendRuntimeFlags>(this.readRuntimeFlags());
+  readonly aqSyntheticAttemptReferencesEnabled = computed(() => this.values()['aq.syntheticAttemptReferences'] === true);
   readonly designSystemV04Enabled = computed(() => this.values()['frontend.designSystemV04'] ?? true);
   // The canonical rollout amendment intentionally has no separate
   // `frontend.syncfusionAdapters` key. These flags switch only an adapter

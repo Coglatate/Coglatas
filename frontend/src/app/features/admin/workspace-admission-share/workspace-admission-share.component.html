@@ -1,0 +1,43 @@
+<section class="admission-share" aria-labelledby="admission-share-heading">
+  <h2 id="admission-share-heading">{{ i18n.translate('admission.share.title') }}</h2>
+  <p>{{ i18n.translate('admission.share.description') }}</p>
+  @if (!permitted()) {
+    <p role="status">{{ i18n.translate('admission.share.unavailable') }}</p>
+  } @else {
+    <fieldset [disabled]="busy()">
+      <legend>{{ i18n.translate('admission.share.settings') }}</legend>
+      <label>
+        {{ i18n.translate('admission.share.maximum') }}
+        <input type="number" min="1" max="500" step="1" [ngModel]="limit()" (ngModelChange)="limit.set($event)" />
+      </label>
+      <label>
+        {{ i18n.translate('admission.share.days') }}
+        <input type="number" min="1" max="30" step="1" [ngModel]="days()" (ngModelChange)="days.set($event)" />
+      </label>
+      <p>{{ i18n.translate('admission.share.role') }}</p>
+      <button type="button" [disabled]="!canPrepare()" (click)="requestIssue()" data-testid="admission-issue">{{ i18n.translate('admission.share.issue') }}</button>
+    </fieldset>
+    @if (busy()) {
+      <p role="status">{{ i18n.translate('admission.share.issuing') }}</p>
+    }
+    @if (share(); as issued) {
+      <section class="admission-result" [attr.aria-label]="i18n.translate('admission.share.issued')" data-testid="admission-share-result">
+        <h3>{{ i18n.translate('admission.share.qr') }}</h3>
+        <p>{{ i18n.translate('admission.share.keep') }}</p>
+        <img [src]="'data:image/png;base64,' + issued.pngBase64" [alt]="i18n.translate('admission.share.qrAlt')" />
+        <label>
+          {{ i18n.translate('admission.share.link') }}
+          <input type="text" readonly [value]="issued.url" data-testid="admission-issued-url" />
+        </label>
+        <p>{{ i18n.translate('admission.share.details', { date: i18n.formatDateTime(issued.expiresAtUtc, { dateStyle: 'medium', timeStyle: 'short' }), count: i18n.formatNumber(issued.requestLimit) }) }}</p>
+        <div class="admission-actions">
+          <button type="button" (click)="copyLink()">{{ i18n.translate('admission.share.copy') }}</button>
+          <button type="button" (click)="dismiss()">{{ i18n.translate('admission.share.dismiss') }}</button>
+        </div>
+      </section>
+    }
+    @if (message()) {
+      <p role="status">{{ i18n.translate(message() || 'admission.share.expired') }}</p>
+    }
+  }
+</section>

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using Coglatas.Application.Common.Tenancy;
+using Coglatas.Application.Workspaces;
 using Coglatas.Domain.Enums;
 using Coglatas.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -18,33 +19,48 @@ public sealed partial class WorkspaceMemberManagementHostedHttpTests
         using var optionsResponse = await host.Client.GetAsync(OptionsRoute(host));
         Assert.Equal(HttpStatusCode.OK, optionsResponse.StatusCode);
         using var options = JsonDocument.Parse(await optionsResponse.Content.ReadAsStringAsync());
-        Assert.Equal(host.Workspace.Id, options.RootElement.GetProperty("workspaceId").GetGuid());
-        Assert.True(options.RootElement.GetProperty("canAddMember").GetBoolean());
+        var projection = Assert.IsType<WorkspaceMemberMutationOptionsResponse>(
+            options.RootElement.Deserialize<WorkspaceMemberMutationOptionsResponse>(JsonSerializerOptions.Web));
+        Assert.Equal(host.Workspace.Id, projection.WorkspaceId);
+        Assert.True(projection.CanAddMember);
+        Assert.Null(projection.Target);
+        Assert.Equal(["canAddMember", "target", "workspaceId"],
+            options.RootElement.EnumerateObject().Select(property => property.Name).OrderBy(name => name, StringComparer.Ordinal));
         Assert.Equal(JsonValueKind.Null, options.RootElement.GetProperty("target").ValueKind);
         AssertNoStore(optionsResponse);
 
         using var targetResponse = await host.Client.GetAsync($"{OptionsRoute(host)}?userId={host.Actor.Id}");
         Assert.Equal(HttpStatusCode.OK, targetResponse.StatusCode);
         using var target = JsonDocument.Parse(await targetResponse.Content.ReadAsStringAsync());
-        var member = target.RootElement.GetProperty("target");
-        Assert.Equal(host.Actor.Id, member.GetProperty("userId").GetGuid());
-        Assert.Equal((int)WorkspaceRole.Owner, member.GetProperty("currentRole").GetInt32());
-        Assert.Equal((int)MembershipStatus.Active, member.GetProperty("membershipStatus").GetInt32());
-        Assert.True(member.GetProperty("canChangeRole").GetBoolean());
-        Assert.True(member.GetProperty("canRemove").GetBoolean());
-        Assert.Equal([0, 1, 2, 3, 4], member.GetProperty("allowedRoles").EnumerateArray().Select(role => role.GetInt32()));
+        var targetJson = target.RootElement.GetProperty("target");
+        var member = Assert.IsType<WorkspaceMemberTargetOptionsResponse>(
+            targetJson.Deserialize<WorkspaceMemberTargetOptionsResponse>(JsonSerializerOptions.Web));
+        Assert.Equal(host.Actor.Id, member.UserId);
+        Assert.Equal(WorkspaceRole.Owner, member.CurrentRole);
+        Assert.Equal(MembershipStatus.Active, member.MembershipStatus);
+        Assert.True(member.CanChangeRole);
+        Assert.True(member.CanRemove);
+        Assert.Equal([0, 1, 2, 3, 4], member.AllowedRoles.Select(role => (int)role));
+        Assert.Equal(["allowedRoles", "canChangeRole", "canRemove", "currentRole", "membershipStatus", "userId"],
+            targetJson.EnumerateObject().Select(property => property.Name).OrderBy(name => name, StringComparer.Ordinal));
 
         using var candidatesResponse = await host.Client.GetAsync($"{CandidatesRoute(host)}?q=Other&take=1");
         Assert.Equal(HttpStatusCode.OK, candidatesResponse.StatusCode);
         AssertNoStore(candidatesResponse);
         using var candidates = JsonDocument.Parse(await candidatesResponse.Content.ReadAsStringAsync());
-        Assert.Equal(host.Workspace.Id, candidates.RootElement.GetProperty("workspaceId").GetGuid());
-        var candidate = Assert.Single(candidates.RootElement.GetProperty("items").EnumerateArray());
-        Assert.Equal(host.OtherWorkspaceRecipient.Id, candidate.GetProperty("userId").GetGuid());
-        Assert.Equal(host.OtherWorkspaceRecipient.DisplayName, candidate.GetProperty("displayName").GetString());
-        Assert.Equal([0, 1, 2, 3, 4], candidate.GetProperty("allowedRoles").EnumerateArray().Select(role => role.GetInt32()));
-        Assert.Equal(["allowedRoles", "displayName", "userId"], candidate.EnumerateObject().Select(property => property.Name).OrderBy(name => name, StringComparer.Ordinal));
-        Assert.False(candidates.RootElement.GetProperty("hasMore").GetBoolean());
+        var page = Assert.IsType<WorkspaceMemberCandidatePageResponse>(
+            candidates.RootElement.Deserialize<WorkspaceMemberCandidatePageResponse>(JsonSerializerOptions.Web));
+        Assert.Equal(host.Workspace.Id, page.WorkspaceId);
+        var candidate = Assert.Single(page.Items);
+        Assert.Equal(host.OtherWorkspaceRecipient.Id, candidate.UserId);
+        Assert.Equal(host.OtherWorkspaceRecipient.DisplayName, candidate.DisplayName);
+        Assert.Equal([0, 1, 2, 3, 4], candidate.AllowedRoles.Select(role => (int)role));
+        var candidateJson = Assert.Single(candidates.RootElement.GetProperty("items").EnumerateArray());
+        Assert.Equal(["allowedRoles", "displayName", "userId"], candidateJson.EnumerateObject().Select(property => property.Name).OrderBy(name => name, StringComparer.Ordinal));
+        Assert.False(page.HasMore);
+        Assert.Null(page.NextAfterUserId);
+        Assert.Equal(["hasMore", "items", "nextAfterUserId", "workspaceId"],
+            candidates.RootElement.EnumerateObject().Select(property => property.Name).OrderBy(name => name, StringComparer.Ordinal));
         Assert.Equal(JsonValueKind.Null, candidates.RootElement.GetProperty("nextAfterUserId").ValueKind);
         Assert.DoesNotContain("email", candidates.RootElement.GetRawText(), StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("total", candidates.RootElement.GetRawText(), StringComparison.OrdinalIgnoreCase);

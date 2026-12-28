@@ -96,6 +96,12 @@
   ],
   "routeOwnerExtensions": [
     {
+      "path": "/account",
+      "stateOwners": [
+        "AuthSessionFacade"
+      ]
+    },
+    {
       "path": "/files",
       "stateOwners": [
         "LocalFileStarsService"

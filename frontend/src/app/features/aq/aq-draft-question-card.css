@@ -1,0 +1,40 @@
+.aq-choice-options {
+  display: grid;
+  gap: .75rem;
+  margin-block: .9rem .6rem;
+}
+
+.aq-choice-option {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  column-gap: .55rem;
+  row-gap: .35rem;
+  padding-block-start: .6rem;
+  border-block-start: 1px solid var(--coglatas-color-border-default);
+}
+
+.aq-choice-option .aq-drag-handle {
+  min-inline-size: 2rem;
+  min-block-size: 2.75rem;
+}
+
+.aq-choice-option label {
+  flex: 1 1 9rem;
+}
+
+.aq-choice-option label span {
+  font-weight: 600;
+}
+
+.aq-choice-actions {
+  display: flex;
+  gap: .3rem;
+  flex-wrap: wrap;
+  justify-content: end;
+  margin-inline-start: auto;
+}
+
+.aq-add-option {
+  margin-block-end: .6rem;
+}

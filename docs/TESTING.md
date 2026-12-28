@@ -42,6 +42,17 @@ HEAD, PostgreSQL availability, and exact totals.
 - Existing test files were inspected for coverage, but the backend audit does not claim a fresh passing test run.
 - Detailed regression recommendations are in `docs/BACKEND_LOGIC_AUDIT.md`.
 
+## Scheduled Forms verification
+
+Nightly Forms verification runs the bounded Forms TLC models and the pinned
+Linux Storybook visual and three-engine accessibility suites as independent
+jobs on the workflow revision. The existing manual trials use the same jobs.
+Use the workflow's native run and job records to verify the tested commit,
+attempt, outcomes and elapsed time. Functional Extended continues on its own
+schedule and retains its exact-Main artifact contract. The Nightly program
+tracks the six-hour wall-clock policy and remaining workload coverage in #3230
+and #3236.
+
 ## Test layers
 
 ### Unit and service tests
@@ -870,6 +881,15 @@ changing a direct dependency.
 - runs Gitleaks, .NET package reports, Compose validation, Docker build, and Trivy.
 
 This is configuration evidence. Check the actual GitHub Actions run before claiming a branch is green.
+
+The frontend gate also validates source-bound execution observations for the
+unchanged full static browser suite and monotonic timing for its selected child
+lanes. Discovery identities, every retry and runtime skip, and failed executions
+are recorded without replacing existing Group/Search or browser failure
+artifacts. These records are observation-only; they do not qualify a new shard
+layout or authenticate a GitHub artifact producer. See
+[merge queue critical-path evidence](ci/merge-queue-critical-path.md) for the
+profile, validation commands, limits, and rollback procedure.
 
 ### Issue #590 OS portability matrix
 
