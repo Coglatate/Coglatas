@@ -1,0 +1,617 @@
+{
+  "candidate": "3449aa17eeab8a56b448e6c49e6edf1e7d3e4dcf",
+  "engines": {
+    "direct": {
+      "nearestRankMs": {
+        "50": 8.5519,
+        "95": 33.4141,
+        "99": 55.5709
+      },
+      "rows": [
+        {
+          "id": "readonly",
+          "proceed": true,
+          "count": 0,
+          "code": "CapabilityDenied",
+          "ms": 11.9474,
+          "expected": "deny",
+          "actual": "deny"
+        },
+        {
+          "id": "adviser",
+          "proceed": true,
+          "count": 0,
+          "code": "CapabilityDenied",
+          "ms": 5.3111,
+          "expected": "deny",
+          "actual": "deny"
+        },
+        {
+          "id": "grant-group",
+          "proceed": true,
+          "count": 1,
+          "code": null,
+          "ms": 55.5709,
+          "expected": "allow",
+          "actual": "allow"
+        },
+        {
+          "id": "dual-expiry",
+          "proceed": true,
+          "count": 1,
+          "code": null,
+          "ms": 14.7967,
+          "expected": "allow",
+          "actual": "allow"
+        },
+        {
+          "id": "archived-grant",
+          "proceed": true,
+          "count": 0,
+          "code": "InvalidStateTransition",
+          "ms": 2.7908,
+          "expected": "deny",
+          "actual": "deny"
+        },
+        {
+          "id": "group-private",
+          "proceed": true,
+          "count": 0,
+          "code": "CapabilityDenied",
+          "ms": 13.0345,
+          "expected": "deny",
+          "actual": "deny"
+        },
+        {
+          "id": "group-private-grant",
+          "proceed": true,
+          "count": 1,
+          "code": null,
+          "ms": 33.4141,
+          "expected": "allow",
+          "actual": "allow"
+        },
+        {
+          "id": "ordinary",
+          "proceed": true,
+          "count": 0,
+          "code": "CapabilityDenied",
+          "ms": 4.8827,
+          "expected": "deny",
+          "actual": "deny"
+        },
+        {
+          "id": "owner",
+          "proceed": true,
+          "count": 1,
+          "code": null,
+          "ms": 12.7724,
+          "expected": "allow",
+          "actual": "allow"
+        },
+        {
+          "id": "admin",
+          "proceed": true,
+          "count": 1,
+          "code": null,
+          "ms": 13.2507,
+          "expected": "allow",
+          "actual": "allow"
+        },
+        {
+          "id": "workspace-grant",
+          "proceed": true,
+          "count": 1,
+          "code": null,
+          "ms": 10.8474,
+          "expected": "allow",
+          "actual": "allow"
+        },
+        {
+          "id": "tenant-grant",
+          "proceed": true,
+          "count": 1,
+          "code": null,
+          "ms": 11.824,
+          "expected": "allow",
+          "actual": "allow"
+        },
+        {
+          "id": "group-bound",
+          "proceed": true,
+          "count": 1,
+          "code": null,
+          "ms": 17.2096,
+          "expected": "allow",
+          "actual": "allow"
+        },
+        {
+          "id": "other-group",
+          "proceed": true,
+          "count": 0,
+          "code": "CapabilityDenied",
+          "ms": 6.3917,
+          "expected": "deny",
+          "actual": "deny"
+        },
+        {
+          "id": "unbound",
+          "proceed": true,
+          "count": 0,
+          "code": "CapabilityDenied",
+          "ms": 5.5805,
+          "expected": "deny",
+          "actual": "deny"
+        },
+        {
+          "id": "revoked",
+          "proceed": true,
+          "count": 0,
+          "code": "CapabilityDenied",
+          "ms": 6.3787,
+          "expected": "deny",
+          "actual": "deny"
+        },
+        {
+          "id": "remaining-role",
+          "proceed": true,
+          "count": 1,
+          "code": null,
+          "ms": 13.6437,
+          "expected": "allow",
+          "actual": "allow"
+        },
+        {
+          "id": "remaining-tenant",
+          "proceed": true,
+          "count": 1,
+          "code": null,
+          "ms": 13.1238,
+          "expected": "allow",
+          "actual": "allow"
+        },
+        {
+          "id": "remaining-group",
+          "proceed": true,
+          "count": 1,
+          "code": null,
+          "ms": 13.8268,
+          "expected": "allow",
+          "actual": "allow"
+        },
+        {
+          "id": "at-expiry",
+          "proceed": true,
+          "count": 0,
+          "code": "CapabilityDenied",
+          "ms": 5.7442,
+          "expected": "deny",
+          "actual": "deny"
+        },
+        {
+          "id": "at-start",
+          "proceed": true,
+          "count": 1,
+          "code": null,
+          "ms": 12.1068,
+          "expected": "allow",
+          "actual": "allow"
+        },
+        {
+          "id": "future",
+          "proceed": true,
+          "count": 0,
+          "code": "CapabilityDenied",
+          "ms": 5.5552,
+          "expected": "deny",
+          "actual": "deny"
+        },
+        {
+          "id": "archive",
+          "proceed": true,
+          "count": 0,
+          "code": "InvalidStateTransition",
+          "ms": 2.9207,
+          "expected": "deny",
+          "actual": "deny"
+        },
+        {
+          "id": "inactive-user",
+          "proceed": true,
+          "count": 0,
+          "code": "TenantMembershipRequired",
+          "ms": 1.2305,
+          "expected": "deny",
+          "actual": "deny"
+        },
+        {
+          "id": "inactive-tenant",
+          "proceed": true,
+          "count": 0,
+          "code": "TenantMembershipRequired",
+          "ms": 1.2712,
+          "expected": "deny",
+          "actual": "deny"
+        },
+        {
+          "id": "lost-tenant",
+          "proceed": true,
+          "count": 0,
+          "code": "TenantMembershipRequired",
+          "ms": 1.349,
+          "expected": "deny",
+          "actual": "deny"
+        },
+        {
+          "id": "lost-workspace",
+          "proceed": true,
+          "count": 0,
+          "code": "NotFound",
+          "ms": 2.6948,
+          "expected": "deny",
+          "actual": "deny"
+        },
+        {
+          "id": "platform-only",
+          "proceed": true,
+          "count": 0,
+          "code": "NotFound",
+          "ms": 2.4955,
+          "expected": "deny",
+          "actual": "deny"
+        },
+        {
+          "id": "other-tenant",
+          "proceed": true,
+          "count": 0,
+          "code": "NotFound",
+          "ms": 1.4813,
+          "expected": "deny",
+          "actual": "deny"
+        },
+        {
+          "id": "visibility-only",
+          "proceed": true,
+          "count": 0,
+          "code": "CapabilityDenied",
+          "ms": 4.7572,
+          "expected": "deny",
+          "actual": "deny"
+        },
+        {
+          "id": "create-only",
+          "proceed": true,
+          "count": 0,
+          "code": "CapabilityDenied",
+          "ms": 8.5519,
+          "expected": "deny",
+          "actual": "deny"
+        },
+        {
+          "id": "both",
+          "proceed": true,
+          "count": 1,
+          "code": null,
+          "ms": 12.7264,
+          "expected": "allow",
+          "actual": "allow"
+        },
+        {
+          "id": "role-visibility",
+          "proceed": true,
+          "count": 1,
+          "code": null,
+          "ms": 12.0051,
+          "expected": "allow",
+          "actual": "allow"
+        }
+      ]
+    },
+    "framework": {
+      "nearestRankMs": {
+        "50": 9.4437,
+        "95": 29.7748,
+        "99": 30.7086
+      },
+      "rows": [
+        {
+          "id": "readonly",
+          "proceed": false,
+          "count": 0,
+          "code": null,
+          "ms": 15.678,
+          "expected": "deny",
+          "actual": "deny"
+        },
+        {
+          "id": "adviser",
+          "proceed": false,
+          "count": 0,
+          "code": null,
+          "ms": 6.3775,
+          "expected": "deny",
+          "actual": "deny"
+        },
+        {
+          "id": "grant-group",
+          "proceed": true,
+          "count": 1,
+          "code": null,
+          "ms": 22.7853,
+          "expected": "allow",
+          "actual": "allow"
+        },
+        {
+          "id": "dual-expiry",
+          "proceed": true,
+          "count": 1,
+          "code": null,
+          "ms": 20.3346,
+          "expected": "allow",
+          "actual": "allow"
+        },
+        {
+          "id": "archived-grant",
+          "proceed": false,
+          "count": 0,
+          "code": null,
+          "ms": 2.41,
+          "expected": "deny",
+          "actual": "deny"
+        },
+        {
+          "id": "group-private",
+          "proceed": false,
+          "count": 0,
+          "code": null,
+          "ms": 8.0602,
+          "expected": "deny",
+          "actual": "deny"
+        },
+        {
+          "id": "group-private-grant",
+          "proceed": true,
+          "count": 1,
+          "code": null,
+          "ms": 30.7086,
+          "expected": "allow",
+          "actual": "allow"
+        },
+        {
+          "id": "ordinary",
+          "proceed": false,
+          "count": 0,
+          "code": null,
+          "ms": 6.9393,
+          "expected": "deny",
+          "actual": "deny"
+        },
+        {
+          "id": "owner",
+          "proceed": true,
+          "count": 1,
+          "code": null,
+          "ms": 22.6318,
+          "expected": "allow",
+          "actual": "allow"
+        },
+        {
+          "id": "admin",
+          "proceed": true,
+          "count": 1,
+          "code": null,
+          "ms": 18.3024,
+          "expected": "allow",
+          "actual": "allow"
+        },
+        {
+          "id": "workspace-grant",
+          "proceed": true,
+          "count": 1,
+          "code": null,
+          "ms": 23.766,
+          "expected": "allow",
+          "actual": "allow"
+        },
+        {
+          "id": "tenant-grant",
+          "proceed": true,
+          "count": 1,
+          "code": null,
+          "ms": 22.3407,
+          "expected": "allow",
+          "actual": "allow"
+        },
+        {
+          "id": "group-bound",
+          "proceed": true,
+          "count": 1,
+          "code": null,
+          "ms": 29.7748,
+          "expected": "allow",
+          "actual": "allow"
+        },
+        {
+          "id": "other-group",
+          "proceed": false,
+          "count": 0,
+          "code": null,
+          "ms": 9.9812,
+          "expected": "deny",
+          "actual": "deny"
+        },
+        {
+          "id": "unbound",
+          "proceed": false,
+          "count": 0,
+          "code": null,
+          "ms": 9.4437,
+          "expected": "deny",
+          "actual": "deny"
+        },
+        {
+          "id": "revoked",
+          "proceed": false,
+          "count": 0,
+          "code": null,
+          "ms": 5.8397,
+          "expected": "deny",
+          "actual": "deny"
+        },
+        {
+          "id": "remaining-role",
+          "proceed": true,
+          "count": 1,
+          "code": null,
+          "ms": 17.3911,
+          "expected": "allow",
+          "actual": "allow"
+        },
+        {
+          "id": "remaining-tenant",
+          "proceed": true,
+          "count": 1,
+          "code": null,
+          "ms": 21.912,
+          "expected": "allow",
+          "actual": "allow"
+        },
+        {
+          "id": "remaining-group",
+          "proceed": true,
+          "count": 1,
+          "code": null,
+          "ms": 22.1755,
+          "expected": "allow",
+          "actual": "allow"
+        },
+        {
+          "id": "at-expiry",
+          "proceed": false,
+          "count": 0,
+          "code": null,
+          "ms": 6.0673,
+          "expected": "deny",
+          "actual": "deny"
+        },
+        {
+          "id": "at-start",
+          "proceed": true,
+          "count": 1,
+          "code": null,
+          "ms": 19.8291,
+          "expected": "allow",
+          "actual": "allow"
+        },
+        {
+          "id": "future",
+          "proceed": false,
+          "count": 0,
+          "code": null,
+          "ms": 6.7087,
+          "expected": "deny",
+          "actual": "deny"
+        },
+        {
+          "id": "archive",
+          "proceed": false,
+          "count": 0,
+          "code": null,
+          "ms": 3.0743,
+          "expected": "deny",
+          "actual": "deny"
+        },
+        {
+          "id": "inactive-user",
+          "proceed": false,
+          "count": 0,
+          "code": null,
+          "ms": 1.5007,
+          "expected": "deny",
+          "actual": "deny"
+        },
+        {
+          "id": "inactive-tenant",
+          "proceed": false,
+          "count": 0,
+          "code": null,
+          "ms": 1.3835,
+          "expected": "deny",
+          "actual": "deny"
+        },
+        {
+          "id": "lost-tenant",
+          "proceed": false,
+          "count": 0,
+          "code": null,
+          "ms": 1.3666,
+          "expected": "deny",
+          "actual": "deny"
+        },
+        {
+          "id": "lost-workspace",
+          "proceed": false,
+          "count": 0,
+          "code": null,
+          "ms": 2.4908,
+          "expected": "deny",
+          "actual": "deny"
+        },
+        {
+          "id": "platform-only",
+          "proceed": false,
+          "count": 0,
+          "code": null,
+          "ms": 2.8942,
+          "expected": "deny",
+          "actual": "deny"
+        },
+        {
+          "id": "other-tenant",
+          "proceed": false,
+          "count": 0,
+          "code": null,
+          "ms": 1.9792,
+          "expected": "deny",
+          "actual": "deny"
+        },
+        {
+          "id": "visibility-only",
+          "proceed": false,
+          "count": 0,
+          "code": null,
+          "ms": 7.1462,
+          "expected": "deny",
+          "actual": "deny"
+        },
+        {
+          "id": "create-only",
+          "proceed": false,
+          "count": 0,
+          "code": null,
+          "ms": 8.5525,
+          "expected": "deny",
+          "actual": "deny"
+        },
+        {
+          "id": "both",
+          "proceed": true,
+          "count": 1,
+          "code": null,
+          "ms": 20.8545,
+          "expected": "allow",
+          "actual": "allow"
+        },
+        {
+          "id": "role-visibility",
+          "proceed": true,
+          "count": 1,
+          "code": null,
+          "ms": 16.0136,
+          "expected": "allow",
+          "actual": "allow"
+        }
+      ]
+    }
+  }
+}
