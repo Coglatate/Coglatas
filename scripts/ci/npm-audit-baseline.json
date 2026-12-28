@@ -6,7 +6,19 @@
       "package": "@angular-devkit/build-angular",
       "severity": "high",
       "via": [
-        "dependency:http-proxy-middleware"
+        "dependency:@angular/build",
+        "dependency:semver",
+        "dependency:terser",
+        "dependency:webpack-subresource-integrity"
+      ]
+    },
+    {
+      "report": "coglatas-frontend",
+      "package": "@compodoc/compodoc",
+      "severity": "high",
+      "via": [
+        "dependency:cheerio",
+        "dependency:i18next"
       ]
     },
     {
@@ -14,203 +26,164 @@
       "package": "@storybook/angular",
       "severity": "high",
       "via": [
-        "dependency:@angular-devkit/build-angular"
+        "dependency:@storybook/builder-webpack5"
       ]
     },
     {
       "report": "coglatas-frontend",
-      "package": "braces",
+      "package": "@storybook/builder-webpack5",
       "severity": "high",
       "via": [
-        "advisory:1240992"
+        "dependency:html-webpack-plugin"
       ]
     },
     {
       "report": "coglatas-frontend",
-      "package": "chokidar",
+      "package": "cheerio",
       "severity": "high",
       "via": [
-        "dependency:braces"
+        "dependency:cheerio-select",
+        "dependency:domutils",
+        "dependency:htmlparser2",
+        "dependency:parse5",
+        "dependency:parse5-htmlparser2-tree-adapter",
+        "dependency:parse5-parser-stream"
       ]
     },
     {
       "report": "coglatas-frontend",
-      "package": "http-proxy-middleware",
+      "package": "cheerio-select",
       "severity": "high",
       "via": [
-        "dependency:micromatch"
+        "dependency:css-select",
+        "dependency:css-what",
+        "dependency:domutils"
       ]
     },
     {
       "report": "coglatas-frontend",
-      "package": "micromatch",
+      "package": "css-select",
       "severity": "high",
       "via": [
-        "dependency:braces"
+        "dependency:css-what",
+        "dependency:domutils"
       ]
     },
     {
       "report": "coglatas-frontend",
-      "package": "webpack-dev-server",
+      "package": "domutils",
       "severity": "high",
       "via": [
-        "dependency:chokidar",
-        "dependency:http-proxy-middleware"
+        "advisory:1254456",
+        "advisory:1254457",
+        "advisory:1254458",
+        "advisory:1254459",
+        "advisory:1254460",
+        "advisory:1254538"
+      ]
+    },
+    {
+      "report": "coglatas-frontend",
+      "package": "html-webpack-plugin",
+      "severity": "high",
+      "via": [
+        "dependency:pretty-error"
+      ]
+    },
+    {
+      "report": "coglatas-frontend",
+      "package": "htmlparser2",
+      "severity": "high",
+      "via": [
+        "dependency:domutils"
+      ]
+    },
+    {
+      "report": "coglatas-frontend",
+      "package": "parse5",
+      "severity": "high",
+      "via": [
+        "advisory:1253787"
+      ]
+    },
+    {
+      "report": "coglatas-frontend",
+      "package": "parse5-htmlparser2-tree-adapter",
+      "severity": "high",
+      "via": [
+        "dependency:parse5"
+      ]
+    },
+    {
+      "report": "coglatas-frontend",
+      "package": "parse5-parser-stream",
+      "severity": "high",
+      "via": [
+        "dependency:parse5"
+      ]
+    },
+    {
+      "report": "coglatas-frontend",
+      "package": "pretty-error",
+      "severity": "high",
+      "via": [
+        "dependency:renderkid"
+      ]
+    },
+    {
+      "report": "coglatas-frontend",
+      "package": "renderkid",
+      "severity": "high",
+      "via": [
+        "dependency:css-select",
+        "dependency:htmlparser2"
+      ]
+    },
+    {
+      "report": "coglatas-frontend",
+      "package": "webpack-subresource-integrity",
+      "severity": "high",
+      "via": [
+        "dependency:html-webpack-plugin"
       ]
     },
     {
       "report": "frontend",
-      "package": "@angular-devkit/build-angular",
+      "package": "css-select",
       "severity": "high",
       "via": [
-        "dependency:@angular-devkit/build-webpack",
-        "dependency:http-proxy-middleware",
-        "dependency:webpack-dev-server"
+        "dependency:css-what",
+        "dependency:domutils"
       ]
     },
     {
       "report": "frontend",
-      "package": "@angular-devkit/build-webpack",
+      "package": "domutils",
       "severity": "high",
       "via": [
-        "dependency:webpack-dev-server"
+        "advisory:1254456",
+        "advisory:1254457",
+        "advisory:1254458",
+        "advisory:1254459",
+        "advisory:1254460",
+        "advisory:1254538"
       ]
     },
     {
       "report": "frontend",
-      "package": "@storybook/angular",
+      "package": "htmlparser2",
       "severity": "high",
       "via": [
-        "dependency:@angular-devkit/build-angular"
+        "dependency:domutils"
       ]
     },
     {
       "report": "frontend",
-      "package": "braces",
+      "package": "renderkid",
       "severity": "high",
       "via": [
-        "advisory:1240992"
-      ]
-    },
-    {
-      "report": "frontend",
-      "package": "chokidar",
-      "severity": "high",
-      "via": [
-        "dependency:braces"
-      ]
-    },
-    {
-      "report": "frontend",
-      "package": "http-proxy-middleware",
-      "severity": "high",
-      "via": [
-        "dependency:micromatch"
-      ]
-    },
-    {
-      "report": "frontend",
-      "package": "micromatch",
-      "severity": "high",
-      "via": [
-        "dependency:braces"
-      ]
-    },
-    {
-      "report": "frontend",
-      "package": "webpack-dev-server",
-      "severity": "high",
-      "via": [
-        "dependency:chokidar",
-        "dependency:http-proxy-middleware"
-      ]
-    },
-    {
-      "report": "tools_frontend-inspections",
-      "package": "braces",
-      "severity": "high",
-      "via": [
-        "advisory:1240992"
-      ]
-    },
-    {
-      "report": "tools_frontend-inspections",
-      "package": "fast-glob",
-      "severity": "high",
-      "via": [
-        "dependency:micromatch"
-      ]
-    },
-    {
-      "report": "tools_frontend-inspections",
-      "package": "globby",
-      "severity": "high",
-      "via": [
-        "dependency:fast-glob",
-        "dependency:micromatch"
-      ]
-    },
-    {
-      "report": "tools_frontend-inspections",
-      "package": "micromatch",
-      "severity": "high",
-      "via": [
-        "dependency:braces"
-      ]
-    },
-    {
-      "report": "tools_frontend-inspections",
-      "package": "stylelint",
-      "severity": "high",
-      "via": [
-        "dependency:fast-glob",
-        "dependency:globby",
-        "dependency:micromatch"
-      ]
-    },
-    {
-      "report": "tools_frontend-inspections",
-      "package": "stylelint-config-recommended",
-      "severity": "high",
-      "via": [
-        "dependency:stylelint"
-      ]
-    },
-    {
-      "report": "tools_frontend-inspections",
-      "package": "stylelint-config-recommended-scss",
-      "severity": "high",
-      "via": [
-        "dependency:stylelint",
-        "dependency:stylelint-config-recommended",
-        "dependency:stylelint-scss"
-      ]
-    },
-    {
-      "report": "tools_frontend-inspections",
-      "package": "stylelint-config-standard",
-      "severity": "high",
-      "via": [
-        "dependency:stylelint",
-        "dependency:stylelint-config-recommended"
-      ]
-    },
-    {
-      "report": "tools_frontend-inspections",
-      "package": "stylelint-config-standard-scss",
-      "severity": "high",
-      "via": [
-        "dependency:stylelint",
-        "dependency:stylelint-config-recommended-scss",
-        "dependency:stylelint-config-standard"
-      ]
-    },
-    {
-      "report": "tools_frontend-inspections",
-      "package": "stylelint-scss",
-      "severity": "high",
-      "via": [
-        "dependency:stylelint"
+        "dependency:css-select",
+        "dependency:htmlparser2"
       ]
     }
   ]
