@@ -49,10 +49,15 @@ for (const [path, item] of entries(doc.paths))
     if (!success.length) gap('success-status', 'no 2xx', 'high');
     if (!errors.length) gap('error-status', 'no 4xx/5xx/default');
     const missing = [];
+    const verifiedBodyless = [];
     for (const status of [...success, ...errors]) {
       const r = responses[status],
         media = entries(r.content ?? {});
       if (method === 'HEAD' || ['204', '205', '304'].includes(status)) continue;
+      if (status === '414' && r['x-coglatas-bodyless'] === true && !r.$ref && !media.length) {
+        verifiedBodyless.push(status);
+        continue;
+      }
       if (
         media.length &&
         media.every(([m, v]) => v.schema || /octet-stream|event-stream|^image\/|^video\/|^audio\//.test(m))
@@ -121,6 +126,7 @@ for (const [path, item] of entries(doc.paths))
       streamingHint: /octet-stream|event-stream|binary/.test(JSON.stringify(responses)),
       cancellation: 'unverified',
       runtime: 'unverified as a whole',
+      verifiedBodyless,
       findings,
     });
   }
@@ -223,6 +229,7 @@ function counts(rs) {
     missingId: has('missing-id'),
     duplicateId: has('duplicate-id'),
     missingSuccess: has('success-schema'),
+    verifiedBodylessResponses: rs.reduce((count, row) => count + row.verifiedBodyless.length, 0),
     successReviewByHint: Object.fromEntries(
       ['read-review', 'possible-empty', 'possible-stream'].map((hint) => [
         hint,

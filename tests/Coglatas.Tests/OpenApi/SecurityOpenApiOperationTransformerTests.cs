@@ -94,6 +94,8 @@ public sealed class SecurityOpenApiOperationTransformerTests
         var response = Assert.IsType<OpenApiResponse>(operation.Responses!["414"]);
         Assert.False(string.IsNullOrWhiteSpace(response.Description));
         Assert.True(response.Content is null || response.Content.Count == 0);
+        var bodyless = Assert.IsType<JsonNodeExtension>(response.Extensions!["x-coglatas-bodyless"]);
+        Assert.True(bodyless.Node.GetValue<bool>());
     }
 
     [Theory]

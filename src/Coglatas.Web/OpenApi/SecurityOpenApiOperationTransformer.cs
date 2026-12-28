@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.Reflection;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Coglatas.Web.Controllers;
 using Microsoft.AspNetCore.Mvc.Controllers;
@@ -90,7 +91,11 @@ public sealed class SecurityOpenApiOperationTransformer : IOpenApiOperationTrans
         operation.Responses ??= new OpenApiResponses();
         operation.Responses.TryAdd("414", new OpenApiResponse
         {
-            Description = "The request URI exceeds the server request-line limit."
+            Description = "The request URI exceeds the server request-line limit.",
+            Extensions = new Dictionary<string, IOpenApiExtension>
+            {
+                ["x-coglatas-bodyless"] = new JsonNodeExtension(JsonValue.Create(true))
+            }
         });
 
         if (context.Description.RelativePath?.Contains('{') == true)
