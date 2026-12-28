@@ -6,6 +6,8 @@ import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 
 const [input, dir, tsCli, nswag] = process.argv.slice(2);
+assert(input && dir && tsCli && nswag, 'Expected input, output directory, TypeScript CLI and NSwag path or --typescript-only');
+const languages = nswag === '--typescript-only' ? ['ts'] : ['ts', 'cs'];
 fs.mkdirSync(dir, { recursive: false });
 const review = fileURLToPath(new URL('review.mjs', import.meta.url));
 const routes = [
@@ -65,6 +67,11 @@ const cases = {
   shared: (_, s) => {
     s.ApiErrorBody.properties.example = { type: 'string' };
   },
+  'required-request': (_, s) => {
+    const request = s.TaskUpdateDetailsRequest;
+    request.properties.example = { type: 'string' };
+    request.required = [...(request.required ?? []), 'example'];
+  },
 };
 const results = {};
 for (const [name, change] of Object.entries({ base: () => {}, ...cases })) {
@@ -73,7 +80,7 @@ for (const [name, change] of Object.entries({ base: () => {}, ...cases })) {
   const file = save(name, d);
   const report = JSON.parse(run('diff', origin, file));
   const row = (results[name] = { affected: report.affected.length, bytes: fs.statSync(file).size });
-  for (const ext of ['ts', 'cs']) {
+  for (const ext of languages) {
     const out = resolve(dir, name + '.' + ext);
     const start = performance.now();
     if (ext === 'ts') execFileSync(process.execPath, [tsCli, file, '-o', out]);
@@ -106,5 +113,5 @@ for (const [name, change] of Object.entries({ base: () => {}, ...cases })) {
     row[ext] = { ms, lines, churn };
   }
   save('results', results);
-  console.log(name, row.affected, row.ts.churn, row.cs.churn);
+  console.log(name, row.affected, ...languages.map((language) => row[language].churn));
 }

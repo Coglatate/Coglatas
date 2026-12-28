@@ -80,3 +80,22 @@ dotnet run --project artifacts/compile/Probe.csproj
 ```
 
 TS_CLI is the path to openapi-typescript/bin/cli.js and TSC points to typescript/bin/tsc. Read trial/results.json and compare stdout. Re-run the same cases before changing generator versions. Keep Candidate E experimental. Prior Kiota and Refitter trials required handwritten presence handling. No additional runtime or generator framework is justified by this narrow result.
+
+## Independent review follow-up
+
+**TypeScript read DTOs: pilot proposed.** Start with the Workspace dashboard list behind the existing Angular mapping boundary. The isolated slice generated and passed TypeScript 5.9.3 strict compilation. The pinned openapi-typescript 7.13.0 graph had 33 dependencies and no reported npm findings. Four Angular Task Brief contract tests passed using the handwritten adapter. A live populated Workspace read, enum/nullability parity and an adapter rollback check remain necessary before adopting the pilot under #804.
+
+**C# reads: defer.** The retained C# probe repeated its synthetic projection check. Avalonia runtime integration, generated reader parity and the full NSwag dependency review remain open. **C# mutation request generation: reject the raw DTO.** The same probe repeated the Keep/Clear collapse. Retain application-owned mutation intent and the handwritten request projection. Qualify an explicit adapter separately if needed.
+
+The exact historical combined npm graph still reported six findings, including three critical. The isolated graph is the only TypeScript graph proposed for owner review. Preserve the prior lock, timing and benchmark evidence above.
+
+Run the isolated TypeScript trial without an NSwag installation:
+
+```sh
+node scripts/contracts/qualify.mjs artifacts/current.json artifacts/ts-only "$TS_CLI" --typescript-only
+node scripts/contracts/compare.mjs artifacts/ts-only "$TSC"
+```
+
+The original Request field case remains optional for reproducibility. The added `required-request` case requires the field in both consumer assertions. It affected one operation, added one generated TypeScript line, and required one native handwritten line and zero handwritten lines in the generated consumer. The original twelve cases still total 16 native handwritten lines, 9 generated-consumer handwritten lines, and 54 generated TypeScript changed lines. The full TypeScript-only rerun passed strict compilation in 750 ms and regenerated the baseline byte-for-byte. The first TypeScript-only attempt stopped because progress output still expected C# results. The rerun after correcting the progress output passed. No fresh combined generator timing or independent model-efficiency outcome is claimed.
+
+For repeatable development trials, use the exact source task definitions and verification controls in the [independent review](https://github.com/Coglatate/Coglatas/blob/57e6a59f340bea8adc1d3b1c7ba6db671c502ff8/docs/verification/contract-engineering-independent-review.md). Reproduce the contract-level fixture changes before using them as task prompts. Save raw task receipts and token telemetry from the agent host with the exact starting SHA and configuration for each trial.

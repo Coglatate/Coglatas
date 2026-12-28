@@ -34,6 +34,7 @@ export const transport = 'first'
 const checks = {
   response: 'type Field = Response["example"]',
   request: 'type Field = Request["example"]',
+  'required-request': 'type RequiredField = Assert<{} extends Pick<Request,"example"> ? false : true>',
   nullability: 'type Field = Assert<null extends Request["goal"] ? false : true>',
   error: 'const unavailable: Status = 503',
   pagination: 'type RequiredPage = Assert<{} extends Pick<Query,"pageSize"> ? false : true>',
@@ -49,6 +50,7 @@ for (const scenario of Object.keys(results)) {
     if (kind === 'native') {
       const member = { request: 'Request', response: 'Response', shared: 'ErrorBody' }[scenario];
       if (member) after = source.replace(member + ' {', member + ' {\n  example?: string');
+      if (scenario === 'required-request') after = source.replace('Request {', 'Request {\n  example: string');
       if (scenario === 'nullability') after = source.replace('string | null', 'string');
       if (scenario === 'pagination') after = source.replace('pageSize?', 'pageSize');
       if (scenario === 'error') after = source.replace('200 | 409', '200 | 409 | 503');
