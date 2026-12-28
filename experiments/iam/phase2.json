@@ -8,7 +8,8 @@
     "pages": "aca236775e2f598fb64b067c171ad38109288a45",
     "graphs": "c608f987f531b80b1664df41a536436f17d1ffa7",
     "change": "6751fbd1799018d8950997c342191f2b47942a3e",
-    "casbin": "3ea1bb42e08db7892d1d6bf512e4ee69aca8daec"
+    "casbin": "3ea1bb42e08db7892d1d6bf512e4ee69aca8daec",
+    "finalIntegration": "d46e786b422836e898202f6ca75a0279b3b1bc87"
   },
   "environment": "Windows x64, SDK 11.0.101, PostgreSQL 18.7 loopback, Python 3.12.10, offline Chromium 156.0.8078.4",
   "tests": {
@@ -28,6 +29,21 @@
       "suites": {
         "Wpc02CCanonicalProjectCreatePostgreSqlTests": 1
       }
+    },
+    "finalIntegration": {
+      "results": {
+        "Passed": 8
+      },
+      "cases": [
+        "IamProjectPages",
+        "IamComparisonAfterCommittedRevoke(retainRole: False)",
+        "IamComparison",
+        "ConcurrentRetryCommitsOneProjectMembershipAuditAndAuthorizationEvent",
+        "IamBoundaryCollections",
+        "IamComparisonAfterCommittedRevoke(retainRole: True)",
+        "IamCancellation",
+        "IamHostedProjectContract"
+      ]
     }
   },
   "architecturePassed": 15,
@@ -266,5 +282,76 @@
     "astra": "unavailable",
     "admission": "not approved",
     "hardware": "held"
-  }
+  },
+  "hosted": {
+    "modes": [
+      "direct",
+      "framework",
+      "bridge",
+      "typed"
+    ],
+    "http": [
+      200,
+      201,
+      400,
+      401,
+      403,
+      404,
+      409,
+      503
+    ],
+    "injected": [
+      503
+    ],
+    "errorObjectComparison": [
+      400,
+      403,
+      404,
+      409,
+      503
+    ],
+    "cancellation": "pre-cancelled unit control"
+  },
+  "repeatProjectPages": [
+    {
+      "n": 100,
+      "step": 2,
+      "samples": 40,
+      "ms": [
+        5.9355,
+        18.5524,
+        98.9785
+      ]
+    },
+    {
+      "n": 100,
+      "step": 31,
+      "samples": 40,
+      "ms": [
+        5.5994,
+        7.1818,
+        7.2412
+      ]
+    },
+    {
+      "n": 1000,
+      "step": 2,
+      "samples": 51,
+      "ms": [
+        8.6596,
+        10.1129,
+        25.1392
+      ]
+    },
+    {
+      "n": 1000,
+      "step": 31,
+      "samples": 40,
+      "ms": [
+        6.2048,
+        12.614,
+        19.1198
+      ]
+    }
+  ]
 }
