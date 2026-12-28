@@ -42,6 +42,7 @@ jobs:
           "$RUNNER_TEMP/opengrep" --version
 
       - name: Scan source
+        id: scan
         shell: bash
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -54,7 +55,7 @@ jobs:
             args+=(--baseline-commit "$BASE_SHA")
           fi
           "$RUNNER_TEMP/opengrep" scan \
-            --metrics=off --disable-version-check --strict \
+            --strict \
             --config .opengrep-upstream/csharp \
             --config .opengrep-upstream/javascript \
             --config .opengrep-upstream/typescript \
@@ -63,7 +64,7 @@ jobs:
             "${args[@]}" .
 
       - name: Upload scan evidence
-        if: always()
+        if: always() && steps.scan.outcome == 'success'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: opengrep-sast
