@@ -64,6 +64,7 @@ test('extraction rejects invalid paths and only resolves own component propertie
   assert.match(run('extract', 'id', 'One').stderr, /Invalid OpenAPI path/);
 
   delete copy.paths.__proto__;
+  copy.paths['x-vendor'] = null;
   copy.paths['/a'].parameters = [{ schema: ref('__proto__') }];
   save(copy);
   assert.match(run('extract', 'id', 'One').stderr, /Unresolved OpenAPI reference/);

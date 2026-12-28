@@ -241,6 +241,29 @@ public sealed class WorkspacesControllerTests
     }
 
     [Fact]
+    public async Task RestoreInvalidStateUsesDocumentedConflictEnvelope()
+    {
+        var service = new StubWorkspaceService
+        {
+            RestoreResult = Result.Failure(new ApplicationErrorDetail(
+                "InvalidStateTransition",
+                "Workspace is already active."))
+        };
+        var controller = Controller(service);
+
+        var action = await controller.Restore(Guid.NewGuid(), CancellationToken.None);
+
+        var conflict = Assert.IsType<ConflictObjectResult>(action);
+        var response = Assert.Single(
+            typeof(WorkspacesController).GetMethod(nameof(WorkspacesController.Restore))!
+                .GetCustomAttributes(typeof(ProducesResponseTypeAttribute), inherit: false)
+                .Cast<ProducesResponseTypeAttribute>(),
+            attribute => attribute.StatusCode == StatusCodes.Status409Conflict);
+        Assert.Equal(response.StatusCode, conflict.StatusCode);
+        Assert.Equal(response.Type, Assert.IsType<ApiErrorEnvelope>(conflict.Value).GetType());
+    }
+
+    [Fact]
     public async Task WorkspaceAdminRestoreDenialUsesForbiddenEnvelope()
     {
         var service = new StubWorkspaceService
