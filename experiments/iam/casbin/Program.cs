@@ -41,3 +41,23 @@ times.Sort();
 Console.WriteLine(JsonSerializer.Serialize(new { samples = times.Count,
     ms = new[] { .5, .95, .99 }.Select(p => times[(int)(times.Count*p)]), opsSecond = times.Count*1000/times.Sum() }));
 File.WriteAllText(args[1], JsonSerializer.Serialize(rows));
+
+// Publish independent immutable snapshots. A reader holding the old
+// snapshot can still decide under it, even after a replacement is visible.
+var old = new Enforcer("model.conf", "policy.csv");
+old.AddGroupingPolicy("reader", "delegated", "T/A");
+var current = old;
+var loaded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+var released = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+var pending = Task.Run(async () =>
+{
+    var snapshot = Volatile.Read(ref current);
+    loaded.SetResult();
+    await released.Task;
+    return snapshot.Enforce("reader", "T/A", "create", "yes", "yes");
+});
+await loaded.Task;
+Interlocked.Exchange(ref current, new Enforcer("model.conf", "policy.csv"));
+released.SetResult();
+if (!await pending || current.Enforce("reader", "T/A", "create", "yes", "yes"))
+    throw new InvalidOperationException("Snapshot isolation failed");
