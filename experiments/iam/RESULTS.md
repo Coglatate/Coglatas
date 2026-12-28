@@ -1,4 +1,4 @@
-﻿# Project creation qualification record
+# Project creation qualification record
 
 Draft #3871 / #3872. Tested 3449aa17eeab8a56b448e6c49e6edf1e7d3e4dcf atop #3883 b902187d757616cf9282ae89617fdafac86e5917, based on 54dd6adb65d407fd900d12c78d61261023584f4b. Later main 143b53facacf2014bf4fbb758db37d6bbbaee1b4 changed release assurance only. No product changes.
 
@@ -32,4 +32,3 @@ Windows x64, Intel Core Ultra 7 155H, 22 logical processors, 14,505,033,728 byte
 | Framework | 9.44 | 29.77 | 30.71 |
 
 One maximum supplies p99. Execution order, mixed writes and machine load preclude ranking. No throughput, CPU, process memory, query counts, synchronization delay, cold/recovery isolation, scale sweep or SLA inference. #1128 remains deferred.
-

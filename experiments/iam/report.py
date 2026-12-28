@@ -1,4 +1,4 @@
-﻿"""Combine checked adapter decisions and corresponding persisted-effect counts."""
+"""Combine checked adapter decisions and corresponding persisted-effect counts."""
 import json
 import math
 from pathlib import Path
@@ -30,4 +30,3 @@ for engine in ("direct", "framework"):
         "rows": effects,
     }
 print(json.dumps(report, indent=2))
-
