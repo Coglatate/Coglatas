@@ -99,3 +99,12 @@ node scripts/contracts/compare.mjs artifacts/ts-only "$TSC"
 The original Request field case remains optional for reproducibility. The added `required-request` case requires the field in both consumer assertions. It affected one operation, added one generated TypeScript line, and required one native handwritten line and zero handwritten lines in the generated consumer. The original twelve cases still total 16 native handwritten lines, 9 generated-consumer handwritten lines, and 54 generated TypeScript changed lines. The full TypeScript-only rerun passed strict compilation in 750 ms and regenerated the baseline byte-for-byte. The first TypeScript-only attempt stopped because progress output still expected C# results. The rerun after correcting the progress output passed. No fresh combined generator timing or independent model-efficiency outcome is claimed.
 
 For repeatable development trials, use the exact source task definitions and verification controls in the [independent review](https://github.com/Coglatate/Coglatas/blob/57e6a59f340bea8adc1d3b1c7ba6db671c502ff8/docs/verification/contract-engineering-independent-review.md). Reproduce the contract-level fixture changes before using them as task prompts. Save raw task receipts and token telemetry from the agent host with the exact starting SHA and configuration for each trial.
+
+Create a matched development session for each workflow from the same pinned revision:
+
+```sh
+node scripts/contracts/benchmark-session.mjs --list
+node scripts/contracts/benchmark-session.mjs B handler "$BASE_SHA" ../ce-b-handler > artifacts/b-handler-receipt.json
+```
+
+The second command creates a clean detached worktree and emits the exact revision, prompt and empty measurements. Repeat it for the same task and revision with A, C, D and E, using a fresh directory each time. Prepare the same test inputs and acceptance criteria before any session and vary workflow order across repetitions. Record values from the actual agent host and verifier. Leave unavailable measurements null. This review checked receipt and worktree parity and did not collect independent agent execution measurements.
