@@ -12,7 +12,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Coglatas.Tests.PostgreSql;
 
 [Trait("Scope", "WPC02C")]
-public sealed class Wpc02CCanonicalProjectCreatePostgreSqlTests
+public sealed partial class Wpc02CCanonicalProjectCreatePostgreSqlTests
 {
     [PostgreSqlFact]
     [Trait("Category", "PostgreSQLIntegration")]

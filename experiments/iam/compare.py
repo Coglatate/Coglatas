@@ -13,6 +13,13 @@ BASE = dict(tenant="T", workspaceTenant="T", tenantActive=True, userActive=True,
             createWorkspace="absent", createTenant="absent",
             visibilityGrant="absent", visibility="MembersOnly")
 CASES = [
+    ("readonly", dict(workspaceRole="readonly"), "deny"),
+    ("adviser", dict(workspaceRole="adviser"), "deny"),
+    ("grant-group", dict(createTenant="active", group="B"), "allow"),
+    ("dual-expiry", dict(createTenant="active", createWorkspace="expires-now"), "allow"),
+    ("archived-grant", dict(workspaceState="archived", createTenant="active"), "deny"),
+    ("group-private", dict(group="A", managedGroup="A", visibility="Restricted"), "deny"),
+    ("group-private-grant", dict(group="A", managedGroup="A", visibility="Restricted", visibilityGrant="active"), "allow"),
     ("ordinary", {}, "deny"),
     ("owner", dict(workspaceRole="owner"), "allow"),
     ("admin", dict(workspaceRole="admin"), "allow"),
@@ -81,6 +88,9 @@ def check(rows):
 
 def self_test():
     rows = [dict(id=k, outcome=o) for k, _, o in CASES]
+    rows.sort(key=lambda row: row['outcome'], reverse=True)
+    good = next(i for i, row in enumerate(rows) if row['outcome'] == 'allow')
+    rows[1], rows[good] = rows[good], rows[1]
     check(rows[::-1])
     for bad in (rows[1:], rows + rows[:1], rows + [dict(id="unknown", outcome="deny")],
                 [dict(rows[0], outcome="allow")] + rows[1:],
