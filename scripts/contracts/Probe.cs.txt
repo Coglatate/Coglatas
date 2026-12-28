@@ -1,0 +1,46 @@
+#nullable enable
+using System;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Qualification;
+
+var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+options.Converters.Add(new JsonStringEnumConverter<WorkspaceDashboardAccessSource>(allowIntegerValues: false));
+const string wire = """{"name":"Example","currentUserRole":"Owner","accessSource":"WorkspaceMembership"}""";
+foreach (IDashboardPort port in new IDashboardPort[] { new Handwritten(), new Generated(options) })
+{
+    if (port.Read(wire) != new Row("Example", "Owner"))
+        throw new InvalidOperationException("Dashboard projection drift");
+}
+
+// Negative control. A nullable property cannot encode all three commands.
+var omitted = JsonSerializer.Deserialize<TaskUpdateDetailsRequest>("{}", options)!;
+var cleared = JsonSerializer.Deserialize<TaskUpdateDetailsRequest>("""{"goal":null}""", options)!;
+if (JsonSerializer.Serialize(omitted, options) != JsonSerializer.Serialize(cleared, options))
+    throw new InvalidOperationException("Re-evaluate presence support");
+Console.WriteLine("Both projections matched. Raw DTO round trips collapsed Keep and Clear.");
+
+internal sealed record Row(string Name, string? Role);
+internal interface IDashboardPort
+{
+    Row Read(string json);
+}
+
+internal sealed class Handwritten : IDashboardPort
+{
+    public Row Read(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        var row = doc.RootElement;
+        return new Row(row.GetProperty("name").GetString()!, row.GetProperty("currentUserRole").GetString());
+    }
+}
+
+internal sealed class Generated(JsonSerializerOptions options) : IDashboardPort
+{
+    public Row Read(string json)
+    {
+        var row = JsonSerializer.Deserialize<WorkspaceDashboardListItemResponse>(json, options)!;
+        return new Row(row.Name, row.CurrentUserRole?.ToString());
+    }
+}
