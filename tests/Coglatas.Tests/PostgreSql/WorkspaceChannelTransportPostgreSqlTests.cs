@@ -157,7 +157,7 @@ public sealed class WorkspaceChannelTransportPostgreSqlTests
                 Assert.Equal("Private", json.RootElement.GetProperty("visibility").GetString());
                 Assert.True(json.RootElement.GetProperty("isMember").GetBoolean());
             }
-            var privateScope = new ChannelScope(workspaceScope.Tenant, workspaceScope.Workspace, privateId);
+            var privateScope = workspaceScope with { Conversation = privateId };
             using (var invited = await ownerClient.PostAsJsonAsync(
                 $"{channelRoute}/{privateId:D}/members",
                 new { userId = SecurityCiFixtureSeed.TenantAMemberUserId }))
@@ -195,7 +195,8 @@ public sealed class WorkspaceChannelTransportPostgreSqlTests
             {
                 invalidationId = await db.OutboxEvents.AsNoTracking()
                     .Where(row => row.EventType == "Security.AuthorizationStateChanged.v1" &&
-                        row.AggregateId == SecurityCiFixtureSeed.TenantAMemberUserId && !priorAuthorizationEvents.Contains(row.Id))
+                        row.AggregateId == SecurityCiFixtureSeed.TenantAMemberUserId &&
+                        !Enumerable.Contains(priorAuthorizationEvents, row.Id))
                     .Select(row => row.Id).SingleAsync();
             }
             await AssertDeliveredAsync(app, invalidationId, "Security.AuthorizationStateChanged.v1", member);
