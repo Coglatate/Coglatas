@@ -139,6 +139,8 @@ public sealed class WorkspacesController(
         await ArchiveResult(workspaceId, cancellationToken);
 
     [HttpPost("api/workspaces/{workspaceId:guid}/restore")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiErrorEnvelope), StatusCodes.Status409Conflict, "application/json", "text/json")]
     public async Task<IActionResult> Restore(Guid workspaceId, CancellationToken cancellationToken)
     {
         var result = await workspaces.RestoreAsync(workspaceId, cancellationToken);
