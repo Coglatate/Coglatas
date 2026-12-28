@@ -1,0 +1,67 @@
+name: OpenGrep Main Code Scanning
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    name: OpenGrep Main Code Scanning
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      security-events: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Checkout pinned rules
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: opengrep/opengrep-rules
+          ref: f1d2b562b414783763fd02a6ed2736eaed622efa
+          path: .opengrep-upstream
+          persist-credentials: false
+
+      - name: Install pinned OpenGrep
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --retry 3 \
+            https://github.com/opengrep/opengrep/releases/download/v2.2.0/opengrep_linux_x86 \
+            --output "$RUNNER_TEMP/opengrep"
+          echo "c5c4eaa125fb86348107e90faedee4fb8dfcd69b02eede3d035a7dd798e73a74  $RUNNER_TEMP/opengrep" | sha256sum --check
+          chmod +x "$RUNNER_TEMP/opengrep"
+          "$RUNNER_TEMP/opengrep" --version
+
+      - name: Scan source
+        id: scan
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/opengrep-report"
+          "$RUNNER_TEMP/opengrep" scan \
+            --strict \
+            --config .opengrep-upstream/csharp \
+            --config .opengrep-upstream/javascript \
+            --config .opengrep-upstream/typescript \
+            --exclude .opengrep-upstream \
+            --sarif --output "$RUNNER_TEMP/opengrep-report/results.sarif" \
+            .
+
+      - name: Publish SARIF to GitHub Code Scanning
+        if: steps.scan.outcome == 'success'
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
+        with:
+          sarif_file: ${{ runner.temp }}/opengrep-report/results.sarif
+          category: opengrep-sast
+          wait-for-processing: true
