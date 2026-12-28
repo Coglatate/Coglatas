@@ -1,0 +1,10 @@
+name: coglatas-iam-lab
+services:
+  openfga:
+    image: openfga/openfga:v1.23.1
+    command: run --datastore-engine memory --playground-enabled=false
+    ports: ["127.0.0.1:18580:8080"]
+  spicedb:
+    image: authzed/spicedb:v1.58.0
+    command: serve --datastore-engine=memory --grpc-preshared-key=synthetic-lab-only --http-enabled
+    ports: ["127.0.0.1:18581:8443"]
