@@ -1,5 +1,6 @@
-﻿<Project>
+<Project>
   <ItemGroup Condition="'$(MSBuildProjectName)' == 'Coglatas.Tests'">
     <Compile Include="$(MSBuildThisFileDirectory)Probe.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Boundaries.cs" />
   </ItemGroup>
 </Project>

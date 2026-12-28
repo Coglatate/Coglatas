@@ -1,4 +1,7 @@
 using System.Diagnostics;
+using Coglatas.Application.Common;
+using Coglatas.Application.Common.Interfaces;
+using Microsoft.AspNetCore.Http;
 using System.Security.Claims;
 using System.Text.Json;
 using Coglatas.Application.Projects;
@@ -15,7 +18,7 @@ public sealed partial class Wpc02CCanonicalProjectCreatePostgreSqlTests
 {
     private sealed record CreateRequirement : IAuthorizationRequirement;
     private sealed record Attempt(ICanonicalProjectCreateService Service, Guid Actor, Guid Workspace,
-        Guid? Group, ProjectVisibility Visibility);
+        Guid? Group, ProjectVisibility Visibility, Gate? Precomputed = null);
 
     private sealed class OptionsHandler : AuthorizationHandler<CreateRequirement, Attempt>
     {
@@ -26,17 +29,73 @@ public sealed partial class Wpc02CCanonicalProjectCreatePostgreSqlTests
                 context.User.FindFirst(ClaimTypes.NameIdentifier)?.Value != resource.Actor.ToString())
                 throw new InvalidOperationException("Principal binding failed");
 
-            var options = await resource.Service.GetCreateOptionsAsync(resource.Workspace);
-            if (!options.IsSuccess)
-            {
-                RejectOnlyKnown(options.ErrorDetail?.Code);
-                return;
-            }
+            var decision = resource.Precomputed ?? await EvaluateAsync(resource);
+            if (decision.Failure is null) context.Succeed(requirement);
+            else context.Fail(new AuthorizationFailureReason(this, decision.Failure.Value.ToString()));
+        }
+    }
 
-            var value = options.Value!;
-            if (value.AllowedVisibilities.Contains(resource.Visibility) &&
-                (resource.Group is Guid id ? value.Groups.Any(group => group.Id == id) : value.CanCreateUngrouped))
-                context.Succeed(requirement);
+    private enum Rejection { CapabilityDenied, InvalidStateTransition, NotFound, TenantMembershipRequired }
+    private sealed record Gate(Rejection? Failure);
+
+    private static async Task<Gate> EvaluateAsync(Attempt resource)
+    {
+        var options = await resource.Service.GetCreateOptionsAsync(resource.Workspace);
+        if (!options.IsSuccess)
+        {
+            RejectOnlyKnown(options.ErrorDetail?.Code);
+            return new(Enum.Parse<Rejection>(options.ErrorDetail!.Code));
+        }
+        var value = options.Value!;
+        return new(value.AllowedVisibilities.Contains(resource.Visibility) &&
+            (resource.Group is Guid id ? value.Groups.Any(group => group.Id == id) : value.CanCreateUngrouped)
+                ? null : Rejection.CapabilityDenied);
+    }
+
+    internal static void ConfigureProbe(IServiceCollection services, string mode)
+    {
+        services.AddHttpContextAccessor();
+        services.AddScoped<CanonicalProjectCreateService>();
+        services.AddScoped<IAuthorizationHandler, OptionsHandler>();
+        services.AddScoped<ICanonicalProjectCreateService>(provider => new HostedProbe(
+            provider.GetRequiredService<CanonicalProjectCreateService>(),
+            provider.GetRequiredService<IAuthorizationService>(),
+            provider.GetRequiredService<IHttpContextAccessor>(),
+            provider.GetRequiredService<ICurrentUser>(), mode));
+    }
+
+    private sealed class HostedProbe(CanonicalProjectCreateService service, IAuthorizationService authorization,
+        IHttpContextAccessor http, ICurrentUser current, string mode) : ICanonicalProjectCreateService
+    {
+        public Task<Result<ProjectCreateOptionsResponse>> GetCreateOptionsAsync(Guid workspaceId,
+            CancellationToken cancellationToken) => service.GetCreateOptionsAsync(workspaceId, cancellationToken);
+
+        public async Task<Result<CanonicalProjectCreateResponse>> CreateAsync(Guid workspaceId,
+            CanonicalCreateProjectRequest request, string? clientRequestIdentity, CancellationToken cancellationToken)
+        {
+            // Only intercept the valid ungrouped request shape in this experiment.
+            if (request != new CanonicalCreateProjectRequest(request.Title) || string.IsNullOrWhiteSpace(request.Title)
+                || request.Title.Length > 200 || current.UserId is not Guid user)
+                return await service.CreateAsync(workspaceId, request, clientRequestIdentity, cancellationToken);
+
+            var attempt = new Attempt(service, user, workspaceId, null, ProjectVisibility.MembersOnly);
+            Gate? gate = mode == "framework" ? null : await EvaluateAsync(attempt);
+            if (mode != "typed")
+            {
+                var auth = await authorization.AuthorizeAsync(http.HttpContext!.User,
+                    attempt with { Precomputed = gate }, new CreateRequirement());
+                var projected = new Gate(auth.Succeeded ? null :
+                    Enum.Parse<Rejection>(auth.Failure!.FailureReasons.Single().Message));
+                if (gate != null) Assert.Equal(gate, projected);
+                gate = projected;
+            }
+            if (gate!.Failure == Rejection.CapabilityDenied)
+                return Result<CanonicalProjectCreateResponse>.Failure(new ApplicationErrorDetail(
+                    "CapabilityDenied", "You are not allowed to create projects in this Workspace.", Target: "workspace"));
+            if (gate.Failure == Rejection.NotFound)
+                return Result<CanonicalProjectCreateResponse>.Failure(new ApplicationErrorDetail(
+                    "NotFound", "The requested resource was not found."));
+            return await service.CreateAsync(workspaceId, request, clientRequestIdentity, cancellationToken);
         }
     }
 
@@ -98,7 +157,7 @@ public sealed partial class Wpc02CCanonicalProjectCreatePostgreSqlTests
         await PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(
             PostgreSqlTestEnvironment.RequireConnectionString(), async database =>
         {
-            foreach (var engine in new[] { "direct", "framework" })
+            foreach (var engine in new[] { "direct", "framework", "bridge", "typed" })
             {
                 var rows = new List<object>();
                 var evidence = new List<object>();
@@ -171,8 +230,17 @@ public sealed partial class Wpc02CCanonicalProjectCreatePostgreSqlTests
                     var principal = new ClaimsPrincipal(new ClaimsIdentity(
                         [new Claim(ClaimTypes.NameIdentifier, actor.ToString())], "fixture"));
                     var timer = Stopwatch.StartNew();
-                    var proceed = engine == "direct" || (await authorization.AuthorizeAsync(principal,
-                        new Attempt(scope.Service, actor, workspace, group, visibility), policy)).Succeeded;
+                    var attempt = new Attempt(scope.Service, actor, workspace, group, visibility);
+                    Gate? gate = engine is "typed" or "bridge" ? await EvaluateAsync(attempt) : null;
+                    if (engine is "framework" or "bridge")
+                    {
+                        var auth = await authorization.AuthorizeAsync(principal, attempt with { Precomputed = gate }, policy);
+                        var projected = new Gate(auth.Succeeded ? null :
+                            Enum.Parse<Rejection>(auth.Failure!.FailureReasons.Single().Message));
+                        if (gate != null) Assert.Equal(gate, projected);
+                        gate = projected;
+                    }
+                    var proceed = gate?.Failure == null;
                     var result = proceed ? await scope.Service.CreateAsync(workspace, request, Guid.NewGuid().ToString("N")) : null;
                     timer.Stop();
                     if (result is { IsSuccess: false }) RejectOnlyKnown(result.ErrorDetail?.Code);
@@ -184,7 +252,7 @@ public sealed partial class Wpc02CCanonicalProjectCreatePostgreSqlTests
                     Assert.Equal(count, await verify.AuditLogs.CountAsync(a => a.Action == "ProjectCreated"));
                     Assert.Equal(count, await verify.OutboxEvents.CountAsync(e => e.EventType == "Security.AuthorizationStateChanged.v1"));
                     rows.Add(new { id, outcome = allowed ? "allow" : "deny" });
-                    evidence.Add(new { id, proceed, count, code = result?.ErrorDetail?.Code, ms = timer.Elapsed.TotalMilliseconds });
+                    evidence.Add(new { id, proceed, count, code = gate?.Failure?.ToString() ?? result?.ErrorDetail?.Code, ms = timer.Elapsed.TotalMilliseconds });
                 }
                 await File.WriteAllTextAsync(Path.Combine(directory, engine + ".json"), JsonSerializer.Serialize(rows));
                 await File.WriteAllTextAsync(Path.Combine(directory, engine + "-effects.json"), JsonSerializer.Serialize(evidence));

@@ -8,15 +8,16 @@ export interface Request {
   context: Readonly<Record<string, string | boolean>>;
 }
 export interface Revision {
-  policy: string;
+  policy: string | null;
   authority: string | null;
 }
 export type Decision = Revision & {
   evaluatedAtUtc: string;
-  completeness: 'none' | 'partial' | 'complete';
+  freshness: 'unknown' | 'at-least-requested' | 'stale';
+  completeness: 'unsupported' | 'redacted' | 'none' | 'partial' | 'complete';
 } & (
   | { outcome: 'allow', reason: 'authorized' }
-  | { outcome: 'deny', reason: 'unavailable-resource' | 'not-authorized' }
+  | { outcome: 'deny', failure: Exclude<Failure, 'dependency' | 'evaluation-unavailable'>, reason: 'unavailable-resource' | 'not-authorized' }
   | { outcome: 'indeterminate', reason: 'dependency' | 'cancelled' | 'stale' }
 );
 export type Path = 'direct' | 'inherited' | 'relationship' | 'conditional' | 'expired' | 'revoked';
@@ -34,4 +35,16 @@ export interface Inspection {
   // Reauthorize the inspector and evaluate the target on the server in one call.
   inspect(inspector: Subject, target: Request, signal: AbortSignal):
     Promise<{ hidden: true } | { hidden: false, decision: Decision, disclosedPaths: readonly Path[] }>;
+}
+
+export type Failure = 'authentication-required' | 'membership-unavailable' |
+  'forbidden' | 'hidden' | 'evaluation-unavailable' | 'dependency';
+export type BusinessFailure = 'read-only' | 'invalid-transition' | 'invalid-request' |
+  'concurrent-change' | 'validation';
+export type Enforcement =
+  | { kind: 'rejected', failure: Failure | BusinessFailure }
+  | { kind: 'cancelled' }
+  | { kind: 'committed', guarantee: 'checked-before-write' | 'serialized-with-authority' };
+export interface Disclosure<T> {
+  project(request: Request, signal: AbortSignal): Promise<{ hidden: true } | { hidden: false, safe: T }>;
 }

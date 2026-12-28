@@ -26,7 +26,23 @@ const { pathToFileURL } = require('node:url');
     await apply(/^Indeterminate/);
     assert.equal(await page.locator('li').count(), 0);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
-    console.log('Five synthetic scenarios passed');
+    await page.selectOption('[name=state]', 'Stale');
+    await apply(/^Indeterminate.*Stale/);
+    await page.selectOption('[name=state]', 'Current');
+    await page.uncheck('[name=suspended]');
+    await page.check('[name=archived]');
+    await apply(/^Read-only/);
+    await page.selectOption('[name=subject]', 'River');
+    await apply(/^Indeterminate.*unsupported/);
+    await page.selectOption('[name=state]', 'Hidden');
+    await apply(/^Hidden$/);
+    await page.getByRole('link', { name: 'Principal' }).click();
+    assert.match(page.url(), /#principal$/);
+    assert.equal(await page.locator('select:not(label select)').count(), 0);
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await page.getByText('Clear', { exact: true }).click();
+    await apply(/^Deny/);
+    console.log('Ten synthetic scenarios passed');
   } finally {
     await browser.close();
   }

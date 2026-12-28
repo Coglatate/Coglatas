@@ -10,10 +10,23 @@ output{display:block;padding:1rem;background:#edf6fc}
 </style>
 <h1>Project creation</h1>
 <p>Synthetic inspector proposal · Workspace A · No live changes</p>
+<nav aria-label="IAM"><a href="#overview">Overview</a> &middot;
+<a href="#principal">Principal</a> &middot; <a href="#inspect">Inspect</a></nav>
+<section id="overview"><h2>Overview</h2>
+<p>Two synthetic users. One pending invitation. Sessions and credentials unavailable.</p>
+<p>Assignment preview &middot; <span id="summary">No grant</span></p></section>
 <form>
+<fieldset id="principal"><legend>Principal detail</legend>
+<label>Subject <select name="subject"><option>Alex</option><option>River</option></select></label>
+<p>Tenant A &middot; Group A &middot; Synthetic directory</p></fieldset>
+<fieldset id="inspect"><legend>Effective access</legend>
+<label>Resource <select name="resource"><option>Workspace A</option><option>Workspace B</option></select></label>
+<label>Action <select name="action"><option>Project creation</option><option>Audit export</option></select></label>
+<label><input type="checkbox" name="archived"> Archived workspace</label>
+<p>Partial explanation. Freshness unknown. No live authorization or audit.</p></fieldset>
 <fieldset><legend>Proposed assignment</legend>
 <label>Scope <select name="scope"><option>Workspace A</option><option>Tenant</option><option>Workspace B</option></select></label>
-<label>Grant state <select name="grant"><option>Absent</option><option>Active</option><option>Expired</option><option>Revoked</option></select></label>
+<label>Grant state <select name="grant"><option>Absent</option><option>Active</option><option>Expiring</option><option>Expired</option><option>Revoked</option></select></label>
 <label>Workspace role <select name="role"><option>Member</option><option>Admin</option></select></label>
 <label><input type="checkbox" name="manager"> Manages the selected group</label>
 <label><input type="checkbox" name="external"> External project collaborator without workspace membership</label>
@@ -29,8 +42,12 @@ output{display:block;padding:1rem;background:#edf6fc}
 <script type="module">
 const form = document.querySelector('form'), ledger = document.querySelector('ol');
 const show = text => document.querySelector('output').textContent = text;
-form.onreset = () => { ledger.replaceChildren(); show('Awaiting scenario'); };
-form.oninput = () => {
+form.onreset = () => { document.querySelector('#summary').textContent = 'No grant'; ledger.replaceChildren(); show('Awaiting scenario'); };
+form.oninput = event => {
+  if (['subject', 'resource', 'action'].includes(event.target.name)) {
+    ledger.replaceChildren();
+  }
+  document.querySelector('#summary').textContent = 'Pending refresh';
   show('Pending refresh');
   form.querySelector('[required]').checked = false;
   if (form.elements.state.value !== 'Current') ledger.replaceChildren();
@@ -43,10 +60,16 @@ form.onsubmit = event => {
     ledger.replaceChildren();
     return show(data.state === 'Hidden' ? 'Hidden' : 'Indeterminate · ' + data.state);
   }
+  if (data.resource !== 'Workspace A' || data.action !== 'Project creation' || data.subject !== 'Alex') {
+    ledger.replaceChildren();
+    return show('Indeterminate - unsupported combination');
+  }
+  document.querySelector('#summary').textContent = data.grant + ' / ' + data.scope;
+  if (data.archived) return show('Read-only - archived workspace');
   const paths = [];
   if (data.role === 'Admin') paths.push('Inherited from Admin');
   if (data.manager) paths.push('Relationship · conditional on selected group');
-  if (data.grant === 'Active' && data.scope !== 'Workspace B') paths.push('Direct · ' + data.scope);
+  if (['Active', 'Expiring'].includes(data.grant) && data.scope !== 'Workspace B') paths.push('Direct · ' + data.scope);
   const blocked = data.suspended || data.external;
   const outcome = blocked || !paths.length ? 'Deny' : 'Allow';
   const text = [outcome, blocked ? 'Membership required' : paths.join(', '),

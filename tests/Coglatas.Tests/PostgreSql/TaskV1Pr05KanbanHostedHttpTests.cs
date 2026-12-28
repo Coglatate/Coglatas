@@ -677,7 +677,8 @@ public sealed partial class TaskV1Pr05KanbanHostedHttpTests
 
         public HostedGraph Graph { get; }
 
-        public static async Task<KanbanHostedTestApp> CreateAsync(string connectionString)
+        public static async Task<KanbanHostedTestApp> CreateAsync(string connectionString,
+            Action<IServiceCollection>? configureTestServices = null)
         {
             var runId = Guid.NewGuid().ToString("N");
             var fileStoragePath = Path.Combine(Path.GetTempPath(), "coglatas-pr05-hosted-tests", runId, "files");
@@ -720,6 +721,7 @@ public sealed partial class TaskV1Pr05KanbanHostedHttpTests
                 .AddApplication()
                 .AddInfrastructure(builder.Configuration)
                 .AddWebServices(builder.Configuration);
+            configureTestServices?.Invoke(builder.Services);
             builder.Services.AddSingleton<IClock>(new FixedClock(now));
             builder.Services.AddControllers().AddApplicationPart(typeof(ProjectKanbanController).Assembly);
             builder.Services
