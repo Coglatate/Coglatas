@@ -67,6 +67,7 @@ const copy = {
   imports: [AqEventTemplatePicker],
   styleUrl: './aq-default-template-settings.css',
   template: `
+    @if (accessGranted()) {
     <section class="default-settings" aria-labelledby="survey-template-default-heading">
       @let text = labels();
       <h2 id="survey-template-default-heading">{{ text.heading }}</h2>
@@ -138,11 +139,13 @@ const copy = {
         </form>
       }
     </section>
+    }
   `,
 })
 export class AqDefaultTemplateSettings {
   readonly workspaceId = input.required<string>();
   readonly scope = input.required<Scope>();
+  readonly accessGranted = input(true);
 
   private readonly api = inject(AqApi);
   private readonly auth = inject(AuthSessionFacade);
@@ -187,7 +190,7 @@ export class AqDefaultTemplateSettings {
   });
   protected readonly showPicker = computed(() => this.replacePin() || !this.configuredPin());
   private readonly selectedPin = computed(() => this.showPicker() ? this.chosen() : this.configuredPin());
-  protected readonly canSave = computed(() => Boolean(this.displayedSettings()) && !this.isOverridden() &&
+  protected readonly canSave = computed(() => this.accessGranted() && Boolean(this.displayedSettings()) && !this.isOverridden() &&
     !this.saving() && !this.needsReload() && (!this.needsPin() || this.selectedPin() !== null));
   private generation = 0;
 

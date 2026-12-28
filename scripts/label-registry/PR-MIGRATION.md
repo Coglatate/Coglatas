@@ -81,3 +81,20 @@ Apply uses the same bounded batch and write-ahead receipt mechanism as the
 review migration. The component operation rechecks the approved state after
 the write-ahead intent and verifies all prior labels plus the new one.
 Continuation requires a qualified prior receipt and a new receipt file.
+
+## Exact technical PR migrations
+
+`--build-technical-plan open` and `--build-technical-plan closed` take a
+selection file with an item number and sorted exact `add` list for each PR.
+The mode is separate from earlier review and component plans. It supports up to
+eight independently corroborated technical labels in one additive POST and
+uses the same ten-item execution ceiling, durable receipts, stop gate and
+continuation rules. Hold targets and uncertain writes remain fenced.
+
+Only active, unprotected, manually assignable multiple-value namespaces in the
+technical allowlist qualify. Current canonical and legacy namespace peers must
+also have corroborating evidence. Closed PR additions require both native paths
+and a retained exact legacy mapping. Each plan pins the selected definitions'
+manual assignment rules, legacy dispositions, path rules and native pre-state.
+It may survive unrelated changes while preserving apply-time revision checks.
+Keep selections, exact plans and receipts outside the trusted checkout.

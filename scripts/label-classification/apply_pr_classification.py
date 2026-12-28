@@ -10,6 +10,7 @@ import hashlib
 import json
 import re
 import subprocess
+from copy import deepcopy
 from datetime import datetime
 from urllib.parse import quote
 
@@ -21,7 +22,7 @@ DEPENDABOT_ID = 49699333
 MAX_FILE_PAGES = 30  # GitHub's endpoint returns at most 3,000 files.
 MAX_LABEL_PAGES = 5
 MIN_REMAINING = 80
-ALLOWED_NAMESPACES = frozenset({'type', 'area', 'layer', 'component', 'tech', 'ci', 'automation'})
+ALLOWED_NAMESPACES = frozenset({'type', 'area', 'layer', 'component', 'tech', 'ci', 'test', 'automation'})
 
 
 def digest(value):
@@ -44,9 +45,12 @@ class GitHub:
         return self.request([endpoint])
 
     def add(self, number, name):
+        return self.add_many(number, [name])
+
+    def add_many(self, number, names):
         # Do not retry a POST: a timeout can occur after the write committed.
         return self.request(['--method', 'POST', f'repos/{REPO}/issues/{number}/labels', '--input', '-'],
-                            json.dumps({'labels': [name]}))
+                            json.dumps({'labels': names}))
 
 
 def _rate_and_repository(api):
@@ -60,7 +64,7 @@ def _rate_and_repository(api):
         raise ValueError('repository identity or API rate evidence incomplete') from error
 
 
-def _pr(api, number, state='open'):
+def _pr(api, number, state='open', required_base_ref=None):
     pr = api.read(f'repos/{REPO}/pulls/{number}')
     try:
         user, head, base = pr['user'], pr['head'], pr['base']
@@ -75,6 +79,7 @@ def _pr(api, number, state='open'):
                 or any(not isinstance(values[key], str) or not re.fullmatch(r'[0-9a-f]{40}', values[key])
                        for key in ('head', 'base'))
                 or base['repo']['id'] != REPO_ID or type(values['authorId']) is not int or values['authorId'] <= 0
+                or (required_base_ref is not None and base.get('ref') != required_base_ref)
                 or not isinstance(values['authorLogin'], str) or not values['authorLogin']
                 or values['authorType'] not in ('User', 'Bot') or type(values['fileCount']) is not int
                 or not 0 <= values['fileCount'] < MAX_FILE_PAGES * 100):
@@ -97,16 +102,16 @@ def _pages(api, endpoint, max_pages):
     raise ValueError('pagination limit reached before completion')
 
 
-def snapshot(api, number, *, state='open'):
+def snapshot(api, number, *, state='open', required_base_ref=None):
     if state not in ('open', 'closed'):
         raise ValueError('invalid requested PR state')
     if type(number) is not int or not 1 <= number <= 999999999:
         raise ValueError('invalid PR number')
     _rate_and_repository(api)
-    before = _pr(api, number, state)
+    before = _pr(api, number, state, required_base_ref)
     files = _pages(api, f'repos/{REPO}/pulls/{number}/files', MAX_FILE_PAGES)
     labels = _pages(api, f'repos/{REPO}/issues/{number}/labels', MAX_LABEL_PAGES)
-    after = _pr(api, number, state)
+    after = _pr(api, number, state, required_base_ref)
     if before != after or len(files) != before['fileCount']:
         raise ValueError('PR changed or file pagination is incomplete')
     try:
@@ -127,7 +132,7 @@ def snapshot(api, number, *, state='open'):
     return {**before, 'paths': sorted(set(paths)), 'labels': sorted(names)}
 
 
-def definition_allowed(api, registry, name):
+def definition_allowed(api, registry, name, *, batch=False):
     entries = [entry for entry in registry['labels'] if entry.get('name') == name]
     if registry.get('status') != 'active' or len(entries) != 1:
         raise ValueError('canonical classification is not active')
@@ -138,6 +143,8 @@ def definition_allowed(api, registry, name):
             or (namespace == 'automation' and name != 'automation: dependabot')):
         raise ValueError('classification is outside the safe namespaces')
     owner = 'verified-dependency-automation' if name == 'automation: dependabot' else 'pr-path-classifier'
+    if batch and namespace in ('tech', 'layer', 'test', 'ci') and entry.get('automationOwner') == 'pr-technical-classifier':
+        owner = 'pr-technical-classifier'
     if (entry.get('lifecycle') != 'active' or entry.get('automationOwner') != owner
             or policy.get('protected') is not False or policy.get('autoAssignable') is not True
             or 'pull-request' not in policy.get('appliesTo', [])):
@@ -149,14 +156,18 @@ def definition_allowed(api, registry, name):
     return namespace
 
 
-def classification_conflicts(registry, namespace, label, existing, path_candidates):
+def path_multi_allowed(registry, namespace, batch):
+    supported = ('component', 'tech', 'layer', 'test', 'ci') if batch else ('component', 'tech')
+    return namespace in supported and registry['namespacePolicies'][namespace].get('cardinality') == 'multiple'
+
+
+def classification_conflicts(registry, namespace, label, existing, path_candidates, *, batch=False):
     peers = {name for name in existing
              if re.match(r'^' + re.escape(namespace) + r'\s*:', name.strip(), re.IGNORECASE)
              and name.casefold() != label.casefold()}
     if not peers:
         return False
-    policy = registry['namespacePolicies'][namespace]
-    if namespace not in ('component', 'tech') or policy.get('cardinality') != 'multiple':
+    if not path_multi_allowed(registry, namespace, batch):
         return True
     canonical = {entry['name'] for entry in registry['labels']
                  if entry.get('namespace') == namespace and entry.get('lifecycle') == 'active'
@@ -166,15 +177,36 @@ def classification_conflicts(registry, namespace, label, existing, path_candidat
 
 def reconcile(api, registry, rules, subject, label, *, expected_main, expected_registry, expected_rules,
               revision_is_current, paused, record_intent=None, apply=False, expected_draft=None):
-    """Reconcile one label from authenticated worker evidence, never remove labels.
+    """Reconcile one label using the existing authenticated worker contract."""
+    return _reconcile(api, registry, rules, subject, [label], expected_main=expected_main,
+                      expected_registry=expected_registry, expected_rules=expected_rules,
+                      revision_is_current=revision_is_current, paused=paused,
+                      record_intent=record_intent, apply=apply, expected_draft=expected_draft)
 
-    The worker authenticates and durably records the original event. These
-    callbacks are controls, not proof of authentication or durable storage.
+
+def reconcile_batch(api, registry, rules, subject, additions, *, permitted_labels, max_labels,
+                    admit_operation=None, apply=False, **controls):
+    """Verify and apply an exact additive set with one quota-consuming admission.
+
+    The caller must bind the allowlist and limit to approved policy and supply
+    durable admission that enforces aggregate quotas, writer exclusion and
+    quarantine. A successful admission is charged even if the outcome is unclear.
     """
+    if (not isinstance(permitted_labels, frozenset) or type(max_labels) is not int
+            or not isinstance(additions, tuple) or not 1 <= len(additions) <= max_labels <= 8
+            or any(not isinstance(name, str) or name not in permitted_labels for name in additions)
+            or tuple(sorted(set(additions))) != additions or (apply and not callable(admit_operation))):
+        raise ValueError('invalid or unauthorized classification batch')
+    return _reconcile(api, registry, rules, subject, list(additions), apply=apply,
+                      record_intent=admit_operation, batch=True, **controls)
+
+
+def _reconcile(api, registry, rules, subject, additions, *, expected_main, expected_registry, expected_rules,
+               revision_is_current, paused, record_intent=None, apply=False, expected_draft=None, batch=False):
     if (not isinstance(subject, dict) or set(subject) != {'number', 'id', 'head'}
             or type(subject.get('number')) is not int or not isinstance(subject.get('id'), str)
             or not subject['id'] or not isinstance(subject.get('head'), str)
-            or not re.fullmatch(r'[0-9a-f]{40}', subject['head']) or not isinstance(label, str)
+            or not re.fullmatch(r'[0-9a-f]{40}', subject['head']) or any(not isinstance(name, str) for name in additions)
             or not isinstance(expected_main, str) or not re.fullmatch(r'[0-9a-f]{40}', expected_main)
             or not isinstance(expected_registry, str) or not re.fullmatch(r'[0-9a-f]{64}', expected_registry)
             or not isinstance(expected_rules, str) or not re.fullmatch(r'[0-9a-f]{64}', expected_rules)
@@ -201,28 +233,48 @@ def reconcile(api, registry, rules, subject, label, *, expected_main, expected_r
         proposal = classify(current['paths'], True, author, rules)
         path_candidates = {item['name'] for item in proposal['candidates']}
         provenance_candidates = set(proposal['provenanceCandidates'])
-        # An edited path rule must never impersonate verified bot provenance.
-        supported = (label in provenance_candidates and bot_verified if label == 'automation: dependabot'
-                     else label in path_candidates and not label.startswith('automation:'))
-        if not supported:
-            raise ValueError('classification is not supported by complete current evidence')
-        namespace = definition_allowed(api, registry, label)
-        if classification_conflicts(registry, namespace, label, current['labels'], path_candidates):
-            return current, proposal, 'skipped-existing-classification'
-        if any(name.casefold() == label.casefold() and name != label for name in current['labels']):
-            raise ValueError('case-variant label conflict')
-        return current, proposal, 'unchanged' if label in current['labels'] else 'planned'
+        namespaces = {}
+        for label in additions:
+            # An edited path rule must never impersonate verified bot provenance.
+            supported = (label in provenance_candidates and bot_verified if label == 'automation: dependabot'
+                         else label in path_candidates and not label.startswith('automation:'))
+            if not supported:
+                raise ValueError('classification is not supported by complete current evidence')
+            namespace = definition_allowed(api, registry, label, batch=batch)
+            namespaces.setdefault(namespace, []).append(label)
+        for namespace, labels in namespaces.items():
+            if len(labels) > 1 and not path_multi_allowed(registry, namespace, batch):
+                raise ValueError('classification batch conflicts within namespace')
+            if any(classification_conflicts(registry, namespace, label, current['labels'], path_candidates, batch=batch)
+                   for label in labels):
+                return current, proposal, 'skipped-existing-classification'
+        for label in additions:
+            if any(name.casefold() == label.casefold() and name != label for name in current['labels']):
+                raise ValueError('case-variant label conflict')
+        present = set(additions).intersection(current['labels'])
+        if present and len(present) != len(additions):
+            return current, proposal, 'skipped-partially-present-batch'
+        return current, proposal, 'unchanged' if present else 'planned'
 
     before, proposal, status = verify()
-    result = {'number': subject['number'], 'nodeId': before['id'], 'head': before['head'], 'label': label,
+    result = {'number': subject['number'], 'nodeId': before['id'], 'head': before['head'],
               'beforeLabels': before['labels'], 'evidenceSha256': digest(before),
-              'reason': ('verified-native-dependabot-author' if label == 'automation: dependabot'
-                         else 'complete-native-changed-paths-match-reviewed-rule'),
               'needsInvestigation': proposal['needsInvestigation'], 'status': status}
+    def reason(label):
+        if label == 'automation: dependabot':
+            return 'verified-native-dependabot-author'
+        return 'complete-native-changed-paths-match-reviewed-rule'
+
+    if batch:
+        result.update(additions=additions.copy(), reasons={label: reason(label) for label in additions})
+    else:
+        result.update(label=additions[0], reason=reason(additions[0]))
     if not apply or status != 'planned':
         return result
-    record_intent({'event': 'write-started', 'mainSha': expected_main, 'registrySha256': expected_registry,
-                   'rulesSha256': expected_rules, **result})
+    admission = record_intent(deepcopy({'event': 'write-started', 'mainSha': expected_main, 'registrySha256': expected_registry,
+                               'rulesSha256': expected_rules, **result}))
+    if batch and admission is not True:
+        raise ValueError('durable batch admission denied')
     fresh, _, fresh_status = verify()  # Persistence can take time; reread after the durable intent.
     if fresh != before or fresh_status != 'planned':
         raise ValueError('PR evidence changed while intent was persisted')
@@ -230,12 +282,15 @@ def reconcile(api, registry, rules, subject, label, *, expected_main, expected_r
     _rate_and_repository(api)
     guard()
     try:
-        api.add(subject['number'], label)
+        if batch:
+            api.add_many(subject['number'], additions)
+        else:
+            api.add(subject['number'], additions[0])
         after = snapshot(api, subject['number'])
     except (ValueError, RuntimeError, OSError, KeyError):
         return {**result, 'status': 'write-outcome-uncertain'}
     if (any(after[key] != before[key] for key in ('id', 'state', 'draft', 'head', 'base', 'authorId',
                                                    'authorLogin', 'authorType', 'fileCount', 'paths'))
-            or set(after['labels']) != set(before['labels']) | {label}):
+            or set(after['labels']) != set(before['labels']) | set(additions)):
         return {**result, 'afterLabels': after['labels'], 'status': 'postcondition-drift'}
     return {**result, 'afterLabels': after['labels'], 'status': 'applied-and-verified'}

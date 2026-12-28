@@ -27,6 +27,13 @@
   },
   "write_permissions": [
     {
+      "workflow": ".github/workflows/ordinary-pr-labels.yml",
+      "jobs": ["apply"],
+      "events": ["schedule", "workflow_dispatch"],
+      "permissions": ["pull-requests:write"],
+      "reason": "Permit the main-only Tier 1 job to add exact admitted PR labels after fresh native file, conflict, and metadata checks. The separately scoped observation job is read-only."
+    },
+    {
       "workflow": ".github/workflows/prepare-issue-canary-fixtures.yml",
       "jobs": ["prepare"],
       "events": ["workflow_dispatch"],

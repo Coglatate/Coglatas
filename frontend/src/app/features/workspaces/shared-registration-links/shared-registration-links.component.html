@@ -1,4 +1,4 @@
-@if (scopeReady()) {
+@if (scopeReady() && accessGranted()) {
   <section class="shared-links" data-testid="shared-registration-links">
     @if (status() === 'closed') {
       <button type="button" (click)="load()" data-testid="shared-registration-open">{{ i18n.translate('sharedRegistration.manage') }}</button>

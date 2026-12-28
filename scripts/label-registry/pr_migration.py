@@ -16,6 +16,7 @@ from preflight_item import compare, prestate
 from provision_minimum import REPOSITORY, REPOSITORY_ID, fingerprint
 from validate import LABEL_DIR, read_json, validate
 import pr_component_migration as component
+import pr_technical_migration as technical
 
 ALLOWED = frozenset({'review: required'})
 
@@ -143,6 +144,7 @@ def main():
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument('--build-plan', action='store_true')
     mode.add_argument('--build-component-plan', action='store_true')
+    mode.add_argument('--build-technical-plan', choices=['open', 'closed'])
     mode.add_argument('--apply', action='store_true')
     for flag in ('proposal-file', 'selection-file', 'plan-file', 'receipt-file', 'resume-from', 'stop-file'):
         parser.add_argument('--' + flag, type=Path)
@@ -160,10 +162,34 @@ def main():
             result = component.build_plan(read_json(args.selection_file), registry, dispositions,
                                           read_json(component.CLASSIFIER_DIR / 'rules.json'),
                                           component.ComponentPullRequestGitHub())
+        elif args.build_technical_plan and args.selection_file and not any((
+                args.proposal_file, args.plan_file, args.receipt_file, args.approve_plan, args.resume_from, args.stop_file)):
+            api = technical.TechnicalGitHub(args.build_technical_plan)
+            api.repository()
+            revision = api.revision()
+            selections = read_json(args.selection_file)
+            if not isinstance(selections, list) or not 1 <= len(selections) <= technical.MAX_TARGETS:
+                raise ValueError('invalid technical selection count')
+            if any(not isinstance(choice, dict) or set(choice) != {'number', 'add'} for choice in selections):
+                raise ValueError('invalid technical selection fields')
+            rows = [{**choice, 'native': api.issue(choice['number'])['_component_native']} for choice in selections]
+            result = technical.build_plan(rows, args.build_technical_plan, revision, registry, dispositions,
+                                          read_json(component.CLASSIFIER_DIR / 'rules.json'), api.labels())
+            if api.revision() != revision:
+                raise ValueError('main changed during technical migration planning')
         elif args.apply and args.plan_file and args.receipt_file and args.approve_plan and not any((args.proposal_file, args.selection_file)):
             plan = read_json(args.plan_file)
             component_mode = isinstance(plan, dict) and plan.get('mode') == component.MODE
-            if component_mode:
+            technical_mode = isinstance(plan, dict) and plan.get('mode') == technical.MODE
+            state = 'open'
+            if technical_mode:
+                from review_webhook_worker import external_writer_gate
+
+                state = plan['state']
+                verifier = partial(technical.verify_plan, rules=read_json(component.CLASSIFIER_DIR / 'rules.json'))
+                api = technical.TechnicalGitHub(state, writer_gate=partial(external_writer_gate, include_initial_pr=True))
+                item_matches, post_matches = technical.matches, technical.post_matches
+            elif component_mode:
                 from review_webhook_worker import external_writer_gate
 
                 verifier = partial(component.verify_plan, rules=read_json(component.CLASSIFIER_DIR / 'rules.json'))
@@ -173,7 +199,8 @@ def main():
                 verifier, api = verify_plan, PullRequestGitHub()
                 item_matches, post_matches = matches, pr_evidence
             verifier(plan, registry, dispositions, args.approve_plan)
-            allowed_labels = {item['add'][0] for item in plan['items']} if component_mode else ALLOWED
+            allowed_labels = ({name for item in plan['items'] for name in item['add']}
+                              if component_mode or technical_mode else ALLOWED)
             after = resume_cursor([json.loads(line) for line in args.resume_from.read_text(encoding='utf-8').splitlines() if line.strip()], plan, args.approve_plan) if args.resume_from else 0
             execution_id = str(uuid.uuid4())
             descriptor = os.open(args.receipt_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -193,7 +220,7 @@ def main():
                     except FileNotFoundError:
                         return False
                 result = execute(plan, registry, dispositions, api, args.approve_plan, after, args.max_items, emit, stop_requested,
-                                 verifier=verifier, allowed_labels=allowed_labels, kind='pull-request',
+                                 verifier=verifier, allowed_labels=allowed_labels, kind='pull-request', state=state,
                                  item_matches=item_matches, post_matches=post_matches)
         else:
             raise ValueError('specify build-plan or apply inputs')

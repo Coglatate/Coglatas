@@ -119,7 +119,7 @@ class Ledger:
 
     @contextmanager
     def connect(self):
-        db = sqlite3.connect(str(self.path), timeout=10)
+        db = sqlite3.connect(self.path.as_uri() + '?mode=rw', uri=True, timeout=10)
         try:
             db.execute('PRAGMA synchronous=FULL')
             db.execute('PRAGMA foreign_keys=ON')
@@ -287,19 +287,67 @@ class Ledger:
             return row
 
     def record(self, digest, entry):
+        self._record(digest, entry)
+
+    def _record(self, digest, entry, *, standing=None):
         if shutil.disk_usage(self.path.parent).free < MIN_FREE_BYTES:
             raise RuntimeError('ledger disk space below safety threshold')
         with self.connect() as db:
             db.execute('BEGIN IMMEDIATE')
             if db.execute('SELECT count(*) FROM journal').fetchone()[0] >= MAX_JOURNAL:
                 raise RuntimeError('journal storage budget exhausted')
-            if db.execute("SELECT status FROM deliveries WHERE digest=?", (digest,)).fetchone() != ('running',):
+            delivery = db.execute('SELECT status,number FROM deliveries WHERE digest=?', (digest,)).fetchone()
+            if delivery is None or delivery[0] != 'running':
                 raise RuntimeError('journal requires a running delivery')
             count = db.execute('SELECT count(*) FROM journal WHERE digest=?', (digest,)).fetchone()[0]
             if count >= JOURNAL_RESERVE_PER_DELIVERY:
                 raise RuntimeError('delivery journal budget exhausted')
+            if 'intentKind' in entry:
+                existing = db.execute('SELECT entry FROM journal WHERE digest=?', (digest,))
+                if any(json.loads(row[0]).get('intentKind') == entry['intentKind'] for row in existing):
+                    raise ValueError('write intent already recorded for this delivery and kind')
+            now = time.time()
+            if standing is not None:
+                starts, expires, limits = standing
+                if not starts <= now < expires or delivery[1] != entry['number']:
+                    raise ValueError('standing admission expired or does not match delivery')
+                # All standing reservations count, including earlier policy epochs
+                # and uncertain outcomes. Expiration never refunds a reservation.
+                timestamps = [row[0] for row in db.execute(
+                    """SELECT recorded FROM journal WHERE recorded >= ?
+                       AND json_type(entry,'$.standingPolicySha256') = 'text'""",
+                    (now - max(limits),))]
+                if any(recorded > now for recorded in timestamps):
+                    raise ValueError('clock precedes retained standing admission')
+                if any(sum(recorded > now - seconds for recorded in timestamps) >= limit
+                       for seconds, limit in limits.items()):
+                    raise ValueError('standing operation quota exhausted')
             db.execute('INSERT INTO journal(digest,recorded,entry) VALUES (?,?,?)',
-                       (digest, time.time(), json.dumps(entry, sort_keys=True)))
+                       (digest, now, json.dumps(entry, sort_keys=True)))
+
+    def record_intent(self, digest, kind, entry):
+        self.record(digest, {**entry, 'intentKind': kind})
+
+    def record_standing_intent(self, digest, kind, entry, *, policy_sha256, number,
+                               starts, expires, limits):
+        """Atomically retain one admitted POST against the shared rolling limits.
+
+        The caller authenticates and pins the policy, validates the full operation,
+        and rechecks revocation and writer exclusion independently before POST.
+        """
+        if (not isinstance(policy_sha256, str) or not re.fullmatch(r'[0-9a-f]{64}', policy_sha256)
+                or not isinstance(kind, str) or not re.fullmatch(r'[a-z][a-z-]{0,39}', kind)
+                or type(number) is not int or number < 1 or not isinstance(entry, dict)
+                or type(starts) is not int or type(expires) is not int or not 0 <= starts < expires
+                or not isinstance(limits, dict) or set(limits) != {900, 3600, 86400}
+                or any(type(window) is not int or type(limit) is not int or limit < 1
+                       for window, limit in limits.items())
+                or not limits[900] <= limits[3600] <= limits[86400]):
+            raise ValueError('invalid standing admission policy')
+        self._record(digest, {**entry, 'number': number, 'intentKind': 'standing:' + kind,
+                              'standingPolicySha256': policy_sha256},
+                     standing=(starts, expires, limits.copy()))
+        return True
 
     def finish(self, digest, status):
         if status not in ('done', 'failed', 'uncertain'):
@@ -445,11 +493,12 @@ class GuardedAPI:
         return hashlib.sha256(body).hexdigest()
 
     def _write(self, number, method):
+        if number != self.number or self.intent is None:
+            raise ValueError('durable intent missing')
+        intent, self.intent = self.intent, None
         try:
-            if number != self.number or self.intent is None:
-                raise ValueError('durable intent missing')
             current, labels = self._capture()
-            if (current, labels) != self.intent:
+            if (current, labels) != intent:
                 raise ValueError('native evidence or labels changed after intent')
             desired = next(x for x in self.registry['labels'] if x['name'] == self.module.LABEL)
             policy = self.registry['namespacePolicies'][desired['namespace']]
@@ -491,6 +540,7 @@ def process_one(ledger, pause, apply, revision=verify_revision, process=review_b
         return False
     digest, number = item
     write_started = False
+    attention_intents = {}
     try:
         check_pause(pause)
         if apply or pr_apply or native_observe or classify_apply:
@@ -533,7 +583,7 @@ def process_one(ledger, pause, apply, revision=verify_revision, process=review_b
                         return True
                 def record_initial(entry):
                     nonlocal write_started
-                    ledger.record(digest, {'deliverySha256': digest, 'kind': 'initial-pr', **entry})
+                    ledger.record_intent(digest, 'initial-pr', {'deliverySha256': digest, 'kind': 'initial-pr', **entry})
                     write_started = True
                 result = pr_webhook_adapter.reconcile_pr_event(
                     pr_api, registry, projection, expected_main=commit,
@@ -566,8 +616,9 @@ def process_one(ledger, pause, apply, revision=verify_revision, process=review_b
                         return True
                 def record_classification(entry):
                     nonlocal write_started
-                    ledger.record(digest, {'deliverySha256': digest, 'eventSha256': fingerprint(projection),
-                                           'kind': 'pr-classification', **entry})
+                    ledger.record_intent(digest, 'pr-classification', {
+                        'deliverySha256': digest, 'eventSha256': fingerprint(projection),
+                        'kind': 'pr-classification', **entry})
                     write_started = True
                 result = pr_classification_event.reconcile_projection(
                     classifier_api or apply_pr_classification.GitHub(), registry, rules, projection,
@@ -582,6 +633,7 @@ def process_one(ledger, pause, apply, revision=verify_revision, process=review_b
         def before_post(kind, cancelled=False):
             if cancelled:
                 ledger.record(digest, {'event': 'write-cancelled-before-post', 'kind': kind, 'number': number})
+                attention_intents[kind] = False
                 return
             check_pause(pause)
             if apply:
@@ -597,23 +649,25 @@ def process_one(ledger, pause, apply, revision=verify_revision, process=review_b
                                          number, registry, before_post)}
 
         def emit(entry):
-            nonlocal write_started
             if entry.get('event') == 'before-write':
+                kind = entry['kind']
+                if kind in attention_intents:
+                    raise ValueError('attention intent already retained for delivery')
                 check_pause(pause)
                 if revision() != commit or hashlib.sha256(REGISTRY.read_bytes()).hexdigest() != registry_hash:
                     raise ValueError('trusted policy revision changed')
                 evidence_sha = guards[entry['kind']].prepare_intent(entry)
                 # Commit before the adapter can POST; a DB failure stops the write.
-                ledger.record(digest, {'commit': commit, 'registryFileSha256': registry_hash,
-                                       'evidenceSha256': evidence_sha, **entry})
-                write_started = True
+                ledger.record_intent(digest, kind, {'commit': commit, 'registryFileSha256': registry_hash,
+                                                   'evidenceSha256': evidence_sha, **entry})
+                attention_intents[kind] = True
             else:
                 ledger.record(digest, entry)
         failures = process(number, registry, apply, emit, thread_api=guards['threads'], request_api=guards['requests'])
-        ledger.finish(digest, 'uncertain' if failures and write_started else 'failed' if failures else 'done')
+        ledger.finish(digest, 'uncertain' if failures and (write_started or any(attention_intents.values())) else 'failed' if failures else 'done')
     except Exception as error:
         ledger.record(digest, {'event': 'worker-failure', 'errorClass': type(error).__name__})
-        ledger.finish(digest, 'uncertain' if write_started else 'failed')
+        ledger.finish(digest, 'uncertain' if write_started or any(attention_intents.values()) else 'failed')
     return True
 
 
@@ -661,8 +715,8 @@ def handler_for(ledger, secret, installation_id, capture_pr=False, capture_class
     return Handler
 
 
-def initial_pr_workflow_present(api):
-    """Inventory Actions workflows before extending the writer gate."""
+def pr_writer_workflows(api):
+    """Inventory known PR Actions writers before an overlapping operation."""
     paths, ids, total = set(), set(), None
     for page in range(1, 21):
         result = api.request([f'repos/{REPO}/actions/workflows?per_page=100&page={page}'])
@@ -684,12 +738,18 @@ def initial_pr_workflow_present(api):
         raise ValueError('workflow page budget exhausted')
     if len(ids) != total:
         raise ValueError('workflow pagination incomplete')
-    path = '.github/workflows/initial-pr-triage-canary.yml'
-    if path not in paths:
-        if (ROOT / path).exists():
-            raise ValueError('PR Actions canary missing from workflow inventory')
-        return False
-    return True
+    checked = {
+        'initial-pr-triage-canary.yml': 'INITIAL_PR_CANARY_APPLY_ENABLED',
+        'ordinary-pr-labels.yml': 'ORDINARY_PR_LABEL_WRITES_ENABLED',
+    }
+    installed = {}
+    for workflow, switch in checked.items():
+        path = f'.github/workflows/{workflow}'
+        if path in paths:
+            installed[workflow] = switch
+        elif (ROOT / path).exists():
+            raise ValueError(f'known PR Actions writer missing from workflow inventory: {workflow}')
+    return installed
 
 
 def external_writer_gate(api=None, *, include_initial_pr=False):
@@ -704,7 +764,7 @@ def external_writer_gate(api=None, *, include_initial_pr=False):
     if os.environ.get('REVIEW_EXTERNAL_WRITERS_DISABLED') != 'true':
         raise ValueError('external-writer acknowledgement missing')
     select_review_batch.count(api)  # Immutable repository identity and API budget.
-    has_pr_canary = initial_pr_workflow_present(api) if include_initial_pr else False
+    pr_workflows = pr_writer_workflows(api) if include_initial_pr else {}
     found, total = {}, None
     for page in range(1, 11):
         result = api.request([f'repos/{REPO}/actions/variables?per_page=100&page={page}'])
@@ -725,15 +785,13 @@ def external_writer_gate(api=None, *, include_initial_pr=False):
     if len(found) != total:
         raise ValueError('variable pagination incomplete')
     names = ['REVIEW_RECONCILIATION_ENABLED', 'REVIEW_THREAD_CANARY_ENABLED']
-    if has_pr_canary:
-        names.append('INITIAL_PR_CANARY_APPLY_ENABLED')
+    names.extend(pr_workflows.values())
     for name in names:
         # Explicit repository values override any organization-level variable.
         if found.get(name) != 'false':
             raise ValueError('known Actions writer is not explicitly disabled')
     workflows = ['review-attention-reconciliation.yml', 'review-thread-canary.yml']
-    if has_pr_canary:
-        workflows.append('initial-pr-triage-canary.yml')
+    workflows.extend(pr_workflows)
     for workflow in workflows:
         for status in ('queued', 'in_progress', 'waiting', 'requested', 'pending'):
             result = api.request([f'repos/{REPO}/actions/workflows/{workflow}/runs?status={status}&per_page=1'])

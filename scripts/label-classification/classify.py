@@ -10,6 +10,10 @@ import json
 import sys
 from pathlib import Path
 
+NPM_MANIFESTS = frozenset({'package.json', 'package-lock.json', 'npm-shrinkwrap.json'})
+COMPOSE_ENTRYPOINTS = frozenset({'docker-compose.yml', 'deploy/azure/compose.yml',
+                                'deploy/onprem/compose.yml', 'deploy/sakura/docker-compose.yml'})
+
 
 def valid_path(value):
     return (isinstance(value, str) and bool(value) and not value.startswith('/') and '\\' not in value
@@ -41,6 +45,12 @@ def rule_paths(rule, paths):
     return [path for path in paths if path.startswith(prefix) and path.endswith(tuple(suffixes))]
 
 
+def infrastructure_configuration(path):
+    return (path == 'Dockerfile' or path in COMPOSE_ENTRYPOINTS
+            or (path.startswith('infra/docker/') and path.endswith('.Dockerfile'))
+            or (path.startswith('infra/compose/') and path.endswith(('.yml', '.yaml'))))
+
+
 def classify(paths, files_complete, author, rules):
     if not isinstance(paths, list) or any(not valid_path(path) for path in paths):
         raise ValueError('paths must be safe relative repository paths')
@@ -61,16 +71,21 @@ def classify(paths, files_complete, author, rules):
         for label in rule['labels']:
             if matches:
                 evidence.setdefault(label, set()).update(matches)
+    verified_dependabot = (author['metadata_verified'] and author.get('type') == 'Bot'
+                           and author.get('login') == 'dependabot[bot]')
     if paths and files_complete and len(source_paths) == len(paths) and all(
             path.startswith('docs/') or path.lower().endswith('.md') for path in paths):
         evidence['type: documentation'] = set(paths)
     elif paths and files_complete:
+        if len(source_paths) == len(paths) and verified_dependabot and all(
+                path.rsplit('/', 1)[-1] in NPM_MANIFESTS for path in paths):
+            evidence['type: dependency'] = set(paths)
+        if all(infrastructure_configuration(path) for path in paths):
+            evidence['type: infrastructure'] = set(paths)
         test_paths = set().union(*(matches for name, matches in evidence.items() if name.startswith('test: ')))
         if set(paths) == test_paths:
             evidence['type: test'] = test_paths
-    provenance = []
-    if author['metadata_verified'] and author.get('type') == 'Bot' and author.get('login') == 'dependabot[bot]':
-        provenance = ['automation: dependabot']
+    provenance = ['automation: dependabot'] if verified_dependabot else []
     covered = set().union(*evidence.values()) if evidence else set()
     return {
         'mode': 'proposal-only',

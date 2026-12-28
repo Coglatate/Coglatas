@@ -138,6 +138,40 @@ class WorkflowTrustBoundaryTests < Minitest::Test
     assert_includes result, 'interpolates event or dispatch input into shell'
   end
 
+  def test_ordinary_pr_writer_requires_exact_schedule_guard_and_permissions
+    name = 'ordinary-pr-labels.yml'
+    source = ROOT.join('.github/workflows', name).read(encoding: 'UTF-8')
+    validator = WorkflowTrustValidator.new(ROOT)
+    admitted = lambda do |workflow|
+      doc = WorkflowYamlParser.parse_text(workflow, name)
+      validator.send(:ordinary_pr_scheduled_write?, doc, doc['jobs']['apply'])
+    end
+    assert admitted.call(source)
+
+    initial = ROOT.join('.github/workflows/initial-pr-triage-canary.yml')
+    ordinary_apply = WorkflowYamlParser.parse_text(source, name)['jobs']['apply']
+    initial_apply = WorkflowYamlParser.parse_text(initial.read(encoding: 'UTF-8'), initial.to_s)['jobs']['apply']
+    assert_equal ordinary_apply['concurrency'].to_data, initial_apply['concurrency'].to_data
+
+    [
+      ["github.ref == 'refs/heads/main' &&", "github.ref != 'refs/heads/main' &&"],
+      ['cancel-in-progress: false', 'cancel-in-progress: true'],
+      ['group: coglatas-main-pr-label-apply', 'group: unrelated-writer'],
+      ['pull-requests: write', 'issues: write'],
+      ['pull-requests: read', 'pull-requests: write'],
+      ['ref: ${{ github.sha }}', 'ref: ${{ inputs.mode }}'],
+      ['ordinary_pr_labels.py', 'different-writer.py'],
+      ['dry-run --dispatched-canary-preflight', 'dry-run'],
+      ['ORDINARY_CANARY_PREFLIGHT: ${{ needs.observe.outputs.canary-prestate }}',
+       'ORDINARY_CANARY_PREFLIGHT: ${{ inputs.mode }}'],
+      ["format(' [{0}]', needs.observe.outputs.canary-config-sha256)", "format(' [{0}]', inputs.mode)"]
+    ].each do |before, after|
+      altered = source.gsub(before, after)
+      refute_equal source, altered
+      refute admitted.call(altered)
+    end
+  end
+
   def test_issue_event_reusable_workflow_cannot_inherit_secrets
     result = messages(validate('invalid-issue-inherit.yml'))
     assert_includes result, 'must not pass secrets'

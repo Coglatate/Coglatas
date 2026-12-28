@@ -24,6 +24,7 @@ const DEFAULT_REGISTRATION_LIMIT = 150;
 })
 export class SharedRegistrationLinksComponent implements OnDestroy {
   readonly workspaceId = input.required<string>();
+  readonly accessGranted = input(true);
   readonly i18n = inject(I18nService);
   private readonly auth = inject(AuthSessionFacade);
   private readonly active = inject(ActiveWorkspaceFacade);
@@ -48,7 +49,7 @@ export class SharedRegistrationLinksComponent implements OnDestroy {
     this.auth.isAuthenticated() && this.auth.currentTenant()?.isAvailable === true &&
     !this.auth.currentTenant()?.isPlatformScope);
   readonly settingsValid = computed(() => validRegistrationSettings(this.limit(), this.days()));
-  readonly mayMutate = computed(() => this.scopeReady() && this.status() === 'ready');
+  readonly mayMutate = computed(() => this.scopeReady() && this.accessGranted() && this.status() === 'ready');
 
   constructor() {
     effect(() => {
@@ -60,6 +61,11 @@ export class SharedRegistrationLinksComponent implements OnDestroy {
   }
 
   load(page = 1): void {
+    if (!this.accessGranted()) return;
+    this.loadPage(page);
+  }
+
+  private loadPage(page: number): void {
     if (!this.scopeReady() || ['loading', 'mutating', 'issued'].includes(this.status()) ||
       !Number.isSafeInteger(page) || page < 1 || page > 10000) return;
     const workspaceId = this.workspaceId();
@@ -132,7 +138,7 @@ export class SharedRegistrationLinksComponent implements OnDestroy {
   }
 
   dismissShare(): void {
-    if (this.status() !== 'issued') return;
+    if (!this.accessGranted() || this.status() !== 'issued') return;
     this.shareUrl.set(null);
     this.shareQr.set(null);
     this.copied.set(false);
@@ -142,10 +148,10 @@ export class SharedRegistrationLinksComponent implements OnDestroy {
 
   async copy(input: HTMLInputElement): Promise<void> {
     const url = this.shareUrl();
-    if (!url || this.status() !== 'issued' || !this.scopeReady()) return;
+    if (!url || !this.accessGranted() || this.status() !== 'issued' || !this.scopeReady()) return;
     const guard = this.auth.captureCurrentRequestGuard();
     const generation = this.generation;
-    const isCurrent = () => guard() && generation === this.generation && this.shareUrl() === url;
+    const isCurrent = () => guard() && this.accessGranted() && generation === this.generation && this.shareUrl() === url;
     this.copied.set(false);
     if (navigator.clipboard) {
       try {
@@ -177,7 +183,7 @@ export class SharedRegistrationLinksComponent implements OnDestroy {
       const result = parseRegistrationMutation(response, workspaceId, row.linkId, row.versionNo);
       if (!result || !confirms(result)) { this.unavailable(); return; }
       this.status.set('ready');
-      this.load(this.page());
+      this.loadPage(this.page());
     });
   }
 

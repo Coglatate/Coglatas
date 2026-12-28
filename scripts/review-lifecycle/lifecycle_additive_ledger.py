@@ -9,6 +9,7 @@ import json
 import re
 import sqlite3
 from contextlib import closing
+from pathlib import Path
 
 
 def encode(value):
@@ -21,8 +22,8 @@ def digest(value):
 
 class AdditiveLedger:
     def __init__(self, path):
-        self.path = path
-        with closing(self.connect()) as db:
+        self.path = Path(path).resolve()
+        with closing(self.connect(create=True)) as db:
             db.executescript('''
                 CREATE TABLE IF NOT EXISTS intents (
                     digest TEXT PRIMARY KEY, number INTEGER NOT NULL, intent TEXT NOT NULL,
@@ -38,8 +39,9 @@ class AdditiveLedger:
                     BEGIN SELECT RAISE(ABORT, 'terminal or uncertain record'); END;
             ''')
 
-    def connect(self):
-        db = sqlite3.connect(self.path, timeout=10, isolation_level=None)
+    def connect(self, *, create=False):
+        mode = 'rwc' if create else 'rw'
+        db = sqlite3.connect(f'{self.path.as_uri()}?mode={mode}', uri=True, timeout=10, isolation_level=None)
         db.execute('PRAGMA synchronous=FULL')
         return db
 

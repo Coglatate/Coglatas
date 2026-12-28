@@ -38,6 +38,51 @@ class ClassificationTests(unittest.TestCase):
         self.assertNotIn('component: export', {entry['name'] for entry in
                          classify([adjacent], True, HUMAN, RULES)['candidates']})
 
+    def test_dedicated_component_paths_are_independently_classified(self):
+        expected = {
+            'component: authorization': ['src/Coglatas.Application/Common/ScopeAuthorizationEvaluator.cs'],
+            'component: reauthorization': [
+                'src/Coglatas.Infrastructure/Persistence/CanonicalCurrentAuthorizationTargetResolver.cs'],
+            'component: field-access-policy': [
+                'src/Coglatas.Application/StudentRecords/StudentRecordAccessPolicy.cs'],
+            'component: data-classification': [
+                'src/Coglatas.Application/StudentRecords/StudentRecordDataPolicy.cs'],
+            'component: participants': ['frontend/src/app/features/aq/aq-event-participants.html'],
+            'component: read-receipts': [
+                'frontend/src/app/features/messaging/conversation-read-action/conversation-read-action.component.ts'],
+        }
+        paths = [path for matches in expected.values() for path in matches]
+        result = classify(paths, True, HUMAN, RULES)
+        components = {item['name']: item['evidencePaths'] for item in result['candidates']
+                      if item['name'].startswith('component: ')}
+        self.assertEqual(components, expected)
+
+    def test_shared_files_and_similarly_named_paths_do_not_imply_components(self):
+        paths = ['src/Coglatas.Web/Program.cs', 'src/Coglatas.Application/Forms/SurveyManagement/AqEventCapacityHealth.cs',
+                 'src/Coglatas.Application/StudentRecords/StudentRecordService.cs',
+                 'src/Coglatas.Application/Security/Redaction/IRedactionService.cs',
+                 'frontend/src/app/features/messaging/messaging.facade.ts',
+                 'frontend/src/app/features/aq/aq-api.ts', 'docs/examples/StudentRecordDataPolicy.cs']
+        result = classify(paths, True, HUMAN, RULES)
+        self.assertFalse(any(entry['name'].startswith('component: ') for entry in result['candidates']))
+
+    def test_ci_categories_and_test_categories_require_separate_dedicated_evidence(self):
+        paths = ['.github/workflows/setup-main-merge-queue.yml', 'scripts/ci/configure-persistent-caches.sh',
+                 'scripts/ci/install-self-hosted-runner-pool.sh', 'scripts/ci/restore-main-build-artifacts.sh',
+                 'tests/ui/audit-accessibility.spec.ts', 'tests/ui/angular-smoke.spec.ts',
+                 'tests/ui/mobile-compatibility.spec.ts', '.github/workflows/mobile-compatibility.yml',
+                 'src/Coglatas.Application/Artifacts/ArtifactService.cs']
+        labels = {item['name']: item['evidencePaths'] for item in classify(paths, True, HUMAN, RULES)['candidates']}
+        self.assertEqual(labels['ci: merge-queue'], paths[:1])
+        self.assertEqual(labels['ci: cache'], paths[1:2])
+        self.assertEqual(labels['ci: runner'], paths[2:3])
+        self.assertEqual(labels['ci: artifact'], paths[3:4])
+        self.assertEqual(labels['test: accessibility'], paths[4:5])
+        self.assertEqual(labels['test: smoke'], paths[5:6])
+        self.assertEqual(labels['test: compatibility'], paths[6:7])
+        self.assertNotIn('type: test', labels)
+        self.assertNotIn('ci', labels)
+
     def test_product_areas_report_only_the_matching_module_paths(self):
         expected = {
             'area: administration': ['frontend/src/app/features/admin/audit-log-page/audit-log-page.component.ts'],
@@ -60,6 +105,18 @@ class ClassificationTests(unittest.TestCase):
         areas = {item['name']: item['evidencePaths'] for item in result['candidates']
                  if item['name'].startswith('area: ')}
         self.assertEqual(areas, {name: sorted(matches) for name, matches in expected.items()})
+
+    def test_forms_area_combines_with_frontend_backend_and_technology(self):
+        frontend = 'frontend/src/app/features/aq/aq-api.ts'
+        controller = 'src/Coglatas.Web/Controllers/AqSurveyManagementController.cs'
+        adjacent = 'src/Coglatas.Web/Controllers/AqUnrelatedController.cs'
+        result = classify([frontend, controller, adjacent], True, HUMAN, RULES)
+        labels = {entry['name']: entry['evidencePaths'] for entry in result['candidates']}
+        self.assertEqual(labels['area: forms'], [frontend, controller])
+        self.assertEqual(labels['layer: frontend'], [frontend])
+        self.assertEqual(labels['tech: typescript'], [frontend])
+        self.assertEqual(labels['tech: angular'], [frontend])
+        self.assertEqual(labels['layer: api'], [controller, adjacent])
 
     def test_mixed_changes_do_not_get_documentation_only_type(self):
         result = classify(['docs/guide.md', 'frontend/src/app/a.ts'], True, HUMAN, RULES)
@@ -105,6 +162,33 @@ class ClassificationTests(unittest.TestCase):
         self.assertEqual(tech, {'tech: angular': [paths[3]], 'tech: docker': sorted(paths[:2]),
                                 'tech: docker-compose': [paths[2]], 'tech: javascript': sorted(paths[4:5] + paths[-1:])})
 
+    def test_technical_families_preserve_independent_evidence(self):
+        paths = [
+            'src/Coglatas.Web/Controllers/TenantExportController.cs',
+            'src/Coglatas.Infrastructure/Persistence/Migrations/Example.cs',
+            '.github/workflows/setup-main-merge-queue.yml',
+            'tests/ui/audit-accessibility.spec.ts',
+            'tests/functional/auth/fci03-architecture-contract.spec.ts',
+            'tests/Coglatas.Tests/Aq/FeedbackExportHostedStorageRecoveryPostgreSqlTests.cs',
+            'src/Coglatas.Application/SurveyFeedback/SurveyFeedbackComparisonProjection.cs',
+            'tests/ui/unrelated-accessibility.spec.ts',
+        ]
+        result = classify(paths, True, HUMAN, RULES)
+        found = {item['name']: item['evidencePaths'] for item in result['candidates']}
+        for name, expected in {
+            'component: export': paths[0:1],
+            'architecture: migration': paths[1:2],
+            'ci: merge-queue': paths[2:3],
+            'test: accessibility': paths[3:4],
+            'test: contract': paths[4:5],
+            'test: recovery': paths[5:6],
+            'area: forms': paths[6:7],
+        }.items():
+            with self.subTest(name=name):
+                self.assertEqual(found[name], expected)
+        self.assertNotIn('severity: critical', found)
+        self.assertNotIn('type: security-fix', found)
+
     def test_path_rule_typo_or_ambiguous_selectors_are_rejected(self):
         for selector in ({'path': 'Dockerfile', 'prefix': 'infra/'}, {'suffixes': []},
                          {'prefix': 'infra/', 'suffix': '.yaml'}, {'suffixes': ['.md/x']}):
@@ -120,6 +204,34 @@ class ClassificationTests(unittest.TestCase):
         for author in ({'metadata_verified': False, 'type': 'Bot', 'login': 'dependabot[bot]'},
                        {'metadata_verified': True, 'type': 'User', 'login': 'dependabot[bot]'}):
             self.assertEqual(classify([], True, author, RULES)['provenanceCandidates'], [])
+
+    def test_dependency_work_type_needs_complete_manifest_only_bot_evidence(self):
+        bot = {'metadata_verified': True, 'type': 'Bot', 'login': 'dependabot[bot]'}
+        manifests = ['frontend/package.json', 'frontend/package-lock.json']
+        for paths, complete, author, expected in (
+            (manifests, True, bot, True),
+            (manifests, False, bot, False),
+            (manifests, True, HUMAN, False),
+            (manifests + ['frontend/src/app/app.routes.ts'], True, bot, False),
+            (['src/Coglatas.Web/wwwroot/package.json'], True, bot, False),
+        ):
+            with self.subTest(paths=paths, complete=complete, author=author):
+                result = classify(paths, complete, author, RULES)
+                labels = {item['name'] for item in result['candidates']}
+                self.assertEqual('type: dependency' in labels, expected)
+
+    def test_infrastructure_work_type_requires_a_complete_dedicated_diff(self):
+        deployment = ['Dockerfile', 'infra/compose/dev/db.yml']
+        for paths, complete, expected in (
+            (deployment, True, True),
+            (deployment, False, False),
+            (deployment + ['src/Coglatas.Infrastructure/Persistence/AppDbContext.cs'], True, False),
+            (['infra/config-explanation.md'], True, False),
+        ):
+            with self.subTest(paths=paths, complete=complete):
+                result = classify(paths, complete, HUMAN, RULES)
+                labels = {item['name'] for item in result['candidates']}
+                self.assertEqual('type: infrastructure' in labels, expected)
 
     def test_invalid_or_ambiguous_inputs_are_not_treated_as_classified(self):
         for path in ('../outside', '/absolute', 'frontend/../test', 'front\\app', 'x\ny'):
