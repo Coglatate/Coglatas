@@ -242,7 +242,15 @@ public sealed class AqManagementOpenApiTests
         Assert.True(EnvelopeData(root, historicalPublication, "200").TryGetProperty("fields", out _));
         var templates = paths.GetProperty("/api/v1/core/survey-templates");
         Assert.True(EnvelopeData(root, templates.GetProperty("get").GetProperty("responses"), "200").TryGetProperty("items", out _));
-        Assert.True(EnvelopeData(root, templates.GetProperty("post").GetProperty("responses"), "201").TryGetProperty("versionId", out _));
+        var publishTemplate = templates.GetProperty("post");
+        Assert.True(EnvelopeData(root, publishTemplate.GetProperty("responses"), "201").TryGetProperty("versionId", out _));
+        if (publishTemplate.TryGetProperty("parameters", out var publishParameters))
+            Assert.DoesNotContain(publishParameters.EnumerateArray(), parameter => parameter.GetProperty("in").GetString() == "path");
+        var publishVersion = paths.GetProperty("/api/v1/core/survey-templates/{templateId}/versions").GetProperty("post");
+        var templateIdParameter = Assert.Single(publishVersion.GetProperty("parameters").EnumerateArray(),
+            parameter => parameter.GetProperty("in").GetString() == "path");
+        Assert.Equal("templateId", templateIdParameter.GetProperty("name").GetString());
+        Assert.True(templateIdParameter.GetProperty("required").GetBoolean());
         var defaultTemplates = paths.GetProperty("/api/v1/core/forms/survey-template-defaults/{scopeType}/{scopeId}");
         var settings = EnvelopeData(root, defaultTemplates.GetProperty("get").GetProperty("responses"), "200");
         Assert.True(settings.TryGetProperty("effective", out _));
