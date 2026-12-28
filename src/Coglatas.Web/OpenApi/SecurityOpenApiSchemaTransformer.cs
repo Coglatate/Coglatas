@@ -56,6 +56,32 @@ public sealed class SecurityOpenApiSchemaTransformer : IOpenApiSchemaTransformer
         ConfigureRequestShape(schema, context.JsonTypeInfo.Type);
         ConfigureWireSchema(schema, context.JsonTypeInfo.Type);
         ConfigureAqResponseOmission(schema, context);
+        if (context.JsonTypeInfo.Type == typeof(TaskUpdateDetailsRequest))
+        {
+            // These are application preconditions, not MVC binding requirements.
+            schema.Required = new HashSet<string> { "title", "priority", "progressPercent", "expectedVersion" };
+            schema.Description = "Supply a nonblank title (up to 240 characters after trimming), a defined priority, " +
+                "progress from 0 through 100 and a positive current version. None may be null. " +
+                "For goal, deliverable, constraints and deadlineAt, omit to keep, send null to clear or supply a value to set.";
+        }
+
+        // This property has a local JsonStringEnumConverter. Other WorkspaceRole uses stay numeric.
+        if (context.JsonTypeInfo.Type == typeof(WorkspaceDashboardListItemResponse) &&
+            schema.Properties is { } properties)
+        {
+            properties["currentUserRole"] = new OpenApiSchema
+            {
+                OneOf =
+                [
+                    new OpenApiSchema { Type = JsonSchemaType.Null },
+                    new OpenApiSchema
+                    {
+                        Type = JsonSchemaType.String,
+                        Enum = [.. Enum.GetNames<Coglatas.Domain.Enums.WorkspaceRole>().Select(name => JsonValue.Create(name))]
+                    }
+                ]
+            };
+        }
         return Task.CompletedTask;
     }
 

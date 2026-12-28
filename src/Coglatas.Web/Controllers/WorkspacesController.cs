@@ -20,6 +20,7 @@ public sealed class WorkspacesController(
     IWorkspaceMemberManagementProjectionService? memberManagement = null) : ControllerBase
 {
     [HttpGet("api/workspaces")]
+    [ProducesResponseType(typeof(IReadOnlyList<WorkspaceDashboardListItemResponse>), StatusCodes.Status200OK, "application/json", "text/json")]
     public async Task<IActionResult> List(CancellationToken cancellationToken)
     {
         var result = await workspaces.ListAsync(cancellationToken);
@@ -29,6 +30,7 @@ public sealed class WorkspacesController(
     }
 
     [HttpGet("api/workspaces/archived")]
+    [ProducesResponseType(typeof(IReadOnlyList<WorkspaceListItemResponse>), StatusCodes.Status200OK, "application/json", "text/json")]
     public async Task<IActionResult> ListArchived(CancellationToken cancellationToken)
     {
         var result = await workspaces.ListArchivedAsync(cancellationToken);
