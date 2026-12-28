@@ -1,0 +1,72 @@
+name: OpenGrep SAST
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    name: OpenGrep SAST
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Checkout pinned rules
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: opengrep/opengrep-rules
+          ref: f1d2b562b414783763fd02a6ed2736eaed622efa
+          path: .opengrep-upstream
+          persist-credentials: false
+
+      - name: Install pinned OpenGrep
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --retry 3 \
+            https://github.com/opengrep/opengrep/releases/download/v2.2.0/opengrep_linux_x86 \
+            --output "$RUNNER_TEMP/opengrep"
+          echo "c5c4eaa125fb86348107e90faedee4fb8dfcd69b02eede3d035a7dd798e73a74  $RUNNER_TEMP/opengrep" | sha256sum --check
+          chmod +x "$RUNNER_TEMP/opengrep"
+          "$RUNNER_TEMP/opengrep" --version
+
+      - name: Scan source
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/opengrep-report"
+          args=()
+          if [[ -n "$BASE_SHA" ]]; then
+            git cat-file -e "$BASE_SHA^{commit}"
+            args+=(--baseline-commit "$BASE_SHA")
+          fi
+          "$RUNNER_TEMP/opengrep" scan \
+            --metrics=off --disable-version-check --strict \
+            --config .opengrep-upstream/csharp \
+            --config .opengrep-upstream/javascript \
+            --config .opengrep-upstream/typescript \
+            --exclude .opengrep-upstream \
+            --sarif --output "$RUNNER_TEMP/opengrep-report/results.sarif" \
+            "${args[@]}" .
+
+      - name: Upload scan evidence
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: opengrep-sast
+          path: ${{ runner.temp }}/opengrep-report/results.sarif
+          if-no-files-found: error
+          retention-days: 7
