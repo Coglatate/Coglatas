@@ -46,9 +46,11 @@ and the documented 400 and 403 error envelope.
 For the wire check, create a temporary .NET 11 console project at `$TRIAL`
 and place the generated files in `client/`. Copy
 `scripts/ci/fixtures/kiota-current-user-wire.cs` to `Program.cs`. Reference
-the checkout's Application, Domain and Web assemblies or projects, and add
-exactly `Microsoft.Kiota.Bundle [2.2.0]` from NuGet.org to the temporary
-project. Enable `RestorePackagesWithLockFile`, create the lock, restore in
+the checkout's Application, Domain and Web assemblies or projects. Add
+`Microsoft.Kiota.Http.HttpClientLibrary [2.2.0]` and
+`Microsoft.Kiota.Serialization.Json [2.2.0]` from NuGet.org. These are the
+only direct runtime packages for the JSON-only read pilot. Enable
+`RestorePackagesWithLockFile`, create the lock, restore in
 locked mode, and run the project. The in-process HTTP handler checks the
 request, a System.Text.Json serialization of the actual server DTO, a 401
 response, and cancellation. The survey-template test serializes actual
@@ -60,14 +62,20 @@ Run the same console with `-- --fixtures <new-directory>` to export five
 JSON bodies for Angular, C# or HTTP mock tests. The files use the same
 actual server DTOs and serializer as the in-process checks. They are
 synthetic cases for known responses and carry no credentials or live data.
+Run `node frontend/scripts/verify-server-auth-fixture.mjs <fixture-directory>`
+with repository Node.js to feed the generated current-user body through the
+existing Angular mapper and check its session projection.
 
 The local trial used .NET runtime 10.0.16 for Kiota and SDK 11.0.101 for the
-client. The runtime graph contains the Kiota abstractions, HTTP adapter and
-four serializers at 2.2.0, plus `Microsoft.IO.RecyclableMemoryStream` 3.0.1
-and `Std.UriTemplate` 2.0.13. The NuGet package metadata lists MIT for the
-generator, Kiota bundle, and memory stream package, and Apache-2.0 for
-the URI template package. A NuGet.org advisory query of this temporary
-client graph returned zero matches for the tested versions. The generator
+client. The locked graph adds three transitive packages to the two direct
+references: `Microsoft.Kiota.Abstractions` 2.2.0,
+`Microsoft.IO.RecyclableMemoryStream` 3.0.1 and `Std.UriTemplate` 2.0.13.
+That reduces the trial runtime graph from nine packages to five. NuGet
+signature verification passed for the tool and all five runtime packages.
+The package metadata lists MIT for the generator, Kiota libraries and
+memory stream package, and Apache-2.0 for the URI template package. A
+NuGet.org advisory query of this temporary graph returned zero matches.
+The generator
 ships its own dependency manifest with 84 entries, including the tool.
 Product package adoption and CI enforcement
 remain subject to #804 tool and runtime review, including license,
@@ -92,7 +100,9 @@ project using `--include-path '/api/tasks/{taskItemId}#PATCH'`. Use the
 namespace `Coglatas.NullablePilot` for the default generation and
 `Coglatas.NullableBackingPilot` with `--backing-store` for the second.
 Compile the generated files with `kiota-task-deadline-wire.cs` as the
-console entry point and the same locked Kiota runtime. It serializes locally
+console entry point, referencing Application and Domain, and restore
+`Microsoft.Kiota.Bundle [2.2.0]` in locked mode for this separate
+default-serializer comparison. It serializes locally
 and checks the resulting JSON using the server's real
 `TaskUpdateDetailsRequest` converter. It sends no HTTP request.
 

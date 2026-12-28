@@ -60,6 +60,8 @@ def generate(kiota, work, source):
         [str(kiota), "generate", "--openapi", "openapi.json", "--output", "client",
          "--language", "CSharp", "--namespace-name", "Coglatas.KiotaPilot",
          "--class-name", "CoglatasClient", "--clean-output",
+         "--serializer", "Microsoft.Kiota.Serialization.Json.JsonSerializationWriterFactory",
+         "--deserializer", "Microsoft.Kiota.Serialization.Json.JsonParseNodeFactory",
          *[argument for route in OPERATIONS for argument in ("--include-path", route + "#GET")]],
         cwd=work, stdout=sys.stderr, check=True, timeout=90,
     )
