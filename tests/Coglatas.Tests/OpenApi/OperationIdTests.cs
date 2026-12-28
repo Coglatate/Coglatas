@@ -29,8 +29,8 @@ public sealed class OperationIdTests
 
         OperationIds.Assign(before);
         OperationIds.Assign(after);
-        foreach (var (path, item) in before.Paths!)
-            Assert.Equal(item.Operations![HttpMethod.Get].OperationId, after.Paths![path].Operations![HttpMethod.Get].OperationId);
+        foreach (var (path, item) in before.Paths)
+            Assert.Equal(item.Operations![HttpMethod.Get].OperationId, after.Paths[path].Operations![HttpMethod.Get].OperationId);
     }
 
     [Fact]

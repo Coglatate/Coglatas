@@ -55,6 +55,25 @@ test('missing references and case insensitive collisions fail', (t) => {
   save(copy);
   assert.notEqual(run('extract', 'id', 'One').status, 0);
 });
+
+test('extraction rejects invalid paths and only resolves own component properties', (t) => {
+  const { save, run } = fixture(t);
+  const copy = structuredClone(doc);
+  copy.paths = { ...copy.paths, ['__proto__']: copy.paths['/a'] };
+  save(copy);
+  assert.match(run('extract', 'id', 'One').stderr, /Invalid OpenAPI path/);
+
+  delete copy.paths.__proto__;
+  copy.paths['/a'].parameters = [{ schema: ref('__proto__') }];
+  save(copy);
+  assert.match(run('extract', 'id', 'One').stderr, /Unresolved OpenAPI reference/);
+
+  copy.components.schemas = { ['__proto__']: { type: 'string' } };
+  save(copy);
+  const result = run('extract', 'id', 'One', '--spec');
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(Object.keys(JSON.parse(result.stdout).components.schemas), ['__proto__']);
+});
 test('shared validation changes affect both operations, rename affects source', (t) => {
   const { save, run } = fixture(t);
   const copy = structuredClone(doc);

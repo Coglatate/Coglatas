@@ -55,6 +55,16 @@ npm --prefix frontend test -- --include=src/app/features/projects/projects.task-
 
 The extractor reads the export locally. Give the agent only the output. Use the exact tag from operations.ndjson for domain. Diff extraction selects affected operations present in the supplied export. Use the base for removals. Unsupported external refs fail closed. Use --spec for OpenAPI only. Inspect the delta paths and before/after values. This structural classifier flags potential breaks conservatively and cannot prove directional compatibility, runtime policy or domain semantics. Check array changes manually.
 
+For an existing endpoint, locate its operation by route or ID and inspect the extracted
+request, status/media branches and referenced schemas before changing the handler. Inspect
+the handler and its HTTP tests for runtime behavior the slice cannot establish. For a new
+operation, verify its ID and extract the candidate after export. For a shared schema
+change, use the diff's affected operations to select consumer tests. For Task PATCH,
+verify omission, null and a value independently against the Keep / Clear / Set standard.
+Re-export after the change, compare against the unchanged PR base, and attach the delta
+and focused runtime results to the review. Use the existing implementation workflow for
+internal changes and compare exports when a refactor touches metadata discovery.
+
 Audit outputs operations.ndjson, schemas.ndjson, domains.json, summary.json, debt.json and a compact ID and finding ledger. Historical flags are review work. Compare against the base ledger before accepting any change to it. Require a linked owner decision, scope and expiry for exceptions. Retire resolved entries. Never regenerate the baseline to silence a warning. Existing export checks remain active. Duplicate IDs fail export. PR inventory review reuses the routed build and remains advisory. Consider blocking new unresolved findings only after owner review and cross-platform parity. No generated drift enforcement.
 
 ## Adoption and rollback

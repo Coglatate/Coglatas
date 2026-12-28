@@ -15,8 +15,10 @@ const json = (value, indent) =>
 const cache = new WeakMap();
 function operations(d) {
   if (cache.has(d)) return cache.get(d);
-  for (const [path, item] of Object.entries(d.paths))
+  for (const [path, item] of Object.entries(d.paths)) {
+    assert(path.startsWith('/'), 'Invalid OpenAPI path: ' + path);
     assert(!item.$ref, 'Referenced top-level path items are unsupported: ' + path + ' ' + item.$ref);
+  }
   const ops = sorted(
     Object.entries(d.paths).flatMap(([path, item]) =>
       Object.entries(item)
@@ -32,7 +34,7 @@ function operations(d) {
 function subset(d, keys, names = []) {
   const all = operations(d);
   const { paths, components = {}, tags, security, webhooks, ...root } = d;
-  const result = { ...root, paths: {}, components: Object.create(null) };
+  const result = { ...root, paths: Object.create(null), components: Object.create(null) };
   const queue = new Set(names.map((name) => ['schemas', name]).map(componentRef));
   function componentRef([kind, name]) {
     return '#/components/' + kind + '/' + encodeURIComponent(name.replaceAll('~', '~0').replaceAll('/', '~1'));

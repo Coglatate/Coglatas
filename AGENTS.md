@@ -51,6 +51,10 @@ Treat missing metadata as a question. Keep explicit mutation intent outside gene
 
 ## Implementation Rules
 
+For API-facing changes, use the targeted extraction and semantic review commands in
+[Contract Engineering](docs/decisions/contract-engineering.md). Inspect implementation and
+tests when the extracted contract leaves behavior ambiguous or incomplete.
+
 - Prefer small, explicit changes matching nearby patterns. Avoid broad abstractions and unrelated refactors.
 - Keep controllers thin. Validate requests, call application use cases, and return DTOs rather than EF entities.
 - Enforce authorization and tenant/resource scope server-side in every modifying use case. Frontend visibility is not authorization.
