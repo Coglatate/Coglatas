@@ -212,6 +212,191 @@
       "via": [
         "dependency:stylelint"
       ]
+    },
+    {
+      "report": "coglatas-frontend",
+      "package": "@angular-devkit/build-angular",
+      "severity": "high",
+      "via": [
+        "dependency:@angular/build",
+        "dependency:semver",
+        "dependency:terser",
+        "dependency:webpack-subresource-integrity"
+      ]
+    },
+    {
+      "report": "coglatas-frontend",
+      "package": "@compodoc/compodoc",
+      "severity": "high",
+      "via": [
+        "dependency:cheerio",
+        "dependency:i18next"
+      ]
+    },
+    {
+      "report": "coglatas-frontend",
+      "package": "@storybook/angular",
+      "severity": "high",
+      "via": [
+        "dependency:@storybook/builder-webpack5"
+      ]
+    },
+    {
+      "report": "coglatas-frontend",
+      "package": "@storybook/builder-webpack5",
+      "severity": "high",
+      "via": [
+        "dependency:html-webpack-plugin"
+      ]
+    },
+    {
+      "report": "coglatas-frontend",
+      "package": "cheerio",
+      "severity": "high",
+      "via": [
+        "dependency:cheerio-select",
+        "dependency:domutils",
+        "dependency:htmlparser2",
+        "dependency:parse5",
+        "dependency:parse5-htmlparser2-tree-adapter",
+        "dependency:parse5-parser-stream"
+      ]
+    },
+    {
+      "report": "coglatas-frontend",
+      "package": "cheerio-select",
+      "severity": "high",
+      "via": [
+        "dependency:css-select",
+        "dependency:css-what",
+        "dependency:domutils"
+      ]
+    },
+    {
+      "report": "coglatas-frontend",
+      "package": "css-select",
+      "severity": "high",
+      "via": [
+        "dependency:css-what",
+        "dependency:domutils"
+      ]
+    },
+    {
+      "report": "coglatas-frontend",
+      "package": "domutils",
+      "severity": "high",
+      "via": [
+        "advisory:1254456",
+        "advisory:1254457",
+        "advisory:1254458",
+        "advisory:1254459",
+        "advisory:1254460",
+        "advisory:1254538"
+      ]
+    },
+    {
+      "report": "coglatas-frontend",
+      "package": "html-webpack-plugin",
+      "severity": "high",
+      "via": [
+        "dependency:pretty-error"
+      ]
+    },
+    {
+      "report": "coglatas-frontend",
+      "package": "htmlparser2",
+      "severity": "high",
+      "via": [
+        "dependency:domutils"
+      ]
+    },
+    {
+      "report": "coglatas-frontend",
+      "package": "parse5",
+      "severity": "high",
+      "via": [
+        "advisory:1253787"
+      ]
+    },
+    {
+      "report": "coglatas-frontend",
+      "package": "parse5-htmlparser2-tree-adapter",
+      "severity": "high",
+      "via": [
+        "dependency:parse5"
+      ]
+    },
+    {
+      "report": "coglatas-frontend",
+      "package": "parse5-parser-stream",
+      "severity": "high",
+      "via": [
+        "dependency:parse5"
+      ]
+    },
+    {
+      "report": "coglatas-frontend",
+      "package": "pretty-error",
+      "severity": "high",
+      "via": [
+        "dependency:renderkid"
+      ]
+    },
+    {
+      "report": "coglatas-frontend",
+      "package": "renderkid",
+      "severity": "high",
+      "via": [
+        "dependency:css-select",
+        "dependency:htmlparser2"
+      ]
+    },
+    {
+      "report": "coglatas-frontend",
+      "package": "webpack-subresource-integrity",
+      "severity": "high",
+      "via": [
+        "dependency:html-webpack-plugin"
+      ]
+    },
+    {
+      "report": "frontend",
+      "package": "css-select",
+      "severity": "high",
+      "via": [
+        "dependency:css-what",
+        "dependency:domutils"
+      ]
+    },
+    {
+      "report": "frontend",
+      "package": "domutils",
+      "severity": "high",
+      "via": [
+        "advisory:1254456",
+        "advisory:1254457",
+        "advisory:1254458",
+        "advisory:1254459",
+        "advisory:1254460",
+        "advisory:1254538"
+      ]
+    },
+    {
+      "report": "frontend",
+      "package": "htmlparser2",
+      "severity": "high",
+      "via": [
+        "dependency:domutils"
+      ]
+    },
+    {
+      "report": "frontend",
+      "package": "renderkid",
+      "severity": "high",
+      "via": [
+        "dependency:css-select",
+        "dependency:htmlparser2"
+      ]
     }
   ]
 }

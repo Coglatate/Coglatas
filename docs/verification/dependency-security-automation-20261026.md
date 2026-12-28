@@ -135,3 +135,27 @@ still returned `3.0.3`. No upstream remediation or advisory withdrawal is
 established by the transient zero-findings reports; keep #1306 and its historical
 updater/advisory evidence open. SEC-ARCH/RLS, held PRs and release gates receive
 no approval or completion credit from these controls.
+
+### Exact-head npm audit follow-up — 2026-12-28
+
+The December 27 `npm Security Audit` run rejected 22 High/Critical findings
+because the reviewed baseline did not yet include the newly reported advisory
+identities. One was Vite `8.3.5` in the active frontend, below the patched
+`8.3.7` floor; the bot PR also changed the legacy package's floor in a way that
+the publication-readiness policy did not recognize. Both manifests now enforce
+the conditional `vite@<8.3.7` floor, and both lockfiles resolve Vite `8.4.6`.
+The lockfiles were regenerated with npm `11.17.0`; non-forced `npm audit fix`
+also moved `probe-image-size` to `7.5.0`.
+
+Fresh local npm audit reports on this candidate contain no Critical findings
+and 20 High findings, all in development/build/documentation dependency trees.
+The remaining findings are exact package/advisory identities recorded in the
+reviewed baseline. npm's proposed forced resolutions downgrade Storybook to
+`6.5.16` or Compodoc to `1.1.3`; those breaking downgrades are not accepted
+remediations. The baseline still rejects any unlisted High/Critical finding;
+its older stale entries remain as warnings pending separate cleanup.
+
+All five lockfiles passed `verify-npm-lockfile.mjs` and `npm ci --dry-run
+--ignore-scripts --no-audit --no-fund --engine-strict`. The dependency-update
+policy suite and npm audit evidence tests passed. These are local results;
+fresh exact-head GitHub Actions remain authoritative.
