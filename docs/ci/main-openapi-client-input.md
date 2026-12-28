@@ -43,28 +43,40 @@ base URL through the request adapter. It checks source metadata for cookie
 authorization, optional cursor input, the required nullable next cursor,
 and the documented 400 and 403 error envelope.
 
+## Generate server fixtures
+
+The fixture exporter uses the existing server DTOs and System.Text.Json.
+It needs the repository .NET SDK and normal backend dependencies:
+
+```bash
+dotnet run --file scripts/ci/fixtures/emit-server-api-fixtures.cs -- "$TRIAL/fixtures"
+node frontend/scripts/verify-server-auth-fixture.mjs "$TRIAL/fixtures"
+```
+
+The exporter writes five synthetic JSON responses. Angular, C# and HTTP mock
+tests can use those files independently of Kiota. The Angular probe feeds
+the generated current-user body through the existing mapper.
+
+## Run the generated read client
+
 For the wire check, create a temporary .NET 11 console project at `$TRIAL`
 and place the generated files in `client/`. Copy
-`scripts/ci/fixtures/kiota-current-user-wire.cs` to `Program.cs`. Reference
-the checkout's Application, Domain and Web assemblies or projects. Add
+`scripts/ci/fixtures/kiota-current-user-wire.cs` to `Program.cs`. Add
 `Microsoft.Kiota.Http.HttpClientLibrary [2.2.0]` and
 `Microsoft.Kiota.Serialization.Json [2.2.0]` from NuGet.org. These are the
 only direct runtime packages for the JSON-only read pilot. Enable
 `RestorePackagesWithLockFile`, create the lock, restore in
-locked mode, and run the project. The in-process HTTP handler checks the
-request, a System.Text.Json serialization of the actual server DTO, a 401
-response, and cancellation. The survey-template test serializes actual
-server envelopes and checks opaque cursor encoding, a final null cursor,
+locked mode, and pass the generated fixture directory to the project:
+
+```bash
+dotnet run --project "$TRIAL/Wire.csproj" --no-restore -- "$TRIAL/fixtures"
+```
+
+The in-process HTTP handler checks requests, typed decoding of the actual
+server DTO bodies, a 401 response, and cancellation. The survey-template
+test checks opaque cursor encoding, a final null cursor,
 and typed HTTP 400 and 403. Cookie admission and hosted integration depend
 on their existing tests.
-
-Run the same console with `-- --fixtures <new-directory>` to export five
-JSON bodies for Angular, C# or HTTP mock tests. The files use the same
-actual server DTOs and serializer as the in-process checks. They are
-synthetic cases for known responses and carry no credentials or live data.
-Run `node frontend/scripts/verify-server-auth-fixture.mjs <fixture-directory>`
-with repository Node.js to feed the generated current-user body through the
-existing Angular mapper and check its session projection.
 
 The local trial used .NET runtime 10.0.16 for Kiota and SDK 11.0.101 for the
 client. The locked graph adds three transitive packages to the two direct

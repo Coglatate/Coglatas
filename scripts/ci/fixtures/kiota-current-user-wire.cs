@@ -1,20 +1,14 @@
 using System.Net;
-using System.Net.Http.Json;
-using Coglatas.Application.Auth;
-using Coglatas.Application.Forms.SurveyManagement;
-using Coglatas.Domain.Enums;
+using System.Net.Http.Headers;
 using Coglatas.KiotaPilot;
 using Microsoft.Kiota.Abstractions;
 using Microsoft.Kiota.Abstractions.Authentication;
 using Microsoft.Kiota.Http.HttpClientLibrary;
-using Server = Coglatas.Web.Models;
 
-var userId = Guid.Parse("1ef33e4b-ec67-4cae-8f6c-c72aac71bc94");
-var payload = new CurrentUserResponse(
-    userId, "Synthetic User", "user@example.invalid",
-    default, UserStatus.Active, ["fixture:read"], null,
-    [new(Guid.Parse("5f3e657a-2aee-4ec0-acb2-1c4d9ea403ab"), "Synthetic Workspace", null, default)]);
-using var handler = new CurrentUserHandler(payload);
+if (args is not [var directory])
+    throw new ArgumentException("Specify the directory containing generated server fixtures.");
+
+using var handler = new CurrentUserHandler(directory);
 using var http = new HttpClient(handler);
 using var adapter = new HttpClientRequestAdapter(new AnonymousAuthenticationProvider(), httpClient: http)
 {
@@ -22,11 +16,11 @@ using var adapter = new HttpClientRequestAdapter(new AnonymousAuthenticationProv
 };
 var client = new CoglatasClient(adapter);
 var result = await client.Api.Auth.Me.GetAsync();
-if (result?.UserId != userId || result.DisplayName != payload.DisplayName ||
-    result.Email != payload.Email || result.Status != (int)payload.Status ||
-    result.SystemRole != (int)payload.SystemRole || result.CurrentWorkspace is not null ||
+if (result?.UserId != Guid.Parse("1ef33e4b-ec67-4cae-8f6c-c72aac71bc94") ||
+    result.DisplayName != "Synthetic User" || result.Email != "user@example.invalid" ||
+    result.Status != 0 || result.SystemRole != 0 || result.CurrentWorkspace is not null ||
     result.Capabilities is not [var capability] || capability != "fixture:read" ||
-    result.Workspaces is not [var workspace] || workspace.Id != payload.Workspaces[0].Id ||
+    result.Workspaces is not [var workspace] || workspace.Id != Guid.Parse("5f3e657a-2aee-4ec0-acb2-1c4d9ea403ab") ||
     workspace.Description is not null)
 {
     throw new InvalidOperationException("Generated model differs from the server DTO wire values.");
@@ -55,7 +49,7 @@ catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
 
 Console.WriteLine("Kiota current-user wire checks passed.");
 
-using var surveyHandler = new SurveyTemplatesHandler();
+using var surveyHandler = new SurveyTemplatesHandler(directory);
 using var surveyHttp = new HttpClient(surveyHandler);
 using var surveyAdapter = new HttpClientRequestAdapter(new AnonymousAuthenticationProvider(), httpClient: surveyHttp)
 {
@@ -88,37 +82,7 @@ foreach (var (cursor, status, code) in new[]
 }
 Console.WriteLine("Kiota survey-template pagination and error checks passed.");
 
-if (args is ["--fixtures", var directory])
-{
-    if (Directory.Exists(directory) || File.Exists(directory))
-        throw new IOException("Use a new output directory for contract fixtures.");
-
-    Directory.CreateDirectory(directory);
-    using var userContent = JsonContent.Create(payload);
-    await WriteFixtureAsync("current-user-200.json", userContent);
-    await WriteSurveyFixtureAsync("survey-templates-200-first.json", "");
-    await WriteSurveyFixtureAsync("survey-templates-200-last.json", "?cursor=opaque%2B%2F%3D");
-    await WriteSurveyFixtureAsync("survey-templates-400.json", "?cursor=invalid");
-    await WriteSurveyFixtureAsync("survey-templates-403.json", "?cursor=forbidden");
-
-    async Task WriteFixtureAsync(string name, HttpContent content)
-    {
-        await using var output = File.Open(Path.Combine(directory, name), FileMode.CreateNew);
-        await content.CopyToAsync(output);
-    }
-
-    async Task WriteSurveyFixtureAsync(string name, string query)
-    {
-        using var response = SurveyTemplatesHandler.Response(query);
-        await WriteFixtureAsync(name, response.Content);
-    }
-}
-else if (args.Length != 0)
-{
-    throw new ArgumentException("Specify --fixtures with a new output directory.");
-}
-
-sealed class CurrentUserHandler(CurrentUserResponse payload) : HttpMessageHandler
+sealed class CurrentUserHandler(string directory) : HttpMessageHandler
 {
     public bool Unauthorized { get; set; }
     public Action? Cancel { get; set; }
@@ -137,11 +101,11 @@ sealed class CurrentUserHandler(CurrentUserResponse payload) : HttpMessageHandle
         cancellationToken.ThrowIfCancellationRequested();
         return Task.FromResult(Unauthorized
             ? new HttpResponseMessage(HttpStatusCode.Unauthorized)
-            : new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(payload) });
+            : WireFixtures.Response(directory, "current-user-200.json", HttpStatusCode.OK));
     }
 }
 
-sealed class SurveyTemplatesHandler : HttpMessageHandler
+sealed class SurveyTemplatesHandler(string directory) : HttpMessageHandler
 {
     protected override Task<HttpResponseMessage> SendAsync(
         HttpRequestMessage request, CancellationToken cancellationToken)
@@ -151,27 +115,24 @@ sealed class SurveyTemplatesHandler : HttpMessageHandler
         {
             throw new InvalidOperationException("Unexpected survey template request.");
         }
-        return Task.FromResult(Response(uri.Query));
+        var (name, status) = uri.Query switch
+        {
+            "" => ("survey-templates-200-first.json", HttpStatusCode.OK),
+            "?cursor=opaque%2B%2F%3D" => ("survey-templates-200-last.json", HttpStatusCode.OK),
+            "?cursor=invalid" => ("survey-templates-400.json", HttpStatusCode.BadRequest),
+            "?cursor=forbidden" => ("survey-templates-403.json", HttpStatusCode.Forbidden),
+            _ => throw new InvalidOperationException("Unexpected survey template cursor."),
+        };
+        return Task.FromResult(WireFixtures.Response(directory, name, status));
     }
+}
 
-    public static HttpResponseMessage Response(string query) => query switch
+static class WireFixtures
+{
+    public static HttpResponseMessage Response(string directory, string name, HttpStatusCode status)
     {
-        "" => Page("First template", "opaque+/="),
-        "?cursor=opaque%2B%2F%3D" => Page("Final template", null),
-        "?cursor=invalid" => Error(HttpStatusCode.BadRequest, "validation_failed"),
-        "?cursor=forbidden" => Error(HttpStatusCode.Forbidden, "forbidden"),
-        _ => throw new InvalidOperationException("Unexpected survey template cursor."),
-    };
-
-    private static HttpResponseMessage Page(string title, string? cursor) => new(HttpStatusCode.OK)
-    {
-        Content = JsonContent.Create(new Server.ApiSuccessEnvelope<AqManagementPage<AqTemplateSummary>>(
-            "fixture", new([new(Guid.Empty, "Workspace", title, 1, Guid.Empty)], cursor), [])),
-    };
-
-    private static HttpResponseMessage Error(HttpStatusCode status, string code) => new(status)
-    {
-        Content = JsonContent.Create(new Server.ApiErrorEnvelope(
-            "fixture", new(code, "Synthetic response", null, [], false), "fixture", (int)status)),
-    };
+        var content = new StreamContent(File.OpenRead(Path.Combine(directory, name)));
+        content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+        return new HttpResponseMessage(status) { Content = content };
+    }
 }
