@@ -1,0 +1,270 @@
+{
+  "status": "partial, no activation",
+  "application": "ae0dd7f84bab76d21937441870e893528c456487",
+  "stackApplication": "54dd6adb65d407fd900d12c78d61261023584f4b",
+  "stackHead": "3581759a96b21326c2dd33c52cbded59178d957b",
+  "candidates": {
+    "host": "f8b8e7e23f352874af0d1538b783038bc079aa6b",
+    "pages": "aca236775e2f598fb64b067c171ad38109288a45",
+    "graphs": "c608f987f531b80b1664df41a536436f17d1ffa7",
+    "change": "6751fbd1799018d8950997c342191f2b47942a3e",
+    "casbin": "3ea1bb42e08db7892d1d6bf512e4ee69aca8daec"
+  },
+  "environment": "Windows x64, SDK 11.0.101, PostgreSQL 18.7 loopback, Python 3.12.10, offline Chromium 156.0.8078.4",
+  "tests": {
+    "host": {
+      "results": {
+        "Passed": 6
+      },
+      "suites": {
+        "TaskV1Pr05KanbanHostedHttpTests": 1,
+        "Wpc02CCanonicalProjectCreatePostgreSqlTests": 5
+      }
+    },
+    "pages": {
+      "results": {
+        "Passed": 1
+      },
+      "suites": {
+        "Wpc02CCanonicalProjectCreatePostgreSqlTests": 1
+      }
+    }
+  },
+  "architecturePassed": 15,
+  "offlinePassed": 10,
+  "broadIntegration": {
+    "passed": 239,
+    "skipped": 0,
+    "scope": "prior local experiment overlay on same application, includes private checks"
+  },
+  "percentiles": [
+    50,
+    95,
+    99
+  ],
+  "applicationMsScope": "single serial corpus with database, no warmup",
+  "decisions": {
+    "direct": {
+      "rows": 33,
+      "classifications": {
+        "CapabilityDenied": 11,
+        "success": 14,
+        "InvalidStateTransition": 2,
+        "TenantMembershipRequired": 3,
+        "NotFound": 3
+      },
+      "ms": [
+        12.0917,
+        31.1335,
+        79.3776
+      ]
+    },
+    "framework": {
+      "rows": 33,
+      "classifications": {
+        "CapabilityDenied": 11,
+        "success": 14,
+        "InvalidStateTransition": 2,
+        "TenantMembershipRequired": 3,
+        "NotFound": 3
+      },
+      "ms": [
+        8.3934,
+        23.1307,
+        25.5319
+      ]
+    },
+    "bridge": {
+      "rows": 33,
+      "classifications": {
+        "CapabilityDenied": 11,
+        "success": 14,
+        "InvalidStateTransition": 2,
+        "TenantMembershipRequired": 3,
+        "NotFound": 3
+      },
+      "ms": [
+        8.4703,
+        21.566,
+        29.7324
+      ]
+    },
+    "typed": {
+      "rows": 33,
+      "classifications": {
+        "CapabilityDenied": 11,
+        "success": 14,
+        "InvalidStateTransition": 2,
+        "TenantMembershipRequired": 3,
+        "NotFound": 3
+      },
+      "ms": [
+        6.9451,
+        22.6789,
+        27.3216
+      ]
+    }
+  },
+  "pages": [
+    {
+      "n": 100,
+      "step": 2,
+      "samples": 40,
+      "ms": [
+        7.8237,
+        15.8146,
+        18.1507
+      ]
+    },
+    {
+      "n": 100,
+      "step": 31,
+      "samples": 40,
+      "ms": [
+        7.8038,
+        11.8531,
+        14.8455
+      ]
+    },
+    {
+      "n": 1000,
+      "step": 2,
+      "samples": 51,
+      "ms": [
+        11.8183,
+        21.5357,
+        33.8482
+      ]
+    },
+    {
+      "n": 1000,
+      "step": 31,
+      "samples": 40,
+      "ms": [
+        7.0505,
+        9.1877,
+        13.1773
+      ]
+    }
+  ],
+  "graphs": [
+    {
+      "engine": "openfga",
+      "setupSeconds": 0.514997799997218,
+      "cases": 33,
+      "ordering": [
+        "applied",
+        "allow",
+        "duplicate",
+        "gap",
+        "indeterminate",
+        "applied",
+        "duplicate",
+        "deny"
+      ],
+      "queryRows": 100,
+      "samples": 165,
+      "opsSecond": 70.13497284209896,
+      "ms": [
+        14.677999999548774,
+        31.565400000545196,
+        42.191500004264526
+      ],
+      "delayed": "allow",
+      "synchronized": "deny"
+    },
+    {
+      "engine": "openfga",
+      "stopped": "connection refused"
+    },
+    {
+      "engine": "spicedb",
+      "setupSeconds": 0.6174170000012964,
+      "cases": 33,
+      "ordering": [
+        "applied",
+        "allow",
+        "duplicate",
+        "gap",
+        "indeterminate",
+        "applied",
+        "duplicate",
+        "deny"
+      ],
+      "queryRows": 100,
+      "samples": 165,
+      "opsSecond": 58.63182320733158,
+      "ms": [
+        15.853399992920458,
+        32.328199995390605,
+        40.459900003043
+      ],
+      "delayed": "allow",
+      "synchronized": "deny"
+    },
+    {
+      "engine": "spicedb",
+      "stopped": "connection refused"
+    }
+  ],
+  "binaries": {
+    "openfga": {
+      "version": "1.23.1",
+      "archiveSha256": "ade654c40bb75d7ba9b23aec1de9735270c77bb623f3d011187aca55a599bd04"
+    },
+    "spicedb": {
+      "version": "1.58.0",
+      "archiveSha256": "1cbf74cdc9407fee886c2cf9cc30d658d69593fb6f7b41e1a1381d85019b0630"
+    }
+  },
+  "casbin": {
+    "version": "2.21.4",
+    "matched": 33,
+    "pureSamples": 1650,
+    "ms": [
+      0.0007,
+      0.0033,
+      0.0046
+    ],
+    "serialOpsPerSecond": 1041272,
+    "restored": [
+      "Casbin.NET/2.21.4",
+      "CsvHelper/32.0.3",
+      "DotNet.Glob/3.1.3",
+      "DynamicExpresso.Core/2.16.1",
+      "Microsoft.Extensions.Configuration/9.0.0",
+      "Microsoft.Extensions.Configuration.FileExtensions/9.0.0",
+      "Microsoft.Extensions.Configuration.Ini/9.0.0",
+      "Microsoft.Extensions.DependencyInjection/9.0.0",
+      "Microsoft.Extensions.FileProviders.Physical/9.0.0",
+      "Microsoft.Extensions.FileSystemGlobbing/9.0.0",
+      "Microsoft.Extensions.Logging/9.0.0"
+    ]
+  },
+  "sbomComponents": {
+    "casbin": 27,
+    "openfga": 148,
+    "spicedb": 194
+  },
+  "registry": {
+    "catalogued": 19,
+    "central": 10,
+    "additional": 9,
+    "explicitOperationCoverage": 7,
+    "unknownSynthetic": 3
+  },
+  "inventory": {
+    "controllerAttributes": 572,
+    "sentinels": 25
+  },
+  "pending": {
+    "scenarioRowsByScope": {
+      "app": 23,
+      "create": 5,
+      "proposal": 4
+    },
+    "astra": "unavailable",
+    "admission": "not approved",
+    "hardware": "held"
+  }
+}

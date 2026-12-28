@@ -1,4 +1,39 @@
-# Proposed ADR | Hold provider adoption and separate inspection from enforcement
+# Proposed ADR | Keep application authority and relational enforcement
+
+Status proposed under #3867. Phase II supersedes the historical findings below. See [qualification and replay](phase2.md), [machine evidence](phase2.json), [follow-on contracts](extensions.md) and [remaining scenarios](scenarios.csv).
+
+## Decision
+
+Choose A with the responsibility split in F. Keep canonical authority in PostgreSQL, trusted evaluation in Application, authorized relational predicates before aggregation or pagination, and final write enforcement in the transaction owner. Retain ASP.NET Core for authentication and request integration. Keep its authorization wrapper optional. Do not switch any production evaluator.
+
+| Alternative | Decision and evidence |
+| --- | --- |
+| A, application | Preferred starting point. All 33 command outcomes and effect counts were retained. Reuse existing domain evaluators, explicitly classify failures and share stable key bindings. |
+| B, ASP.NET Core | Optional transport integration. The failure reason can preserve codes for one requirement. The bridge replicated the typed answer. Neither removed context loading, error mapping or write checks. Keep direct application enforcement as default. |
+| C, Casbin.NET | Defer. One inheritance edge was cheap to change, but trusted membership, time, group, scope and lifecycle projection, reload ordering and SQL remain ours. No net simplification demonstrated. |
+| D, OpenFGA | Defer. Real batch and lookup worked. One attempt object per decision offers no demonstrated advantage over current joins. Model identity cannot attest to source freshness. Dependency triage required. |
+| E, SpiceDB | Defer. A write token provides useful read-after-write behavior within the projection. It cannot cover an undelivered database change. Revisit with an admitted deep relationship workload. |
+| F, split evaluation | Adopt the design distinction between resource decisions, collection predicates, disclosure and transactional guards. Preserve one policy owner and test equivalence. No extra runtime required. |
+| G, conditional provider | Defer Cedar and OPA. No approved authoring, organizational precedence or trusted device model justifies a second policy lifecycle. See extensions.md. |
+
+Identity records, sessions, membership, roles, grants and resource relationships stay in Coglatas persistence. Web authenticates and resolves tenant context. Application validates current scope, conditional policy and business invariants. The use case produces a typed decision separate from validation, dependency failures and cancellation. Infrastructure executes authorized SQL and transaction mechanics. The application owns audit and invalidation intent, atomic staging and audience-specific explanations. Web owns endpoint envelopes and uses the existing redaction projection. Workers reauthorize at use. Inspection requires its own permission. Explain only disclosed paths, indicate incomplete coverage and never infer loss of all access from a revoked grant.
+
+## External projection decision
+
+Engine ownership would introduce a second write authority. Synchronous dual writes leave a partial-commit interval. If an approved use case later warrants a derived store, stage tenant-partitioned relationship changes with the authoritative transaction. Assign contiguous per-partition offsets and immutable event IDs. Apply idempotent desired state, checkpoint after acknowledgment, retry with bounded backoff and quarantine gaps. Keep model version, source offset and engine token distinct. Reject stale decisions or fall back to current SQL. A missing invalidation cannot extend access.
+
+The synthetic ordering controls suppressed duplicates, detected gaps and withheld stale results. Delayed deletion still allowed access on both engines until applied. No crash-safe checkpoint was tested. Before admission, restore a consistent database backup, rebuild a separate tenant namespace from a snapshot, replay later offsets, compare authorized IDs and verify drift periodically. Fence reads during recovery. Prove restart, delayed delivery, deletion, missed invalidation and tenant isolation before relying on any projection. Removal stops projection consumers, drains or archives their events and drops only disposable derived data.
+
+## Approval and reversal
+
+1. **Recommendation** requests owner agreement on responsibility boundaries. This document grants no approval.
+2. **Experimental qualification** remains partial. Reconcile unclassified consumers, prove endpoint-specific failure precedence, all list strategies and write ordering, and obtain independent review. Owners decide the linearization point by operation, safe inspector audience and admissible freshness.
+3. **Dependency approval** remains separate under #804. No new production package or service recommended. Keep #1128 and SEC-ARCH checks independent.
+4. **Implementation approval** should first cover non-authoritative key validation and a single typed Project-create projection alongside incumbent results. Preserve persisted keys and current controllers. Compare outcomes, exact bodies, SQL sets, counts, audit and outbox without executing a command twice. Trial a focused transactional guard only after the invariant is approved.
+5. **Activation approval** requires a separate decision per operation. Keep the incumbent until differential and concurrency gates pass. Stop rollout on masking, count, stale-allow or side-effect drift. Disable comparison, restore existing dispatch and remove generated consumers without rewriting grant slots. No backfill, policy authoring or service cutover is authorized.
+
+## Historical Phase I record
+
 
 Status proposed, pending owner review under #3867. No change to production authority, schemas, checks, Web or Avalonia dependencies. Read RESULTS.md for measured scope.
 
