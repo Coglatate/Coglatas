@@ -15,12 +15,13 @@ const json = (value, indent) =>
 const cache = new WeakMap();
 function operations(d) {
   if (cache.has(d)) return cache.get(d);
-  for (const [path, item] of Object.entries(d.paths)) {
+  const paths = Object.entries(d.paths).filter(([path]) => !path.startsWith('x-'));
+  for (const [path, item] of paths) {
     assert(path.startsWith('/'), 'Invalid OpenAPI path: ' + path);
     assert(!item.$ref, 'Referenced top-level path items are unsupported: ' + path + ' ' + item.$ref);
   }
   const ops = sorted(
-    Object.entries(d.paths).flatMap(([path, item]) =>
+    paths.flatMap(([path, item]) =>
       Object.entries(item)
         .filter(([v]) => /^(get|put|post|delete|options|head|patch|trace)$/.test(v))
         .map(([v, op]) => [v.toUpperCase() + ' ' + path, { path, v, op }]),
