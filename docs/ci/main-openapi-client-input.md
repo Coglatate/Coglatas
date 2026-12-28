@@ -19,6 +19,42 @@ test -s artifacts/client-input/openapi/coglatas-openapi.json
 Stop if the artifact or expected revision is unavailable. The standalone
 upload is advisory and retains the producer bundle's one-day retention.
 The current consumers and contract verification continue through their
-existing workflow steps. Removing the standalone upload rolls back the
-pilot. Kiota version pinning, generation and wire verification remain under
-#772.
+existing workflow steps.
+
+## Isolated C# client qualification
+
+Kiota 1.40.0 build `baf6a48ac357dd890745fd6fba110510a4f13a41` is a
+candidate under #772. The verifier accepts a provisioned local tool and
+compares generated C# files and the Kiota lock from two clean directories.
+It also supports comparison with a reviewed manifest for the same revision.
+Set `TRIAL` to an existing temporary directory and run:
+
+```bash
+python3 scripts/ci/verify-kiota-pilot.py artifacts/client-input \
+  --revision "$(git rev-parse HEAD)" --kiota "$KIOTA_EXE" \
+  --client-output "$TRIAL/client" > "$TRIAL/generated-evidence.json"
+```
+
+For a drift check, supply `--expected` with the reviewed manifest and omit
+`--client-output`. The manifest binds the revision, OpenAPI digest, Kiota
+build, endpoint and generated file digests. The pilot selects
+`GET /api/auth/me` and supplies the base URL through the request adapter.
+
+For the wire check, create a temporary .NET 11 console project at `$TRIAL`
+and place the generated files in `client/`. Copy
+`scripts/ci/fixtures/kiota-current-user-wire.cs` to `Program.cs`. Reference
+the checkout's Application and Domain assemblies or projects, and add
+exactly `Microsoft.Kiota.Bundle [2.2.0]` from NuGet.org to the temporary
+project. Enable `RestorePackagesWithLockFile`, create the lock, restore in
+locked mode, and run the project. The in-process HTTP handler checks the
+request, a System.Text.Json serialization of the actual server DTO, a 401
+response, and cancellation. Cookie admission and hosted integration depend
+on their existing tests.
+
+The local trial used .NET runtime 10.0.16 for Kiota and SDK 11.0.101 for the
+client. The runtime graph contains the Kiota abstractions, HTTP adapter and
+four serializers at 2.2.0, plus `Microsoft.IO.RecyclableMemoryStream` 3.0.1
+and `Std.UriTemplate` 2.0.13. Product package adoption and CI enforcement
+remain subject to #804 tool and runtime review, including license,
+supply-chain and platform evidence. Removing the standalone upload and
+pilot files rolls back the experiment.
