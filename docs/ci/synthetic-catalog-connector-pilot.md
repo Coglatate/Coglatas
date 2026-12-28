@@ -31,6 +31,9 @@ exactly `Microsoft.Kiota.Bundle [2.2.0]` in that project. Generate its package
 lock, restore in locked mode and run `dotnet run --no-restore -- fixtures`.
 The test asserts request cursor behavior, both page boundaries, the
 independently specified raw label distinction, and the typed 429.
+To repeat the presence probe with Kiota's backing store, generate into
+another trial directory with `--backing-store` and run the same fixture
+with `dotnet run --no-restore -p:DefineConstants=KIOTA_BACKING_STORE -- fixtures`.
 
 ## Decision
 
@@ -38,7 +41,8 @@ Adopt the fixture extraction pattern for this isolated pilot. Require
 revision-bound evidence and approval before packaging a production
 generator. Defer this generated transport as a semantic adapter. Kiota
 collapses omitted and explicit-null labels into the same model value and
-keeps no presence flag. A consumer that needs this distinction must retain
+keeps no presence flag. The backing-store variant also omitted the label
+key in both cases. A consumer that needs this distinction must retain
 it at the raw wire boundary. C# and Angular consumers can already share
 the generated raw examples for those checks.
 

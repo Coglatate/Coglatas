@@ -27,6 +27,13 @@ if (first?.NextCursor != "page-two" ||
     throw new InvalidOperationException("Unexpected first page or representation of label presence.");
 }
 
+#if KIOTA_BACKING_STORE
+if (first.Items.Any(item => item.BackingStore.Enumerate().Any(entry => entry.Key == "label")))
+{
+    throw new InvalidOperationException("Backing store now retains label presence. Revisit the decision.");
+}
+#endif
+
 var last = await client.V1.Items.GetAsync(config => config.QueryParameters.Cursor = first.NextCursor);
 if (last is not { NextCursor: null, Items: [{ Id: "final", Label: "Final item" }] })
 {
