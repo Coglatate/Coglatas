@@ -15,7 +15,8 @@ public sealed partial class TaskV1Pr05KanbanHostedHttpTests
         var reference = new Dictionary<(HttpStatusCode, string), string>();
         foreach (var mode in new[] { "direct", "framework", "bridge", "typed" })
         {
-            await RunAsync(mode);
+            await RunAsync(mode, false);
+            await RunAsync(mode, true);
         }
 
         async Task CompareAsync(HttpResponseMessage response, string variant = "")
@@ -30,20 +31,26 @@ public sealed partial class TaskV1Pr05KanbanHostedHttpTests
                 Assert.Equal(reference[(response.StatusCode, variant)], error);
         }
 
-        Task RunAsync(string mode) =>
+        Task RunAsync(string mode, bool offline) =>
             PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(
                 PostgreSqlTestEnvironment.RequireConnectionString(), async database =>
             {
                 await using var app = await KanbanHostedTestApp.CreateAsync(database, services =>
                 {
-                    if (mode != "direct")
-                        Wpc02CCanonicalProjectCreatePostgreSqlTests.ConfigureProbe(services, mode);
+                    Wpc02CCanonicalProjectCreatePostgreSqlTests.ConfigureProbe(services, mode, offline);
                 });
                 var g = app.Graph;
                 var path = $"/api/workspaces/{g.Workspace.Id:D}/projects";
                 using var anonymous = await app.SendAnonymousGetAsync(g.TenantA, path + "/create-options");
                 Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
                 var actor = await app.LoginAsync(g.Manager, g.TenantA);
+                if (offline)
+                {
+                    using var unavailable = await actor.SendJsonAsync(HttpMethod.Post, path, new { title = "Offline" });
+                    Assert.Equal(HttpStatusCode.ServiceUnavailable, unavailable.StatusCode);
+                    await CompareAsync(unavailable);
+                    return;
+                }
                 using var options = await actor.GetAsync(path + "/create-options");
                 Assert.Equal(HttpStatusCode.OK, options.StatusCode);
                 using var invalid = await actor.SendJsonAsync(HttpMethod.Post, path, new { title = "" });

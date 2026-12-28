@@ -18,7 +18,7 @@ public sealed partial class Wpc02CCanonicalProjectCreatePostgreSqlTests
 {
     private sealed record CreateRequirement : IAuthorizationRequirement;
     private sealed record Attempt(ICanonicalProjectCreateService Service, Guid Actor, Guid Workspace,
-        Guid? Group, ProjectVisibility Visibility, Gate? Precomputed = null);
+        Guid? Group, ProjectVisibility Visibility, Gate? Precomputed = null, CancellationToken Cancellation = default);
 
     private sealed class OptionsHandler : AuthorizationHandler<CreateRequirement, Attempt>
     {
@@ -40,9 +40,12 @@ public sealed partial class Wpc02CCanonicalProjectCreatePostgreSqlTests
 
     private static async Task<Gate> EvaluateAsync(Attempt resource)
     {
-        var options = await resource.Service.GetCreateOptionsAsync(resource.Workspace);
+        resource.Cancellation.ThrowIfCancellationRequested();
+        var options = await resource.Service.GetCreateOptionsAsync(resource.Workspace, resource.Cancellation);
         if (!options.IsSuccess)
         {
+            if (options.ErrorDetail?.Code == "DependencyUnavailable")
+                throw new EvaluationUnavailable();
             RejectOnlyKnown(options.ErrorDetail?.Code);
             return new(Enum.Parse<Rejection>(options.ErrorDetail!.Code));
         }
@@ -52,19 +55,48 @@ public sealed partial class Wpc02CCanonicalProjectCreatePostgreSqlTests
                 ? null : Rejection.CapabilityDenied);
     }
 
-    internal static void ConfigureProbe(IServiceCollection services, string mode)
+    private sealed class EvaluationUnavailable : Exception;
+
+    private static readonly ApplicationErrorDetail Unavailable = new(
+        "DependencyUnavailable", "Authorization could not be evaluated.");
+
+    private sealed class Offline : ICanonicalProjectCreateService
     {
+        public Task<Result<ProjectCreateOptionsResponse>> GetCreateOptionsAsync(Guid workspaceId,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(Result<ProjectCreateOptionsResponse>.Failure(Unavailable));
+
+        public Task<Result<CanonicalProjectCreateResponse>> CreateAsync(Guid workspaceId,
+            CanonicalCreateProjectRequest request, string? clientRequestIdentity, CancellationToken cancellationToken) =>
+            Task.FromResult(Result<CanonicalProjectCreateResponse>.Failure(Unavailable));
+    }
+
+    [Fact]
+    public async Task IamCancellation()
+    {
+        var attempt = new Attempt(new Offline(), Guid.NewGuid(), Guid.NewGuid(), null,
+            ProjectVisibility.MembersOnly, Cancellation: new CancellationToken(true));
+        await Assert.ThrowsAsync<OperationCanceledException>(() => EvaluateAsync(attempt));
+    }
+
+    internal static void ConfigureProbe(IServiceCollection services, string mode, bool offline = false)
+    {
+        if (mode == "direct")
+        {
+            if (offline) services.AddSingleton<ICanonicalProjectCreateService>(new Offline());
+            return;
+        }
         services.AddHttpContextAccessor();
         services.AddScoped<CanonicalProjectCreateService>();
         services.AddScoped<IAuthorizationHandler, OptionsHandler>();
         services.AddScoped<ICanonicalProjectCreateService>(provider => new HostedProbe(
-            provider.GetRequiredService<CanonicalProjectCreateService>(),
+            offline ? new Offline() : provider.GetRequiredService<CanonicalProjectCreateService>(),
             provider.GetRequiredService<IAuthorizationService>(),
             provider.GetRequiredService<IHttpContextAccessor>(),
             provider.GetRequiredService<ICurrentUser>(), mode));
     }
 
-    private sealed class HostedProbe(CanonicalProjectCreateService service, IAuthorizationService authorization,
+    private sealed class HostedProbe(ICanonicalProjectCreateService service, IAuthorizationService authorization,
         IHttpContextAccessor http, ICurrentUser current, string mode) : ICanonicalProjectCreateService
     {
         public Task<Result<ProjectCreateOptionsResponse>> GetCreateOptionsAsync(Guid workspaceId,
@@ -78,16 +110,24 @@ public sealed partial class Wpc02CCanonicalProjectCreatePostgreSqlTests
                 || request.Title.Length > 200 || current.UserId is not Guid user)
                 return await service.CreateAsync(workspaceId, request, clientRequestIdentity, cancellationToken);
 
-            var attempt = new Attempt(service, user, workspaceId, null, ProjectVisibility.MembersOnly);
-            Gate? gate = mode == "framework" ? null : await EvaluateAsync(attempt);
-            if (mode != "typed")
+            Gate? gate;
+            try
             {
-                var auth = await authorization.AuthorizeAsync(http.HttpContext!.User,
-                    attempt with { Precomputed = gate }, new CreateRequirement());
-                var projected = new Gate(auth.Succeeded ? null :
-                    Enum.Parse<Rejection>(auth.Failure!.FailureReasons.Single().Message));
-                if (gate != null) Assert.Equal(gate, projected);
-                gate = projected;
+                var attempt = new Attempt(service, user, workspaceId, null, ProjectVisibility.MembersOnly, Cancellation: cancellationToken);
+                gate = mode == "framework" ? null : await EvaluateAsync(attempt);
+                if (mode != "typed")
+                {
+                    var auth = await authorization.AuthorizeAsync(http.HttpContext!.User,
+                        attempt with { Precomputed = gate }, new CreateRequirement());
+                    var projected = new Gate(auth.Succeeded ? null :
+                        Enum.Parse<Rejection>(auth.Failure!.FailureReasons.Single().Message));
+                    if (gate != null) Assert.Equal(gate, projected);
+                    gate = projected;
+                }
+            }
+            catch (EvaluationUnavailable)
+            {
+                return Result<CanonicalProjectCreateResponse>.Failure(Unavailable);
             }
             if (gate!.Failure == Rejection.CapabilityDenied)
                 return Result<CanonicalProjectCreateResponse>.Failure(new ApplicationErrorDetail(
