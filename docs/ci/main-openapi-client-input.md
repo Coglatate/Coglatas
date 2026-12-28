@@ -54,7 +54,12 @@ on their existing tests.
 The local trial used .NET runtime 10.0.16 for Kiota and SDK 11.0.101 for the
 client. The runtime graph contains the Kiota abstractions, HTTP adapter and
 four serializers at 2.2.0, plus `Microsoft.IO.RecyclableMemoryStream` 3.0.1
-and `Std.UriTemplate` 2.0.13. Product package adoption and CI enforcement
+and `Std.UriTemplate` 2.0.13. The NuGet package metadata lists MIT for the
+generator, Kiota bundle, and memory stream package, and Apache-2.0 for
+the URI template package. A NuGet.org advisory query of this temporary
+client graph returned zero matches for the tested versions. The generator
+ships its own dependency manifest with 84 entries, including the tool.
+Product package adoption and CI enforcement
 remain subject to #804 tool and runtime review, including license,
 supply-chain and platform evidence. Removing the standalone upload and
 pilot files rolls back the experiment.
