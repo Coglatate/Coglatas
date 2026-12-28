@@ -1,4 +1,4 @@
-﻿param([string]$Python = "python")
+param([string]$Python = "python")
 $ErrorActionPreference = 'Stop'
 if (-not $env:POSTGRES_TEST_CONNECTION_STRING) { throw 'Supply an isolated PostgreSQL connection' }
 $env:IAM_RUN = (New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid()))).FullName
@@ -16,4 +16,3 @@ try {
 } finally {
     Pop-Location
 }
-
