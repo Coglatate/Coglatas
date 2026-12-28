@@ -83,6 +83,11 @@ public static class DependencyInjection
         // security tooling while keeping production OpenAPI exposure disabled.
         services.AddOpenApi(options =>
         {
+            options.AddDocumentTransformer((document, _, _) =>
+            {
+                OperationIds.Assign(document);
+                return Task.CompletedTask;
+            });
             options.AddSchemaTransformer<SecurityOpenApiSchemaTransformer>();
             options.AddOperationTransformer<SecurityOpenApiOperationTransformer>();
             options.AddOperationTransformer<AqPublicOpenApiOperationTransformer>();
