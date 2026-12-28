@@ -44,16 +44,20 @@ class DiagnosticsTest(unittest.TestCase):
         self.assertNotIn("private", json.dumps(result))
 
     def test_sarif_redacts_unknown_rules_paths_and_messages(self):
-        def physical(uri, line):
+        def physical(uri, line, base="solutionDir"):
             return {"physicalLocation": {
-                "artifactLocation": {"uri": uri}, "region": {"startLine": line},
+                "artifactLocation": {"uri": uri, "uriBaseId": base}, "region": {"startLine": line},
             }}
 
-        path = self.write("sarif", json.dumps({"runs": [{"results": [
+        path = self.write("sarif", json.dumps({"runs": [{
+            "tool": {"driver": {"name": "QDNETC"}},
+            "originalUriBaseIds": {"solutionDir": {"uri": "file:///data/project/"}},
+            "results": [
             {"ruleId": "KnownRule", "message": {"text": "private message"},
              "locations": [physical(SOURCE, 8), physical("/private/path.cs", 9)]},
             {"ruleId": "private rule", "locations": [physical(SOURCE, 10)]},
-        ]}]}))
+            ],
+        }]}))
         result = self.summarize([self.report("sarif", path=path), self.report("sarif", 2, path=path)])
         self.assertEqual(result["reports"][0]["omittedRuleCount"], 1)
         self.assertEqual([(row["path"], row["line"], len(row["occurrences"]))

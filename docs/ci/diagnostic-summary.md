@@ -22,8 +22,12 @@ and NG diagnostics. SARIF accepts compiler IDs and the reviewed Qodana rule
 catalog. A report counts omitted rule IDs. Only exact repository-relative
 tracked paths at the supplied revision can appear in the output. Public
 output omits messages, absolute paths, test names, and arbitrary fields.
-Diagnostics group by revision, attempt, format, rule, severity and verified
-location. Locationless records stay scoped to their original job and step.
+The Qodana container's known `solutionDir` root is recognized explicitly.
+Diagnostics group by revision, attempt, tool, format, rule, severity and
+verified location. Records without a known tool or location stay scoped to
+their original job and step. Replaying both published Qodana inventories
+from Main CI #1032 preserved the two implicated source locations and linked
+each to evidence from both jobs.
 
 TRX and JUnit expose outcome counts per report so separate tests and retries
 keep their own source evidence. Missing, invalid, skipped, cancelled, and

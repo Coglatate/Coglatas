@@ -13,6 +13,7 @@ MAX_REPORT_BYTES = 32 * 1024 * 1024
 ROOT = Path(__file__).resolve().parents[2]
 REPOSITORY = "https://github.com/Coglatate/Coglatas"
 COMPILER_RULE = re.compile(r"(?:CS|TS|NG)[0-9]{4,6}")
+COMPILERS = {"CS": "Roslyn", "TS": "TypeScript", "NG": "Angular"}
 COMPILER_LINE = re.compile(
     r"(?P<path>.+?)\((?P<line>[1-9][0-9]{0,8}),(?P<column>[1-9][0-9]{0,8})\): "
     r"(?:fatal )?(?P<level>error|warning) (?P<rule>(?:CS|TS|NG)[0-9]{4,6}):"
@@ -33,14 +34,14 @@ def bounded_read(source):
     return data
 
 
-def diagnostic(rule, path, line, column, level, tracked):
+def diagnostic(tool, rule, path, line, column, level, tracked):
     path = path.replace("\\", "/") if isinstance(path, str) else None
     line = line if positive(line) else None
     column = column if line is not None and positive(column) else None
     if path not in tracked:
         path, line, column = None, None, None
     return {
-        "rule": rule, "path": path, "line": line, "column": column,
+        "tool": tool, "rule": rule, "path": path, "line": line, "column": column,
         "category": level,
     }
 
@@ -52,7 +53,7 @@ def compiler_results(data, tracked):
         if match:
             fields = match.groupdict()
             results.append(diagnostic(
-                fields["rule"], fields["path"], int(fields["line"]),
+                COMPILERS[fields["rule"][:2]], fields["rule"], fields["path"], int(fields["line"]),
                 int(fields["column"]), fields["level"], tracked,
             ))
     return results
@@ -62,6 +63,9 @@ def sarif_results(data, tracked, allowed_rules):
     findings = []
     omitted = 0
     for run in json.loads(data)["runs"]:
+        driver = run.get("tool", {}).get("driver", {}).get("name")
+        tool = "Qodana" if driver == "QDNETC" else None
+        qodana_root = run.get("originalUriBaseIds", {}).get("solutionDir", {}).get("uri")
         for result in run.get("results", []):
             rule = result.get("ruleId")
             if not isinstance(rule, str) or (
@@ -77,9 +81,11 @@ def sarif_results(data, tracked, allowed_rules):
                 physical = location.get("physicalLocation", {})
                 artifact = physical.get("artifactLocation", {})
                 region = physical.get("region", {})
-                path = artifact.get("uri") if not artifact.get("uriBaseId") else None
+                base = artifact.get("uriBaseId")
+                project_relative = tool == "Qodana" and base == "solutionDir" and qodana_root == "file:///data/project/"
+                path = artifact.get("uri") if not base or project_relative else None
                 findings.append(diagnostic(
-                    rule, path, region.get("startLine"), region.get("startColumn"),
+                    tool, rule, path, region.get("startLine"), region.get("startColumn"),
                     level, tracked,
                 ))
     return findings, omitted
@@ -130,7 +136,7 @@ def summarize(entries, tracked_by_revision, allowed_rules):
         seen.add(key)
         report = {
             "revision": revision, "runId": run_id, "attempt": attempt, "jobId": job_id,
-            "step": step, "tool": kind, "conclusion": conclusion,
+            "step": step, "format": kind, "conclusion": conclusion,
             "evidenceUrl": f"{REPOSITORY}/actions/runs/{run_id}/job/{job_id}",
         }
         reports.append(report)
@@ -170,17 +176,17 @@ def summarize(entries, tracked_by_revision, allowed_rules):
         report.update(evidence="present", diagnosticCount=len(rows), omittedRuleCount=omitted)
         for row in rows:
             # With no verified location, retain per-step counts without cross-job grouping.
-            signature = (revision, run_id, attempt, kind, row["rule"], row["category"],
+            signature = (revision, run_id, attempt, kind, row["tool"] or "", row["rule"], row["category"],
                          row["path"] or "", row["line"] or 0, row["column"] or 0)
-            if row["line"] is None:
+            if row["line"] is None or row["tool"] is None:
                 signature += (job_id, step)
             group = groups.setdefault(signature, {
-                "revision": revision, "runId": run_id, "attempt": attempt, "tool": kind,
+                "revision": revision, "runId": run_id, "attempt": attempt, "format": kind,
                 **row, "occurrences": Counter(),
             })
             group["occurrences"][job_id, step] += 1
     reports.sort(key=lambda row: (
-        row["revision"], row["runId"], row["attempt"], row["jobId"], row["step"], row["tool"]
+        row["revision"], row["runId"], row["attempt"], row["jobId"], row["step"], row["format"]
     ))
     diagnostics = []
     for _, group in sorted(groups.items()):
