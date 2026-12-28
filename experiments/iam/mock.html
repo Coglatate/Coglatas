@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Project creation | IAM lab</title>
+<style>
+body{font:1rem/1.6 system-ui;max-width:42rem;margin:auto;padding:1rem;color:#183348}
+fieldset{border:1px solid #9ab2c1;border-radius:.5rem;margin:.8rem 0;min-width:0}
+label{display:block;margin:.5rem 0}button,select{font:inherit;max-width:100%;padding:.4rem}
+button{background:#174b69;color:white;border:0;border-radius:.25rem;margin:.2rem}
+output{display:block;padding:1rem;background:#edf6fc}
+</style>
+<h1>Project creation</h1>
+<p>Synthetic inspector proposal · Workspace A · No live changes</p>
+<form>
+<fieldset><legend>Proposed assignment</legend>
+<label>Scope <select name="scope"><option>Workspace A</option><option>Tenant</option><option>Workspace B</option></select></label>
+<label>Grant state <select name="grant"><option>Absent</option><option>Active</option><option>Expired</option><option>Revoked</option></select></label>
+<label>Workspace role <select name="role"><option>Member</option><option>Admin</option></select></label>
+<label><input type="checkbox" name="manager"> Manages the selected group</label>
+<label><input type="checkbox" name="external"> External project collaborator without workspace membership</label>
+<label><input type="checkbox" name="suspended"> Suspended membership</label>
+</fieldset>
+<fieldset><legend>Inspection</legend>
+<label>Response <select name="state"><option>Current</option><option>Hidden</option><option>Unavailable</option><option>Stale</option></select></label>
+<label><input type="checkbox" required> Confirm simulation</label>
+<button>Apply scenario</button><button type="reset">Clear</button></fieldset>
+</form>
+<output aria-live="polite">Awaiting scenario</output>
+<h2>Simulated audit history</h2><ol></ol>
+<script type="module">
+const form = document.querySelector('form'), ledger = document.querySelector('ol');
+const show = text => document.querySelector('output').textContent = text;
+form.onreset = () => { ledger.replaceChildren(); show('Awaiting scenario'); };
+form.oninput = () => {
+  show('Pending refresh');
+  form.querySelector('[required]').checked = false;
+  if (form.elements.state.value !== 'Current') ledger.replaceChildren();
+};
+form.querySelector('[required]').oninput = event => event.stopPropagation();
+form.onsubmit = event => {
+  event.preventDefault();
+  const data = Object.fromEntries(new FormData(form));
+  if (data.state !== 'Current') {
+    ledger.replaceChildren();
+    return show(data.state === 'Hidden' ? 'Hidden' : 'Indeterminate · ' + data.state);
+  }
+  const paths = [];
+  if (data.role === 'Admin') paths.push('Inherited from Admin');
+  if (data.manager) paths.push('Relationship · conditional on selected group');
+  if (data.grant === 'Active' && data.scope !== 'Workspace B') paths.push('Direct · ' + data.scope);
+  const blocked = data.suspended || data.external;
+  const outcome = blocked || !paths.length ? 'Deny' : 'Allow';
+  const text = [outcome, blocked ? 'Membership required' : paths.join(', '),
+    data.scope + ' grant · ' + data.grant].filter(Boolean).join(' — ');
+  show(text);
+  const item = document.createElement('li');
+  item.textContent = text;
+  ledger.prepend(item);
+  form.querySelector('[required]').checked = false;
+};
+</script></html>
