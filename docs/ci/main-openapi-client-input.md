@@ -37,19 +37,29 @@ python3 scripts/ci/verify-kiota-pilot.py artifacts/client-input \
 
 For a drift check, supply `--expected` with the reviewed manifest and omit
 `--client-output`. The manifest binds the revision, OpenAPI digest, Kiota
-build, endpoint and generated file digests. The pilot selects
-`GET /api/auth/me` and supplies the base URL through the request adapter.
+build, operations and generated file digests. The pilot selects
+`GET /api/auth/me` and `GET /api/v1/core/survey-templates`, and supplies the
+base URL through the request adapter. It checks source metadata for cookie
+authorization, optional cursor input, the required nullable next cursor,
+and the documented 400 and 403 error envelope.
 
 For the wire check, create a temporary .NET 11 console project at `$TRIAL`
 and place the generated files in `client/`. Copy
 `scripts/ci/fixtures/kiota-current-user-wire.cs` to `Program.cs`. Reference
-the checkout's Application and Domain assemblies or projects, and add
+the checkout's Application, Domain and Web assemblies or projects, and add
 exactly `Microsoft.Kiota.Bundle [2.2.0]` from NuGet.org to the temporary
 project. Enable `RestorePackagesWithLockFile`, create the lock, restore in
 locked mode, and run the project. The in-process HTTP handler checks the
 request, a System.Text.Json serialization of the actual server DTO, a 401
-response, and cancellation. Cookie admission and hosted integration depend
+response, and cancellation. The survey-template test serializes actual
+server envelopes and checks opaque cursor encoding, a final null cursor,
+and typed HTTP 400 and 403. Cookie admission and hosted integration depend
 on their existing tests.
+
+Run the same console with `-- --fixtures <new-directory>` to export five
+JSON bodies for Angular, C# or HTTP mock tests. The files use the same
+actual server DTOs and serializer as the in-process checks. They are
+synthetic cases for known responses and carry no credentials or live data.
 
 The local trial used .NET runtime 10.0.16 for Kiota and SDK 11.0.101 for the
 client. The runtime graph contains the Kiota abstractions, HTTP adapter and
@@ -66,10 +76,29 @@ pilot files rolls back the experiment.
 
 ## Angular evaluation
 
-The same operation generated five TypeScript files in the local trial.
+The current-user operation generated five TypeScript files in the local trial.
 Kiota reported Preview maturity and recommended
 `@microsoft/kiota-bundle@1.0.0-preview.116`. Angular's existing HttpClient
 layer owns cookie and CSRF orchestration. A generated transport adoption
 would require separate Angular runtime review and browser compatibility
 evidence. Defer that adoption. The backend contract and raw fixtures can
 still be used to check the Angular DTO and HTTP boundaries.
+
+## PATCH presence
+
+Keep `PATCH /api/tasks/{taskItemId}` outside the read pilot. To check its
+deadline field, generate it twice into a separate temporary console
+project using `--include-path '/api/tasks/{taskItemId}#PATCH'`. Use the
+namespace `Coglatas.NullablePilot` for the default generation and
+`Coglatas.NullableBackingPilot` with `--backing-store` for the second.
+Compile the generated files with `kiota-task-deadline-wire.cs` as the
+console entry point and the same locked Kiota runtime. It serializes locally
+and checks the resulting JSON using the server's real
+`TaskUpdateDetailsRequest` converter. It sends no HTTP request.
+
+The default writer omits a null deadline even after an explicit assignment.
+The backing-store writer proxy preserves omission, explicit clearing and a
+populated deadline. This result covers request serialization. The connector
+response probe in #3861 still loses the distinction while parsing JSON.
+Any mutation adoption needs separate validation of request and response
+types, CSRF, and retry policy.
