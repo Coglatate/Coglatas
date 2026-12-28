@@ -1,0 +1,33 @@
+id,requirement,actor,resource,decision,http,disclosure,persistence,audit,invalidation,scope
+workspace-owner,WPC02B,active tenant owner,new workspace,allow,201,creator,workspace+owner+general,WorkspaceCreated,authorization event,app
+workspace-delegate,WPC02B,active tenant grantee,new workspace,allow,201,creator,workspace+owner+general,WorkspaceCreated,authorization event,app
+workspace-archive,WPC02C,owner,archived workspace create,deny,409,read only,none,no creation,none,create
+project-ordinary,WPC02C,ordinary member,ungrouped create,deny,403,safe error,none,no creation,none,create
+project-group,WPC02C,manager of A,create in A,allow,201,created,project+owner,ProjectCreated,authorization event,create
+project-hidden,WPC02C,suspended workspace member,create options,deny,404,hidden,none,no creation,none,app
+project-activation,WPC02C,owner,archived workspace activation options,deny,-,omit id,none,-,none,app
+project-manage,WPC02C,workspace admin,restricted create,allow,201,created,project+owner,ProjectCreated,authorization event,create
+file-private,WPCFinal03,unrelated member,private file,deny,-,hidden,none,-,none,app
+file-shared,#3874,current eligible member,workspace shared file,allow,-,safe metadata,none,-,none,app
+file-grant,#3874,eligible grantee,active file share,allow,-,granted file,none,-,none,app
+file-external,#3874,ineligible external user,recipient selection,deny,-,omit identity,none,-,none,app
+file-revoke,SEC02,revoked grantee,download with retained credential,deny,-,no bytes,none,no success,none,app
+file-inspect,#3874,authorized shared-list reader,byMe list,allow,200,no recipient identity,none,-,none,app
+file-page,#3874,authorized reader,huge offset,allow,200,empty safe count,none,-,none,app
+task-detail,TaskV1,foreign tenant,visible task in A,deny,-,hidden,none,-,none,app
+task-edit,TaskV1,former member,update child,deny,-,hidden,none,no update,none,app
+task-parent,TaskV1,reader without parent access,child list,deny,-,no rows or count,none,-,none,app
+task-cross,TaskV1,manager of A,link inaccessible B,deny,-,no B metadata,none,no link,none,app
+task-archive,TaskV1,project member,edit under archived parent,deny,-,read only,none,no update,none,app
+task-page,TaskV1,authorized manager,six subtasks page two size two,allow,200,third and fourth with total six,none,-,none,app
+audit-read,#3868,tenant reviewer with view,tenant log,allow,-,scoped rows,none,-,none,app
+audit-export,#3868,view only delegated,export,deny,-,no artifact,none,no export,none,app
+audit-sensitive,#3868,view without sensitive permission,metadata,deny,-,redacted,none,-,none,app
+tenant-admin,#3868,tenant A admin,manage B,deny,-,hidden,none,no update,none,app
+platform,WPC02C,platform only,workspace create project,deny,404,hidden,none,no creation,none,create
+token,#3877,read token,write,deny,-,none,none,no mutation,none,proposal
+service,#3877,service for A,B record,deny,-,hidden,none,no mutation,none,proposal
+external,#3878,local viewer lost upstream authority,cached source,deny,-,no content,none,-,discard,proposal
+navigate,WPC02F,recipient lost access,notification target,deny,-,no protected target,none,-,refresh,app
+subscribe,#1150,nonmember,resource group,deny,-,no payload,no subscription,-,none,app
+delayed,#3872,formerly authorized recipient,queued delivery,deny,-,no payload,no delivery,-,refresh,proposal

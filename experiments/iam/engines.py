@@ -11,6 +11,7 @@ import uuid
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import compare
 import graph
+import sync
 
 
 def trial(name, port, args):
@@ -65,17 +66,24 @@ def trial(name, port, args):
                 raise AssertionError("delayed deletion")
             if check(key, [], remove="delegated")[0]:
                 raise AssertionError("revocation")
+            ordering = sync.exercise(check, uuid.uuid4().hex)
             times.sort()
             print(json.dumps(dict(engine=name, setupSeconds=setup, cases=len(rows),
-                                  queryRows=100, samples=len(times), opsSecond=len(times)*1000/sum(times),
+                                  ordering=ordering, queryRows=100, samples=len(times), opsSecond=len(times)*1000/sum(times),
                                   ms=[times[int(p*len(times))] for p in (.5,.95,.99)],
                                   delayed="allow", synchronized="deny")), flush=True)
         finally:
             process.terminate()
+            process.wait(timeout=10)
+    try:
+        check(key, [])
+    except ConnectionRefusedError:
+        print(json.dumps(dict(engine=name, stopped="connection refused")))
+    else:
+        raise RuntimeError("unexpected responder")
 
 
 if __name__ == "__main__":
     os.environ["IAM_KEY"] = uuid.uuid4().hex
     trial("openfga", 18580, "run --datastore-engine=memory --http-addr=127.0.0.1:18580 --grpc-addr=127.0.0.1:18582 --playground-enabled=false --metrics-enabled=false".split())
     trial("spicedb", 18581, ("serve --datastore-engine=memory --http-enabled --http-addr=127.0.0.1:18581 --grpc-addr=127.0.0.1:18583 --metrics-addr=127.0.0.1:18584 --telemetry-endpoint= --grpc-preshared-key=" + os.environ["IAM_KEY"]).split())
-
