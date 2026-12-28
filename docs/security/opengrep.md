@@ -2,7 +2,7 @@
 
 The independent OpenGrep workflow scans C#, JavaScript and TypeScript using the upstream rules at commit `f1d2b562b414783763fd02a6ed2736eaed622efa`. The Linux x86 engine is pinned to v2.2.0 and its release asset SHA-256 is checked before execution.
 
-Pull requests use the base commit for differential scanning. Main pushes and manual runs perform full scans. Findings are initially advisory; scanner failures fail the job. SARIF is retained as an Actions artifact for seven days. No code-scanning upload or required check is enabled by this change.
+Pull requests scan the merge revision in full, as do main pushes and manual runs. Full reports are used for consistent GitHub Code Scanning alert tracking. Findings are initially advisory; scanner failures fail the job. SARIF is retained as an Actions artifact for seven days. Successful scans are also uploaded to GitHub Code Scanning using the stable category `opengrep-sast`, and the workflow waits for processing. The scan job requests `security-events: write`; repository settings and restricted PR token permissions can affect upload availability. No required check is enabled by this change.
 
 ## Local execution (Linux x86-64)
 
