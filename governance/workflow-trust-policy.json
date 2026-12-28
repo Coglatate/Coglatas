@@ -27,6 +27,13 @@
   },
   "write_permissions": [
     {
+      "workflow": ".github/workflows/opengrep-main.yml",
+      "jobs": ["scan"],
+      "events": ["push", "workflow_dispatch"],
+      "permissions": ["security-events:write"],
+      "reason": "Publish OpenGrep SARIF only from the trusted main revision; pull-request scans remain read-only and retain no artifacts."
+    },
+    {
       "workflow": ".github/workflows/ordinary-pr-labels.yml",
       "jobs": ["apply"],
       "events": ["schedule", "workflow_dispatch"],
