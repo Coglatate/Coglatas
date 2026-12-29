@@ -158,10 +158,12 @@ void test('retains one explicitly qualified jsdom version across both Angular wo
 
 void test('retires standalone Grid and keeps the retained Gantt installer policy', () => {
   assert.equal(Object.hasOwn(packageJson.allowScripts, '@syncfusion/ej2-angular-base@36.1.28'), false);
-  const nestedGridBase = frontendPackageLock.packages[
-  ];
-  assert.equal(nestedGridBase?.version, '36.1.28', 'the retained Grid must pin its reviewed nested base version');
-  assert.equal(nestedGridBase?.hasInstallScript, true, 'the retained Grid base script must remain observable');
+  const packages = frontendPackageLock.packages;
+  assert.deepEqual(Object.keys(packages).filter((path) => path.endsWith('/@syncfusion/ej2-angular-grids')), [],
+    'standalone Angular Grid must stay out of the lockfile');
+  const ganttBase = packages['node_modules/@syncfusion/ej2-angular-base'];
+  assert.equal(ganttBase?.version, '34.2.8');
+  assert.equal(ganttBase?.hasInstallScript, true);
   assert.equal(Object.hasOwn(packageJson.allowScripts, '@syncfusion/ej2-angular-base@35.2.15'), false,
     'the approved component patch must not independently authorize a base installer');
   assert.equal(packageJson.allowScripts['@syncfusion/ej2-angular-base'], false,
