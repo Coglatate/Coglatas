@@ -7,7 +7,10 @@ using Coglatas.Domain.Enums;
 
 namespace Coglatas.Application.Projects;
 
-public sealed record ProjectCreateScope(Guid TenantId, Guid ActorId, Guid? SessionId, Guid WorkspaceId, Guid? GroupId);
+public sealed record ProjectCreateScope(Guid TenantId, Guid ActorId, Guid? SessionId, Guid WorkspaceId, Guid? GroupId)
+{
+    public override string ToString() => nameof(ProjectCreateScope);
+}
 
 public enum ProjectCreateSourceKind { WorkspaceRole, BoundGroupRole, TenantGrant, WorkspaceGrant }
 
@@ -15,7 +18,10 @@ public readonly record struct ProjectCreateSource(ProjectCreateSourceKind Kind, 
 
 public sealed record ProjectCreateGrant(
     string Key, Guid Id, string Revision, DateTimeOffset GrantedAtUtc, DateTimeOffset? ExpiresAtUtc,
-    CapabilityScopeType ScopeType);
+    CapabilityScopeType ScopeType)
+{
+    public override string ToString() => nameof(ProjectCreateGrant);
+}
 
 // Revisions are opaque, short-lived observations for this command only.
 public sealed record ProjectCreateAuthority(
@@ -25,6 +31,8 @@ public sealed record ProjectCreateAuthority(
     DateTimeOffset? SessionExpiresAtUtc, ImmutableArray<ProjectCreateGrant> Grants,
     DateTimeOffset ObservedAtUtc)
 {
+    public override string ToString() => nameof(ProjectCreateAuthority);
+
     // These are positive inputs only. Mandatory conditions are checked separately.
     public IEnumerable<AuthorityContribution<ProjectCreateSource>> Contributions()
     {
