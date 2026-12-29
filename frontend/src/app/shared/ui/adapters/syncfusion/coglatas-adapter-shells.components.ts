@@ -42,7 +42,7 @@ import {
   CoglatasTreeGridContract
 } from '../../contracts/coglatas-complex-adapter.contracts';
 import { CoglatasAdapterShellComponent } from './coglatas-adapter-shell.component';
-import type { SyncfusionGanttComponent } from './syncfusion-gantt.component';
+import type { DhtmlxGanttComponent } from '../dhtmlx/dhtmlx-gantt.component';
 
 @Directive()
 abstract class CoglatasAdapterShellInput {
@@ -327,7 +327,7 @@ export class CoglatasKanbanComponent extends CoglatasAdapterShellInput implement
             {{ contract.readOnly ? i18n.translate('projects.copy.scheduleIsReadOnlyForTheCurrentActor') : i18n.translate('projects.copy.authorizedManualScheduleChangesAreAvailable') }}
           </p>
 
-          @if (vendorEligible) {
+          @if (vendorEligible && !vendorLoadError()) {
             <section class="coglatas-gantt__visual" [attr.aria-label]="i18n.translate('projects.copy.optionalVisualTimeline')">
               <h3>{{ i18n.translate('projects.copy.timelineChart') }}</h3>
               <ng-container #syncfusionGanttHost />
@@ -616,8 +616,10 @@ export class CoglatasGanttComponent extends CoglatasAdapterShellInput implements
   private readonly host: ElementRef<HTMLElement> = inject(ElementRef);
   private readonly injector = inject(Injector);
   private vendorHost?: ViewContainerRef;
-  private vendorComponent?: ComponentRef<SyncfusionGanttComponent>;
+  private vendorComponent?: ComponentRef<DhtmlxGanttComponent>;
   private vendorLoading = false;
+  private vendorInteractionActive = false;
+  private interactionActive = false;
   private destroyed = false;
   private editorTrigger: HTMLElement | null = null;
   private restoredFocusId: string | null = null;
@@ -770,7 +772,7 @@ export class CoglatasGanttComponent extends CoglatasAdapterShellInput implements
     this.activeItem = this.allCanonicalItems.find((item) => item.taskId === dependency.successorTaskId) ?? null;
     this.editorTrigger = event.currentTarget instanceof HTMLElement ? event.currentTarget : null;
     this.formError = '';
-    this.interactionActiveChange.emit(true);
+    this.updateInteractionActive();
   }
 
   cancelEditor(event?: Event): void {
@@ -1006,7 +1008,7 @@ export class CoglatasGanttComponent extends CoglatasAdapterShellInput implements
     this.activeDependency = null;
     this.editorTrigger = event.currentTarget instanceof HTMLElement ? event.currentTarget : null;
     this.formError = '';
-    this.interactionActiveChange.emit(true);
+    this.updateInteractionActive();
   }
 
   private closeEditor(): void {
@@ -1016,11 +1018,18 @@ export class CoglatasGanttComponent extends CoglatasAdapterShellInput implements
     this.activeDependency = null;
     this.editorTrigger = null;
     this.formError = '';
-    this.interactionActiveChange.emit(false);
+    this.updateInteractionActive();
     queueMicrotask(() => {
       if (trigger?.isConnected) {trigger.focus();}
       else if (this.contract.focusItemId) {this.focusItem(this.contract.focusItemId);}
     });
+  }
+
+  private updateInteractionActive(): void {
+    const active = this.activeEditor !== null || this.vendorInteractionActive;
+    if (this.interactionActive === active) {return;}
+    this.interactionActive = active;
+    this.interactionActiveChange.emit(active);
   }
 
   private dispatchEdit(intent: CoglatasGanttEditIntent): void {
@@ -1053,33 +1062,38 @@ export class CoglatasGanttComponent extends CoglatasAdapterShellInput implements
   }
 
   private async loadVendor(): Promise<void> {
-    if (this.destroyed || !this.vendorEligible || !this.vendorHost || this.vendorComponent || this.vendorLoading) {return;}
+    if (this.destroyed || !this.vendorEligible || !this.vendorHost || this.vendorComponent || this.vendorLoading || this.vendorLoadError()) {return;}
     this.vendorLoading = true;
     try {
-      const { SyncfusionGanttComponent } = await import('./syncfusion-gantt.component');
+      const { DhtmlxGanttComponent } = await import('../dhtmlx/dhtmlx-gantt.component');
       if (this.destroyed || !this.vendorEligible || !this.vendorHost) {return;}
       this.vendorHost.clear();
-      const component = this.vendorHost.createComponent(SyncfusionGanttComponent);
+      const component = this.vendorHost.createComponent(DhtmlxGanttComponent);
       this.vendorComponent = component;
       component.instance.editRequested.subscribe((intent) => this.dispatchEdit(intent));
-      component.instance.interactionActiveChange.subscribe((active) => this.interactionActiveChange.emit(active));
+      component.instance.interactionActiveChange.subscribe((active) => {
+        this.vendorInteractionActive = active;
+        this.updateInteractionActive();
+      });
       component.instance.vendorFailed.subscribe(() => {
-        this.vendorLoadError.set('projects.copy.theVisualTimelineCouldNotBeLoadedTheCompleteScheduleListAndFormsRemainAvailable');
-        this.vendorFailed.emit();
-        this.destroyVendor(false);
+        if (this.vendorComponent === component) {this.failVendor();}
       });
       component.setInput('contract', this.contract);
       component.changeDetectorRef.detectChanges();
-      this.vendorLoadError.set(null);
     } catch {
-      if (!this.destroyed) {
-        this.vendorLoadError.set('projects.copy.theVisualTimelineCouldNotBeLoadedTheCompleteScheduleListAndFormsRemainAvailable');
-        this.vendorFailed.emit();
-        this.destroyVendor(false);
-      }
+      this.failVendor();
     } finally {
       this.vendorLoading = false;
     }
+  }
+
+  private failVendor(): void {
+    if (this.destroyed || !this.vendorEligible || this.vendorLoadError()) {return;}
+    // A degraded publication still qualifies for the visual timeline. Keep this
+    // failure until input changes take the shell out of eligibility.
+    this.vendorLoadError.set('projects.copy.theVisualTimelineCouldNotBeLoadedTheCompleteScheduleListAndFormsRemainAvailable');
+    this.vendorFailed.emit();
+    this.destroyVendor(false);
   }
 
   private updateVendorInput(): void {
@@ -1089,6 +1103,11 @@ export class CoglatasGanttComponent extends CoglatasAdapterShellInput implements
   private destroyVendor(clearError = true): void {
     this.vendorComponent?.destroy();
     this.vendorComponent = undefined;
+    if (this.vendorInteractionActive) {
+      this.vendorInteractionActive = false;
+      // Let the current render finish before the parent can start a queued refetch.
+      queueMicrotask(() => this.updateInteractionActive());
+    }
     if (clearError) {this.vendorLoadError.set(null);}
   }
 
