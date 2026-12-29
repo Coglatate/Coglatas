@@ -1,0 +1,185 @@
+{
+  "profile": "product-candidate-v1",
+  "manifest": {
+    "product": "fixture",
+    "version": "1.1.0",
+    "components": [
+      {
+        "id": "consumer",
+        "package": "ck-consumer",
+        "version": "1.0.0",
+        "source": {
+          "repository": "https://example.invalid/synthetic/product",
+          "algorithm": "sha1",
+          "oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "dependencies": [
+          "contract"
+        ],
+        "migrations": [
+          "add-note"
+        ]
+      },
+      {
+        "id": "contract",
+        "package": "ck-contract",
+        "version": "1.1.0",
+        "source": {
+          "repository": "https://example.invalid/synthetic/product",
+          "algorithm": "sha256",
+          "oid": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        },
+        "digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "dependencies": [],
+        "migrations": []
+      }
+    ]
+  },
+  "lock": [
+    {
+      "id": "consumer",
+      "package": "ck-consumer",
+      "version": "1.0.0",
+      "source": {
+        "repository": "https://example.invalid/synthetic/product",
+        "algorithm": "sha1",
+        "oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "dependencies": [
+        "contract"
+      ],
+      "migrations": [
+        "add-note"
+      ]
+    },
+    {
+      "id": "contract",
+      "package": "ck-contract",
+      "version": "1.1.0",
+      "source": {
+        "repository": "https://example.invalid/synthetic/product",
+        "algorithm": "sha256",
+        "oid": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "dependencies": [],
+      "migrations": []
+    }
+  ],
+  "matrix": {
+    "supported": [
+      {
+        "id": "consumer",
+        "version": "1.0.0",
+        "epochs": [
+          1,
+          2
+        ]
+      },
+      {
+        "id": "contract",
+        "version": "1.0.0",
+        "epochs": [
+          1,
+          2
+        ]
+      },
+      {
+        "id": "contract",
+        "version": "1.1.0",
+        "epochs": [
+          2
+        ]
+      }
+    ],
+    "pairs": [
+      {
+        "consumer": "consumer",
+        "provider": "contract",
+        "consumerVersion": "1.0.0",
+        "providerVersion": "1.0.0"
+      },
+      {
+        "consumer": "consumer",
+        "provider": "contract",
+        "consumerVersion": "1.0.0",
+        "providerVersion": "1.1.0"
+      }
+    ]
+  },
+  "migrations": {
+    "current": 1,
+    "target": 2,
+    "steps": [
+      {
+        "id": "add-note",
+        "owner": "consumer",
+        "from": 1,
+        "to": 2
+      }
+    ]
+  },
+  "evidence": [
+    {
+      "id": "consumer",
+      "package": "ck-consumer",
+      "version": "1.0.0",
+      "source": {
+        "repository": "https://example.invalid/synthetic/product",
+        "algorithm": "sha1",
+        "oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "provenance": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "sbom": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+      "tests": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+      "result": "pass"
+    },
+    {
+      "id": "contract",
+      "package": "ck-contract",
+      "version": "1.1.0",
+      "source": {
+        "repository": "https://example.invalid/synthetic/product",
+        "algorithm": "sha256",
+        "oid": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "provenance": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "sbom": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+      "tests": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+      "result": "pass"
+    }
+  ],
+  "candidate": {
+    "product": "fixture",
+    "version": "1.1.0",
+    "rollback": [
+      {
+        "id": "consumer",
+        "package": "ck-consumer",
+        "version": "1.0.0",
+        "source": {
+          "repository": "https://example.invalid/synthetic/product",
+          "algorithm": "sha1",
+          "oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      {
+        "id": "contract",
+        "package": "ck-contract",
+        "version": "1.0.0",
+        "source": {
+          "repository": "https://example.invalid/synthetic/product",
+          "algorithm": "sha256",
+          "oid": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+        },
+        "digest": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+      }
+    ],
+    "inputs": "sha256:d2917fdd8f1e60169869c7bd2150d7709c303ad198e6f8226bbcbdfead39cb2e"
+  }
+}
