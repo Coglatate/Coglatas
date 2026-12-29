@@ -77,8 +77,8 @@ def verify_report(report: Path, root: Path) -> dict:
 
 def native_production_points(
     report: Path, root: Path, tracked: set[str], *, report_root: str | None = None
-) -> dict[tuple, bool]:
-    """Read original sequence and branch identities without modifying report bytes."""
+) -> dict[tuple, int]:
+    """Read sequence and branch visit counts by native identity without modifying report bytes."""
     if report_root is not None and (
         not report_root.startswith("/") or "\\" in report_root or ":" in report_root
         or any(part in ("", ".", "..") for part in report_root[1:].split("/"))
@@ -118,7 +118,7 @@ def native_production_points(
                         key = (tag, *owner, files[uid], *coordinates)
                         if key in points:
                             raise ValueError("Duplicate native point identity")
-                        points[key] = visits > 0
+                        points[key] = visits
     if not points:
         raise ValueError("No tracked native coverage points")
     return points
@@ -131,31 +131,53 @@ def compare_coverage_shards(
         raise ValueError("Supply distinct reports for the control and at least two shards")
     expected = native_production_points(control, root, tracked, report_root=report_root)
     observed = {}
+    incomplete = 0
     for report in shards:
-        for key, hit in native_production_points(report, root, tracked, report_root=report_root).items():
-            observed[key] = observed.get(key, False) or hit
+        points = native_production_points(report, root, tracked, report_root=report_root)
+        if points.keys() != expected.keys():
+            incomplete += 1
+        for key, visits in points.items():
+            observed[key] = observed.get(key, 0) + visits
+        del points
 
-    if expected != observed:
-        missing = len(expected.keys() - observed.keys())
-        extra = len(observed.keys() - expected.keys())
-        changed = sum(expected[key] != observed[key] for key in expected.keys() & observed.keys())
+    # Compare raw counts separately. Executing the same setup in several shards
+    # can increase visits without covering any new production point.
+    counts = {tag: {"equal": 0, "increased": 0, "decreased": 0}
+              for tag in ("SequencePoint", "BranchPoint")}
+    missing = changed = 0
+    for key, baseline in expected.items():
+        if key not in observed:
+            missing += 1
+            continue
+        actual = observed[key]
+        if bool(baseline) != bool(actual):
+            changed += 1
+        direction = "equal" if actual == baseline else "increased" if actual > baseline else "decreased"
+        counts[key[0]][direction] += 1
+
+    extra = len(observed) - len(expected) + missing
+    # An absent point is not evidence of zero visits in that shard.
+    visit_counts = None if incomplete else counts
+    if missing or extra or changed:
         # Keep failure output small and exclude labels from the collector.
         examples = nsmallest(
             8,
-            ((key[4], key[5:], key[0], expected[key], observed[key])
-             for key in expected.keys() & observed.keys() if expected[key] != observed[key]),
+            ((key[4], key[5:], key[0], bool(expected[key]), bool(observed[key]))
+             for key in expected if key in observed and bool(expected[key]) != bool(observed[key])),
         )
         details = [{"source": path, "coordinates": coordinates, "kind": kind,
                     "controlVisited": control_hit, "shardsVisited": shard_hit}
                    for path, coordinates, kind, control_hit, shard_hit in examples]
         raise ValueError(
             f"Native coverage differs: {missing} missing, {extra} extra, {changed} changed hit states; "
+            f"incomplete shards: {incomplete}; visit counts: {json.dumps(visit_counts)}; "
             f"changed hit examples: {json.dumps(details)}"
         )
 
-    result = {"scope": "OFFLINE_COVERAGE_COMPARISON_ONLY", "shards": len(shards)}
+    result = {"scope": "OFFLINE_COVERAGE_COMPARISON_ONLY", "shards": len(shards),
+              "incompleteShards": incomplete, "visitCounts": visit_counts}
     for tag in ("SequencePoint", "BranchPoint"):
-        hits = [hit for key, hit in expected.items() if key[0] == tag]
+        hits = [bool(hit) for key, hit in expected.items() if key[0] == tag]
         if not hits:
             raise ValueError(f"No native {tag} coverage to compare")
         result[tag] = {"total": len(hits), "visited": sum(hits)}
