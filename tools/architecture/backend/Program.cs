@@ -17,6 +17,8 @@ if (git.ExitCode != 0) throw new InvalidOperationException("Cannot read Git revi
 Directory.CreateDirectory(args[0]);
 using var output = new StreamWriter(Path.Combine(args[0], "backend.jsonl"));
 output.NewLine = "\n";
+using var symbols = new StreamWriter(Path.Combine(args[0], "symbols.jsonl"));
+symbols.NewLine = "\n";
 var inputs = Directory.GetFiles("src", "*.csproj", SearchOption.AllDirectories)
     .Select(path => new Project(Relative(path)))
     .ToDictionary(p => p.Assembly);
@@ -203,6 +205,27 @@ void Visit(Project p)
         {
             int line = node.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
             if (!emitted.Add((line, target, kind, detail))) return;
+            // Preserve the original observation and its de-duplication key. Recover the
+            // static operation separately from runtime dispatch and affected rows.
+            if (!found)
+            {
+                var operation = model.GetOperation(node);
+                var call = (operation as Microsoft.CodeAnalysis.Operations.IInvocationOperation)?.TargetMethod;
+                var requested = call?.TypeArguments.Length == 1 ? call.TypeArguments[0] : null;
+                var requestedType = requested?.OriginalDefinition.ToDisplayString();
+                var tokenFile = requestedType is null ? null : declarations.GetValueOrDefault(requestedType);
+                var symbol = model.GetSymbolInfo(node).Symbol;
+                var container = symbol?.ContainingType;
+                symbols.WriteLine(JsonSerializer.Serialize(new
+                {
+                    revision, type = kind, location = tree.FilePath + ":" + line, evidence = detail,
+                    operation = operation?.Kind.ToString(), method = call?.OriginalDefinition.ToDisplayString(),
+                    provider = call?.ContainingAssembly?.Name, requestedType, tokenFile,
+                    localFunction = symbol is IMethodSymbol { MethodKind: MethodKind.LocalFunction },
+                    anonymous = symbol is INamedTypeSymbol { IsAnonymousType: true } || container?.IsAnonymousType == true,
+                    declaration = symbol?.Locations.FirstOrDefault(l => l.IsInSource)?.SourceTree?.FilePath
+                }));
+            }
             Emit(target, kind, detail, tree.FilePath, line, ns, targetNs, assembly, found, inferred);
         }
     }
