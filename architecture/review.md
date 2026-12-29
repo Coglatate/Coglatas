@@ -21,4 +21,7 @@ suite 29/29 including nested tests. The identical baseline comparison found
 zero new results. No production approval. Registry precision, indirect
 writes, incomplete event consumers, proof of authorization through commit,
 binary compatibility, trusted evidence and migration recovery remain open.
+Hosted fixture step passed but Node Toolchain Preflight run 52563809757
+rejected the initial Node 24 workflow. Updated to the repository Node 26
+standard. Verify the new head before accepting CI.
 Do not interpret a green report-only job as evidence for the full graph.

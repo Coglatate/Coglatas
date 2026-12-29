@@ -1,6 +1,6 @@
 # Boundary observation • proposal for #3899
 
-No product enforcement. Keep a modular monolith. Use Node 24, Git and
+No product enforcement. Keep a modular monolith. Use Node 26, Git and
 the pinned .NET SDK. The PRs are independently reviewable against
 bfb5a9897da16db04795b6c7b6684aa413d977d6. Run the combined analysis
 with the backend tools from #3915 in the **same** clean checkout. To
@@ -32,7 +32,7 @@ Start with an empty directory. Stop on errors. Observation exit 2 means
 partial output with missing inputs, compiler errors or ownership gaps.
 A partial output can be inspected with check but cannot qualify a ratchet.
 Without backend evidence, frontend inspection alone is partial. Use full history.
-The local experiment installed just the locked typescript@6.0.3 outside the
+The initial local experiment used Node 24.22.1 and installed just the locked typescript@6.0.3 outside the
 checkout via NODE_PATH. No npm dependency changes. See #3914 for the separate
 manifest CLI and offline consumer tests.
 
