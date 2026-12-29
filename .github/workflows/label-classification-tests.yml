@@ -4,11 +4,17 @@ on:
   pull_request:
     paths:
       - 'scripts/label-classification/**'
+      - 'scripts/review-lifecycle/pr_label_exclusions.py'
+      - '.github/labels/**'
+      - '.github/workflows/ordinary-pr-labels.yml'
       - '.github/workflows/label-classification-tests.yml'
   push:
     branches: [main]
     paths:
       - 'scripts/label-classification/**'
+      - 'scripts/review-lifecycle/pr_label_exclusions.py'
+      - '.github/labels/**'
+      - '.github/workflows/ordinary-pr-labels.yml'
       - '.github/workflows/label-classification-tests.yml'
   merge_group:
     types: [checks_requested]

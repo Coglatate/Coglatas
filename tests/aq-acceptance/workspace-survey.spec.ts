@@ -100,7 +100,23 @@ test('publishes and runs a Workspace Survey through the public response and CSV 
   checkpoint('workspace-metadata-settings-activate');
   await page.getByRole('button', { name: '設定', exact: true }).click();
   checkpoint('workspace-metadata-settings-route');
-  await expect(page).toHaveURL(editorUrl + '?view=settings');
+  const settingsUrl = editorUrl + '?view=settings';
+  try {
+    await expect(page).toHaveURL(settingsUrl);
+  } catch (error) {
+    // Retain only a fixed classification of the URL observed after failure.
+    const observed = page.url();
+    if (observed === settingsUrl) {
+      checkpoint('workspace-metadata-settings-route-expected-after-failure');
+    } else if (observed === editorUrl) {
+      checkpoint('workspace-metadata-settings-route-editor-default');
+    } else if (observed.startsWith(editorUrl + '?') || observed.startsWith(editorUrl + '#')) {
+      checkpoint('workspace-metadata-settings-route-editor-other-view');
+    } else {
+      checkpoint('workspace-metadata-settings-route-other-page');
+    }
+    throw error;
+  }
   checkpoint('workspace-metadata-editor-open');
   await page.getByRole('button', { name: `下書きの詳細を編集 · ${draftTitle}` }).click();
   const metadata = page.locator('form').filter({ has: page.getByRole('button', { name: '下書きの詳細を保存' }) });

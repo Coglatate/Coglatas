@@ -5,8 +5,10 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const [jarArgument, java = 'java'] = process.argv.slice(2);
-if (!jarArgument) throw new Error('Supply the qualified TLC v1.8.0 jar and optionally a Java executable.');
+const [jarArgument, java = 'java', mode, ...extra] = process.argv.slice(2);
+if (!jarArgument || (mode !== undefined && mode !== '--extended') || extra.length) {
+  throw new Error('Supply the qualified TLC v1.8.0 jar and optionally a Java executable and --extended.');
+}
 const jar = resolve(jarArgument);
 const sha256 = createHash('sha256').update(readFileSync(jar)).digest('hex');
 if (sha256 !== 'b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7') {
@@ -43,6 +45,18 @@ const qualificationCases = [
   },
 ];
 
+if (mode === '--extended') {
+  qualificationCases.push({
+    config: 'FormsReceptionCommitExtended.cfg',
+    exit: 0,
+    evidence: [
+      /Model checking completed\. No error has been found/,
+      /134627 states generated, 134627 distinct states found, 0 states left on queue/,
+      /depth of the complete state graph search is 19\./,
+    ],
+  });
+}
+
 for (const { config, exit, evidence } of qualificationCases) {
   const work = mkdtempSync(join(tmpdir(), 'coglatas-tlc-reception-'));
   try {
@@ -50,7 +64,7 @@ for (const { config, exit, evidence } of qualificationCases) {
     const result = spawnSync(java, [
       '-XX:+UseParallelGC', '-Xmx256m', '-cp', jar, 'tlc2.TLC', '-workers', '1',
       '-seed', '3243', '-fp', '0', '-config', config, model,
-    ], { cwd: work, encoding: 'utf8', timeout: 30_000 });
+    ], { cwd: work, encoding: 'utf8', timeout: config === 'FormsReceptionCommitExtended.cfg' ? undefined : 30_000 });
     if (result.error) throw result.error;
     const output = result.stdout + result.stderr;
     console.log(output.trimEnd());

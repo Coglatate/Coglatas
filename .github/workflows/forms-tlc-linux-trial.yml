@@ -1,6 +1,7 @@
 name: Forms TLC Linux Trial
 
 on:
+  workflow_call:
   pull_request:
     types: [labeled]
     paths:
@@ -18,7 +19,7 @@ permissions:
 jobs:
   compare:
     name: Check both bounded Forms tallies on Linux
-    if: github.event_name == 'workflow_dispatch' || (github.event.label.name == 'ci' && github.event.pull_request.head.repo.full_name == github.repository)
+    if: github.event_name == 'workflow_dispatch' || github.workflow == 'Nightly Forms verification' || (github.event.label.name == 'ci' && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -34,6 +35,7 @@ jobs:
           jar="$RUNNER_TEMP/tla2tools-1.8.0.jar"
           curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 60 \
             https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar --output "$jar"
+          git rev-parse HEAD
           java -version
           node --version
           /usr/bin/time --format='TLC pilot elapsed=%e seconds, peak RSS=%M KiB' \

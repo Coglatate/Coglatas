@@ -6,7 +6,7 @@ const angularJson = JSON.parse(await readFile(new URL('../angular.json', import.
   frontendPackageLock = JSON.parse(await readFile(new URL('../package-lock.json', import.meta.url), 'utf8')),
   coglatasPackageJson = JSON.parse(await readFile(new URL('../../coglatas-frontend/package.json', import.meta.url), 'utf8')),
   coglatasPackageLock = JSON.parse(await readFile(new URL('../../coglatas-frontend/package-lock.json', import.meta.url), 'utf8')),
-  qualifiedLucideVersions = ['1.94.0', '1.95.0'],
+  qualifiedLucideVersions = ['1.94.0', '1.95.0', '1.96.0'],
   expectedDependencies = {
     '@lucide/angular': qualifiedLucideVersions[0],
     // This major update is explicitly part of the coordinated .NET 11 migration PR.
@@ -21,7 +21,7 @@ const angularJson = JSON.parse(await readFile(new URL('../angular.json', import.
     tslib: '2.9.1',
     'zone.js': '0.16.4',
   },
-  qualifiedJsdomRanges = Object.freeze({ '30.1.3': '^30.1.3', '31.0.0': '^31.0.0', '31.0.1': '^31.0.0', '31.2.0': '^31.0.0' }),
+  qualifiedJsdomRanges = Object.freeze({ '30.1.3': '^30.1.3', '31.0.0': '^31.0.0', '31.0.1': '^31.0.0', '31.2.0': '^31.0.0', '31.3.0': '^31.0.0' }),
   qualifiedStorybookVersions = ['11.0.7', '11.1.0'],
   expectedDevDependencies = {
     '@angular-devkit/build-angular': '22.3.2',
@@ -68,6 +68,8 @@ void test('keeps the reviewed Angular 22 third-party versions pinned in manifest
       // Explicitly reviewed jsdom candidates retain exact manifest and lockfile matching.
       let permitted = [version];
       if (name === '@lucide/angular') permitted = qualifiedLucideVersions;
+      if (name === '@syncfusion/ej2-angular-grids') permitted = ['36.1.28', '36.1.31'];
+      if (name === '@syncfusion/ej2-angular-inputs') permitted = ['35.2.17', '36.1.30'];
       if (name === 'jsdom') permitted = Object.keys(qualifiedJsdomRanges);
       if (name === 'storybook' || name === '@storybook/angular') permitted = qualifiedStorybookVersions;
       const manifestVersion = packageJson[dependencyType][name];
@@ -163,7 +165,10 @@ void test('denies unreviewed nested Syncfusion installers with a package-wide fa
   assert.equal(Object.hasOwn(packageJson.allowScripts, '@syncfusion/ej2-angular-base@36.1.28'), false);
   for (const dependent of ['@syncfusion/ej2-angular-grids', '@syncfusion/ej2-angular-inputs']) {
     const nested = frontendPackageLock.packages[`node_modules/${dependent}/node_modules/@syncfusion/ej2-angular-base`];
-    const expectedBaseVersion = dependent === '@syncfusion/ej2-angular-grids' ? '36.1.28' : '35.2.12';
+    const componentVersion = packageJson.dependencies[dependent];
+    const expectedBaseVersion = dependent === '@syncfusion/ej2-angular-inputs' && componentVersion === '35.2.17'
+      ? '35.2.12'
+      : '36.1.28';
     assert.equal(nested?.version, expectedBaseVersion, `${dependent} must pin the newly proposed base version`);
     assert.equal(nested?.hasInstallScript, true, `${dependent} base script must remain observable`);
   }
@@ -184,9 +189,10 @@ void test('denies unreviewed nested Syncfusion installers with a package-wide fa
 });
 
 void test('pins the qualified Angular 22 CDK and sibling CLI/DevKit package integrity', () => {
-  assert.equal(packageJson.dependencies['@angular/cdk'], '22.3.4');
-  assert.equal(frontendPackageLock.packages[''].dependencies['@angular/cdk'], '22.3.4');
-  assert.equal(frontendPackageLock.packages['node_modules/@angular/cdk'].version, '22.3.4');
+  const cdkVersion = packageJson.dependencies['@angular/cdk'];
+  assert.ok(['22.3.4', '22.3.5'].includes(cdkVersion), 'Unreviewed Angular CDK version');
+  assert.equal(frontendPackageLock.packages[''].dependencies['@angular/cdk'], cdkVersion);
+  assert.equal(frontendPackageLock.packages['node_modules/@angular/cdk'].version, cdkVersion);
   assert.match(frontendPackageLock.packages['node_modules/@angular/cdk'].integrity ?? '', /^sha512-/u);
   for (const [name, version] of Object.entries({
     '@angular-devkit/architect': '0.2203.2',

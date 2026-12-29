@@ -86,6 +86,7 @@ jobs:
           dotnet test tests/Coglatas.Tests/Coglatas.Tests.csproj
           --configuration Release --no-build --no-restore --disable-build-servers -m:1
           --filter "FullyQualifiedName=Coglatas.Tests.SecurityArchitecture.SecurityArchitectureSignalRDeepChurnTests.ConcurrentIndependentDirectScopeTransitionsReauthorizeEveryBoundedReconnectCycle"
+          --logger "console;verbosity=normal"
           --logger "trx;LogFileName=sec17-deep.trx"
           --results-directory artifacts/sec17-deep
       - name: Require exact native deep execution and capture bounded evidence

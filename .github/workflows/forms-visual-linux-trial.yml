@@ -1,6 +1,11 @@
 name: Forms Visual Linux Trial
 
 on:
+  workflow_call:
+    inputs:
+      accessibility_matrix:
+        type: boolean
+        default: false
   pull_request:
     types: [labeled]
     paths:
@@ -20,7 +25,7 @@ permissions:
 jobs:
   compare:
     name: Compare Forms editor visual results on Linux
-    if: github.event_name == 'workflow_dispatch' || (github.event.label.name == 'ci' && github.event.pull_request.head.repo.full_name == github.repository)
+    if: github.event_name == 'workflow_dispatch' || github.workflow == 'Nightly Forms verification' || (github.event.label.name == 'ci' && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -49,7 +54,7 @@ jobs:
           docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
             --volume "$PWD:/work" coglatas-forms-visual-trial bash scripts/ci/run-forms-visual-linux-trial.sh
       - name: Replay accessibility tests across browser engines
-        if: github.event_name == 'workflow_dispatch' && inputs.accessibility_matrix
+        if: inputs.accessibility_matrix
         run: |
           set -euo pipefail
           docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \

@@ -5,7 +5,7 @@ const elapsedTargetsSeconds = { push: 1800, nightly: 21600, weekly: null, manual
   'merge-queue': null, main: null, release: null };
 
 function timestamp(value) {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(value)) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z$/.test(value)) {
     throw new Error('Expected a UTC timestamp.');
   }
   const parsed = Date.parse(value);

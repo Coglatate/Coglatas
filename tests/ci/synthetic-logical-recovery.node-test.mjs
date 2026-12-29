@@ -8,8 +8,22 @@ import { createHash, randomBytes } from 'node:crypto';
 import { Actor } from '../../scripts/ci/synthetic-logical-recovery-probe.mjs';
 import { fileURLToPath } from 'node:url';
 import { assertDisjoint, assertSameSnapshot, assertTruncatedArchiveFailure, awaitOutboxIdle, beneath, corruptCopy, disableSourceSeed,
-  hostedContract, resourceNames, restoreArchive, restoreCheckpointArchives, restoreDatabaseOnce, runBoundedRecoveryCommand, snapshotEquality, validateComposition, validateTar } from '../../scripts/ci/run-synthetic-logical-recovery.mjs';
+  hostedContract, resourceNames, restoreArchive, restoreCheckpointArchives, restoreDatabaseOnce, recoveryToolCachePath, runBoundedRecoveryCommand, snapshotEquality, validateComposition, validateTar } from '../../scripts/ci/run-synthetic-logical-recovery.mjs';
 import { formatRecoveryStage, prepareRecoveryWorkflow, validateRecoveryReceipt, validateRecoveryReceiptData, writeRecoveryReceipt } from '../../scripts/ci/synthetic-logical-recovery-receipt.mjs';
+
+test('recovery accepts only the dedicated package cache beneath the runner directory', () => {
+  const runner = resolve(tmpdir(), 'synthetic-runner');
+  const cache = join(runner, 'coglatas-recovery-tool-cache.Ab123456', 'packages');
+  assert.equal(recoveryToolCachePath(runner, cache), cache);
+  for (const path of [
+    undefined, 'packages', join(runner, 'packages'), join(cache, 'unexpected'),
+    join(runner + '-other', 'coglatas-recovery-tool-cache.Ab123456', 'packages'),
+    join(runner, 'coglatas-recovery-tool-cache.Ab123456', 'home'),
+    cache + sep + '..' + sep + 'packages',
+  ]) {
+    assert.throws(() => recoveryToolCachePath(runner, path), { code: 'PRIVATE_PATH' });
+  }
+});
 
 test('recovery reports a fixed timeout when a child ignores the soft signal', () => {
   const workspace = mkdtempSync(join(tmpdir(), 'recovery-timeout-fixture-'));
@@ -350,12 +364,21 @@ await test('production mode and every restored seed/bootstrap path are rejected'
 await test('source configuration admits only its three executing services and the repository build', () => {
   const config = configuration();
   config.services.app.build = { context: resolve(root), dockerfile: 'Dockerfile' };
-  config.services.migrate = { image };
-  const sourceOptions = { ...options, target: false };
+  const migrationBundle = join(tmpdir(), 'private-recovery', 'tools', 'migrate');
+  config.services.migrate = { image, entrypoint: ['/recovery-tools/migrate'], volumes: [{
+    type: 'bind', source: migrationBundle, target: '/recovery-tools/migrate',
+    read_only: true, bind: { create_host_path: false },
+  }] };
+  const sourceOptions = { ...options, target: false, migrationBundle };
+  assert.equal(validateComposition(config, sourceOptions), true);
+  delete config.services.migrate.volumes[0].bind;
   assert.equal(validateComposition(config, sourceOptions), true);
   for (const mutate of [value => { value.services.browser = { network_mode: 'host' }; },
     value => { value.services.app.build.context = resolve(root, '..'); },
     value => { value.services.migrate.privileged = true; },
+    value => { value.services.migrate.volumes[0].source = resolve(migrationBundle, '..'); },
+    value => { value.services.migrate.volumes[0].read_only = false; },
+    value => { value.services.migrate.volumes[0].bind = { create_host_path: true }; },
     value => { value.services.app.environment.SecurityCiFixture__Enabled = 'unexpected'; }]) {
     const actual = structuredClone(config); mutate(actual);
     assert.throws(() => validateComposition(actual, sourceOptions));
@@ -474,7 +497,7 @@ function closedReceipt(fixture, status = 'ERROR') {
     runtimeMode: 'Test/SaaS', publicPorts: false, restoredTargetMigrations: false,
     postgresVersionNum: null, appImage: null, postgresImage: null, restoreCalls: { target: 0, fault: 0 },
     helperImage: 'node@sha256:e7add2a490bb17d97b485b8641bd88455fff7839ade0f5eba493c3508124d413',
-    migrationSdkImage: 'mcr.microsoft.com/dotnet/sdk:11.0.101@sha256:2a660309f71c98a08ed4f643fa97af262918c1ceb692121c05b08ad9b5e36e01',
+    migrationSdkImage: 'mcr.microsoft.com/dotnet/sdk:11.0.101@sha256:d50f6bd1a60bcc7a16eb0ea542e5663a7ddba5308a35f106c53e5c4465873831',
     strictCheckpoint: 'NOT_EVALUATED', startupDelta: 'NOT_EVALUATED', api: 'NOT_EVALUATED',
     faultSourcePreserved: false, originalSourceRollback: false, cleanup: false,
     rolesAndRlsQualification: 'NOT_EVALUATED', productionHttps: 'NOT_EVALUATED',

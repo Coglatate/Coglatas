@@ -424,6 +424,52 @@ class ReleaseAssuranceAdvisoryTests(unittest.TestCase):
         self.mutate('grypeDb', lambda value: value.update(built='2026-08-01T00:00:00Z'))
         self.assert_error('NATIVE_VULNERABILITY_INPUT_INVALID')
 
+    def test_native_gate_is_independent_of_optional_advisory_observations(self):
+        with patch.object(advisory, 'native_observations', side_effect=AssertionError):
+            self.assertEqual(advisory.check_native(self.args), 0)
+            self.add_high()
+            self.assertEqual(advisory.check_native(self.args), 1)
+
+    def test_native_gate_rejects_missing_or_unbound_reports(self):
+        self.args.expected_repository_sha = 'b' * 40
+        with self.assertRaises(advisory.AdvisoryError):
+            advisory.check_native(self.args)
+        self.args.expected_repository_sha = SHA
+        self.documents['trivyReport'].unlink()
+        with self.assertRaises(advisory.AdvisoryError):
+            advisory.check_native(self.args)
+
+    def test_native_gate_cli_keeps_promotion_independent_of_advisory_failure(self):
+        command = [sys.executable, str(ROOT / 'scripts/ci/release_assurance_advisory.py'),
+                   '--expected-repository-sha', SHA, '--expected-subject', SUBJECT,
+                   '--expected-platform', 'linux/amd64',
+                   '--expected-run-identity', RUN, '--sbom-directory', str(self.root),
+                   '--scan-directory', str(self.root), '--policy', str(self.native.policy),
+                   '--now', native_fixture.NOW]
+        zap_path = self.add_zap()
+        zap = self.read(zap_path)
+        zap['status'] = 'scanner-failed'
+        self.write(zap_path, zap)
+        observations = ['--open-api', self.args.open_api, '--zap-metadata', str(zap_path)]
+        advisory_run = subprocess.run(command + observations + ['--out-directory', str(self.out)],
+                                      capture_output=True, text=True, check=False)
+        self.assertEqual(advisory_run.returncode, 1, advisory_run.stderr)
+        report = self.read(self.out / 'release-assurance-advisory.json')
+        self.assertEqual(report['nativeVulnerabilityDecision'], 'pass')
+        native_command = command + observations + ['--check-native']
+        allowed = subprocess.run(native_command, capture_output=True, text=True, check=False)
+        self.assertEqual(allowed.returncode, 0, allowed.stderr)
+
+        self.add_high()
+        blocked = subprocess.run(native_command, capture_output=True, text=True, check=False)
+        self.assertEqual(blocked.returncode, 1, blocked.stderr)
+        self.assertEqual(blocked.stderr, '')
+
+        self.documents['trivyReport'].unlink()
+        missing = subprocess.run(native_command, capture_output=True, text=True, check=False)
+        self.assertEqual(missing.returncode, 1, missing.stderr)
+        self.assertIn('evidence error', missing.stderr)
+
     def test_high_no_fix_remains_blocked_without_exception(self):
         self.add_high()
         code, report = self.run_adapter()
@@ -764,9 +810,32 @@ class ReleaseAdvisoryWorkflowTests(unittest.TestCase):
         self.assertEqual(advisory_job['name'], 'sec14-release-assurance-advisory')
         self.assertEqual(advisory_job['needs'], 'publish-release-image')
         self.assertEqual(advisory_job['permissions'], {'contents': 'read', 'packages': 'read'})
-        self.assertEqual(jobs['promote-release-tag']['needs'], ['publish-release-image', 'verify-release-subject'])
+        self.assertEqual(
+            jobs['promote-release-tag']['needs'],
+            ['publish-release-image', 'verify-release-subject', 'release-vulnerability-gate'],
+        )
         self.assertNotIn('environment', advisory_job)
         self.assertNotIn('continue-on-error', advisory_job)
+
+    def test_promotion_requires_explicit_native_pass_for_exact_publication(self):
+        jobs = self.workflow['jobs']
+        gate = jobs['release-vulnerability-gate']
+        self.assertEqual(gate['permissions'], {})
+        self.assertIn('!cancelled()', gate['if'])
+        self.assertNotIn('release-assurance-advisory.result', gate['if'])
+        for requirement in jobs['promote-release-tag']['needs']:
+            self.assertIn(f"needs.{requirement}.result == 'success'", jobs['promote-release-tag']['if'])
+        steps = jobs['release-assurance-advisory']['steps']
+        check = next(step for step in steps if step.get('id') == 'native')
+        self.assertNotIn('continue-on-error', check)
+        self.assertLess(check['run'].index('--check-native'), check['run'].index('GITHUB_OUTPUT'))
+        for actual_sha, actual_subject, accepted in [
+                (SHA, SUBJECT, True), ('', '', False), (SHA, '', False),
+                ('b' * 40, SUBJECT, False), (SHA, SUBJECT + '0', False)]:
+            result = subprocess.run(['bash', '-ec', gate['steps'][0]['run']],
+                                    env={'RELEASE_SHA': SHA, 'SUBJECT': SUBJECT,
+                                         'NATIVE_SHA': actual_sha, 'NATIVE_SUBJECT': actual_subject})
+            self.assertEqual(result.returncode == 0, accepted)
 
     def test_advisory_uses_original_published_subject_sbom_and_same_attempt(self):
         job = self.workflow['jobs']['release-assurance-advisory']
