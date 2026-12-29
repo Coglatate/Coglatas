@@ -151,26 +151,32 @@ class RuntimeCompatibilityTests(unittest.TestCase):
                     collector.production_runtime_identity(self.image, dockerfile.replace(permission_check, ''), self.packages)
 
 
-    def test_theme_readability_check_is_exact_ordered_and_bound_to_runtime_identity(self):
-        theme_check = "RUN set -eu;      for theme in base grids treegrid layouts popups gantt; do        asset=\"/app/wwwroot/assets/vendor/syncfusion/$theme/material3.css\";        test -f \"$asset\" && test -s \"$asset\" && test -r \"$asset\" || { echo \"Missing or unreadable theme asset: $theme\" >&2; exit 1; };      done"
+    def test_chart_asset_check_is_exact_ordered_and_bound_to_runtime_identity(self):
+        chart_check = ('RUN set -eu;      for asset in /app/wwwroot/dhtmlx-chart.css /app/wwwroot/licenses/dhtmlx-gantt.MIT.txt; do        '
+                       'test -f "$asset" && test -s "$asset" && test -r "$asset" && test ! -w "$asset" || exit 1;      '
+                       'done;      test ! -e /app/wwwroot/assets/vendor/syncfusion')
+        legacy_check = "RUN set -eu;      for theme in base grids treegrid layouts popups gantt; do        asset=\"/app/wwwroot/assets/vendor/syncfusion/$theme/material3.css\";        test -f \"$asset\" && test -s \"$asset\" && test -r \"$asset\" || { echo \"Missing or unreadable theme asset: $theme\" >&2; exit 1; };      done"
         for relative_path in ('Dockerfile', 'infra/docker/runtime-prebuilt.Dockerfile'):
             with self.subTest(recipe=relative_path):
                 recipe = (ROOT / relative_path).read_text(encoding='utf-8').replace('\\\n', ' ')
-                self.assertEqual(1, recipe.count(theme_check))
+                self.assertEqual(1, recipe.count(chart_check))
                 current = collector.production_runtime_identity(self.image, recipe, self.packages)
+                historical = recipe.replace(chart_check, legacy_check)
+                self.assertNotEqual(current, collector.production_runtime_identity(self.image, historical, self.packages))
                 directory_fix = "RUN find /app/wwwroot -type d -exec chgrp app {} + -exec chmod 0750 {} +"
                 self.assertEqual(1, recipe.count(directory_fix))
                 self.assertLess(recipe.index(directory_fix), recipe.index('USER $APP_UID'))
-                without = recipe.replace(theme_check, '').replace(directory_fix, '')
+                without = recipe.replace(chart_check, '').replace(directory_fix, '')
                 self.assertNotEqual(current, collector.production_runtime_identity(self.image, without, self.packages))
-                for changed in (recipe.replace(theme_check, ''),
+                for changed in (recipe.replace(chart_check, ''),
                                 recipe.replace(directory_fix, ''),
                                 recipe.replace(directory_fix, directory_fix.replace('0750', '0777')),
                                 recipe.replace(directory_fix, '').replace('USER $APP_UID', 'USER $APP_UID\n' + directory_fix),
-                                recipe.replace(theme_check, theme_check + '\nRUN touch /unexpected'),
-                                recipe.replace(theme_check, theme_check + '\n' + theme_check),
-                                recipe.replace(theme_check, theme_check.replace('test -r', 'test -w')),
-                                recipe.replace(theme_check, '').replace('USER $APP_UID', theme_check + '\nUSER $APP_UID')):
+                                recipe.replace(chart_check, chart_check + '\nRUN touch /unexpected'),
+                                recipe.replace(chart_check, chart_check + '\n' + chart_check),
+                                recipe.replace(chart_check, chart_check + '\n' + legacy_check),
+                                recipe.replace(chart_check, chart_check.replace('test -r', 'test -w')),
+                                recipe.replace(chart_check, '').replace('USER $APP_UID', chart_check + '\nUSER $APP_UID')):
                     with self.assertRaises(collector.PerformanceContractError):
                         collector.production_runtime_identity(self.image, changed, self.packages)
 

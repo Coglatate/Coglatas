@@ -522,16 +522,8 @@ test.describe('MVP-A P0 Angular frontend smoke', () => {
     await expect(page.getByTestId('audit-log-title')).toBeFocused();
   });
 
-  test('keeps the audit detail action keyboard-accessible in Community Grid with the legacy flag enabled', async ({ page }, testInfo) => {
+  test('keeps the audit detail action keyboard-accessible in Community Grid', async ({ page }, testInfo) => {
     test.skip(testInfo.project.name !== 'chromium-desktop', 'The mobile Audit route uses the audited card list.');
-    await page.addInitScript(() => {
-      let runtimeFlags = window.__COGLATAS_FEATURE_FLAGS__;
-      Object.defineProperty(window, '__COGLATAS_FEATURE_FLAGS__', {
-        configurable: true,
-        get: () => ({ ...runtimeFlags, 'frontend.syncfusionGrid': true }),
-        set: (value: typeof runtimeFlags) => { runtimeFlags = value; },
-      });
-    });
     await page.setViewportSize({ width: 1100, height: 800 });
     const rows = auditGridFixtures(8);
     await installAuditGridApi(page, rows);
@@ -547,7 +539,6 @@ test.describe('MVP-A P0 Angular frontend smoke', () => {
     const grid = page.getByTestId('app-data-grid').locator('ag-grid-angular');
     const horizontalViewport = grid.locator('.ag-body-horizontal-scroll-viewport');
     await expect(grid).toBeVisible();
-    expect(await page.evaluate(() => Reflect.get(window.__COGLATAS_FEATURE_FLAGS__ ?? {}, 'frontend.syncfusionGrid'))).toBe(true);
     for (const name of ['Created', 'Action', 'Actor', 'Target', 'Severity', 'Result', 'Summary']) {
       await expect(grid.getByRole('columnheader', { name })).toBeVisible();
     }

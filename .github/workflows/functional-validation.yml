@@ -88,7 +88,6 @@ jobs:
       - name: Verify and restore candidate build
         run: |
           bash scripts/ci/restore-main-build-artifacts.sh "$RUNNER_TEMP/main-build-artifacts" "$TARGET_SHA" "$GITHUB_WORKSPACE"
-          echo 'SYNCFUSION_LICENSE=artifact-reuse-no-build' >> "$GITHUB_ENV"
       - name: Execute isolated canonical domain owners
         env:
           FUNCTIONAL_DIAGNOSTIC_DIR: ${{ runner.temp }}/functional-diagnostics-${{ matrix.domain }}

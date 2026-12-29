@@ -139,7 +139,7 @@ describe('Coglatas complex adapter shells', () => {
     expect(shell?.dataset['coglatasPresentation']).toBe('narrow');
     expect(shell?.dataset['coglatasState']).toBe('degraded');
     expect(shell?.getAttribute('aria-label')).toBe('Members');
-    expect(shell?.querySelector('ejs-grid')).toBeNull();
+    expect(shell?.querySelector('ag-grid-angular')).toBeNull();
   });
 
   it('uses the same vendor-neutral move intent for keyboard ordering and keeps detail activation separate', async () => {

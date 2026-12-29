@@ -13,17 +13,6 @@ describe('FrontendFeatureFlagsService', () => {
     expect(document.documentElement.dataset['coglatasDesignSystem']).toBe('legacy');
   });
 
-  it('keeps the uploader rollout disabled by default', () => {
-    TestBed.configureTestingModule({});
-    const flags = TestBed.inject(FrontendFeatureFlagsService);
-
-    expect(flags.syncfusionUploaderEnabled()).toBe(false);
-
-    flags.setForTesting({ 'frontend.syncfusionUploader': true });
-
-    expect(flags.syncfusionUploaderEnabled()).toBe(true);
-  });
-
   it('uses tasks.kanbanV1 only as a reversible presentation rollout', () => {
     TestBed.configureTestingModule({});
     const flags = TestBed.inject(FrontendFeatureFlagsService);

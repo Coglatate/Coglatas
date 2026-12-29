@@ -1000,7 +1000,9 @@ jobs:
 
       - name: Build production Angular artifact
         if: needs.changes.outputs.frontend_build == 'true' || needs.changes.outputs.frontend_playwright == 'true'
-        run: npm --prefix frontend run build
+        run: |
+          npm --prefix frontend run build
+          npm --prefix frontend run analyze:bundle
 
       - name: Build Storybook artifact
         if: needs.changes.outputs.frontend_storybook == 'true'
@@ -1376,10 +1378,6 @@ jobs:
       - name: Validate Compose files
         if: needs.dotnet-build.outputs.security_compose == 'true'
         shell: bash
-        env:
-          # Compose resolves environment-backed build secrets during config validation.
-          # This placeholder is used only for static Compose rendering; no licensed build runs here.
-          SYNCFUSION_LICENSE: compose-config-validation-placeholder
         run: |
           set -euo pipefail
           docker compose -f infra/compose/dev/db.yml config --quiet
@@ -1398,8 +1396,6 @@ jobs:
       - name: Validate SEC-02 security Compose invariants
         if: needs.dotnet-build.outputs.security_compose == 'true'
         shell: bash
-        env:
-          SYNCFUSION_LICENSE: compose-config-validation-placeholder
         run: |
           set -euo pipefail
           docker compose \
@@ -1412,8 +1408,6 @@ jobs:
       - name: Test SEC-03 scanner harness contract
         if: needs.dotnet-build.outputs.security_compose == 'true'
         shell: bash
-        env:
-          SYNCFUSION_LICENSE: compose-config-validation-placeholder
         run: bash scripts/security/test-scanner-harness.sh
 
       - name: Test security runtime state contract
@@ -1424,22 +1418,16 @@ jobs:
       - name: Test SEC-04 Schemathesis contract
         if: needs.dotnet-build.outputs.security_compose == 'true'
         shell: bash
-        env:
-          SYNCFUSION_LICENSE: compose-config-validation-placeholder
         run: bash scripts/security/test-schemathesis-contract.sh
 
       - name: Test SEC-06 ZAP contract
         if: needs.dotnet-build.outputs.security_compose == 'true'
         shell: bash
-        env:
-          SYNCFUSION_LICENSE: compose-config-validation-placeholder
         run: bash scripts/security/test-zap-contract.sh
 
       - name: Test AUD-02 lifecycle contract
         if: needs.dotnet-build.outputs.security_compose == 'true'
         shell: bash
-        env:
-          SYNCFUSION_LICENSE: compose-config-validation-placeholder
         run: bash scripts/security/test-aud02-lifecycle.sh
 
       - name: Report security validation mode
@@ -1453,7 +1441,6 @@ jobs:
         if: needs.dotnet-build.outputs.security_compose == 'true'
         shell: bash
         env:
-          SYNCFUSION_LICENSE: compose-config-validation-placeholder
           COGLATAS_SECURITY_SCHEMATHESIS_LANE: pr
         run: bash scripts/ci/run-security-runtime-parallel.sh
 

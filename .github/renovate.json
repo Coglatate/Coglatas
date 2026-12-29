@@ -26,16 +26,6 @@
       "enabled": false
     },
     {
-      "description": "Hold Gantt major migrations until install-script review",
-      "matchManagers": [
-        "npm"
-      ],
-      "matchPackageNames": [
-        "@syncfusion/ej2-angular-gantt"
-      ],
-      "allowedVersions": "/^34\\./"
-    },
-    {
       "description": "Hold Stylelint 18 and SCSS preset 18 until coordinated migration",
       "matchManagers": [
         "npm"

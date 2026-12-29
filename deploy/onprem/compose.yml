@@ -5,8 +5,6 @@ services:
     build:
       context: ../..
       dockerfile: Dockerfile
-      secrets:
-        - syncfusion_license
     environment:
       ASPNETCORE_ENVIRONMENT: Production
       AllowedHosts: ${ALLOWED_HOSTS:-localhost}
@@ -98,7 +96,3 @@ volumes:
   coglatas_onprem_uploads:
   coglatas_onprem_data_protection:
   coglatas_onprem_nuget:
-
-secrets:
-  syncfusion_license:
-    environment: SYNCFUSION_LICENSE

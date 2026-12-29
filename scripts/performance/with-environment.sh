@@ -47,9 +47,6 @@ case "$RUNTIME_MODE" in
         echo "PERF-02: COGLATAS_APP_IMAGE is required when reusing the main runtime image" >&2
         exit 2
       fi
-    elif [[ -z "${SYNCFUSION_LICENSE:-}" ]]; then
-      echo "PERF-02: SYNCFUSION_LICENSE is required to build the production Angular image" >&2
-      exit 2
     fi
     ;;
   source)

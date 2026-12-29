@@ -62,7 +62,7 @@ try {
     AQ_BASIC_CONTROL_DIR: control, TARGET_SHA: source,
     COGLATAS_BROWSER_SMOKE_EMAIL: 'e2e-user@example.test', COGLATAS_BROWSER_SMOKE_PASSWORD: password,
     COGLATAS_SEED_ADMIN_PASSWORD: adminPassword, COGLATAS_SECURITY_CI_PASSWORD: securityPassword,
-    AQ_BROWSER_PROFILE: profile, SYNCFUSION_LICENSE: 'artifact-reuse-no-build',
+    AQ_BROWSER_PROFILE: profile,
     AQ_WORKSPACE_BROWSER_DATABASE: 'coglatas_taskv1_migration_' + randomBytes(16).toString('hex'),
     FUNCTIONAL_COMPOSE_PROJECT_NAME: 'coglatas-aq-' + profile + '-' + run + '-' + attempt,
     FUNCTIONAL_COMPOSE_FILES: composeFiles.join(','),

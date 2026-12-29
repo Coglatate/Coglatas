@@ -79,26 +79,13 @@ npm ci
 npm run start
 ```
 
-## Syncfusion licensed builds
-
-The default `npm run build` does not activate Syncfusion and remains suitable
-for the current fallback-only frontend. Before building an artifact that
-contains approved Syncfusion components, put the vendor-issued value in the
-Git-ignored `.env` (or set it as an OS environment variable), then export it
-only for the build command and run:
-
-```powershell
-Set-Location frontend
-npm run build:licensed
-```
-
-`npm run build:licensed` fails before the Angular build when
-`SYNCFUSION_LICENSE` is missing, empty, or whitespace-only. It does not print
-the value. See [the Syncfusion license runbook](SYNCFUSION_LICENSE_RUNBOOK.md)
-for safe PowerShell, POSIX shell, and Compose procedures.
-
 `frontend/proxy.conf.json` targets the backend at `http://localhost:5098`,
 which matches `src/Coglatas.Web/Properties/launchSettings.json`.
+
+The current Web frontend uses DHTMLX under MIT for its optional Schedule chart.
+Its standard frontend and Docker builds require no vendor license key. For a
+historical licensed checkout, follow the
+[Syncfusion license runbook](SYNCFUSION_LICENSE_RUNBOOK.md) at the selected revision.
 
 ## Angular hosted by ASP.NET Core
 
@@ -122,10 +109,8 @@ static SPA entrypoint. The Angular build emits `angular-app.marker`; without
 that marker, ASP.NET Core does not use `wwwroot/index.html` as the user-facing
 fallback.
 
-To have `dotnet publish` run the Angular build on a machine with Node.js
-available, configure `SYNCFUSION_LICENSE` in the invoking environment first.
-The publish target uses `build:hosted:licensed` and fails closed when it is
-missing:
+On a machine with Node.js available, opt in to `npm run build:hosted` during
+`dotnet publish`:
 
 ```bash
 dotnet publish src/Coglatas.Web/Coglatas.Web.csproj -c Release -p:BuildAngularFrontendOnPublish=true
