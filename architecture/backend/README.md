@@ -4,7 +4,7 @@ Report only, #3901 and #3904. Reproduce from the root of a clean checkout using 
 Use an empty local output directory. Keep generated evidence outside Git.
 
 ~~~powershell
-dotnet build src/Coglatas.Web "-p:CustomAfterMicrosoftCommonTargets=$((Resolve-Path tools/architecture/backend/Capture.targets).Path)" -p:RestoreLockedMode=true
+dotnet build src/Coglatas.Web --no-incremental "-p:CustomAfterMicrosoftCommonTargets=$((Resolve-Path tools/architecture/backend/Capture.targets).Path)" -p:RestoreLockedMode=true
 dotnet run --project tools/architecture/backend -- ../backend-evidence
 node tools/architecture/backend/stewardship.mjs ../backend-evidence
 ~~~
@@ -32,8 +32,10 @@ on all action semantics. Removing the reference blindly would break compilation.
   assumed. The current reader expects the single net11.0 target and Debug layout.
 - compilations.json includes public type names (including nested declarations, excluding accessibility
   checks on their containers) and reconstruction errors. SDK-generated global usings are inputs.
-  Source generators are not replayed. Application reports CS8795 for CapabilityGrantService.cs:56,
-  a generated regex partial. The capture build itself succeeded. Exclude obj callers, migrations and
+  The capture build writes Application generator output under obj. Only the SDK regex generator
+  sources enter semantic reconstruction, supplying the CapabilityGrantService partial implementation.
+  The stewardship check rejects missing context, reconstruction errors or generated graph endpoints.
+  Other generators are not replayed. Exclude obj callers, migrations and
   same-file symbol edges. Entity and type references target the first ordered declaration for partial
   types. Calls use method documentation IDs where available. Namespaces assume one per file.
 - Runtime denotes possible calls or effects. Constructor parameters are injection candidates.

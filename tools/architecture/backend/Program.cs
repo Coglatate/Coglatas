@@ -66,7 +66,8 @@ void Visit(Project p)
         Emit("pkg:" + package, "package", package, resolved: false);
 
     var parse = CSharpParseOptions.Default.WithPreprocessorSymbols(p.Items('D'));
-    var files = p.Items('C').Select(Relative).Order(StringComparer.Ordinal).ToArray();
+    var regexContext = p.Items('G').Select(Relative).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+    var files = p.Items('C').Select(Relative).Union(regexContext, StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
     var trees = files.Where(f => !f.Contains("/Migrations/", StringComparison.Ordinal))
         .Select(f => CSharpSyntaxTree.ParseText(File.ReadAllText(f), parse, f)).ToArray();
     var compilation = CSharpCompilation.Create(p.Assembly, trees,
@@ -92,7 +93,7 @@ void Visit(Project p)
             if (type.DeclaredAccessibility == Accessibility.Public) publicTypes.Add(type.ToDisplayString());
         }
     }
-    metrics.Add(new { p.Assembly, inputs = files.Length, analyzed = analyzed.Length, errors, publicTypes });
+    metrics.Add(new { p.Assembly, inputs = files.Length, regexContext, analyzed = analyzed.Length, errors, publicTypes });
     Console.WriteLine($"{p.Assembly}: {analyzed.Length} sources, {errors.Length} reconstruction errors");
     foreach (var tree in analyzed)
     {

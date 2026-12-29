@@ -34,6 +34,12 @@ const directory = process.argv[2];
 const read = name => readFileSync(join(directory, name), 'utf8');
 const rows = JSON.parse(read('ownership.json'));
 const edges = read('backend.jsonl').trim().split('\n').map(line => JSON.parse(line));
+const compilations = JSON.parse(read('compilations.json'));
+assert.deepEqual(compilations.flatMap(c => c.errors), [], 'Review incomplete semantic reconstruction');
+const context = compilations.flatMap(c => c.regexContext);
+assert(context.some(path => path.endsWith('/RegexGenerator.g.cs')), 'Rebuild with the capture target and --no-incremental');
+assert(context.every(path => path.startsWith('src/Coglatas.Application/obj/')));
+assert(!edges.some(e => e.source.includes('/obj/') || e.target.includes('/obj/')));
 const owners = new Map();
 for (const [owner, tables] of Object.entries(proposals)) {
   for (const table of tables.split(' ')) {
