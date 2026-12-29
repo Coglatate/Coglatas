@@ -83,10 +83,15 @@ Keep raw plans and database identifiers local.
 Keep xUnit, existing migrated database fixtures and small deterministic
 oracles. The transition mutants test the model. They cannot establish
 production mutation coverage. A Roslyn analyzer could resolve symbols
-where text checks cannot. Architecture tests can constrain references but
-cannot infer disclosure. Compare OpenGrep, ArchUnitNET, NetArchTest,
-FsCheck, Hedgehog, Testcontainers and Stryker on actual regressions before
-adding a mandatory job. No new job is proposed.
+where text checks cannot. The existing ArchUnitNET 0.13.5 suite and related boundary checks passed
+15 tests, including intentional dependency controls. The world harness
+checks emitted assembly names for both standalone projects. The prefix
+rule can reject legitimate non-System BCL assemblies and miss unused
+references or similarly named packages. It is a drift check only.
+Compare OpenGrep and NetArchTest against the existing suite, and the
+existing FsCheck integration against Hedgehog. Require evidence of added
+coverage before making Testcontainers or Stryker mandatory. No new job is
+proposed.
 
 Require dependency provenance, license, vulnerability and transitive review
 before any admission. The prerelease generator is evaluation-only. Revert by

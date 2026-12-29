@@ -1,5 +1,16 @@
 using Portable;
 
+// Inspect emitted references, including dependencies injected by build imports.
+static bool PortableReference(string? name) =>
+    name == "System" || name?.StartsWith("System.", StringComparison.Ordinal) == true;
+
+var core = typeof(Decision).Assembly;
+if (core.GetReferencedAssemblies().Any(a => !PortableReference(a.Name)) ||
+    typeof(Room).Assembly.GetReferencedAssemblies().Any(a => a.Name != core.GetName().Name && !PortableReference(a.Name)))
+    throw new InvalidOperationException("Unexpected dependency in portable consumer");
+foreach (var forbidden in new[] { "Coglatas.Domain", "Microsoft.EntityFrameworkCore", "Systematic" })
+    if (PortableReference(forbidden)) throw new InvalidOperationException("Dependency control was missed");
+
 var room = new Room("realm-a", "studio", "owner", ["guest"]);
 var policy = new Entry("realm-a", "guest");
 foreach (var (target, expected) in new[]
