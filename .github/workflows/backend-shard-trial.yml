@@ -263,5 +263,5 @@ jobs:
             printf '%s\n\n' '### OpenCover visited-state comparison'
             printf '%s\n' 'Matching point identities and visited states are the passing criteria.'
             printf '%s\n\n' 'Raw visit counts compare the serial report with the sum of the shard reports.'
-            printf '```json\n%s\n```\n' "$comparison"
+            printf '    %s\n' "$comparison"
           } >> "$GITHUB_STEP_SUMMARY"
