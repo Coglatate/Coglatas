@@ -228,7 +228,7 @@ public sealed class WorkspacesControllerTests
 
         var action = await controller.Update(
             Guid.NewGuid(),
-            new UpdateWorkspaceRequest(null, null, null, null),
+            new UpdateWorkspaceRequest(),
             CancellationToken.None);
 
         var conflict = Assert.IsType<ConflictObjectResult>(action);
@@ -269,7 +269,7 @@ public sealed class WorkspacesControllerTests
         var controller = Controller(service);
 
         var result = Assert.IsType<OkObjectResult>(await controller.Update(
-            value.Id, new UpdateWorkspaceRequest(null, null, null, null), CancellationToken.None));
+            value.Id, new UpdateWorkspaceRequest(), CancellationToken.None));
         var response = Assert.Single(
             typeof(WorkspacesController).GetMethod(nameof(WorkspacesController.Update))!
                 .GetCustomAttributes(typeof(ProducesResponseTypeAttribute), inherit: false)
