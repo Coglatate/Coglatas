@@ -172,6 +172,12 @@ for (const [lockPath, metadata] of Object.entries(lockfile.packages ?? {})) {
   }
 
   observedAllowScriptKeys.add(decision.key);
+  // A package-wide denial remains a deliberate fallback when the only
+  // installed version has an exact decision. An absent scripted package
+  // still cannot justify keeping that rule.
+  if (Object.hasOwn(allowScripts, packageName) && allowScripts[packageName] === false) {
+    observedAllowScriptKeys.add(packageName);
+  }
 
   if (decision.value === true) {
     approvedInstallScriptCount += 1;

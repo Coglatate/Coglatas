@@ -21,10 +21,11 @@ describe('CoglatasSyncfusionAdapterRegistry', () => {
     const factory = { load: vi.fn(async () => 'syncfusion' as const) };
     TestBed.configureTestingModule({ providers: [{ provide: COGLATAS_COMPLEX_ADAPTER_FACTORY, useValue: factory }] });
     const flags = TestBed.inject(FrontendFeatureFlagsService);
-    flags.setForTesting({ 'frontend.syncfusionGrid': true });
+    flags.setForTesting({ 'frontend.syncfusionUploader': true });
     const registry = TestBed.inject(CoglatasSyncfusionAdapterRegistry);
 
-    await expect(registry.resolve('data-grid')).resolves.toBe('syncfusion');
-    expect(factory.load).toHaveBeenCalledWith('data-grid');
+    await expect(registry.resolve('data-grid')).resolves.toBe('fallback');
+    await expect(registry.resolve('file-uploader')).resolves.toBe('syncfusion');
+    expect(factory.load).toHaveBeenCalledExactlyOnceWith('file-uploader');
   });
 });

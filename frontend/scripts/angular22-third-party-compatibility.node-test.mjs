@@ -12,7 +12,6 @@ const angularJson = JSON.parse(await readFile(new URL('../angular.json', import.
     // This major update is explicitly part of the coordinated .NET 11 migration PR.
     '@microsoft/signalr': '11.0.0',
     '@syncfusion/ej2-angular-gantt': '34.2.8',
-    '@syncfusion/ej2-angular-grids': '36.1.28',
     'ag-grid-angular': '37.0.0',
     'ag-grid-community': '37.0.0',
     rxjs: '7.8.2',
@@ -66,7 +65,6 @@ void test('keeps the reviewed Angular 22 third-party versions pinned in manifest
       // Explicitly reviewed jsdom candidates retain exact manifest and lockfile matching.
       let permitted = [version];
       if (name === '@lucide/angular') permitted = qualifiedLucideVersions;
-      if (name === '@syncfusion/ej2-angular-grids') permitted = ['36.1.28', '36.1.31'];
       if (name === 'jsdom') permitted = Object.keys(qualifiedJsdomRanges);
       if (name === 'storybook' || name === '@storybook/angular') permitted = qualifiedStorybookVersions;
       const manifestVersion = packageJson[dependencyType][name];
@@ -158,10 +156,9 @@ void test('retains one explicitly qualified jsdom version across both Angular wo
   assert.equal(coglatasPackageLock.packages[''].devDependencies.jsdom, siblingRange);
 });
 
-void test('denies unreviewed nested Syncfusion installers with a package-wide fallback', () => {
+void test('retires standalone Grid and keeps the retained Gantt installer policy', () => {
   assert.equal(Object.hasOwn(packageJson.allowScripts, '@syncfusion/ej2-angular-base@36.1.28'), false);
   const nestedGridBase = frontendPackageLock.packages[
-    'node_modules/@syncfusion/ej2-angular-grids/node_modules/@syncfusion/ej2-angular-base'
   ];
   assert.equal(nestedGridBase?.version, '36.1.28', 'the retained Grid must pin its reviewed nested base version');
   assert.equal(nestedGridBase?.hasInstallScript, true, 'the retained Grid base script must remain observable');

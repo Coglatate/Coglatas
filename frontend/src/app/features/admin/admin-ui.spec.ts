@@ -2,6 +2,7 @@ import { Component, EnvironmentProviders, EventEmitter, Input, Output, Provider 
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
 import { BehaviorSubject } from 'rxjs';
 
@@ -818,6 +819,59 @@ describe('Admin audit and export mock UI', () => {
     expect(facade.getAuditSensitiveMetadata().auditId).toBe('audit-second');
     expect(facade.getAuditSensitiveMetadata().formattedJson).toContain('SecondOnly');
     httpMock.verify();
+  });
+
+  it('renders the Audit Community grid', () => {
+    TestBed.configureTestingModule({
+      imports: [AuditLogPageComponent],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: COGLATAS_ADMIN_AUDIT_MOCK, useValue: AUDIT_LOG_SCENARIOS.default },
+      ],
+    });
+    const fixture = TestBed.createComponent(AuditLogPageComponent);
+    fixture.detectChanges();
+    TestBed.inject(HttpTestingController).verify();
+
+    const grid = fixture.debugElement.query(By.directive(AppDataGridComponent));
+    expect(grid).not.toBeNull();
+    expect(grid.nativeElement.querySelector('app-syncfusion-data-grid')).toBeNull();
+    expect(grid.nativeElement.querySelector('ag-grid-angular')).not.toBeNull();
+  });
+
+  it.each(['Enter', ' '])('activates the Community summary button exactly once with %s and restores focus', async (key) => {
+    const routeHarness = createAuditRouteHarness();
+    const fixture = await renderAudit(AUDIT_LOG_SCENARIOS.default, routeHarness);
+    const { columns, rows } = fixture.componentInstance.vm();
+    const render = columns.find((column) => column.field === 'summary')?.cellRenderer as
+      (params: { data: AuditGridRow }) => HTMLButtonElement;
+    const button = render({ data: rows[0] });
+    const page = query<HTMLElement>(fixture, '[data-testid="audit-log-page"]')!;
+    page.append(button);
+    const bubbled = vi.fn();
+    page.addEventListener('keydown', bubbled);
+    button.focus();
+
+    const press = (options: KeyboardEventInit = {}) => {
+      const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...options });
+      button.dispatchEvent(event);
+      return event;
+    };
+    press({ repeat: true });
+    press({ isComposing: true });
+    press({ keyCode: 229 });
+    expect(routeHarness.router.calls).toHaveLength(0);
+    expect(press().defaultPrevented).toBe(true);
+    expect(bubbled).not.toHaveBeenCalled();
+    expect(routeHarness.router.calls).toHaveLength(1);
+    expect(routeHarness.router.calls[0]?.[1]).toMatchObject({ queryParams: { event: rows[0].id }, replaceUrl: false });
+
+    await settleAuditRender(fixture);
+    expect(query(fixture, '[data-testid="audit-detail-drawer"]')).not.toBeNull();
+    query<HTMLButtonElement>(fixture, '[data-testid="audit-detail-close"]')?.click();
+    await settleAuditRender(fixture);
+    expect(document.activeElement).toBe(button);
   });
 
   it('keeps audit selection in URL state, supports route back/forward, and restores the activation focus', async () => {
