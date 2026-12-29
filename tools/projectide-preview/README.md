@@ -18,7 +18,7 @@ directory. The calibration and cycle examples come from the same revision.
 ```sh
 INTEGRATION=/path/to/integration-checkout
 BUILD_DIR=/path/to/new-engine-build
-CLI_REVISION=c0719a2c8b39b6a27af64fafda2535b5ebc7fcf8711d588a55d14d49c79c0c17
+CLI_REVISION=21b942a027c9a6760c5215a7f799da76fea0cace4385f0640640dfb065dd073e
 git -C "$INTEGRATION" switch --detach "$CLI_REVISION" &&
   python3 -B "$INTEGRATION/execute.py" --build "$BUILD_DIR"
 
