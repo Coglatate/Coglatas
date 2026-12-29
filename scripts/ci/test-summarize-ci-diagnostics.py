@@ -63,6 +63,29 @@ class DiagnosticsTest(unittest.TestCase):
         self.assertEqual(groups[-1]["column"], 5)
         self.assertNotIn("private", json.dumps(result))
 
+    def test_eslint_and_postgresql_keep_reviewed_evidence_only(self):
+        path = self.write("eslint.json", json.dumps([{
+            "filePath": f"/private/workspace/{SOURCE}", "messages": [
+                {"ruleId": "no-unused-vars", "severity": 1, "line": 3, "column": 4,
+                 "message": "private"},
+                {"ruleId": None, "fatal": True, "severity": 2, "line": 7},
+                {"ruleId": "private-rule", "severity": 2, "line": 1},
+            ],
+        }]))
+        result = self.summarize([
+            self.report("eslint", path=path, sourceRoot="/private/workspace"),
+            self.report("postgresql", 2, sqlState="23514", query="private"),
+            self.report("postgresql", 3, sqlState="private"),
+        ])
+        reports = result["reports"]
+        self.assertEqual(reports[0]["omittedRuleCount"], 1)
+        self.assertEqual([row["rule"] for row in result["diagnostics"]], ["no-unused-vars", "parse-error"])
+        self.assertEqual([row["path"] for row in result["diagnostics"]], [SOURCE, SOURCE])
+        self.assertEqual(reports[1]["category"], "check-violation")
+        self.assertEqual(reports[1]["rootCause"], "unresolved")
+        self.assertEqual(reports[2]["evidence"], "unclassified")
+        self.assertNotIn("private", json.dumps(result))
+
     def test_workspace_conflict_preserves_run_attempt_and_contract_evidence(self):
         historical = {
             "operation": "workspace-restore", "actualStatus": 409,
@@ -147,7 +170,7 @@ class DiagnosticsTest(unittest.TestCase):
         empty = self.write("empty.xml", '<testsuite tests="0"/>')
         crafted = self.write("doctype.xml", '<!DOCTYPE testsuite><testsuite/>')
         entries = [
-            self.report("trx", path=trx), self.report("junit", 2, path=junit),
+            self.report("trx", path=trx), self.report("junit", 2, path=junit, runner="vitest"),
             self.report("junit", 3, path=empty),
             self.report("junit", 4, path=crafted),
             self.report("junit", 5, conclusion="skipped", path=junit),
@@ -158,6 +181,7 @@ class DiagnosticsTest(unittest.TestCase):
         reports = result["reports"]
         self.assertEqual(reports[0]["counts"], {"skipped": 1})
         self.assertEqual(reports[1]["counts"], {"failed": 1, "skipped": 1})
+        self.assertEqual(reports[1]["runner"], "vitest")
         self.assertEqual(reports[2]["category"], "zero-discovery")
         self.assertEqual([r["evidence"] for r in reports[3:7]],
                          ["invalid", "not-applicable", "not-applicable", "missing"])

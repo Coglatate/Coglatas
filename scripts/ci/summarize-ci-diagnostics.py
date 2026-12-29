@@ -32,9 +32,15 @@ RULE_PREFIX = re.compile(r"[A-Z]+")
 TRX_NS = "{http://microsoft.com/schemas/VisualStudio/TeamTest/2010}"
 CONCLUSIONS = {"success", "failure", "skipped", "cancelled", "timed_out",
                "neutral", "action_required", "stale", "startup_failure", None}
-KINDS = {"compiler", "sarif", "trx", "junit", "opengrep-exit", "http-contract"}
+KINDS = {"compiler", "sarif", "trx", "junit", "eslint", "postgresql", "opengrep-exit", "http-contract"}
 PR_RELATIONSHIPS = {"candidate", "dependency", "comparison"}
 HTTP_OPERATIONS = {"workspace-restore", "workspace-update"}
+JUNIT_RUNNERS = {"playwright", "vitest"}
+ESLINT_RULES = {"no-unused-vars", "@typescript-eslint/no-unused-vars",
+                "@typescript-eslint/no-floating-promises", "@angular-eslint/component-selector"}
+POSTGRES_STATES = {"08006": "connection-failure", "23503": "foreign-key-violation",
+                   "23505": "unique-violation", "23514": "check-violation",
+                   "40001": "serialization-failure", "40P01": "deadlock", "57P01": "admin-shutdown"}
 
 
 def positive(value):
@@ -48,8 +54,10 @@ def bounded_read(source):
     return data
 
 
-def diagnostic(tool, rule, path, line, column, level, tracked):
+def diagnostic(tool, rule, path, line, column, level, tracked, source_root=None):
     path = path.replace("\\", "/") if isinstance(path, str) else None
+    if source_root and path and path.startswith(source_root + "/"):
+        path = path[len(source_root) + 1:]
     line = line if positive(line) else None
     column = column if line is not None and positive(column) else None
     if path not in tracked:
@@ -60,7 +68,7 @@ def diagnostic(tool, rule, path, line, column, level, tracked):
     }
 
 
-def compiler_results(data, tracked):
+def compiler_results(data, tracked, source_root):
     results = []
     for line in data.decode("utf-8-sig").splitlines():
         match = COMPILER_LINE.match(line) or TYPESCRIPT_LINE.match(line) or BUILD_LINE.match(line)
@@ -70,7 +78,7 @@ def compiler_results(data, tracked):
             results.append(diagnostic(
                 COMPILERS[RULE_PREFIX.match(rule)[0]], rule, fields["path"],
                 int(fields["line"]) if "line" in fields else None,
-                int(fields["column"]) if "column" in fields else None, fields["level"], tracked,
+                int(fields["column"]) if "column" in fields else None, fields["level"], tracked, source_root,
             ))
     return results
 
@@ -132,6 +140,29 @@ def test_counts(kind, data):
     return dict(sorted(counts.items()))
 
 
+def eslint_results(data, tracked, source_root):
+    findings = []
+    omitted = 0
+    results = json.loads(data)
+    if not isinstance(results, list):
+        raise ValueError("Invalid ESLint result array.")
+    for result in results:
+        if not isinstance(result["messages"], list):
+            raise ValueError("Invalid ESLint message array.")
+        for message in result["messages"]:
+            rule = message.get("ruleId")
+            if rule is None and message.get("fatal") is True:
+                rule = "parse-error"
+            elif not isinstance(rule, str) or rule not in ESLINT_RULES:
+                omitted += 1
+                continue
+            severity = message.get("severity")
+            level = {1: "warning", 2: "error"}.get(severity) if type(severity) is int else None
+            findings.append(diagnostic("ESLint", rule, result.get("filePath"), message.get("line"),
+                                       message.get("column"), level or "unspecified", tracked, source_root))
+    return findings, omitted
+
+
 def summarize(entries, tracked_by_revision, allowed_rules):
     reports = []
     groups = {}
@@ -169,6 +200,10 @@ def summarize(entries, tracked_by_revision, allowed_rules):
             if entry["jobConclusion"] not in CONCLUSIONS:
                 raise ValueError("Invalid job conclusion.")
             report["jobConclusion"] = entry["jobConclusion"]
+        if "runner" in entry:
+            if kind != "junit" or entry["runner"] not in JUNIT_RUNNERS:
+                raise ValueError("Invalid JUnit report runner.")
+            report["runner"] = entry["runner"]
         reports.append(report)
         if conclusion in ("skipped", "cancelled"):
             report["evidence"] = "not-applicable"
@@ -179,6 +214,14 @@ def summarize(entries, tracked_by_revision, allowed_rules):
             if report["evidence"] == "present":
                 report["category"] = {0: "completed-scan", 3: "incomplete-scan"}.get(code, "scanner-exit")
                 report["exitCode"] = code
+            continue
+        if kind == "postgresql":
+            state = entry.get("sqlState")
+            if isinstance(state, str) and state in POSTGRES_STATES:
+                report.update(evidence="present", sqlState=state, category=POSTGRES_STATES[state],
+                              confidence="observation", rootCause="unresolved")
+            else:
+                report["evidence"] = "missing" if state is None else "unclassified"
             continue
         if kind == "http-contract":
             operation = entry.get("operation")
@@ -212,8 +255,17 @@ def summarize(entries, tracked_by_revision, allowed_rules):
         try:
             with Path(path).open("rb") as source:
                 data = bounded_read(source)
-            if kind == "compiler":
-                rows, omitted = compiler_results(data, tracked_by_revision(revision)), 0
+            if kind in ("compiler", "eslint"):
+                source_root = entry.get("sourceRoot")
+                if source_root is not None:
+                    source_root = source_root.replace("\\", "/").rstrip("/")
+                    if not re.fullmatch(r"(?:[A-Za-z]:)?/[^/]+(?:/[^/]+)*", source_root):
+                        raise ValueError("Invalid compiler or ESLint source root.")
+                tracked = tracked_by_revision(revision)
+                if kind == "compiler":
+                    rows, omitted = compiler_results(data, tracked, source_root), 0
+                else:
+                    rows, omitted = eslint_results(data, tracked, source_root)
             elif kind == "sarif":
                 rows, omitted = sarif_results(data, tracked_by_revision(revision), allowed_rules)
             else:

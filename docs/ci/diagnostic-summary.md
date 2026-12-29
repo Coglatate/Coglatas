@@ -1,7 +1,7 @@
 # Read-only CI diagnostic summary
 
-Use this command for compiler text, SARIF, TRX, JUnit, OpenGrep exit evidence,
-and reviewed HTTP contract observations:
+Use this command for compiler text, SARIF, TRX, JUnit, ESLint JSON,
+OpenGrep exit evidence, and reviewed HTTP contract and PostgreSQL observations:
 
 ```bash
 python3 scripts/ci/summarize-ci-diagnostics.py < local-evidence.json
@@ -18,7 +18,8 @@ full `revision`, numeric `runId`, `attempt`, `jobId` and `step`, and the
 step `conclusion`. Entries can also carry the original `jobConclusion`,
 numeric `workflowId` and `pullRequest`, and a `prRelationship` of `candidate`,
 `dependency`, or `comparison` when a pull request is supplied. The `kind` is
-`compiler`, `sarif`, `trx`, `junit`, `opengrep-exit`, or `http-contract`.
+`compiler`, `sarif`, `trx`, `junit`, `eslint`, `opengrep-exit`,
+`http-contract`, or `postgresql`.
 File-based entries use `path`, resolved from the working
 directory. Omit `path` when evidence is unavailable. For OpenGrep, use
 `exitCode` from the scanner step. Keep the manifest and original evidence
@@ -58,3 +59,14 @@ keep their own source evidence. Missing, invalid, skipped, cancelled, and
 zero-discovery reports have distinct output states. OpenGrep exit 3 is
 reported as incomplete coverage. This command writes a local summary to
 standard output and changes no workflow conclusions or required checks.
+
+For absolute compiler and ESLint paths, `sourceRoot` specifies the checkout
+root recorded by the producer. Only paths beneath that exact prefix which
+match a tracked path at the supplied revision can enter the summary.
+
+Tag Playwright and Vitest JUnit inputs with `runner: "playwright"` or
+`runner: "vitest"`. ESLint JSON reports retain reviewed rule IDs and parse
+errors. They omit messages and absolute paths. For a reviewed PostgreSQL
+test observation, supply `sqlState` from the failing step or test evidence.
+Known SQLSTATE values are classified without propagating query or server text.
+Unknown values remain unclassified and do not imply a shared root cause.
