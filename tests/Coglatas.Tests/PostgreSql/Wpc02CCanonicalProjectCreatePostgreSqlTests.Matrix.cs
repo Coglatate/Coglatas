@@ -11,6 +11,32 @@ public sealed partial class Wpc02CCanonicalProjectCreatePostgreSqlTests
 {
     [PostgreSqlFact]
     [Trait("Category", "PostgreSQLIntegration")]
+    public Task FixedRoleRejectsNoncanonicalManagerStringsInTheAuthoritySnapshot() =>
+        PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(
+            PostgreSqlTestEnvironment.RequireConnectionString(), async database =>
+            {
+                var graph = await SeedAuthorityAsync(database, "role-format");
+                await using var db = CreateTenantContext(database, graph);
+                var reader = new EfCreateIdempotencyCoordinator(db);
+                var scope = new ProjectCreateScope(graph.TenantId, graph.GroupManagerUserId, null,
+                    graph.WorkspaceId, graph.GroupId);
+                var original = await reader.ReadAuthorityAsync(scope, false, default);
+                Assert.Null(original.CheckAgainst(original, ProjectVisibility.MembersOnly));
+                Assert.Equal(1, await db.Database.ExecuteSqlAsync($"""
+                    UPDATE workspace_members SET "Role"=' Admin '
+                    WHERE "WorkspaceId"={graph.WorkspaceId} AND "UserId"={scope.ActorId}
+                    """));
+                Assert.Equal(1, await db.Database.ExecuteSqlAsync($"""
+                    UPDATE group_members SET "Role"='Owner, Owner'
+                    WHERE "GroupId"={graph.GroupId} AND "UserId"={scope.ActorId}
+                    """));
+                var malformed = await reader.ReadAuthorityAsync(scope, false, default);
+                Assert.Empty(malformed.Contributions());
+                Assert.Equal("CapabilityDenied", malformed.CheckAgainst(malformed, ProjectVisibility.MembersOnly)?.Code);
+            });
+
+    [PostgreSqlFact]
+    [Trait("Category", "PostgreSQLIntegration")]
     public Task FixedRoleMatrixExecutesEverySubmissionAndChecksPersistedEffects() =>
         PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(
             PostgreSqlTestEnvironment.RequireConnectionString(), async database =>
