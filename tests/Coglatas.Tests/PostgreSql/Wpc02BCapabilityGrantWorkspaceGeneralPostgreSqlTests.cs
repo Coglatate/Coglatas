@@ -13,7 +13,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Coglatas.Tests.PostgreSql;
 
 [Trait("Scope", "WPC02B")]
-public sealed class Wpc02BCapabilityGrantWorkspaceGeneralPostgreSqlTests
+public sealed partial class Wpc02BCapabilityGrantWorkspaceGeneralPostgreSqlTests
 {
     private const string Wpc02ABaseMigration = "20260816041835_Wpc02AProjectVisibilityAndActivationProvenance";
 
