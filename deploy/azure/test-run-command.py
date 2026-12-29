@@ -90,6 +90,11 @@ class ReceiptTests(unittest.TestCase):
         self.assertNotEqual(self.run_verifier(combined(), sha="a").returncode, 0)
         self.assertNotEqual(self.run_verifier(combined(), digest="b").returncode, 0)
 
+    def test_acknowledgement_must_match_the_requested_image_digest(self):
+        acknowledgement = combined()
+        self.assertEqual(self.run_verifier(acknowledgement).returncode, 0)
+        self.assertNotEqual(self.run_verifier(acknowledgement, digest="d" * 64).returncode, 0)
+
     def test_diagnostics_do_not_echo_remote_text(self):
         secret_like_marker = "PRIVATE_TEST_REMOTE_CONTENT"
         result = self.run_verifier(combined("", secret_like_marker))

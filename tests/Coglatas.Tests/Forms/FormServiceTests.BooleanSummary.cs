@@ -1,5 +1,6 @@
 using Coglatas.Application.Forms;
 using Coglatas.Domain.Enums;
+using FsCheck.Xunit;
 
 namespace Coglatas.Tests.Forms;
 
@@ -17,6 +18,24 @@ public sealed partial class FormServiceTests
 
         await AssertBooleanSummary(submissions, answered, trueCount);
         await AssertBooleanSummary(new string(submissions.Reverse().ToArray()), answered, trueCount);
+    }
+
+    [Property(MaxTest = 60, EndSize = 16, Replay = "3255,3239")]
+    public async Task GeneratedBooleanSummariesMatchReferenceAndComplement(int[] values)
+    {
+        const string submissionKinds = "TF-";
+        var submissions = new string(values.Select(value => submissionKinds[(int)((uint)value % (uint)submissionKinds.Length)]).ToArray());
+        var answered = submissions.Count(value => value != '-');
+        var trueCount = submissions.Count(value => value == 'T');
+        var complemented = new string(submissions.Select(value => value switch
+        {
+            'T' => 'F',
+            'F' => 'T',
+            _ => value
+        }).ToArray());
+
+        await AssertBooleanSummary(submissions, answered, trueCount);
+        await AssertBooleanSummary(complemented, answered, answered - trueCount);
     }
 
     private static async Task AssertBooleanSummary(string submissions, int answered, int trueCount)

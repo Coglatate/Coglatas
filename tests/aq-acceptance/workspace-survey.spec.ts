@@ -97,8 +97,27 @@ test('publishes and runs a Workspace Survey through the public response and CSV 
   await expect(page).toHaveURL(editorUrl);
   await expect(page.getByRole('heading', { name: draftTitle, exact: true })).toBeVisible();
   await expect(page.getByTestId('realtime-connection-state')).toHaveText('Realtime updates connected.');
+  checkpoint('workspace-metadata-settings-activate');
   await page.getByRole('button', { name: '設定', exact: true }).click();
-  await expect(page).toHaveURL(editorUrl + '?view=settings');
+  checkpoint('workspace-metadata-settings-route');
+  const settingsUrl = editorUrl + '?view=settings';
+  try {
+    await expect(page).toHaveURL(settingsUrl);
+  } catch (error) {
+    // Retain only a fixed classification of the URL observed after failure.
+    const observed = page.url();
+    if (observed === settingsUrl) {
+      checkpoint('workspace-metadata-settings-route-expected-after-failure');
+    } else if (observed === editorUrl) {
+      checkpoint('workspace-metadata-settings-route-editor-default');
+    } else if (observed.startsWith(editorUrl + '?') || observed.startsWith(editorUrl + '#')) {
+      checkpoint('workspace-metadata-settings-route-editor-other-view');
+    } else {
+      checkpoint('workspace-metadata-settings-route-other-page');
+    }
+    throw error;
+  }
+  checkpoint('workspace-metadata-editor-open');
   await page.getByRole('button', { name: `下書きの詳細を編集 · ${draftTitle}` }).click();
   const metadata = page.locator('form').filter({ has: page.getByRole('button', { name: '下書きの詳細を保存' }) });
   await metadata.getByRole('textbox', { name: 'アンケート名', exact: true }).fill(title);
@@ -326,6 +345,7 @@ test('publishes and runs a Workspace Survey through the public response and CSV 
     checkpoint('workspace-archive-review');
     await page.getByRole('button', { name: `フォームをアーカイブ · ${title}`, exact: true }).click();
     const confirmation = page.getByRole('dialog', { name: `フォームをアーカイブ · ${title}`, exact: true });
+    checkpoint('workspace-archive-dialog');
     await expect(confirmation).toBeVisible();
     checkpoint('workspace-archive-command');
     const [archiving] = await Promise.all([

@@ -14,7 +14,7 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
     public Task SharedQuestionOrderSurvivesHttpSaveAndReload() =>
         AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, _) =>
         {
-            using var fixture = JsonDocument.Parse(File.ReadAllText(
+            using var fixture = JsonDocument.Parse(await File.ReadAllTextAsync(
                 Path.Combine(AppContext.BaseDirectory, "aq-draft-order.vectors.json")));
             await host.LoginAsync();
             await GrantOperatorAsync(database, host, project);

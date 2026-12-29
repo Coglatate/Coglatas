@@ -1,0 +1,102 @@
+{
+  "ci: pipeline": {
+    "matched": ".github/workflows/angular-native-coverage.yml",
+    "unmatched": "tier1-unclassified-fixture.bin"
+  },
+  "ci: workflow-maintenance": {
+    "matched": "scripts/ci/acceptance-image-reuse.sh",
+    "unmatched": "tier1-unclassified-fixture.bin"
+  },
+  "component: export": {
+    "matched": "src/Coglatas.Application/TenantExports/ITenantExportService.cs",
+    "unmatched": "tier1-unclassified-fixture.bin"
+  },
+  "component: realtime": {
+    "matched": "src/Coglatas.Application/Realtime/AuthorizationStateChangePublisher.cs",
+    "unmatched": "tier1-unclassified-fixture.bin"
+  },
+  "layer: api": {
+    "matched": "src/Coglatas.Web/Controllers/.gitkeep",
+    "unmatched": "tier1-unclassified-fixture.bin"
+  },
+  "layer: backend": {
+    "matched": "src/Coglatas.Domain/Coglatas.Domain.csproj",
+    "unmatched": "tier1-unclassified-fixture.bin"
+  },
+  "layer: database": {
+    "matched": "src/Coglatas.Infrastructure/Persistence/AdminRepository.cs",
+    "unmatched": "tier1-unclassified-fixture.bin"
+  },
+  "layer: frontend": {
+    "matched": "frontend/.editorconfig",
+    "unmatched": "tier1-unclassified-fixture.bin"
+  },
+  "layer: infrastructure": {
+    "matched": "src/Coglatas.Infrastructure/Audit/.gitkeep",
+    "unmatched": "tier1-unclassified-fixture.bin"
+  },
+  "layer: runtime": {
+    "matched": "Dockerfile",
+    "unmatched": "tier1-unclassified-fixture.bin"
+  },
+  "layer: shared": {
+    "matched": "src/Coglatas.UI.Core/Coglatas.UI.Core.csproj",
+    "unmatched": "tier1-unclassified-fixture.bin"
+  },
+  "tech: angular": {
+    "matched": "frontend/angular.json",
+    "unmatched": "tier1-unclassified-fixture.bin"
+  },
+  "tech: docker": {
+    "matched": "Dockerfile",
+    "unmatched": "tier1-unclassified-fixture.bin"
+  },
+  "tech: docker-compose": {
+    "matched": "docker-compose.yml",
+    "unmatched": "tier1-unclassified-fixture.bin"
+  },
+  "tech: dotnet": {
+    "matched": "Coglatas.slnx",
+    "unmatched": "tier1-unclassified-fixture.bin"
+  },
+  "tech: github-actions": {
+    "matched": ".github/workflows/angular-native-coverage.yml",
+    "unmatched": "tier1-unclassified-fixture.bin"
+  },
+  "tech: javascript": {
+    "matched": "frontend/public/coglatas-ui-preferences.js",
+    "unmatched": "tier1-unclassified-fixture.bin"
+  },
+  "tech: postgresql": {
+    "matched": "tests/Coglatas.Tests/PostgreSql/AdminBulkInviteUnitOfWorkPostgreSqlTests.cs",
+    "unmatched": "tier1-unclassified-fixture.bin"
+  },
+  "tech: typescript": {
+    "matched": "coglatas-frontend/.storybook/main.ts",
+    "unmatched": "tier1-unclassified-fixture.bin"
+  },
+  "test: acceptance": {
+    "matched": "tests/aq-acceptance/durable-export.spec.ts",
+    "unmatched": "tier1-unclassified-fixture.bin"
+  },
+  "test: architecture": {
+    "matched": "tests/Coglatas.Architecture.Tests/Coglatas.Architecture.Tests.csproj",
+    "unmatched": "tier1-unclassified-fixture.bin"
+  },
+  "test: e2e": {
+    "matched": "tests/ui/real-backend-smoke.spec.ts",
+    "unmatched": "tier1-unclassified-fixture.bin"
+  },
+  "test: integration": {
+    "matched": "tests/Coglatas.Tests/PostgreSql/AdminBulkInviteUnitOfWorkPostgreSqlTests.cs",
+    "unmatched": "tier1-unclassified-fixture.bin"
+  },
+  "test: unit": {
+    "matched": "frontend/src/app/app.routes.spec.ts",
+    "unmatched": "tier1-unclassified-fixture.bin"
+  },
+  "test: visual": {
+    "matched": "tests/visual/forms-editor.spec.ts",
+    "unmatched": "tier1-unclassified-fixture.bin"
+  }
+}

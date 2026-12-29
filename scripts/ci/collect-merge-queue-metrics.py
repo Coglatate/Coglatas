@@ -417,6 +417,12 @@ def main(argv=None):
             branch = args.branch or "main"
             if not branch or any(ord(char) < 32 for char in branch):
                 raise ValueError("Invalid target branch")
+            try:
+                _jobs("jobs: {}\n")
+            except (OSError, ValueError, subprocess.SubprocessError) as exc:
+                raise RuntimeError(
+                    f"Live collection requires the Ruby/Psych workflow parser on PATH: {exc}"
+                ) from exc
             api = GitHubApi(os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN"))
             snapshot = Collector(api, args.repository, branch, start, end, scan_from, load_required_check_registry()).capture()
         if args.snapshot_out:

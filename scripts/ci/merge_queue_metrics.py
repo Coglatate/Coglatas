@@ -314,11 +314,8 @@ def _new_episode(number: int, sequence: int, pr: dict[str, Any], stamp: dt.datet
     }
 
 
-def _episodes(snapshot: dict[str, Any], groups: list[dict[str, Any]], start: dt.datetime,
-              end: dt.datetime, warnings: list[str], data_errors: list[str]) -> list[dict[str, Any]]:
-    memberships: dict[str, set[int]] = defaultdict(set)
-    for association in snapshot.get("commit_pulls", []):
-        memberships[association["head_sha"]].update(association.get("pr_numbers", []))
+def _episodes(snapshot: dict[str, Any], groups: list[dict[str, Any]], memberships: dict[str, set[int]],
+              start: dt.datetime, end: dt.datetime, warnings: list[str], data_errors: list[str]) -> list[dict[str, Any]]:
     prs = {pr["number"]: pr for pr in snapshot.get("pull_requests", [])}
     events, conflicts = _deduplicate(snapshot.get("timeline", []), "timeline", warnings, ("pr_number", "id"))
     if conflicts:
@@ -590,7 +587,10 @@ def analyze(snapshot: dict[str, Any]) -> dict[str, Any]:
     if run_conflicts:
         warnings.append("Conflicting workflow attempts make the observation incomplete")
     groups = _groups(snapshot, runs, jobs, checks, start, end, job_conflicts | check_conflicts, run_conflicts, warnings, data_errors)
-    episodes = _episodes(snapshot, groups, start, end, warnings, data_errors)
+    memberships: dict[str, set[int]] = defaultdict(set)
+    for association in snapshot.get("commit_pulls", []):
+        memberships[association["head_sha"]].update(association.get("pr_numbers", []))
+    episodes = _episodes(snapshot, groups, memberships, start, end, warnings, data_errors)
     usage, bottlenecks = _runner_usage(snapshot, runs, jobs, start, end, data_errors)
     cohort = [group for group in groups if group["in_window"]]
     observed_episodes = [episode for episode in episodes if episode["in_window"]]
@@ -600,11 +600,15 @@ def analyze(snapshot: dict[str, Any]) -> dict[str, Any]:
     hours = (end - start).total_seconds() / 3600
     green = [group for group in cohort if group["status"] == "green"]
     joined_shas = {sha for episode in episodes for sha in episode["group_shas"]}
+    unjoined_shas = {group["head_sha"] for group in cohort} - joined_shas
+    unjoined_without_membership = sum(not memberships[sha] for sha in unjoined_shas)
     statuses = Counter(group["status"] for group in cohort)
     metrics = {
         "group_count": len(cohort), "green_groups": len(green), "group_statuses": dict(sorted(statuses.items())),
         "ever_green_groups": sum(group["first_green_at"] is not None for group in cohort),
-        "unjoined_groups": sum(group["head_sha"] not in joined_shas for group in cohort),
+        "unjoined_groups": len(unjoined_shas),
+        "unjoined_without_membership": unjoined_without_membership,
+        "unjoined_with_membership": len(unjoined_shas) - unjoined_without_membership,
         "groups_before_window": len(groups) - len(cohort), "landed_prs": landed_prs,
         "throughput_per_hour": round(landed_prs / hours, 6), "observed_hours": round(hours, 6),
         "backlogged_hours": None, "backlogged_throughput_per_hour": None,
@@ -663,6 +667,8 @@ def render_markdown(report: dict[str, Any]) -> str:
         f"| Groups with all required successes | {metric['green_groups']} |",
         f"| Groups observed green at least once | {metric['ever_green_groups']} |",
         f"| Groups without an associated queue episode | {metric['unjoined_groups']} |",
+        f"| Unjoined groups without PR membership evidence | {metric['unjoined_without_membership']} |",
+        f"| Unjoined groups with PR membership evidence | {metric['unjoined_with_membership']} |",
         f"| Attributable landed PRs | {metric['landed_prs']} |",
         f"| Landed PRs per observed hour | {metric['throughput_per_hour']} |",
         f"| Unique candidate SHAs / additional attempts | {metric['new_candidate_shas']} / {metric['retry_attempts']} |",

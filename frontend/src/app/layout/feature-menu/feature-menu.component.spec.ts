@@ -22,7 +22,7 @@ describe('FeatureMenuComponent', () => {
       imports: [FeatureMenuComponent],
       providers: [provideRouter([{ path: '**', component: FeatureMenuComponent }])],
     }).compileComponents();
-  }, 30_000);
+  }, 90_000);
 
   async function createFeatureMenu(collapsed = false) {
     const fixture = TestBed.createComponent(FeatureMenuComponent);

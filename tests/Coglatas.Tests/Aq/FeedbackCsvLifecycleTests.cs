@@ -519,6 +519,9 @@ public sealed class FeedbackCsvLifecycleTests
             string? versionRef, CancellationToken cancellationToken, bool includeVersions = false, string? versionsAfter = null) => throw new NotSupportedException();
         public Task AddAsync(Session session, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<bool> RevokeAsync(Guid sessionId, DateTimeOffset revokedAt, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task StagePasswordChangeInvalidationsAsync(Guid userId, IClock clock, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public Task<int> RevokeUserSessionsAsync(Guid userId, DateTimeOffset revokedAt, Guid? exceptSessionId,
             CancellationToken cancellationToken) => throw new NotSupportedException();
     }

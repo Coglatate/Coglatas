@@ -8,6 +8,10 @@ using WireMock.Server;
 
 const string endpoint = "/synthetic/readiness";
 const string ready = "ready";
+var stayUnavailable = args is ["--stay-unavailable"];
+if (args.Length != 0 && !stayUnavailable)
+    throw new ArgumentException("Use --stay-unavailable for the negative control.");
+
 var stopwatch = System.Diagnostics.Stopwatch.StartNew();
 using var server = WireMockServer.Start();
 var address = new Uri(server.Urls.Single());
@@ -16,7 +20,7 @@ if (!address.IsLoopback)
 
 server.Given(Request.Create().WithPath(endpoint).UsingGet())
     .InScenario("Dependency recovery")
-    .WillSetStateTo(ready)
+    .WillSetStateTo(stayUnavailable ? "unavailable" : ready)
     .RespondWith(Response.Create().WithStatusCode(503));
 server.Given(Request.Create().WithPath(endpoint).UsingGet())
     .InScenario("Dependency recovery")

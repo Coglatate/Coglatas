@@ -47,6 +47,7 @@ function fixture(body, reporterOverride = '', extra = {}) {
   mkdirSync(join(root, 'artifacts/ci'), { recursive: true });
   writeFileSync(join(root, 'artifacts/ci/frontend-build-sha'), sha + '\n');
   const env = { ...process.env, CI: 'true', COGLATAS_FRONTEND_EXECUTION_EVIDENCE: '1', GITHUB_SHA: sha,
+    COGLATAS_FRONTEND_STATIC_WORKERS: String(extra.workers ?? 1),
     GITHUB_RUN_ID: '1234', GITHUB_RUN_ATTEMPT: '1', GITHUB_JOB: 'frontend-test' };
   return { root, env };
 }
@@ -67,6 +68,16 @@ async function execute(control, mutate) {
   return { result, calls, native, observation: existsSync(file)
     ? readAndValidateObservation(file, { repoRoot: control.root, env: control.env }) : null };
 }
+
+void test('pinned native Playwright reports both expected parallel slots', async () => {
+  const control = fixture(`test('synthetic parallel case',async()=>{expect(1).toBe(1)});`, '', { workers: 2 });
+  try {
+    const result = await execute(control);
+    assert.equal(result.result, 0, JSON.stringify(result.native));
+    assert.equal(result.observation.settings.workers, 2);
+    assert.deepEqual(result.observation.execution.tests.map((entry) => entry.attempts[0].parallelIndex).sort(), [0, 1]);
+  } finally { rmSync(control.root, { recursive: true, force: true }); }
+});
 
 void test('pinned native Playwright records pass and runtime skip without leaking private values', async () => {
   const control = fixture(`test('private-title-pass',async()=>{expect(1).toBe(1)});

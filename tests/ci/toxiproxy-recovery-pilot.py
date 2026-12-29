@@ -1,12 +1,12 @@
 """Exercise a disposable loopback proxy against a synthetic HTTP service."""
 
+import argparse
 import http.client
 import json
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 import socket
 import subprocess
-import sys
 from threading import Thread
 from time import monotonic, sleep
 
@@ -41,7 +41,7 @@ class ReadyHandler(BaseHTTPRequestHandler):
         pass
 
 
-def exercise(api_port, upstream_port, process):
+def exercise(api_port, upstream_port, process, leave_enabled):
     deadline = monotonic() + 5
     while True:
         if process.poll() is not None:
@@ -68,16 +68,17 @@ def exercise(api_port, upstream_port, process):
     expect(request(int(port), "/ready"), (200, b"ready"))
     expect(ReadyHandler.hits, 1)
 
-    config["enabled"] = False
-    status, body = request(api_port, "/proxies/readiness", config)
-    expect(status, 200)
-    expect(json.loads(body)["enabled"], False)
+    if not leave_enabled:
+        config["enabled"] = False
+        status, body = request(api_port, "/proxies/readiness", config)
+        expect(status, 200)
+        expect(json.loads(body)["enabled"], False)
     try:
         request(int(port), "/ready")
     except (ConnectionRefusedError, TimeoutError):
         expect(ReadyHandler.hits, 1)
     else:
-        raise AssertionError("The disabled proxy accepted the readiness request")
+        raise AssertionError("The proxy accepted traffic during the expected outage")
 
     config["enabled"] = True
     expect(request(api_port, "/proxies/readiness", config)[0], 200)
@@ -85,7 +86,7 @@ def exercise(api_port, upstream_port, process):
     expect(ReadyHandler.hits, 2)
 
 
-def main(binary):
+def main(binary, leave_enabled):
     started = monotonic()
     with HTTPServer(("127.0.0.1", 0), ReadyHandler) as upstream:
         thread = Thread(target=upstream.serve_forever, kwargs={"poll_interval": 0.05})
@@ -101,7 +102,7 @@ def main(binary):
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             ) as process:
                 try:
-                    exercise(api_port, upstream.server_port, process)
+                    exercise(api_port, upstream.server_port, process, leave_enabled)
                 finally:
                     process.kill()
         finally:
@@ -111,4 +112,8 @@ def main(binary):
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("binary", type=Path)
+    parser.add_argument("--leave-enabled", action="store_true", help="Run the negative control.")
+    args = parser.parse_args()
+    main(args.binary, args.leave_enabled)

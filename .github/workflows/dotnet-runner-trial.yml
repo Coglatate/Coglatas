@@ -1,0 +1,60 @@
+name: .NET Runner Trial
+
+on:
+  pull_request:
+    types: [labeled]
+    paths:
+      - '.github/workflows/dotnet-runner-trial.yml'
+      - 'scripts/ci/qualify-dotnet-test-runner.py'
+  workflow_dispatch:
+    inputs:
+      postgresql:
+        description: Include the isolated PostgreSQL savepoint fixture
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    name: Compare VSTest and Microsoft.Testing.Platform on Linux
+    if: github.event_name == 'workflow_dispatch' || (github.event.label.name == 'ci' && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: ${{ github.event_name == 'workflow_dispatch' && inputs.postgresql && 'postgres:19.0@sha256:f8f9045d6c44914ba11f543c384de341695e210d2af440c6b82a409de20a80c6' || '' }}
+        env:
+          POSTGRES_DB: runner_pilot
+          POSTGRES_USER: runner_pilot
+          POSTGRES_PASSWORD: runner_pilot_disposable
+        ports:
+          - '127.0.0.1:5432:5432'
+        options: >-
+          --health-cmd "pg_isready -U runner_pilot -d runner_pilot"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6
+        with:
+          global-json-file: global.json
+      - name: Compare discovery, timeout, cancellation, TRX, and coverage behavior
+        env:
+          DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+          TESTINGPLATFORM_TELEMETRY_OPTOUT: '1'
+          DOTNET_CLI_UI_LANGUAGE: en-US
+          POSTGRES_SELECTED: ${{ github.event_name == 'workflow_dispatch' && inputs.postgresql }}
+        run: |
+          git rev-parse HEAD
+          dotnet --version
+          args=(--linux-sigint)
+          if [[ "$POSTGRES_SELECTED" == true ]]; then
+            export COGLATAS_RUNNER_PILOT_POSTGRES='Host=127.0.0.1;Port=5432;Database=runner_pilot;Username=runner_pilot;Password=runner_pilot_disposable'
+            args+=(--postgres)
+          fi
+          python3 -B scripts/ci/qualify-dotnet-test-runner.py "${args[@]}"

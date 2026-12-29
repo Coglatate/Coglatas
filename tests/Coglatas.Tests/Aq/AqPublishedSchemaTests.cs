@@ -412,6 +412,18 @@ public sealed class AqPublishedSchemaTests
         Assert.Equal(expected, question.Accepts(answer.RootElement));
     }
 
+    [Theory]
+    [InlineData(SurveyFieldType.SingleChoice, "\"green\"", true)]
+    [InlineData(SurveyFieldType.SingleChoice, "[\"green\"]", false)]
+    [InlineData(SurveyFieldType.MultipleChoice, "\"green\"", false)]
+    [InlineData(SurveyFieldType.MultipleChoice, "[\"green\"]", true)]
+    public void PublishedChoiceFieldsRequireTheirOwnAnswerShape(SurveyFieldType fieldType, string json, bool expected)
+    {
+        var question = new SurveyField("color", "Color", fieldType, true, [new("green", "Green")]);
+        using var answer = JsonDocument.Parse(json);
+        Assert.Equal(expected, question.Accepts(answer.RootElement));
+    }
+
     [Fact]
     public void SurveySubmissionPinsValuesAndTheOnlyFeedbackTransitionIsTerminalVoid()
     {

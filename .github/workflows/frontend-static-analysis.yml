@@ -2,6 +2,11 @@ name: Frontend Static Analysis
 
 on:
   workflow_dispatch:
+    inputs:
+      qualify_lint:
+        description: Run actual frontend lint against the retained rule debt ceilings
+        type: boolean
+        default: false
   pull_request:
     paths:
       - ".github/workflows/frontend-static-analysis.yml"
@@ -33,6 +38,7 @@ permissions:
 jobs:
   frontend-static-analysis:
     name: frontend-static-analysis
+    if: inputs.qualify_lint != true
     runs-on: ubuntu-24.04
     timeout-minutes: 5
 
@@ -45,8 +51,58 @@ jobs:
             echo
             echo "SKIPPED: repository-managed ESLint/angular-eslint/Stylelint enforcement is intentionally disabled."
             echo
-            echo "The Angular/JavaScript frontend is being retired in favor of the Avalonia migration."
-            echo "Do not spend convergence work on legacy JS/TS lint debt."
+            echo "The active Angular frontend retains a separate, manual lint qualification path."
+            echo "The result of that qualification is reported by its own job."
             echo
             echo "This workflow remains as a stable successful status context and audit marker only."
           } | tee -a "$GITHUB_STEP_SUMMARY"
+
+  qualify:
+    name: Qualify native frontend lint
+    if: github.event_name == 'workflow_dispatch' && inputs.qualify_lint == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: "26"
+      - name: Install pinned npm and locked inspection dependencies
+        run: |
+          npm install --global npm@11.17.0 --no-audit --no-fund --ignore-scripts
+          bash scripts/ci/npm-ci-retry.sh . --ignore-scripts
+          bash scripts/ci/npm-ci-retry.sh frontend --ignore-scripts
+          bash scripts/ci/npm-ci-retry.sh tools/frontend-inspections --ignore-scripts
+      - name: Exercise native evidence controls
+        run: python3 -B scripts/ci/test-report-frontend-lint-counts.py
+      - name: Execute maintained inspection rules and ratchet
+        id: lint
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          npm run lint:frontend:enforce
+      - name: Reconcile native rule debt evidence
+        if: '!cancelled() && (steps.lint.outcome == ''success'' || steps.lint.outcome == ''failure'')'
+        run: |
+          python3 -B scripts/ci/report-frontend-lint-counts.py artifacts/frontend-inspections tools/frontend-inspections/baseline.json
+          {
+            printf 'sourceSha=%s\nrunId=%s\nattempt=%s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+            node --version
+            npm --version
+            sha256sum package-lock.json frontend/package-lock.json tools/frontend-inspections/package-lock.json               tools/frontend-inspections/baseline.json artifacts/frontend-inspections/summary.json               artifacts/frontend-inspections/eslint-native.json artifacts/frontend-inspections/stylelint.json               artifacts/frontend-inspections/rule-debt.json
+          } > artifacts/frontend-inspections/provenance.txt
+      - name: Retain native evidence and original ratchet result
+        if: '!cancelled() && (steps.lint.outcome == ''success'' || steps.lint.outcome == ''failure'')'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: native-frontend-lint-attempt-${{ github.run_attempt }}
+          path: |
+            artifacts/frontend-inspections/eslint-native.json
+            artifacts/frontend-inspections/stylelint.json
+            artifacts/frontend-inspections/fatal-errors.json
+            artifacts/frontend-inspections/summary.json
+            artifacts/frontend-inspections/rule-debt.json
+            artifacts/frontend-inspections/provenance.txt
+          if-no-files-found: error
+          retention-days: 7

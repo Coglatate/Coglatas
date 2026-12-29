@@ -25,7 +25,10 @@ class WorkflowTrustValidator
       'merge_group',
       'branch_protection_rule'
     ],
-    'scheduled_read_only' => Set['schedule'],
+    # Issue event payloads are contributor-controlled even though workflow code
+    # comes from the default branch. Write jobs receive additional checks below.
+    'issue_event' => Set['issues'],
+    'scheduled' => Set['schedule'],
     'release_deploy' => Set[
       'release',
       'deployment',
@@ -40,9 +43,6 @@ class WorkflowTrustValidator
   SECRET_OBJECT_DUMP_REFERENCE = /\btojson\(secrets\)/i
   WORKFLOW_RUN_HEAD_REFERENCE = /(?:\A|[^A-Za-z0-9_])github\.event\.workflow_run\.(?:head_sha|head_branch)\b/i
   WORKFLOW_RUN_DYNAMIC_FIELD_REFERENCE = /(?:\A|[^A-Za-z0-9_])github\.event\.workflow_run\[/i
-  CODEQL_PR_WORKFLOW = '.github/workflows/codeql.yml'
-  CODEQL_PR_JOB = 'analyze'
-  CODEQL_PR_WRITE_PERMISSION = 'security-events:write'
 
   private
 
@@ -102,7 +102,95 @@ class WorkflowTrustValidator
   def validate_workflow(path, doc)
     validate_workflow_without_event_classification(path, doc)
     validate_event_trust_classification(path, doc)
+    validate_issue_event_jobs(path, doc) if event_names(doc['on']).include?('issues')
+    validate_scheduled_write_jobs(path, doc) if event_names(doc['on']).include?('schedule')
     validate_privileged_runner_routing(path, doc)
+  end
+
+  def validate_scheduled_write_jobs(path, doc)
+    jobs = doc['jobs']
+    return unless jobs&.map?
+
+    jobs.value.each do |job_id, job|
+      next unless job.map?
+      writes = write_permissions(job['permissions'] || doc['permissions'])
+      next if writes.empty?
+
+      review_attention = path == '.github/workflows/review-attention-reconciliation.yml' && job_id == 'apply' &&
+                         writes == Set['issues:write'] && event_names(doc['on']) <= Set['schedule', 'workflow_dispatch']
+      ordinary_pr = path == '.github/workflows/ordinary-pr-labels.yml' && job_id == 'apply' &&
+                    ordinary_pr_scheduled_write?(doc, job)
+      unless review_attention || ordinary_pr
+        add(CONTROL_TRUST, path, job.line, "scheduled write job #{job_id} is outside the bounded reconciliation exception")
+      end
+      effective_secret_nodes(path, job).each do |node|
+        add(CONTROL_TRUST, path, node.line, "scheduled write job #{job_id} must not reference repository/environment secrets")
+      end
+      if job['environment']
+        add(CONTROL_TRUST, path, job['environment'].line, "scheduled write job #{job_id} must not bind a protected environment")
+      end
+      run_nodes(job).each do |node|
+        if normalized_action_expression_bodies(node.scalar.to_s).any? { |body| body.match?(/\b(?:github\.event|inputs)(?:\.|\[)/i) }
+          add(CONTROL_TRUST, path, node.line, "scheduled write job #{job_id} interpolates event or dispatch input into shell")
+        end
+      end
+    end
+  end
+
+  def ordinary_pr_scheduled_write?(doc, job)
+    guard = <<~GUARD.split.join(' ')
+      github.repository == 'Coglatate/Coglatas' &&
+      github.ref == 'refs/heads/main' &&
+      github.run_attempt == '1' &&
+      ((github.event_name == 'schedule' && vars.ORDINARY_PR_LABEL_WRITES_ENABLED == 'normal') ||
+       (github.event_name == 'workflow_dispatch' && inputs.mode == 'canary' &&
+        vars.ORDINARY_PR_LABEL_WRITES_ENABLED == 'canary'))
+    GUARD
+    return false unless event_names(doc['on']) == Set['schedule', 'workflow_dispatch'] &&
+                        doc['permissions']&.to_data == {} &&
+                        doc['concurrency']&.to_data == {
+                          'group' => 'ordinary-pr-labels-main', 'cancel-in-progress' => 'false'
+                        } &&
+                        job['permissions']&.to_data == { 'contents' => 'read', 'pull-requests' => 'write' } &&
+                        job['concurrency']&.to_data == {
+                          'group' => 'coglatas-main-pr-label-apply', 'cancel-in-progress' => 'false'
+                        } &&
+                        job['needs']&.scalar == 'observe' &&
+                        job['if']&.scalar.to_s.split.join(' ') == guard
+
+    observe = doc['jobs']['observe']&.to_data
+    return false unless observe.is_a?(Hash) &&
+                        observe['permissions'] == { 'contents' => 'read', 'pull-requests' => 'read' } &&
+                        observe['outputs'] == {
+                          'canary-prestate' => '${{ steps.canary-preflight.outputs.prestate }}',
+                          'canary-config-sha256' => '${{ steps.canary-preflight.outputs.config-sha256 }}'
+                        }
+
+    preflights = Array(observe['steps']).select { |step| step.is_a?(Hash) && step['id'] == 'canary-preflight' }
+    return false unless preflights.length == 1 && preflights.first == {
+      'name' => 'Dry Run the exact reviewed Canary',
+      'id' => 'canary-preflight',
+      'if' => "github.event_name == 'workflow_dispatch' && inputs.mode == 'canary'",
+      'env' => { 'GH_TOKEN' => '${{ github.token }}' },
+      'run' => 'python3 -B scripts/label-classification/ordinary_pr_labels.py dry-run --dispatched-canary-preflight'
+    }
+
+    steps = job['steps']&.to_data
+    return false unless steps.is_a?(Array) && steps.length == 2 && steps.all? { |step| step.is_a?(Hash) }
+
+    checkout, apply = steps
+    checkout.keys.sort == %w[uses with] &&
+      checkout['uses'].to_s.match?(%r{\Aactions/checkout@[0-9a-f]{40}\z}) &&
+      checkout['with'] == { 'persist-credentials' => 'false', 'ref' => '${{ github.sha }}' } &&
+      apply.keys.sort == %w[env name run] &&
+      apply['name'] == "Revalidate and apply reviewed additions${{ needs.observe.outputs.canary-config-sha256 != '' && format(' [{0}]', needs.observe.outputs.canary-config-sha256) || '' }}" &&
+      apply['env'] == {
+        'GH_TOKEN' => '${{ github.token }}',
+        'ORDINARY_PR_LABEL_WRITES_ENABLED' => '${{ vars.ORDINARY_PR_LABEL_WRITES_ENABLED }}',
+        'ORDINARY_CANARY_PREFLIGHT' => '${{ needs.observe.outputs.canary-prestate }}',
+        'ORDINARY_CANARY_CONFIG_SHA' => '${{ needs.observe.outputs.canary-config-sha256 }}'
+      } &&
+      apply['run'] == 'python3 -B scripts/label-classification/ordinary_pr_labels.py "$ORDINARY_PR_LABEL_WRITES_ENABLED"'
   end
 
   def validate_event_trust_classification(path, doc)
@@ -126,16 +214,67 @@ class WorkflowTrustValidator
     end
   end
 
+  def validate_issue_event_jobs(path, doc)
+    jobs = doc['jobs']
+    return unless jobs&.map?
+
+    if path == '.github/workflows/issue-type-event.yml'
+      trigger = doc['on']
+      issue = trigger&.map? ? trigger['issues'] : nil
+      types = issue&.map? ? issue['types'] : nil
+      values = types&.seq? ? types.value.filter_map { |node| node.scalar if node.scalar? } : []
+      unless event_names(trigger) == Set['issues'] && values.length == 2 && Set.new(values) == Set['typed', 'untyped']
+        add(CONTROL_TRUST, path, trigger&.line || 1, 'native Issue Type writer must use only typed and untyped issue events')
+      end
+    end
+
+    jobs.value.each do |job_id, job|
+      next unless job.map?
+
+      effective_secret_nodes(path, job).each do |node|
+        add(CONTROL_TRUST, path, node.line, "issue-event job #{job_id} must not reference repository/environment secrets")
+      end
+      if job['environment']
+        add(CONTROL_TRUST, path, job['environment'].line, "issue-event job #{job_id} must not bind a protected environment")
+      end
+      secrets_node = job['secrets']
+      if secrets_node && (!secrets_node.map? || !secrets_node.value.empty?)
+        add(CONTROL_TRUST, path, secrets_node.line, "issue-event reusable-workflow caller #{job_id} must not pass secrets")
+      end
+
+      writes = write_permissions(job['permissions'] || doc['permissions'])
+      next unless job_privileged?(path, job, writes)
+
+      each_scalar(job) do |node|
+        if normalized_action_expression_bodies(node.scalar.to_s).any? { |body| body.match?(/\bgithub\.event(?:\.|\[)/i) }
+          add(CONTROL_TRUST, path, node.line, "issue-event write job #{job_id} interpolates contributor-controlled event data")
+        end
+      end
+      steps = job['steps']
+      next unless steps&.seq?
+
+      steps.value.each do |step|
+        next unless step.map? && step['uses']&.scalar? && step['uses'].scalar.to_s.match?(%r{\Aactions/checkout@}i)
+
+        with = step['with']
+        ref = with&.map? ? with['ref'] : nil
+        repo = with&.map? ? with['repository'] : nil
+        unless repo.nil? && (ref.nil? || (ref.scalar? && ref.scalar.to_s.strip == '${{ github.sha }}'))
+          add(CONTROL_TRUST, path, step.line, "issue-event write job #{job_id} must check out only the event repository default-branch SHA")
+        end
+      end
+    end
+  end
+
   def validate_untrusted_job(path, job_id, job)
     permissions = job['permissions'] || @documents[path]['permissions']
     writes = write_permissions(permissions)
-    forbidden_writes = writes - permitted_untrusted_writes(path, job_id)
-    unless forbidden_writes.empty?
+    unless writes.empty?
       add(
         CONTROL_TRUST,
         path,
         permissions.line,
-        "untrusted PR/review job #{job_id} must not receive write permissions: #{forbidden_writes.to_a.sort.join(', ')}"
+        "untrusted PR/review job #{job_id} must not receive write permissions: #{writes.to_a.sort.join(', ')}"
       )
     end
 
@@ -158,24 +297,6 @@ class WorkflowTrustValidator
     if secrets_node && (!secrets_node.map? || !secrets_node.value.empty?)
       add(CONTROL_TRUST, path, secrets_node.line, "untrusted reusable-workflow caller #{job_id} must not pass secrets")
     end
-  end
-
-  # GitHub requires security-events:write to publish advanced CodeQL results.
-  # For pull_request runs from forks the token is still downgraded to read-only,
-  # while the Code Scanning service explicitly accepts the PR result upload.
-  # Keep this exception bound to the canonical CodeQL job and exact write scope.
-  def permitted_untrusted_writes(path, job_id)
-    return Set.new unless path == CODEQL_PR_WORKFLOW && job_id == CODEQL_PR_JOB
-
-    entry = @allowlist.find do |candidate|
-      candidate['workflow'] == path && candidate['jobs'].include?(job_id)
-    end
-    return Set.new unless entry && entry['events'].include?('pull_request')
-
-    allowed = Set.new(entry['permissions'])
-    return Set.new unless allowed == Set[CODEQL_PR_WRITE_PERMISSION]
-
-    allowed
   end
 
   def validate_workflow_run_job(path, job_id, job, writes)
