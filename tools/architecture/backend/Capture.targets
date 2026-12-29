@@ -1,0 +1,17 @@
+<Project>
+  <!-- Opt in only on a local analysis build. Persist evaluated compiler inputs under obj. -->
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'Coglatas.Application'">
+    <EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
+    <CompilerGeneratedFilesOutputPath>$(IntermediateOutputPath)ck</CompilerGeneratedFilesOutputPath>
+  </PropertyGroup>
+  <Target Name="CaptureArchitectureInputs" AfterTargets="CoreCompile">
+    <ItemGroup>
+      <AnalysisDefine Include="$(DefineConstants)" />
+      <RegexContext Condition="'$(MSBuildProjectName)' == 'Coglatas.Application'"
+                    Include="$(CompilerGeneratedFilesOutputPath)/System.Text.RegularExpressions.Generator/**/*.cs" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(IntermediateOutputPath)architecture.inputs"
+                      Lines="$(AssemblyName);$(TargetPath);@(Compile->'C%(FullPath)');@(RegexContext->'G%(FullPath)');@(ReferencePath->'R%(FullPath)');@(ProjectReference->'P%(FullPath)');@(PackageReference->'N%(Identity)');@(AnalysisDefine->'D%(Identity)')"
+                      Overwrite="true" />
+  </Target>
+</Project>
