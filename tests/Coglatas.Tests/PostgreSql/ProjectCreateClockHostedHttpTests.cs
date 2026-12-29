@@ -126,8 +126,8 @@ public sealed partial class TaskV1Pr05KanbanHostedHttpTests
             {
                 // Inject a real PostgreSQL transaction abort after F. Never synthesize a successful commit.
                 command.CommandText = deadlock
-                    ? "DO $ BEGIN RAISE EXCEPTION 'fixture deadlock' USING ERRCODE = '40P01'; END $"
-                    : "DO $ BEGIN RAISE EXCEPTION 'fixture abort' USING ERRCODE = '40001'; END $$";
+                    ? "DO $$ BEGIN RAISE EXCEPTION 'fixture deadlock' USING ERRCODE = '40P01'; END $$"
+                    : "DO $$ BEGIN RAISE EXCEPTION 'fixture abort' USING ERRCODE = '40001'; END $$";
                 try
                 {
                     await command.ExecuteNonQueryAsync(cancellationToken);

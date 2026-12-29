@@ -35,9 +35,9 @@ public sealed class ProjectCreateInspectionTests
         Assert.False(result.IsComplete);
         Assert.Equal(ProjectInspectionOutcome.Eligible, result.Outcome);
         Assert.Equal(Now, result.ObservedAtUtc);
-        Assert.Equal([ProjectCreateSourceKind.WorkspaceRole, ProjectCreateSourceKind.BoundGroupRole,
+        Assert.Equal<ProjectCreateSourceKind>([ProjectCreateSourceKind.WorkspaceRole, ProjectCreateSourceKind.BoundGroupRole,
             ProjectCreateSourceKind.TenantGrant], result.Creation);
-        Assert.Equal([ProjectCreateSourceKind.WorkspaceRole], result.Visibility);
+        Assert.Equal<ProjectCreateSourceKind>([ProjectCreateSourceKind.WorkspaceRole], result.Visibility);
         var json = JsonSerializer.Serialize(result);
         Assert.DoesNotContain("secret", json, StringComparison.Ordinal);
         Assert.DoesNotContain(Scope.ActorId.ToString(), json, StringComparison.Ordinal);
