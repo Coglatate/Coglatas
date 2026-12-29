@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Coglatas.Infrastructure.Persistence;
 
-public sealed class EfCreateIdempotencyCoordinator(
+public sealed partial class EfCreateIdempotencyCoordinator(
     AppDbContext dbContext,
     ITaskExecutionScopeRepository? taskExecutionScopes = null) : ICreateIdempotencyCoordinator
 {
@@ -83,6 +83,9 @@ public sealed class EfCreateIdempotencyCoordinator(
             await transaction.RollbackAsync(cancellationToken);
             dbContext.ChangeTracker.Clear();
             taskExecutionScopes?.ClearPendingSourcePolicyDocuments();
+
+            if (beforeCommit is not null && IsConfirmedAbort(exception))
+                throw;
 
             var winner = await FindAsync(context, keyHash, cancellationToken);
             if (winner is null)
