@@ -1,10 +1,13 @@
 import json
 import runpy
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-summarize = runpy.run_path(str(Path(__file__).with_name("summarize-ci-diagnostics.py")))["summarize"]
+CLI = Path(__file__).with_name("summarize-ci-diagnostics.py")
+summarize = runpy.run_path(str(CLI))["summarize"]
 REVISION = "a" * 40
 SOURCE = "src/Tracked.cs"
 
@@ -41,7 +44,75 @@ class DiagnosticsTest(unittest.TestCase):
         groups = result["diagnostics"]
         self.assertEqual([(g["attempt"], g["line"]) for g in groups], [(1, 3), (1, 4), (2, 3)])
         self.assertEqual([o["jobId"] for o in groups[0]["occurrences"]], [1, 2])
+        self.assertEqual(result["schemaVersion"], 1)
+        self.assertEqual(groups[0]["confidence"], "location-match")
+        self.assertEqual(groups[0]["rootCause"], "unresolved")
+        self.assertEqual(len({g["fingerprint"] for g in groups}), 3)
         self.assertNotIn("private", json.dumps(result))
+
+    def test_compiler_handles_typescript_locations_and_unlocated_restore_failures(self):
+        path = self.write("build", "\n".join([
+            f"{SOURCE}:3:5 - error TS2322: private",
+            "application.csproj : error NU1301: private registry",
+            "error NETSDK1004: private path",
+        ]))
+        result = self.summarize([self.report("compiler", path=path), self.report("compiler", 2, path=path)])
+        groups = result["diagnostics"]
+        self.assertEqual([g["rule"] for g in groups], ["NETSDK1004", "NETSDK1004", "NU1301", "NU1301", "TS2322"])
+        self.assertEqual([g["confidence"] for g in groups], ["step-only"] * 4 + ["location-match"])
+        self.assertEqual(groups[-1]["column"], 5)
+        self.assertNotIn("private", json.dumps(result))
+
+    def test_workspace_conflict_preserves_run_attempt_and_contract_evidence(self):
+        historical = {
+            "operation": "workspace-restore", "actualStatus": 409,
+            "declaredStatuses": [200, 404], "workflowId": 10, "pullRequest": 3865,
+            "prRelationship": "candidate", "jobConclusion": "failure",
+            "message": "private request data",
+        }
+        admitted = {**historical, "declaredStatuses": [409, 200, 404]}
+        update = {**historical, "operation": "workspace-update", "actualStatus": 200,
+                  "check": "negative-request", "expectedRejectionStatuses": [400, 409],
+                  "pullRequest": 3884, "prRelationship": "dependency"}
+        reports = self.summarize([
+            self.report("http-contract", **historical),
+            self.report("http-contract", **admitted, attempt=2),
+            self.report("http-contract", 2, **update),
+            self.report("http-contract", 3, operation="private path", actualStatus=409, declaredStatuses=[]),
+        ])["reports"]
+        self.assertEqual([r.get("category") for r in reports],
+                         ["undocumented-response", "unexpected-acceptance", None, "declared-response"])
+        self.assertNotIn("declaredStatuses", reports[1])
+        self.assertEqual(reports[0]["actualStatus"], 409)
+        self.assertEqual(reports[0]["rootCause"], "unresolved")
+        self.assertEqual(reports[0]["jobConclusion"], "failure")
+        self.assertEqual(reports[1]["pullRequest"], 3884)
+        self.assertEqual(reports[1]["prRelationship"], "dependency")
+        self.assertEqual(reports[2]["evidence"], "invalid")
+        self.assertEqual(reports[3]["declaredStatuses"], [200, 404, 409])
+        self.assertNotIn("private", json.dumps(reports))
+
+    def test_compact_cli_integrates_existing_qodana_guard_summary(self):
+        run = {"revision": REVISION, "runId": 1, "attempt": 1, "jobs": [{
+            "id": 2, "name": "Qodana Cloud from main artifacts", "conclusion": "failure",
+            "steps": [{"name": "Guard Qodana findings and project model", "conclusion": "failure"}],
+            "guardSummary": {
+                "modelFailures": 0, "criticalFindings": 0, "criticalThreshold": 0,
+                "unresolvedSymbols": 0, "unresolvedThreshold": 0,
+                "unresolvedAffectedFiles": 0, "unresolvedFileThreshold": 0,
+                "ruleRegressions": [{"ruleId": "UseWithExpressionToCopyRecord", "current": 1,
+                                     "budget": 0, "delta": 1}],
+                "path": "private",
+            },
+        }]}
+        path = self.write("qodana.json", json.dumps([run]))
+        result = subprocess.run([sys.executable, str(CLI), "--compact", "--qodana-guard", path],
+                                input="[]", text=True, capture_output=True, check=True)
+        self.assertEqual(len(result.stdout.splitlines()), 1)
+        self.assertNotIn("private", result.stdout)
+        guard = json.loads(result.stdout)["qodanaGuard"]
+        self.assertEqual(guard["jobs"][0]["conclusion"], "failure")
+        self.assertEqual(guard["failures"][0]["jobIds"], [2])
 
     def test_sarif_redacts_unknown_rules_paths_and_messages(self):
         def physical(uri, line, base="solutionDir"):

@@ -1,4 +1,6 @@
 """Project local CI evidence onto bounded diagnostic fields."""
+import argparse
+import hashlib
 import json
 import re
 import subprocess
@@ -12,15 +14,27 @@ from ci_safe_xml import parse_xml_bytes
 MAX_REPORT_BYTES = 32 * 1024 * 1024
 ROOT = Path(__file__).resolve().parents[2]
 REPOSITORY = "https://github.com/Coglatate/Coglatas"
-COMPILER_RULE = re.compile(r"(?:CS|TS|NG)[0-9]{4,6}")
-COMPILERS = {"CS": "Roslyn", "TS": "TypeScript", "NG": "Angular"}
+COMPILER_RULE = re.compile(r"(?:CS|TS|NG|NU|MSB|NETSDK)[0-9]{4,6}")
+COMPILERS = {"CS": "Roslyn", "TS": "TypeScript", "NG": "Angular",
+             "NU": "NuGet", "MSB": "MSBuild", "NETSDK": ".NET SDK"}
 COMPILER_LINE = re.compile(
     r"(?P<path>.+?)\((?P<line>[1-9][0-9]{0,8}),(?P<column>[1-9][0-9]{0,8})\): "
-    r"(?:fatal )?(?P<level>error|warning) (?P<rule>(?:CS|TS|NG)[0-9]{4,6}):"
+    r"(?:fatal )?(?P<level>error|warning) (?P<rule>" + COMPILER_RULE.pattern + r"):"
 )
+TYPESCRIPT_LINE = re.compile(
+    r"(?P<path>.+?):(?P<line>[1-9][0-9]{0,8}):(?P<column>[1-9][0-9]{0,8})"
+    r" - (?P<level>error|warning) (?P<rule>TS[0-9]{4,6}):"
+)
+BUILD_LINE = re.compile(
+    r"(?:(?P<path>.+?): )?(?P<level>error|warning) (?P<rule>(?:NU|MSB|NETSDK)[0-9]{4,6}):"
+)
+RULE_PREFIX = re.compile(r"[A-Z]+")
 TRX_NS = "{http://microsoft.com/schemas/VisualStudio/TeamTest/2010}"
-CONCLUSIONS = {"success", "failure", "skipped", "cancelled", "timed_out", None}
-KINDS = {"compiler", "sarif", "trx", "junit", "opengrep-exit"}
+CONCLUSIONS = {"success", "failure", "skipped", "cancelled", "timed_out",
+               "neutral", "action_required", "stale", "startup_failure", None}
+KINDS = {"compiler", "sarif", "trx", "junit", "opengrep-exit", "http-contract"}
+PR_RELATIONSHIPS = {"candidate", "dependency", "comparison"}
+HTTP_OPERATIONS = {"workspace-restore", "workspace-update"}
 
 
 def positive(value):
@@ -49,12 +63,14 @@ def diagnostic(tool, rule, path, line, column, level, tracked):
 def compiler_results(data, tracked):
     results = []
     for line in data.decode("utf-8-sig").splitlines():
-        match = COMPILER_LINE.match(line)
+        match = COMPILER_LINE.match(line) or TYPESCRIPT_LINE.match(line) or BUILD_LINE.match(line)
         if match:
             fields = match.groupdict()
+            rule = fields["rule"]
             results.append(diagnostic(
-                COMPILERS[fields["rule"][:2]], fields["rule"], fields["path"], int(fields["line"]),
-                int(fields["column"]), fields["level"], tracked,
+                COMPILERS[RULE_PREFIX.match(rule)[0]], rule, fields["path"],
+                int(fields["line"]) if "line" in fields else None,
+                int(fields["column"]) if "column" in fields else None, fields["level"], tracked,
             ))
     return results
 
@@ -125,7 +141,7 @@ def summarize(entries, tracked_by_revision, allowed_rules):
         kind = entry["kind"]
         identity = tuple(entry[field] for field in ("runId", "attempt", "jobId", "step"))
         conclusion = entry["conclusion"]
-        if (not re.fullmatch(r"[0-9a-f]{40}", revision)
+        if (not isinstance(revision, str) or not re.fullmatch(r"[0-9a-f]{40}", revision)
                 or not all(map(positive, identity))
                 or kind not in KINDS or conclusion not in CONCLUSIONS):
             raise ValueError("Invalid report identity.")
@@ -139,6 +155,20 @@ def summarize(entries, tracked_by_revision, allowed_rules):
             "step": step, "format": kind, "conclusion": conclusion,
             "evidenceUrl": f"{REPOSITORY}/actions/runs/{run_id}/job/{job_id}",
         }
+        for field in ("workflowId", "pullRequest"):
+            if field in entry:
+                if not positive(entry[field]):
+                    raise ValueError("Invalid workflow or pull request identity.")
+                report[field] = entry[field]
+        if "prRelationship" in entry:
+            relationship = entry["prRelationship"]
+            if "pullRequest" not in report or relationship not in PR_RELATIONSHIPS:
+                raise ValueError("Invalid pull request relationship.")
+            report["prRelationship"] = relationship
+        if "jobConclusion" in entry:
+            if entry["jobConclusion"] not in CONCLUSIONS:
+                raise ValueError("Invalid job conclusion.")
+            report["jobConclusion"] = entry["jobConclusion"]
         reports.append(report)
         if conclusion in ("skipped", "cancelled"):
             report["evidence"] = "not-applicable"
@@ -149,6 +179,31 @@ def summarize(entries, tracked_by_revision, allowed_rules):
             if report["evidence"] == "present":
                 report["category"] = {0: "completed-scan", 3: "incomplete-scan"}.get(code, "scanner-exit")
                 report["exitCode"] = code
+            continue
+        if kind == "http-contract":
+            operation = entry.get("operation")
+            actual = entry.get("actualStatus")
+            check = entry.get("check", "response-status")
+            if check == "negative-request":
+                status_field = "expectedRejectionStatuses"
+                matched, unmatched = "expected-rejection", "unexpected-acceptance"
+            elif check == "response-status":
+                status_field = "declaredStatuses"
+                matched, unmatched = "declared-response", "undocumented-response"
+            else:
+                report["evidence"] = "invalid"
+                continue
+            statuses = entry.get(status_field)
+            if (operation not in HTTP_OPERATIONS or not http_status(actual)
+                    or not isinstance(statuses, list) or not all(map(http_status, statuses))):
+                report["evidence"] = "invalid"
+                continue
+            report.update(evidence="present", operation=operation, actualStatus=actual, check=check)
+            report[status_field] = sorted(set(statuses))
+            report["category"] = matched if actual in statuses else unmatched
+            # An HTTP observation by itself cannot establish why the response occurred.
+            report["confidence"] = "observation"
+            report["rootCause"] = "unresolved"
             continue
         path = entry.get("path")
         if path is None:
@@ -189,16 +244,29 @@ def summarize(entries, tracked_by_revision, allowed_rules):
         row["revision"], row["runId"], row["attempt"], row["jobId"], row["step"], row["format"]
     ))
     diagnostics = []
-    for _, group in sorted(groups.items()):
+    for signature, group in sorted(groups.items()):
+        fingerprint = json.dumps(signature, separators=(",", ":"), ensure_ascii=True)
+        group["fingerprint"] = hashlib.sha256(fingerprint.encode("ascii")).hexdigest()
+        group["confidence"] = ("location-match" if group["line"] is not None and group["tool"]
+                               else "step-only")
+        group["rootCause"] = "unresolved"
         group["occurrences"] = [
             {"jobId": job, "step": step, "count": count}
             for (job, step), count in sorted(group["occurrences"].items())
         ]
         diagnostics.append(group)
-    return {"reports": reports, "diagnostics": diagnostics}
+    return {"schemaVersion": 1, "repository": REPOSITORY, "reports": reports, "diagnostics": diagnostics}
+
+
+def http_status(value):
+    return type(value) is int and 100 <= value <= 599
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--compact", action="store_true", help="Emit JSON without formatting whitespace.")
+    parser.add_argument("--qodana-guard", type=Path, help="Include a local Qodana guard manifest.")
+    args = parser.parse_args()
     tracked = {}
 
     def tracked_by_revision(revision):
@@ -215,8 +283,19 @@ def main():
         baseline = ROOT / "scripts/quality/qodana-rule-baseline.json"
         rules = set(json.loads(baseline.read_bytes())["ruleBudgets"])
         rules.add("UseWithExpressionToCopyRecord")
-        print(json.dumps(summarize(entries, tracked_by_revision, rules), indent=2))
-    except (OSError, ValueError, TypeError, KeyError, subprocess.CalledProcessError):
+        result = summarize(entries, tracked_by_revision, rules)
+        if args.qodana_guard is not None:
+            with args.qodana_guard.open("rb") as source:
+                guard_input = bounded_read(source)
+            guard_summary = subprocess.run(
+                ["node", str(Path(__file__).with_name("summarize-qodana-guard.mjs"))],
+                input=guard_input, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                timeout=30, check=True,
+            )
+            result["qodanaGuard"] = json.loads(guard_summary.stdout)
+        options = {"separators": (",", ":")} if args.compact else {"indent": 2}
+        print(json.dumps(result, **options))
+    except (OSError, ValueError, TypeError, KeyError, RecursionError, subprocess.SubprocessError):
         print("Unable to summarize the supplied CI evidence.", file=sys.stderr)
         return 1
     return 0

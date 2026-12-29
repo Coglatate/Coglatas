@@ -1,33 +1,57 @@
 # Read-only CI diagnostic summary
 
-Use the existing [Qodana guard summary](qodana-guard-diagnostic-summary.md)
-for aggregate rule-budget failures. Use this command for compiler text,
-SARIF, TRX, JUnit and OpenGrep exit evidence:
+Use this command for compiler text, SARIF, TRX, JUnit, OpenGrep exit evidence,
+and reviewed HTTP contract observations:
 
 ```bash
 python3 scripts/ci/summarize-ci-diagnostics.py < local-evidence.json
 python3 scripts/ci/test-summarize-ci-diagnostics.py
 ```
 
+Add `--qodana-guard local-guard-runs.json` to include the existing
+[Qodana guard summary](qodana-guard-diagnostic-summary.md) under
+`qodanaGuard`. This option invokes the existing Node parser. Its rule-budget
+groups identify a shared guard failure at the observed rule budgets.
+
 Supply a JSON array with one entry per report. Each entry specifies the
 full `revision`, numeric `runId`, `attempt`, `jobId` and `step`, and the
-step `conclusion`. The `kind` is `compiler`, `sarif`, `trx`, `junit`, or
-`opengrep-exit`. File-based entries use `path`, resolved from the working
+step `conclusion`. Entries can also carry the original `jobConclusion`,
+numeric `workflowId` and `pullRequest`, and a `prRelationship` of `candidate`,
+`dependency`, or `comparison` when a pull request is supplied. The `kind` is
+`compiler`, `sarif`, `trx`, `junit`, `opengrep-exit`, or `http-contract`.
+File-based entries use `path`, resolved from the working
 directory. Omit `path` when evidence is unavailable. For OpenGrep, use
 `exitCode` from the scanner step. Keep the manifest and original evidence
-local. Stop invoking the command to disable it.
+local. Use `--compact` for the same versioned JSON without formatting
+whitespace. Stop invoking the command to disable it.
 
-Compiler input supports standard MSBuild-style location lines for CS, TS
-and NG diagnostics. SARIF accepts compiler IDs and the reviewed Qodana rule
+Compiler input supports MSBuild-style location lines, TypeScript colon-style
+locations, and NuGet, MSBuild, and .NET SDK errors without a source location.
+SARIF accepts compiler IDs and the reviewed Qodana rule
 catalog. A report counts omitted rule IDs. Only exact repository-relative
 tracked paths at the supplied revision can appear in the output. Public
 output omits messages, absolute paths, test names, and arbitrary fields.
 The Qodana container's known `solutionDir` root is recognized explicitly.
 Diagnostics group by revision, attempt, tool, format, rule, severity and
 verified location. Records without a known tool or location stay scoped to
-their original job and step. Replaying both published Qodana inventories
+their original job and step. Fingerprints identify groups within a run attempt.
+`location-match` and `step-only` describe confidence in that grouping. Root
+cause remains unresolved, and similar failures in separate attempts and PRs
+remain separate. Replaying both published Qodana inventories
 from Main CI #1032 preserved the two implicated source locations and linked
 each to evidence from both jobs.
+
+For `http-contract`, supply a locally reviewed observation with operation
+`workspace-restore` or `workspace-update`, integer `actualStatus`, and exact
+integer `declaredStatuses`. The Workspace restore regression compares an
+observed 409 against the declarations for that run. For a negative-request
+check, supply `check: "negative-request"` and `expectedRejectionStatuses`
+instead of `declaredStatuses`. This preserves the distinction between the
+restore mismatch and the Workspace PATCH negative test that observed 200.
+HTTP status wildcards and response schema violations are outside this
+adapter's scope. Keep request bodies, response
+bodies, reproducer credentials, and raw runtime traces in their original
+restricted evidence.
 
 TRX and JUnit expose outcome counts per report so separate tests and retries
 keep their own source evidence. Missing, invalid, skipped, cancelled, and
