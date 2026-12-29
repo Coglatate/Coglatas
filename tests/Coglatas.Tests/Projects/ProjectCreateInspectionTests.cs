@@ -92,6 +92,8 @@ public sealed class ProjectCreateInspectionTests
         var origin = new StudioSeat(Guid.NewGuid(), Guid.NewGuid());
         var seat = new AuthorityContribution<StudioSeat>(Guid.NewGuid(), Guid.NewGuid(),
             origin, "scene.publish", "lease-1", Now, Now.AddMinutes(1));
+        Assert.Equal(origin.Studio, seat.Origin.Studio);
+        Assert.Equal(origin.Seat, seat.Origin.Seat);
         Assert.False(seat.ActiveAt(Now.AddTicks(-1)));
         Assert.True(seat.ActiveAt(Now));
         Assert.False(seat.ActiveAt(Now.AddMinutes(1)));
