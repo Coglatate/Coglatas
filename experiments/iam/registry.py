@@ -42,7 +42,7 @@ CATALOG = (
     *(Entry(key, Kind.CAPABILITY, (W,), "SurveyManagement")
       for key in ("survey.manage", "survey.questions.edit", "survey.retention.manage",
                   "presentation.assign", "feedback.invite.approve", "feedback.read.managed",
-                  "feedback.moderate", "feedback.submission.void", "feedback.export.aggregate")),
+                  "feedback.moderate", "feedback.submission.void", "feedback.export.aggregate", "feedback.export.detail")),
     *(Entry("audit." + name, Kind.CAPABILITY, (T,), "Audit")
       for name in ("view", "review", "approve", "export", "sensitive_metadata.view")),
     Entry("realtime.outbox.replay", Kind.CAPABILITY, (T,), "Realtime"),

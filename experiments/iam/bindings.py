@@ -17,17 +17,9 @@ if len(set(names.values())) != len(keys):
 
 with (root / "operations.csv").open(encoding="utf-8") as source:
     operations = list(csv.DictReader(source))
-refs = {}
-dynamic = []
-for op in operations:
-    raw = op["delegated_keys"]
-    if raw == "dynamic key parameter":
-        dynamic.append(op["operation"])
-    elif raw:
-        for key in raw.split("|"):
-            if key not in keys:
-                raise ValueError((op["operation"], key))
-            refs.setdefault(key, []).append(op["operation"])
+from mappings import validate
+
+refs, dynamic = validate(entries, operations)
 
 def classify(key):
     return "catalogued" if key in keys else "unknown"
@@ -44,5 +36,7 @@ print(json.dumps({
     "localization": ["iam.capabilities." + key for key in keys],
     "documentedConsumers": refs,
     "dynamic": dynamic,
+    "operationKeys": {row["operation"]: row["delegated_keys"].split("|")
+                      for row in operations if row["delegated_keys"] and row["operation"] not in dynamic},
     "noOperationRow": sorted(set(keys) - set(refs)),
 }, indent=2, sort_keys=True))

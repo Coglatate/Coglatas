@@ -54,3 +54,24 @@ Keep the same domain checks and transaction boundaries for all four. Report each
 2. Block promotion on unexplained mismatches, unauthorized effects or disclosure. Compare exact visible sets and paging under identical data. Inject unavailable and delayed synchronization states in the isolated harness. Record authority commit, applied revision, evaluation and recovery. Do not permit stale authorization on failure.
 3. Pin versions and configuration. Record host resources, database, client and network placement, warmup, seeds, sample counts, concurrency, throughput, p50/p95/p99, peak memory, CPU, queries and synchronization lag. Separate cold start, steady state and recovery. Repeat with matching workloads. Keep unmeasured cells empty.
 4. Under #804 review exact packages, transitive dependencies, licensing, source and SBOM. Document rollback to incumbent with external writes disabled and replay reconciliation verified. Keep #3874 blocked until admitted. Independent assessment and runtime results remain pending.
+
+## Phase III consumer check
+
+Run `python registry.py`, `python test_mappings.py` and `python bindings.py` from this directory.
+At the Phase II tip d546fc712 the historical count was 19 keys with 12 missing
+consumer rows. The new inventory adds feedback.export.detail. Both export
+modes occur as literals in event history and as constructed keys in results.
+All 20 keys have examples. The independent test table pins the new references,
+including the conjunctions in history. Source checks are drift alarms only.
+
+The operation names are local review identifiers. Each row describes a
+selected check or projection. The listed keys are neither sufficient conditions
+nor an issuance allowlist. For example tenant audit approval requires view
+first and does not follow from tenant management alone. The platform shortcut
+is separate. History visibility cannot authorize an export. Own authoring is
+an alternative path in the results helper. Unknown persisted values remain
+unclassified. Grant issuance stays dynamic. No stored grants were inspected.
+
+Open work includes exhaustive call-site and endpoint joins, test and audit
+traceability, persisted scope distribution and transaction qualification.
+The earlier evidence files describe their original revisions.
