@@ -3,6 +3,8 @@ using Coglatas.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using System.Text.Json;
 
+namespace Coglatas.Architecture.Backend;
+
 internal static class DataInventory
 {
     public static void Export(string directory, string revision, Dictionary<string, string> declarations, StreamWriter output)

@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using System.Text.Json;
+using Coglatas.Architecture.Backend;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -14,7 +15,8 @@ string revision = git.StandardOutput.ReadToEnd().Trim();
 git.WaitForExit();
 if (git.ExitCode != 0) throw new InvalidOperationException("Cannot read Git revision.");
 Directory.CreateDirectory(args[0]);
-using var output = new StreamWriter(Path.Combine(args[0], "backend.jsonl")) { NewLine = "\n" };
+using var output = new StreamWriter(Path.Combine(args[0], "backend.jsonl"));
+output.NewLine = "\n";
 var inputs = Directory.GetFiles("src", "*.csproj", SearchOption.AllDirectories)
     .Select(path => new Project(Relative(path)))
     .ToDictionary(p => p.Assembly);

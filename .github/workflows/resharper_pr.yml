@@ -183,14 +183,26 @@ jobs:
           analysis_solution="Coglatas.slnx"
           hook_project="scripts/performance/aq-loopback/hook/AqDiagnosticHook.csproj"
 
+          # Keep offline tools in the temporary inspection solution only.
+          projects="${{ steps.scope.outputs.projects_path }}"
+          analyzer="tools/architecture/backend/backend.csproj"
+          extras=()
           if [[ -f "$hook_project" ]]; then
-            # Keep relative project paths intact and keep the startup hook out of the Product build.
+            extras+=("$hook_project")
+          fi
+          if [[ ! -s "$projects" ]] || grep -Fxq backend "$projects"; then
+            extras+=("$analyzer")
+          fi
+          if (( ${#extras[@]} )); then
             analysis_solution="$(mktemp --suffix=.slnx "$GITHUB_WORKSPACE/.Coglatas.InspectCode.XXXXXXXX")"
             cp Coglatas.slnx "$analysis_solution"
-            dotnet sln "$analysis_solution" add --in-root "$hook_project"
+            dotnet sln "$analysis_solution" add --in-root "${extras[@]}"
           fi
 
           dotnet restore "$analysis_solution" --disable-parallel --verbosity minimal
+          if [[ ! -s "$projects" ]] || grep -Fxq backend "$projects"; then
+            dotnet build "$analyzer" --configuration Release --no-restore --no-dependencies --verbosity minimal
+          fi
           if [[ -f "$hook_project" ]]; then
             dotnet build "$hook_project" --configuration Release --no-restore --verbosity minimal
           fi

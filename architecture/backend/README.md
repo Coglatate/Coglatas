@@ -1,6 +1,6 @@
 # CK-01 and CK-04 backend evidence
 
-Report only, #3901 and #3904. Reproduce from the root of a clean checkout using the pinned .NET SDK and Node 24.
+Report only, #3901 and #3904. Reproduce from the root of a clean checkout using the pinned .NET SDK and Node 26.
 Use an empty local output directory. Keep generated evidence outside Git.
 
 ~~~powershell
@@ -79,7 +79,9 @@ revalidation schedules cover creation and a list snapshot. They cannot qualify a
 ### Required PostgreSQL qualification
 
 Use two independent sessions in disposable migrated PostgreSQL. Inspect persisted state with a fresh
-context after both commits. POSTGRES_TEST_CONNECTION_STRING was unavailable here. No PostgreSQL pass
+context after both commits. POSTGRES_TEST_CONNECTION_STRING was unavailable during initial capture. See the
+[subsequent 21-test run](https://github.com/Coglatate/Coglatas/issues/3904#issuecomment-8192568461)
+on b8701883e for separate provider evidence. No activation through-commit pass
 or race reproduction is claimed.
 
 | Schedule | Required result and evidence |
