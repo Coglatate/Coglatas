@@ -1,0 +1,11 @@
+<Project>
+  <!-- Opt in only on a local analysis build. Persist evaluated compiler inputs under obj. -->
+  <Target Name="CaptureArchitectureInputs" AfterTargets="CoreCompile">
+    <ItemGroup>
+      <AnalysisDefine Include="$(DefineConstants)" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(IntermediateOutputPath)architecture.inputs"
+                      Lines="$(AssemblyName);$(TargetPath);@(Compile->'C%(FullPath)');@(ReferencePath->'R%(FullPath)');@(ProjectReference->'P%(FullPath)');@(PackageReference->'N%(Identity)');@(AnalysisDefine->'D%(Identity)')"
+                      Overwrite="true" />
+  </Target>
+</Project>
