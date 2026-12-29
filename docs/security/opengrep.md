@@ -15,7 +15,7 @@ echo "c5c4eaa125fb86348107e90faedee4fb8dfcd69b02eede3d035a7dd798e73a74  $tmp/ope
 chmod +x "$tmp/opengrep"
 git clone https://github.com/opengrep/opengrep-rules.git "$tmp/rules"
 git -C "$tmp/rules" checkout --detach f1d2b562b414783763fd02a6ed2736eaed622efa
-"$tmp/opengrep" scan --strict --config "$tmp/rules/csharp" --config "$tmp/rules/javascript" --config "$tmp/rules/typescript" --sarif --output "$tmp/results.sarif" .
+"$tmp/opengrep" scan --strict --timeout 20 --config "$tmp/rules/csharp" --config "$tmp/rules/javascript" --config "$tmp/rules/typescript" --sarif --output "$tmp/results.sarif" .
 ```
 
 Stop if installation or checksum verification fails. Review findings and scanner errors before enabling a required check. Update engine, digest and rule revision through reviewed changes. Keep existing Trivy, Gitleaks, dependency and Qodana checks in place.
@@ -25,9 +25,16 @@ Stop if installation or checksum verification fails. Review findings and scanner
 The [original Linux PR scan](https://github.com/Coglatate/Coglatas/actions/runs/52221053710/job/161486812499)
 reported three partial files and exited 3. A Windows x86 diagnostic on the
 same source and rules also exited 3. The local SARIF identified two TypeScript
-timeouts and two C# syntax errors. Platform-dependent coverage remains
-unqualified. Keep strict failure handling in place while investigating the
-parser and timeout failures on the pinned Linux runner.
+timeouts and two C# syntax errors. Scanning the two affected OpenAPI source
+files reproduced both syntax errors. Renaming their `required` locals
+cleared both without changing the schema operations. A subsequent Windows
+full scan with the 20-second per-rule, per-file timeout exited 0 in 69.59
+seconds. Strict scan failure handling still applies. Verify completeness
+and execution time independently on the pinned Linux runner.
+
+A synthetic C# rule test matched the positive line and skipped the negative
+line. An invalid scanner configuration failed with exit 7. The two OpenAPI
+transformer edits passed 36 focused .NET tests.
 
 The trusted SARIF upload uses the same reviewed Action pin as the existing
 Qodana publication lane. The Action pin, workflow trust upper-bound and

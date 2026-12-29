@@ -45,10 +45,10 @@ jobs:
           mkdir -p "$RUNNER_TEMP/opengrep-report"
           "$RUNNER_TEMP/opengrep" scan \
             --strict \
+            --timeout 20 \
             --config .opengrep-upstream/csharp \
             --config .opengrep-upstream/javascript \
             --config .opengrep-upstream/typescript \
             --exclude .opengrep-upstream \
             --sarif --output "$RUNNER_TEMP/opengrep-report/results.sarif" \
             .
-

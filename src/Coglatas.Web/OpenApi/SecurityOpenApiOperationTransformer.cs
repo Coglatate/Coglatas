@@ -221,8 +221,8 @@ public sealed class SecurityOpenApiOperationTransformer : IOpenApiOperationTrans
                     continue;
                 }
 
-                var required = formSchema.Required ??= new HashSet<string>();
-                required.Add(propertyName);
+                var requiredProperties = formSchema.Required ??= new HashSet<string>();
+                requiredProperties.Add(propertyName);
             }
         }
     }
