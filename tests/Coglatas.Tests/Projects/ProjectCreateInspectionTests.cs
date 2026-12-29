@@ -74,6 +74,16 @@ public sealed class ProjectCreateInspectionTests
             Assert.Equal(hidden, await Inspect(changed));
     }
 
+    [Fact]
+    public void AuthorityContributionFormattingOmitsSessionAndRevisionEvidence()
+    {
+        var scope = Scope with { SessionId = Guid.NewGuid() };
+        var observed = Facts with { Scope = scope };
+        Assert.Equal(nameof(ProjectCreateScope), scope.ToString());
+        Assert.Equal(nameof(ProjectCreateGrant), observed.Grants[0].ToString());
+        Assert.Equal(nameof(ProjectCreateAuthority), observed.ToString());
+    }
+
     private readonly record struct StudioSeat(Guid Studio, Guid Seat);
 
     [Fact]
