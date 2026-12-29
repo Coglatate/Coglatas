@@ -1385,6 +1385,40 @@ describe('RealtimeFacade', () => {
     expect(facade.connectionState()).toBe('Connected');
   });
 
+  it('revalidates after duplicate or reordered membership changes without treating grants as decisions', async () => {
+    const received: DurableRealtimeEvent[] = [];
+    facade.durableEvents$.subscribe((value) => received.push(value));
+    await enableAndAuthenticate();
+    const before = facade.authorizationRevision();
+    const revoked = event({
+      eventId: '76666666-6666-4666-8666-666666666666',
+      eventType: 'Security.AuthorizationStateChanged.v1',
+      aggregateType: 'AuthorizationState',
+      aggregateVersion: 12,
+      payload: { affectedUserId: RESOURCE_ID, scopeType: 'group', scopeId: null, change: 'revoked' },
+    });
+    const earlier = event({
+      ...revoked,
+      eventId: '75555555-5555-4555-8555-555555555555',
+      aggregateVersion: 11,
+      payload: { affectedUserId: RESOURCE_ID, scopeType: 'group', scopeId: null, change: 'granted' },
+    });
+    activeWorkspace.setMockWorkspace(ACTIVE_WORKSPACE);
+    notificationOpenContext.setDigestWorkspace(RESOURCE_ID);
+    transport.events.next(revoked);
+    transport.events.next(revoked);
+    transport.events.next(earlier);
+    transport.events.next(event({ aggregateVersion: 13 }));
+    expect(facade.connectionState()).toBe('Reconnecting');
+    expect(facade.authorizationRevision()).toBeGreaterThan(before);
+    expect(activeWorkspace.activeWorkspace()).toBeNull();
+    expect(notificationOpenContext.takeDigestWorkspace()).toBeNull();
+    await waitForConnection(facade);
+    expect(facade.connectionState()).toBe('Connected');
+    expect(received).toEqual([]);
+    expect(activeWorkspace.activeWorkspace()).toBeNull();
+  });
+
   it('drops queued durable events while authorization revalidation is pending', async () => {
     const received: DurableRealtimeEvent[] = [];
     facade.durableEvents$.subscribe((value) => received.push(value));
