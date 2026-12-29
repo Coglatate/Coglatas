@@ -33,6 +33,14 @@ that the report belongs to the named revision and run attempt. Set
 Per-suite import or setup errors without failing test IDs and inconsistent
 totals prevent a zero-miss observation. Keep reporter output local.
 
+For a local diagnostic run, set `producer` to `local` and provide the
+`reportSha256` instead of a GitHub run ID. This requires the original
+`vitestReport`. Use Angular's
+[JSON reporter and output-file options](https://angular.dev/cli/test) on
+the exact, unfiltered checkout. The result identifies local evidence
+separately from hosted CI. The digest binds the report bytes. It does
+not attest the checkout, test environment, or completeness.
+
 An omitted full-suite failure falsifies the selection for that receipt.
 Missing evidence, a different tested revision, zero execution, and selected
 files with no executed test cannot establish a zero-miss observation. A shadow

@@ -1,6 +1,7 @@
 """Compare a test-only Angular shadow selection with an existing full-suite receipt."""
 
 import argparse
+import hashlib
 import json
 import re
 import subprocess
@@ -10,6 +11,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SHA = re.compile(r"[0-9a-f]{40}")
+SHA256 = re.compile(r"[0-9a-f]{64}")
 FEATURE_SPEC = re.compile(r"frontend/src/app/features/[a-z0-9/_-]+\.spec\.ts")
 OUTCOMES = {"passed", "failed", "skipped"}
 VITEST_OUTCOMES = {"passed": "passed", "failed": "failed",
@@ -25,11 +27,13 @@ def selected_files(changes):
     return {path for _, path in changes}
 
 
-def read_json(path):
+def read_json(path, expected_sha256=None):
     with path.open("rb") as source:
         raw = source.read(MAX_RECEIPT_BYTES + 1)
     if len(raw) > MAX_RECEIPT_BYTES:
         raise ValueError("Input exceeds the shadow comparison bound.")
+    if expected_sha256 is not None and hashlib.sha256(raw).hexdigest() != expected_sha256:
+        raise ValueError("Report does not match the recorded digest.")
     return json.loads(raw)
 
 
@@ -65,8 +69,15 @@ def compare(head, changes, receipt):
     }
     if receipt is None or receipt.get("revision") != head or receipt.get("complete") is not True:
         return result
-    identity = {key: receipt.get(key) for key in ("runId", "attempt")}
-    if any(type(value) is not int or value <= 0 for value in identity.values()):
+    attempt = receipt.get("attempt")
+    if type(attempt) is not int or attempt <= 0:
+        raise ValueError("Invalid full-suite attempt.")
+    producer = receipt.get("producer", "github-actions")
+    if producer == "local" and SHA256.fullmatch(receipt.get("reportSha256", "")):
+        identity = {"reportSha256": receipt["reportSha256"]}
+    elif producer == "github-actions" and type(receipt.get("runId")) is int and receipt["runId"] > 0:
+        identity = {"runId": receipt["runId"]}
+    else:
         raise ValueError("Invalid full-suite run identity.")
     tests = receipt["tests"]
     if not isinstance(tests, list):
@@ -88,7 +99,7 @@ def compare(head, changes, receipt):
         skipped_count += outcome == "skipped"
         if outcome != "skipped":
             executed_files.add(path)
-    result.update(identity, fullTestCount=len(observed), selectedTestCount=selected_count,
+    result.update(identity, producer=producer, attempt=attempt, fullTestCount=len(observed), selectedTestCount=selected_count,
                   skippedTestCount=skipped_count)
     if not executed_files or (selection is not None and not selection <= executed_files):
         result["comparison"] = "incomplete-execution"
@@ -133,6 +144,9 @@ def main():
             receipt = read_json(args.full_receipt)
             if not isinstance(receipt, dict):
                 raise ValueError("Invalid full-suite receipt.")
+            if receipt.get("producer") == "local":
+                if "vitestReport" not in receipt or not SHA256.fullmatch(receipt.get("reportSha256", "")):
+                    raise ValueError("Local receipts require a Vitest report and its exact digest.")
             if (receipt.get("revision") == args.head and receipt.get("complete") is True
                     and "vitestReport" in receipt):
                 if "tests" in receipt:
@@ -140,7 +154,7 @@ def main():
                 source_root = receipt["sourceRoot"].replace("\\", "/").rstrip("/")
                 if not re.fullmatch(r"(?:[A-Za-z]:)?/[^/]+(?:/[^/]+)*", source_root):
                     raise ValueError("Invalid Vitest source root.")
-                report = read_json(args.full_receipt.parent / receipt["vitestReport"])
+                report = read_json(args.full_receipt.parent / receipt["vitestReport"], receipt.get("reportSha256"))
                 tests = vitest_tests(report, source_root)
                 receipt.update(tests=tests, complete=tests is not None)
         result = compare(args.head, changed_files(args.base, args.head), receipt)

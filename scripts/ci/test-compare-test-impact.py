@@ -1,4 +1,6 @@
+import hashlib
 import runpy
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -6,6 +8,7 @@ from pathlib import Path
 PILOT = runpy.run_path(str(Path(__file__).with_name("compare-test-impact.py")))
 compare = PILOT["compare"]
 vitest_tests = PILOT["vitest_tests"]
+read_json = PILOT["read_json"]
 HEAD = "a" * 40
 FEATURE = "frontend/src/app/features/workspaces/workspace-page.spec.ts"
 OTHER = "frontend/src/app/features/tasks/task-page.spec.ts"
@@ -75,6 +78,21 @@ class TestImpactTest(unittest.TestCase):
             "name": f"/work/repo/{OTHER}", "status": "failed", "assertionResults": [],
         }]}
         self.assertIsNone(vitest_tests(report, "/work/repo"))
+
+    def test_local_report_identifies_its_bytes_without_a_github_run_number(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "report.json"
+            data = b'{"testResults":[]}'
+            path.write_bytes(data)
+            digest = hashlib.sha256(data).hexdigest()
+            self.assertEqual(read_json(path, digest), {"testResults": []})
+            with self.assertRaises(ValueError):
+                read_json(path, "0" * 64)
+        local = receipt(producer="local", runId=None, reportSha256=digest)
+        result = compare(HEAD, [("M", FEATURE)], local)
+        self.assertEqual(result["producer"], "local")
+        self.assertEqual(result["reportSha256"], digest)
+        self.assertNotIn("runId", result)
 
 
 if __name__ == "__main__":
