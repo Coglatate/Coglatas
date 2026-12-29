@@ -61,7 +61,7 @@ public sealed partial class TaskV1Pr05KanbanHostedHttpTests
                     CapabilityScopeType.Workspace, g.Workspace.Id, probe.DeadlineUtc));
             Assert.Equal(HttpStatusCode.OK, grant.StatusCode);
 
-            async Task<int[]> CountsAsync() =>
+            static async Task<int[]> CountsAsync(AppDbContext observer) =>
             [
                 await observer.Projects.CountAsync(),
                 await observer.ProjectMembers.CountAsync(),
@@ -69,7 +69,7 @@ public sealed partial class TaskV1Pr05KanbanHostedHttpTests
                 await observer.AuditLogs.CountAsync(a => a.Action == "ProjectCreated"),
                 await observer.OutboxEvents.CountAsync(e => e.EventType == "Security.AuthorizationStateChanged.v1")
             ];
-            var before = await CountsAsync();
+            var before = await CountsAsync(observer);
             using var response = await actor.SendJsonAsync(HttpMethod.Post,
                 $"/api/workspaces/{g.Workspace.Id:D}/projects", new { title = RetryTitle },
                 requestKey: Guid.NewGuid().ToString("N"));
@@ -79,7 +79,7 @@ public sealed partial class TaskV1Pr05KanbanHostedHttpTests
             Assert.Equal(probe.StagedProjects.Count, probe.StagedProjects.Distinct().Count());
             if (expire) Assert.True(probe.CrossedDeadline);
             var committed = expected == HttpStatusCode.Created ? 1 : 0;
-            Assert.Equal(before.Select(n => n + committed), await CountsAsync());
+            Assert.Equal(before.Select(n => n + committed), await CountsAsync(observer));
             Assert.Equal(committed, await observer.Projects.CountAsync(p => p.Name == RetryTitle));
         });
 

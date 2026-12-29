@@ -143,11 +143,11 @@ public sealed class CanonicalProjectCreateService(
         var tenantId = scope.Value.TenantId;
         var workspaceMembership = scope.Value.WorkspaceMembership;
 
-        var normalizedTitle = request.Title?.Trim();
-        if (string.IsNullOrWhiteSpace(normalizedTitle))
+        if (string.IsNullOrWhiteSpace(request.Title))
         {
             return ValidationFailure("Project title is required.", "body.title");
         }
+        var normalizedTitle = request.Title.Trim();
         if (normalizedTitle.Length > 200)
         {
             return ValidationFailure("Project title must not exceed 200 characters.", "body.title");
