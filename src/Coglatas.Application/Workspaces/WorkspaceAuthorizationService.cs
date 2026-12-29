@@ -16,7 +16,6 @@ public sealed class WorkspaceAuthorizationService(
     {
         var access = await ResolveAccessAsync(userId, workspaceId, cancellationToken);
         var workspace = access.Workspace;
-        var member = access.Member;
         if (workspace is null || workspace.DeletedAt.HasValue || workspace.Status == WorkspaceStatus.Deleted)
         {
             return false;
@@ -26,7 +25,7 @@ public sealed class WorkspaceAuthorizationService(
         {
             // Archived Workspaces are an authorized historical projection.
             // A platform role alone never grants archived access.
-            return member is { Status: MembershipStatus.Active };
+            return access.ActiveMemberRole.HasValue;
         }
 
         if (workspace.Status != WorkspaceStatus.Active)
@@ -39,50 +38,38 @@ public sealed class WorkspaceAuthorizationService(
             return true;
         }
 
-        return member is { Status: MembershipStatus.Active };
+        return access.ActiveMemberRole.HasValue;
     }
 
-    public async Task<bool> CanManageWorkspace(Guid userId, Guid workspaceId, CancellationToken cancellationToken = default)
+    public Task<bool> CanManageWorkspace(Guid userId, Guid workspaceId, CancellationToken cancellationToken = default) =>
+        CanManageWorkspaceAsync(userId, workspaceId, includeArchived: false, cancellationToken);
+
+    public Task<bool> CanGovernWorkspace(Guid userId, Guid workspaceId, CancellationToken cancellationToken = default) =>
+        CanManageWorkspaceAsync(userId, workspaceId, includeArchived: true, cancellationToken);
+
+    private async Task<bool> CanManageWorkspaceAsync(
+        Guid userId, Guid workspaceId, bool includeArchived, CancellationToken cancellationToken)
     {
         var access = await ResolveAccessAsync(userId, workspaceId, cancellationToken);
         var workspace = access.Workspace;
-        if (workspace is null ||
-            workspace.DeletedAt.HasValue ||
-            workspace.Status != WorkspaceStatus.Active)
+        if (workspace is null || workspace.DeletedAt.HasValue)
         {
             return false;
         }
 
-        if (await IsSystemAdmin(userId, cancellationToken))
+        if (workspace.Status == WorkspaceStatus.Active)
         {
-            return true;
+            if (await IsSystemAdmin(userId, cancellationToken))
+            {
+                return true;
+            }
         }
-
-        return access.Member is { Status: MembershipStatus.Active } member && member.Role.CanManage();
-    }
-
-    public async Task<bool> CanGovernWorkspace(Guid userId, Guid workspaceId, CancellationToken cancellationToken = default)
-    {
-        var access = await ResolveAccessAsync(userId, workspaceId, cancellationToken);
-        var workspace = access.Workspace;
-        var member = access.Member;
-        if (workspace is null || workspace.DeletedAt.HasValue || workspace.Status == WorkspaceStatus.Deleted)
+        else if (!includeArchived || workspace.Status != WorkspaceStatus.Archived)
         {
             return false;
         }
 
-        if (workspace.Status == WorkspaceStatus.Archived)
-        {
-            return member is { Status: MembershipStatus.Active } && member.Role.CanManage();
-        }
-
-        if (workspace.Status != WorkspaceStatus.Active)
-        {
-            return false;
-        }
-
-        return await IsSystemAdmin(userId, cancellationToken) ||
-               member is { Status: MembershipStatus.Active } && member.Role.CanManage();
+        return access.ActiveMemberRole?.CanManage() == true;
     }
 
     public async Task<bool> CanRestoreWorkspace(Guid userId, Guid workspaceId, CancellationToken cancellationToken = default)
@@ -96,11 +83,7 @@ public sealed class WorkspaceAuthorizationService(
             return false;
         }
 
-        return access.Member is
-        {
-            Status: MembershipStatus.Active,
-            Role: WorkspaceRole.Owner
-        };
+        return access.ActiveMemberRole == WorkspaceRole.Owner;
     }
 
     public async Task<bool> CanContributeWorkspace(Guid userId, Guid workspaceId, CancellationToken cancellationToken = default)
@@ -119,7 +102,7 @@ public sealed class WorkspaceAuthorizationService(
             return true;
         }
 
-        return access.Member is { Status: MembershipStatus.Active } member && member.Role.CanContribute();
+        return access.ActiveMemberRole?.CanContribute() == true;
     }
 
     public async Task<bool> CanCreateWorkspace(Guid userId, Guid tenantId, CancellationToken cancellationToken = default)
@@ -167,5 +150,9 @@ public sealed class WorkspaceAuthorizationService(
         return user is { SystemRole: SystemRole.SystemAdmin, Status: UserStatus.Active, DeletedAt: null };
     }
 
-    private sealed record WorkspaceAccess(Workspace? Workspace, WorkspaceMember? Member);
+    private sealed record WorkspaceAccess(Workspace? Workspace, WorkspaceMember? Member)
+    {
+        public WorkspaceRole? ActiveMemberRole =>
+            Member is { Status: MembershipStatus.Active } ? Member.Role : null;
+    }
 }
