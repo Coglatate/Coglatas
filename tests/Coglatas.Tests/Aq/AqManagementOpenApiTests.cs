@@ -108,11 +108,12 @@ public sealed class AqManagementOpenApiTests
         Assert.True(workspaceHistoryData.TryGetProperty("nextCursor", out _));
 
         var cataloguePath = paths.GetProperty("/api/v1/core/forms/{formId}/workspace-publication/response-catalogue");
-        var catalogue = EnvelopeData(root, cataloguePath.GetProperty("get").GetProperty("responses"), "200");
-        Assert.True(catalogue.TryGetProperty("items", out _));
-        Assert.True(catalogue.TryGetProperty("total", out _));
-        Assert.True(catalogue.TryGetProperty("matchingTotal", out _));
-        Assert.True(catalogue.TryGetProperty("nextCursor", out _));
+        var catalogue = Resolve(root, JsonSchema(root, cataloguePath.GetProperty("get")
+            .GetProperty("responses").GetProperty("200")).GetProperty("data"));
+        Assert.Equal(["items", "matchingTotal", "total"],
+            catalogue.GetProperty("required").EnumerateArray().Select(field => field.GetString()).Order());
+        var cursor = catalogue.GetProperty("properties").GetProperty("nextCursor");
+        Assert.Equal(["null", "string"], cursor.GetProperty("type").EnumerateArray().Select(type => type.GetString()).Order());
         var detailPath = paths.GetProperty("/api/v1/core/forms/{formId}/workspace-publication/responses/{responseId}");
         var detail = EnvelopeData(root, detailPath.GetProperty("get").GetProperty("responses"), "200");
         Assert.True(detail.TryGetProperty("versionId", out _));
@@ -323,8 +324,15 @@ public sealed class AqManagementOpenApiTests
         Assert.True(EnvelopeData(root, eventHeaderReview.GetProperty("responses"), "200").TryGetProperty("reviewDigest", out _));
         var eventHeader = paths.GetProperty("/api/v1/core/survey-targets/{targetId}/header");
         Assert.True(JsonSchema(root, eventHeader.GetProperty("put").GetProperty("requestBody")).TryGetProperty("headerReviewDigest", out _));
-        Assert.True(EnvelopeData(root, eventHeader.GetProperty("delete").GetProperty("responses"), "200")
-            .TryGetProperty("targetVersionNo", out _));
+        foreach (var method in new[] { "put", "delete" })
+        {
+            var publicationResponse = eventHeader.GetProperty(method).GetProperty("responses").GetProperty("200");
+            var header = Resolve(root, JsonSchema(root, publicationResponse).GetProperty("data"));
+            Assert.Equal("targetVersionNo", Assert.Single(header.GetProperty("required").EnumerateArray()).GetString());
+            var image = header.GetProperty("properties").GetProperty("headerImageRef");
+            Assert.Equal("uuid", image.GetProperty("format").GetString());
+            Assert.Equal(["null", "string"], image.GetProperty("type").EnumerateArray().Select(type => type.GetString()).Order());
+        }
 
         var graphVersions = paths.GetProperty("/api/v1/core/forms/{formId}/versions/{versionId}/branch-graphs");
         Assert.True(EnvelopeData(root, graphVersions.GetProperty("get").GetProperty("responses"), "200")
