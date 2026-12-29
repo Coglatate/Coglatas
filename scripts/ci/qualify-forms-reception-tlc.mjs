@@ -1,19 +1,15 @@
-import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { verifyFormsTlcJar } from './verify-forms-tlc-jar.mjs';
 
 const [jarArgument, java = 'java', mode, ...extra] = process.argv.slice(2);
 if (!jarArgument || (mode !== undefined && mode !== '--extended') || extra.length) {
   throw new Error('Supply the qualified TLC v1.8.0 jar and optionally a Java executable and --extended.');
 }
-const jar = resolve(jarArgument);
-const sha256 = createHash('sha256').update(readFileSync(jar)).digest('hex');
-if (sha256 !== 'b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7') {
-  throw new Error('TLC jar does not match the qualified v1.8.0 distribution.');
-}
+const jar = verifyFormsTlcJar(jarArgument);
 
 const fixtures = fileURLToPath(new URL('../../tests/ci/', import.meta.url));
 const model = 'FormsReceptionCommit.tla';

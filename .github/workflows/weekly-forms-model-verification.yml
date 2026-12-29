@@ -7,6 +7,8 @@ on:
   pull_request:
     paths:
       - '.github/workflows/weekly-forms-model-verification.yml'
+      - 'scripts/ci/verify-forms-tlc-jar.mjs'
+      - 'tests/ci/forms-tlc-artifact.node-test.mjs'
       - 'scripts/ci/qualify-forms-reception-tlc.mjs'
       - 'tests/ci/FormsReceptionCommit*'
 
@@ -28,6 +30,8 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
         with:
           node-version: '26'
+      - name: Test TLC artifact rejection
+        run: node --test tests/ci/forms-tlc-artifact.node-test.mjs
       - name: Exhaust the extended Forms reception histories
         run: |
           set -euo pipefail
