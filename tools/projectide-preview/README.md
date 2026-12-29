@@ -9,16 +9,18 @@ at one and columns count Unicode code points.
 
 ## Run the preview
 
-Use Python 3.11 or later and a trusted local checkout of the integration runner.
-Follow that checkout’s setup instructions for the engine toolchains and Git
-access. From the Coglatas root, set local paths and build the pinned engines into
-a directory that does not exist yet. The calibration and cycle examples are
-supplied by the integration checkout.
+Use Python 3.11 or later and a trusted, clean local checkout of the integration
+runner. Fetch the reviewed ProjectIDE revision into that checkout and follow
+its setup instructions for the engine toolchains and Git access. From the
+Coglatas root, select the pinned revision and build the engines into a new
+directory. The calibration and cycle examples come from the same revision.
 
 ```sh
 INTEGRATION=/path/to/integration-checkout
 BUILD_DIR=/path/to/new-engine-build
-python3 -B "$INTEGRATION/execute.py" --build "$BUILD_DIR"
+CLI_REVISION=c0719a2c8b39b6a27af64fafda2535b5ebc7fcf8711d588a55d14d49c79c0c17
+git -C "$INTEGRATION" switch --detach "$CLI_REVISION" &&
+  python3 -B "$INTEGRATION/execute.py" --build "$BUILD_DIR"
 
 python3 -B tools/projectide-preview/preview.py \
   --runner "$INTEGRATION/execute.py" --engines "$BUILD_DIR" \
