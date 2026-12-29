@@ -10,6 +10,10 @@ public sealed class Wpc02CCanonicalProjectCreateRoleTemplateTests
 {
     private static readonly DateTimeOffset Now = DateTimeOffset.UnixEpoch;
 
+    private static readonly ProjectCreateScope Scope = new(Guid.NewGuid(), Guid.NewGuid(), null, Guid.NewGuid(), Guid.NewGuid());
+    private static readonly Guid Member = Guid.NewGuid();
+    private static readonly Guid GroupMember = Guid.NewGuid();
+
     [Fact]
     public void OnlyEnumeratedRolesContributeWithinTheirOwnScope()
     {
@@ -49,11 +53,13 @@ public sealed class Wpc02CCanonicalProjectCreateRoleTemplateTests
             Assert.Equal(canCreate, template.AllowsCreate(group, create.Length > 0));
             Assert.Equal(canSelect, template.AllowsVisibility(mode, visibility.Length > 0));
 
-            var incumbent = new ProjectCreateAuthority("account", "workspace", false, role.CanManage(),
-                group?.CanManage() == true ? "group" : null, null, [.. create, .. visibility], Now);
-            var mapped = Map(incumbent with { GroupManagerRevision = group.HasValue ? "group" : null }, role, group);
-            var result = mapped.CheckAgainst(mapped, mode);
-            Assert.Equal(incumbent.CheckAgainst(incumbent, mode), result);
+            var incumbent = role.CanManage() || group?.CanManage() == true || create.Length > 0;
+            Assert.Equal(canCreate, incumbent);
+            Assert.Equal(canSelect, role.CanManage() || mode == ProjectVisibility.MembersOnly || visibility.Length > 0);
+            var facts = new ProjectCreateAuthority("account", "workspace", false,
+                group.HasValue ? Scope : Scope with { GroupId = null }, Member, role, GroupMember, group,
+                group.HasValue ? "group" : null, null, [.. create, .. visibility], Now);
+            var result = facts.CheckAgainst(facts, mode);
             Assert.Equal(expected, result?.Target);
             Assert.Equal(expected is null ? null : "CapabilityDenied", result?.Code);
             if (result is null)
@@ -68,10 +74,10 @@ public sealed class Wpc02CCanonicalProjectCreateRoleTemplateTests
     [Fact]
     public void RetainedSourcesSurviveIndependentlyButReplacementCannotFinishAnEarlierRequest()
     {
-        var tenant = Grant(CapabilityKeys.ProjectCreate);
+        var tenant = Grant(CapabilityKeys.ProjectCreate) with { ScopeType = CapabilityScopeType.Tenant };
         var workspace = Grant(CapabilityKeys.ProjectCreate);
-        var facts = new ProjectCreateAuthority("account", "membership-v1", false, false, null,
-            null, [workspace], Now);
+        var facts = new ProjectCreateAuthority("account", "membership-v1", false, Scope, Member, WorkspaceRole.Member,
+            GroupMember, null, null, null, [workspace], Now);
         var member = Map(facts, WorkspaceRole.Member, null);
         var both = member with { Grants = [tenant, workspace] };
         var revoked = member with { Grants = [] };
@@ -95,9 +101,9 @@ public sealed class Wpc02CCanonicalProjectCreateRoleTemplateTests
         Assert.Null(demoted.CheckAgainst(demoted, mode));
         Assert.Equal("body.visibility", demoted.CheckAgainst(demoted, ProjectVisibility.Restricted)?.Target);
 
-        var grouped = Map(revoked with { GroupManagerRevision = "g1" }, WorkspaceRole.Member, GroupRole.Admin);
+        var grouped = Map(revoked with { GroupRevision = "g1" }, WorkspaceRole.Member, GroupRole.Admin);
         Assert.Null(grouped.CheckAgainst(grouped, mode));
-        var changed = grouped with { GroupManagerRevision = "g2" };
+        var changed = grouped with { GroupRevision = "g2" };
         Assert.Equal("CapabilityDenied", changed.CheckAgainst(grouped, mode)?.Code);
         Assert.Equal("CapabilityDenied", grouped.CheckAgainst(revoked, mode)?.Code);
     }
@@ -107,8 +113,8 @@ public sealed class Wpc02CCanonicalProjectCreateRoleTemplateTests
     {
         var create = Grant(CapabilityKeys.ProjectCreate);
         var visibility = Grant(CapabilityKeys.ProjectVisibilityManage);
-        var facts = new ProjectCreateAuthority("account", "workspace", false, false, null,
-            null, [create, visibility], Now);
+        var facts = new ProjectCreateAuthority("account", "workspace", false, Scope, Member, WorkspaceRole.Member,
+            GroupMember, null, null, null, [create, visibility], Now);
         var initial = Map(facts, WorkspaceRole.Member, null);
         var replaced = initial with { Grants = [create, visibility with { Revision = "v2" }] };
         Assert.Equal("body.visibility", replaced.CheckAgainst(initial, ProjectVisibility.Restricted)?.Target);
@@ -116,24 +122,13 @@ public sealed class Wpc02CCanonicalProjectCreateRoleTemplateTests
         Assert.Null(replaced.CheckAgainst(replaced, ProjectVisibility.Restricted));
     }
 
-    // Only the role inputs change. Keep all original grant identities, revisions,
-    // timestamps and mandatory state in the real commit checker.
-    private static ProjectCreateAuthority Map(ProjectCreateAuthority facts, WorkspaceRole role, GroupRole? group)
-    {
-        var template = ProjectCreateRoleTemplate.ForWorkspace(role);
-        Assert.Equal(template.GrantsCreate, template.GrantsVisibilityManagement);
-        return facts with
-        {
-            WorkspaceManager = template.GrantsCreate,
-            GroupManagerRevision = ProjectCreateRoleTemplate.ForBoundGroup(group).GrantsCreate
-                ? facts.GroupManagerRevision : null
-        };
-    }
+    private static ProjectCreateAuthority Map(ProjectCreateAuthority facts, WorkspaceRole role, GroupRole? group) =>
+        facts with { WorkspaceRole = role, GroupRole = group };
 
     // Two independently validated slots. SQL scope filtering precedes this layer.
     private static IEnumerable<ProjectCreateGrant[]> Slots(string key)
     {
-        var tenant = Grant(key);
+        var tenant = Grant(key) with { ScopeType = CapabilityScopeType.Tenant };
         var workspace = Grant(key);
         yield return [];
         yield return [tenant];
@@ -141,5 +136,5 @@ public sealed class Wpc02CCanonicalProjectCreateRoleTemplateTests
         yield return [tenant, workspace];
     }
 
-    private static ProjectCreateGrant Grant(string key) => new(key, Guid.NewGuid(), "v1", Now, null);
+    private static ProjectCreateGrant Grant(string key) => new(key, Guid.NewGuid(), "v1", Now, null, CapabilityScopeType.Workspace);
 }

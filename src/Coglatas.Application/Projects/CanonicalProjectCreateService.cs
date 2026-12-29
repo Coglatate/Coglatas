@@ -45,14 +45,14 @@ public sealed class CanonicalProjectCreateService(
         }
 
         var value = scope.Value!;
-        var hasWorkspaceGovernanceAuthority = value.WorkspaceMembership.Role.CanManage();
+        var template = ProjectCreateRoleTemplate.ForWorkspace(value.WorkspaceMembership.Role);
         var hasDelegatedCreate = await HasScopedCapabilityAsync(
             value.UserId,
             value.TenantId,
             workspaceId,
             CapabilityKeys.ProjectCreate,
             cancellationToken);
-        var canCreateUngrouped = hasWorkspaceGovernanceAuthority || hasDelegatedCreate;
+        var canCreateUngrouped = template.AllowsCreate(null, hasDelegatedCreate);
 
         var candidateGroups = canCreateUngrouped
             ? await groups.ListByWorkspaceAsync(workspaceId, cancellationToken)
@@ -78,7 +78,7 @@ public sealed class CanonicalProjectCreateService(
                 []));
         }
 
-        var hasVisibilityAuthority = hasWorkspaceGovernanceAuthority ||
+        var hasVisibilityAuthority = template.GrantsVisibilityManagement ||
                                      await HasScopedCapabilityAsync(
                                          value.UserId,
                                          value.TenantId,
@@ -190,29 +190,23 @@ public sealed class CanonicalProjectCreateService(
             groupMembership = await groups.GetMemberAsync(group.Id, userId, cancellationToken);
         }
 
-        var hasWorkspaceGovernanceAuthority = workspaceMembership.Role.CanManage();
+        var template = ProjectCreateRoleTemplate.ForWorkspace(workspaceMembership.Role);
         var hasDelegatedCreate = await HasScopedCapabilityAsync(
             userId,
             tenantId,
             workspaceId,
             CapabilityKeys.ProjectCreate,
             cancellationToken);
-        var managesBoundGroup = group is not null && groupMembership?.Role.CanManage() == true;
 
-        if (!hasWorkspaceGovernanceAuthority && !hasDelegatedCreate && !managesBoundGroup)
+        if (!template.AllowsCreate(groupMembership?.Role, hasDelegatedCreate))
         {
             return Failure("CapabilityDenied", "You are not allowed to create projects in this Workspace.", "workspace");
         }
 
-        if (visibility != ProjectVisibility.MembersOnly)
+        if (!template.AllowsVisibility(visibility, hasVisibilityGrant: false))
         {
-            var hasVisibilityAuthority = hasWorkspaceGovernanceAuthority ||
-                                         await HasScopedCapabilityAsync(
-                                             userId,
-                                             tenantId,
-                                             workspaceId,
-                                             CapabilityKeys.ProjectVisibilityManage,
-                                             cancellationToken);
+            var hasVisibilityAuthority = await HasScopedCapabilityAsync(
+                userId, tenantId, workspaceId, CapabilityKeys.ProjectVisibilityManage, cancellationToken);
             if (!hasVisibilityAuthority)
             {
                 return Failure(
