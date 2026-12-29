@@ -103,7 +103,7 @@ public sealed partial class EfCreateIdempotencyCoordinator : IProjectCreateCommi
         return new ProjectCreateAuthority(
             row?.AccountRevision, row?.WorkspaceRevision, row?.WorkspaceStatus == nameof(WorkspaceStatus.Archived),
             Enum.TryParse<WorkspaceRole>(row?.WorkspaceRole, out var role) && role.CanManage(),
-            Enum.TryParse<GroupRole>(row?.GroupRole, out var groupRole) && groupRole.CanManage() ? row?.GroupRevision : null,
+            Enum.TryParse<GroupRole>(row?.GroupRole, out var groupRole) && groupRole.CanManage() ? row.GroupRevision : null,
             session.HasValue ? row?.SessionExpiresAtUtc ?? DateTimeOffset.MinValue : null,
             rows.Where(r => r.GrantId.HasValue).Select(r => new ProjectCreateGrant(
                 r.GrantKey!, r.GrantId!.Value, r.GrantRevision!, r.GrantedAtUtc!.Value, r.ExpiresAtUtc)).ToArray(), now);
@@ -112,16 +112,16 @@ public sealed partial class EfCreateIdempotencyCoordinator : IProjectCreateCommi
     private sealed class AuthorityRow
     {
         public required string AccountRevision { get; init; }
-        public string? WorkspaceRevision { get; init; }
-        public string? WorkspaceStatus { get; init; }
-        public string? WorkspaceRole { get; init; }
-        public string? GroupRole { get; init; }
-        public string? GroupRevision { get; init; }
-        public DateTimeOffset? SessionExpiresAtUtc { get; init; }
-        public Guid? GrantId { get; init; }
-        public string? GrantKey { get; init; }
-        public string? GrantRevision { get; init; }
-        public DateTimeOffset? GrantedAtUtc { get; init; }
-        public DateTimeOffset? ExpiresAtUtc { get; init; }
+        public required string? WorkspaceRevision { get; init; }
+        public required string? WorkspaceStatus { get; init; }
+        public required string? WorkspaceRole { get; init; }
+        public required string? GroupRole { get; init; }
+        public required string? GroupRevision { get; init; }
+        public required DateTimeOffset? SessionExpiresAtUtc { get; init; }
+        public required Guid? GrantId { get; init; }
+        public required string? GrantKey { get; init; }
+        public required string? GrantRevision { get; init; }
+        public required DateTimeOffset? GrantedAtUtc { get; init; }
+        public required DateTimeOffset? ExpiresAtUtc { get; init; }
     }
 }
