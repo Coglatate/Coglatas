@@ -28,7 +28,7 @@ class DiagnosticsTest(unittest.TestCase):
         return str(path)
 
     def summarize(self, entries):
-        return summarize(entries, lambda _: {SOURCE}, {"KnownRule"})
+        return summarize(entries, lambda _: {SOURCE: "b" * 40}, {"KnownRule"})
 
     def test_compiler_groups_matching_locations_within_attempt(self):
         path = self.write("compiler", f"{SOURCE}(3,5): error CS1002: private message")
@@ -86,6 +86,22 @@ class DiagnosticsTest(unittest.TestCase):
         self.assertEqual(reports[2]["evidence"], "unclassified")
         self.assertNotIn("private", json.dumps(result))
 
+    def test_cross_run_similarity_requires_the_same_git_blob_and_location(self):
+        path = self.write("compiler", f"{SOURCE}(3,5): error CS1002: private")
+        entries = [
+            self.report("compiler", path=path, runId=10),
+            self.report("compiler", path=path, runId=11),
+            self.report("compiler", path=path, runId=12, revision="c" * 40),
+        ]
+        result = summarize(entries, lambda revision: {SOURCE: revision}, set())
+        fingerprints = [row["fingerprint"] for row in result["diagnostics"] if row["runId"] != 12]
+        self.assertEqual(result["similarAcrossRuns"], [{
+            "confidence": "same-source-location",
+            "rootCause": "unresolved",
+            "fingerprints": sorted(fingerprints),
+        }])
+        self.assertEqual(result, summarize(reversed(entries), lambda revision: {SOURCE: revision}, set()))
+
     def test_workspace_conflict_preserves_run_attempt_and_contract_evidence(self):
         historical = {
             "operation": "workspace-restore", "actualStatus": 409,
@@ -129,7 +145,7 @@ class DiagnosticsTest(unittest.TestCase):
             },
         }]}
         path = self.write("qodana.json", json.dumps([run]))
-        result = subprocess.run([sys.executable, str(CLI), "--compact", "--qodana-guard", path],
+        result = subprocess.run([sys.executable, "-B", str(CLI), "--compact", "--qodana-guard", path],
                                 input="[]", text=True, capture_output=True, check=True)
         self.assertEqual(len(result.stdout.splitlines()), 1)
         self.assertNotIn("private", result.stdout)

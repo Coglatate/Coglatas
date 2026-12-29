@@ -36,9 +36,11 @@ The Qodana container's known `solutionDir` root is recognized explicitly.
 Diagnostics group by revision, attempt, tool, format, rule, severity and
 verified location. Records without a known tool or location stay scoped to
 their original job and step. Fingerprints identify groups within a run attempt.
-`location-match` and `step-only` describe confidence in that grouping. Root
-cause remains unresolved, and similar failures in separate attempts and PRs
-remain separate. Replaying both published Qodana inventories
+`location-match` and `step-only` describe confidence in that grouping.
+`similarAcrossRuns` links fingerprints across different runs when diagnostics
+have a matching location in the exact same Git file blob. Every original group
+and job report remains visible. A matching blob cannot establish a shared root
+cause, since callers, dependencies, and build context may differ. Replaying both published Qodana inventories
 from Main CI #1032 preserved the two implicated source locations and linked
 each to evidence from both jobs.
 

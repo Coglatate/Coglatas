@@ -64,7 +64,7 @@ def diagnostic(tool, rule, path, line, column, level, tracked, source_root=None)
         path, line, column = None, None, None
     return {
         "tool": tool, "rule": rule, "path": path, "line": line, "column": column,
-        "category": level,
+        "category": level, "sourceBlob": tracked.get(path),
     }
 
 
@@ -161,6 +161,22 @@ def eslint_results(data, tracked, source_root):
             findings.append(diagnostic("ESLint", rule, result.get("filePath"), message.get("line"),
                                        message.get("column"), level or "unspecified", tracked, source_root))
     return findings, omitted
+
+
+def recurring_diagnostics(diagnostics):
+    candidates = {}
+    for row in diagnostics:
+        if not row["tool"] or not row["sourceBlob"] or row["line"] is None:
+            continue
+        identity = tuple(row[field] for field in (
+            "tool", "rule", "category", "path", "sourceBlob", "line", "column"
+        ))
+        candidates.setdefault(identity, []).append(row)
+    return [
+        {"confidence": "same-source-location", "rootCause": "unresolved",
+         "fingerprints": sorted(row["fingerprint"] for row in rows)}
+        for rows in candidates.values() if len({row["runId"] for row in rows}) > 1
+    ]
 
 
 def summarize(entries, tracked_by_revision, allowed_rules):
@@ -307,7 +323,8 @@ def summarize(entries, tracked_by_revision, allowed_rules):
             for (job, step), count in sorted(group["occurrences"].items())
         ]
         diagnostics.append(group)
-    return {"schemaVersion": 1, "repository": REPOSITORY, "reports": reports, "diagnostics": diagnostics}
+    return {"schemaVersion": 1, "repository": REPOSITORY, "reports": reports, "diagnostics": diagnostics,
+            "similarAcrossRuns": recurring_diagnostics(diagnostics)}
 
 
 def http_status(value):
@@ -324,10 +341,17 @@ def main():
     def tracked_by_revision(revision):
         if revision not in tracked:
             output = subprocess.check_output(
-                ["git", "ls-tree", "-r", "-z", "--name-only", revision],
+                ["git", "ls-tree", "-r", "-z", revision],
                 cwd=ROOT, stderr=subprocess.DEVNULL,
             )
-            tracked[revision] = set(output.decode("utf-8", errors="surrogateescape").split("\0")) - {""}
+            files = {}
+            for row in output.decode("utf-8", errors="surrogateescape").split("\0"):
+                if row:
+                    info, path = row.split("\t", 1)
+                    _, kind, oid = info.split(" ")
+                    if kind == "blob":
+                        files[path] = oid
+            tracked[revision] = files
         return tracked[revision]
 
     try:
