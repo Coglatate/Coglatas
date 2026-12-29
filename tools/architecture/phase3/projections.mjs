@@ -6,7 +6,7 @@ const types = 'import angular-providers import-erased lazy angular-component ang
 const surface = p => /\/(?:I[A-Z]\w*|\w*(?:Dtos?|Contracts?|Controller|Requests?|Responses?|Events?))\.cs$|\.(?:types|models|api)\.ts$/.test(p);
 const fixture = p => /Seed\.cs$|\/(?:Testing|Tests|Fixtures)\/|\.(?:stories|spec)\.ts$|\/test_[^/]+\.py$/.test(p);
 const contract = e => surface(e.target) || surface(e.source);
-const external = e => e.to?.startsWith('pkg:') || ['STANDARD_LIBRARY','EXTERNAL_PACKAGE'].includes(e.classification);
+const external = e => e.to?.startsWith('pkg:') || e.to?.startsWith('external-type:') || ['STANDARD_LIBRARY','EXTERNAL_PACKAGE'].includes(e.classification);
 const di = e => ['registration','injection','angular-inject','angular-providers'].includes(e.type) || e.classification==='DEPENDENCY_INJECTION';
 const policy = [
   ['Complete observed',()=>true],

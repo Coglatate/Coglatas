@@ -67,3 +67,11 @@ test('all views partition observations and preserve cross-owner SCCs under permu
     }
   }
 });
+
+test('external service tokens retain their own identity, unknown tokens never inherit a provider',()=>{
+  const e={...edge('host',undefined,'resolution'),evidence:'GetRequiredService'};
+  const result=classify(e,{...e,requestedType:'Microsoft.Extensions.Configuration.IConfiguration'},{});
+  assert.equal(result.endpoint,'external-type:Microsoft.Extensions.Configuration.IConfiguration');
+  assert.equal(exclusion('G18',{...e,to:result.endpoint}),null);
+  assert.equal(classify(e,{...e,requestedType:'Unreviewed.IService'},{}).endpoint,undefined);
+});

@@ -9,6 +9,16 @@ export const key = e => JSON.stringify([e.location,e.type,e.evidence]);
 const project = p => /^src\/(Coglatas\.[^/]+)\/\1\.csproj$/.exec(p)?.[1];
 const assembly = p => project(p) && 'assembly:'+project(p);
 const service = new Set(['GetService','GetRequiredService']);
+const externalTokens = new Set([
+  'Microsoft.Extensions.Options.IOptions<TOptions>',
+  'Microsoft.EntityFrameworkCore.Infrastructure.IDbContextOptions',
+  'Microsoft.AspNetCore.Antiforgery.IAntiforgery',
+  'Microsoft.Extensions.Hosting.IHostEnvironment',
+  'Microsoft.Extensions.Configuration.IConfiguration',
+  'Microsoft.Extensions.DependencyInjection.IServiceScopeFactory',
+  'Microsoft.AspNetCore.Authentication.IAuthenticationSchemeProvider',
+  'Microsoft.AspNetCore.Authorization.IAuthorizationPolicyProvider'
+]);
 const tokens = new Map();
 
 function angularToken(edge) {
@@ -59,7 +69,20 @@ export function classify(e,s,owners) {
       'No participant or commit proof','assembly:'+s.provider);
   }
   if (e.type==='resolution' && service.has(e.evidence)) {
-    const endpoint = owners[s.tokenFile];
+    let endpoint = owners[s.tokenFile];
+    if (!endpoint && externalTokens.has(s.requestedType))
+      endpoint='external-type:'+s.requestedType;
+    if (!s.requestedType && s.method==='System.IServiceProvider.GetService(System.Type)') {
+      // The pinned non-generic calls have explicit typeof expressions. Fail closed
+      // on source drift instead of interpreting arbitrary service locators.
+      const line=read(e.source).split('\n')[Number(e.location.split(':').at(-1))-1]?.trim();
+      if (e.location==='src/Coglatas.Web/Models/ApiEnvelope.cs:51' &&
+          line==='requestServices?.GetService(typeof(IRedactionService)) as IRedactionService ??')
+        endpoint=owners['src/Coglatas.Application/Security/Redaction/IRedactionService.cs'];
+      if (e.location==='src/Coglatas.Web/OpenApi/SecurityOpenApiOperationTransformer.cs:240' &&
+          line==='var jsonOptions = context.ApplicationServices.GetService(typeof(IOptions<JsonOptions>)) as IOptions<JsonOptions>;')
+        endpoint='external-type:Microsoft.Extensions.Options.IOptions<Microsoft.AspNetCore.Mvc.JsonOptions>';
+    }
     return answer('DEPENDENCY_INJECTION',endpoint?'Bind requested type only':'Retain lookup without a unique internal token',
       'Provider, lifetime and runtime availability',endpoint,'inferred');
   }

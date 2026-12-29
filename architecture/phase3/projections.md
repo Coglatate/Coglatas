@@ -21,7 +21,7 @@ effects. Local functions and anonymous types have local evidence. A nameof
 operation is retained as invalid runtime evidence. External transaction APIs
 identify their defining assemblies. A dependency on an assembly is not
 a grant to use its implementation. Resolve service requests to declarations
-only when the compiler supplies a known token. The method provider can differ
+to a known declaration or an explicitly reviewed Microsoft framework type. Two non-generic typeof sites require exact source evidence. The method provider can differ
 from the requested type's assembly. Runtime selection, open generics,
 typeof arguments and reflection remain incomplete. SQL calls are both possible
 reads and possible writes. They supply no inferred table or commit.
@@ -75,7 +75,7 @@ reason denotes inclusion and can be checked against the view's IDs.
 | G15 | Which build inputs are coupled? Project, assembly, package and bare package targets | No transitive npm lock graph |
 | G16 | What is composed? Host, client, registrations and Angular provider edges | No observed deployment topology |
 | G17 | How do fixtures affect coupling? Seed, Testing, Tests, Fixtures and spec/story paths | Observer excludes most tests by design |
-| G18 | Which external identities are known? Package targets and resolved external transaction operations | Backend ignores most framework calls upstream |
+| G18 | Which external identities are known? Package targets, framework tokens and external transaction operations | Backend ignores most framework calls upstream |
 
 ## Reading a result
 
