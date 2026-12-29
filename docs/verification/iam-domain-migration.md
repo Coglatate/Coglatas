@@ -21,9 +21,30 @@ Each row groups one proposed migration family. All ten require independent point
 | 9 Approvals and Workflows | Audit review differs from approval. Task transitions and feedback decisions have their own conditions. | Resolve the general approval mapping under #3879 and verify specific transitions independently. |
 | 10 Audit, exports, integrations and platform | Separate view, review, approve, export and sensitive data. Keep platform authority separate from Tenant management. | Verify actor admission, redaction and dispatch. Workload token validation alone cannot qualify workload use under #3877. |
 
+## Phase IV changes since the inventory
+
+The baseline rows remain pinned to #3893 for comparison. The following changes supersede the earlier descriptions on this branch.
+
+* `project.template` now contributes to the runtime [Project creation guard](iam-phase-iv.md). No new grant rows or configurable policy.
+* Workspace view, contribution, operational management, governance and restore now share an active membership role. Only the active Workspace branch admits the existing platform management shortcut. Historical governance requires an active managing member. Restore requires the Owner. Group creation retains the separate Adviser rule.
+* `group.member.change` now stages a required user-targeted authorization invalidation on add, role update and removal. The payload has a null resource ID and no names or role. An unroutable tenant, empty recipient or known staging failure rejects before changing membership or audit state. The caller still owns any outer transaction. Dispatch, archive fan-out and the writer's own commit-order protection remain unqualified.
+* The historical comparison uses the same lexical checker on both trees. In ea766197e, direct role condition lines went from 180 to 179, explicit Owner/Admin pairs from 33 to 31 and helper calls from 20 to 15. The Project selection went from three to one pair and five to two calls. Named key references increased from 55 to 61 across production sources as provenance and explanation became explicit. The 10 named capability literals, 13 authorization service declarations and 12 project-reference lines did not change. A new Project capability still needs explicit eligibility, SQL admission, decision, projection and test review. No claim of a repository-wide reduction in maintenance effort.
+
+## Verification scope
+
+The independent matrices in [Workspace decisions](../../tests/Coglatas.Tests/Workspaces/Wpc02AWorkspaceAuthorizationTests.Roles.cs), [creation](../../tests/Coglatas.Tests/PostgreSql/Wpc02BCapabilityGrantWorkspaceGeneralPostgreSqlTests.Roles.cs) and [Groups](../../tests/Coglatas.Tests/Groups/GroupServiceUpdateValidationTests.Roles.cs) passed before consolidation at 5ce1a0180. There are 192 synthetic Workspace states with five decisions each, 80 migrated creation-admission cases with 22 allows and 75 migrated Group states. The Group test compares detail, exact list, manage and create decisions, and attempts a denied and a successful write inside a caller transaction with recorded audit calls. It does not attest durable audit delivery. The [Group invalidation tests](../../tests/Coglatas.Tests/Groups/GroupServiceUpdateValidationTests.Invalidation.cs) examine routing, payload, staging failures and later caller saves. Angular tests use a fake transport. No claim of complete client recovery or real-time delivery follows.
+
+Run the following additional selection with a disposable migrated PostgreSQL cluster, alongside the [Project filter](project-authorization-commit.md).
+
+~~~powershell
+$filter = 'FullyQualifiedName~WorkspaceRoleMatrix|FullyQualifiedName~Wpc02BCapabilityGrantWorkspaceGeneralPostgreSqlTests|FullyQualifiedName~GroupServiceUpdateValidationTests|FullyQualifiedName~OrganizationAuthorizationTests|FullyQualifiedName~ProjectCreateInspectionTests|FullyQualifiedName~WorkspaceMemberManagementCommandCorrespondenceTests'
+dotnet test tests/Coglatas.Tests -m:1 -p:RestoreLockedMode=true --filter $filter
+npm --prefix frontend test -- --include=src/app/core/realtime/realtime.facade.spec.ts
+~~~
+
 ## Propagation and stale state
 
-- Follow `grant.issue`, `grant.revoke`, `project.visibility` and `project.member.change` into `authorization.invalidate`. A required event can fail staging. Check the writer's transaction and recipient set before claiming delivery. The inspected Group membership path calls audit and save without a direct authorization publisher. Trace indirect invalidation before claiming immediate Group refresh.
+- Follow `grant.issue`, `grant.revoke`, `project.visibility` and `project.member.change` into `authorization.invalidate`. A required event can fail staging. Check the writer's transaction and recipient set before claiming delivery. The original Group membership path lacked a direct publisher. The Phase IV change above closes the staging gap only.
 - `hub.subscribe` and `hub.dispatch` are separate checks. Dispatch has a distinct authorization-invalidation branch. Ordinary content paths check current session and event-specific recipient eligibility. Recheck delayed, duplicated and replayed work. Do not grant a subscription because an earlier message arrived.
 - Angular's [realtime facade](../../frontend/src/app/core/realtime/realtime.facade.ts) clears active Workspace and notification context and invokes registered clearers. Session and Tenant resets also clear desired subscriptions. [Auth session](../../frontend/src/app/core/auth/auth-session.facade.ts) supplies separate current-user and context refreshes. Test late responses after each boundary using `client.pending` and `client.search`. Prove that an older request cannot restore a cleared dialog or protected cache.
 - Explicitly test navigation, details, search, current-user permissions, notifications and pending submissions after missed, reordered and duplicate events and reconnects. Revalidate mutations and opens on the server, including exports and downloads. Already delivered bytes cannot be recalled. Apply the same recovery requirements to a future Avalonia consumer. No production client change or parity claim.
