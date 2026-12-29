@@ -1,0 +1,9 @@
+<Project>
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'Coglatas.Tests'">
+    <Compile Include="$(MSBuildThisFileDirectory)Query.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)portable/core/Policy.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)portable/project/ProjectOptions.cs" />
+    <PackageReference Include="LinqKit.Microsoft.EntityFrameworkCore" Version="[10.0.11]" />
+    <PackageReference Include="Ardalis.Specification.EntityFrameworkCore" Version="[9.3.1]" />
+  </ItemGroup>
+</Project>

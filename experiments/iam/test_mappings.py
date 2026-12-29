@@ -30,6 +30,17 @@ class ConsumerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate(self.entries, [r for r in self.rows if r["operation"] != "grant.issue"])
 
+    def test_non_grant_reads(self):
+        for name in ("project.history.list", "project.readers.current",
+                     "task.creation.projects", "project.list.search"):
+            others = [row for row in self.rows if row["operation"] != name]
+            with self.assertRaises(ValueError):
+                validate(self.entries, others)
+            for mutation in ({"scope": "tenant"}, {"delegated_keys": "project.create"},
+                             {"disclosure": " "}, {"conditions": ""}, {"evidence": "unknown"}):
+                with self.subTest(name=name, mutation=mutation), self.assertRaises(ValueError):
+                    validate(self.entries, others + [dict(self.by_name[name], **mutation)])
+
     def test_consumers(self):
         refs, dynamic = validate(self.entries, self.rows)
         self.assertEqual(["grant.issue"], dynamic)

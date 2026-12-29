@@ -18,6 +18,16 @@ async Task Expect(Create operation, Decision expected)
     count++;
 }
 
+foreach (var invalid in new[] { request with { Group = Guid.Empty }, request with { Visibility = (ProjectVisibility)999 } })
+{
+    try
+    {
+        await policy.CheckAsync(invalid);
+        throw new InvalidOperationException();
+    }
+    catch (ArgumentException e) when (e.ParamName == "request") { count++; }
+}
+
 var allowed = new Decision.Allowed(new());
 var denied = new Decision.Denied(Denial.Forbidden, new());
 var unavailable = new Decision.Indeterminate(Interruption.EvaluationUnavailable);

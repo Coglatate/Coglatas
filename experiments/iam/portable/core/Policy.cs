@@ -11,8 +11,8 @@ public sealed record Evidence(
 
 public abstract record Decision(Evidence Evidence)
 {
-    public sealed record Allowed(Evidence Details) : Decision(Details);
-    public sealed record Denied(Denial Failure, Evidence Details) : Decision(Details);
+    public sealed record Allowed(Evidence Evidence) : Decision(Evidence);
+    public sealed record Denied(Denial Failure, Evidence Evidence) : Decision(Evidence);
     public sealed record Indeterminate(Interruption Failure) : Decision(new Evidence());
 }
 

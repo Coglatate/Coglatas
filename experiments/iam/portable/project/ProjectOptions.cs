@@ -16,6 +16,8 @@ sealed class ProjectOptions(ICanonicalProjectCreateService service) : IPolicy<Cr
 {
     public async Task<Decision> EvaluateAsync(Create request, CancellationToken cancellation)
     {
+        if (request.Workspace == Guid.Empty || request.Group == Guid.Empty || !Enum.IsDefined(request.Visibility))
+            throw new ArgumentException("Invalid create preview", nameof(request));
         var result = await service.GetCreateOptionsAsync(request.Workspace, cancellation);
         if (!result.IsSuccess)
             return result.ErrorDetail?.Code switch
