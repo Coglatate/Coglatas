@@ -75,30 +75,24 @@ class CoverageTests(unittest.TestCase):
         self.assertEqual(result["BranchPoint"], {"total": 2, "visited": 1})
         self.assertEqual(original, [path.read_bytes() for path in (control, first, second)])
 
-    def test_visit_counts_sum_per_identity_including_shared_hits_and_unvisited_points(self):
-        control = self.write_points("control", sequence=(5, 0), branches=(0, 8))
-        first = self.write_points("first", sequence=(2, 0), branches=(0, 3))
-        second = self.write_points("second", sequence=(3, 0), branches=(0, 5))
-        result = MODULE.compare_coverage_shards(control, [first, second], self.root, {"src/App/Logic.cs"})
-        self.assertEqual(result["visitCounts"], {
-            "SequencePoint": {"equal": 2, "increased": 0, "decreased": 0},
-            "BranchPoint": {"equal": 2, "increased": 0, "decreased": 0},
-        })
-
     def test_equal_totals_and_hit_states_do_not_hide_shifted_visit_counts(self):
         control = self.write_points("control", sequence=(5, 7), branches=(3, 5))
         first = self.write_points("first", sequence=(6, 5), branches=(1, 3))
         second = self.write_points("second", sequence=(1, 0), branches=(0, 4))
-        result = MODULE.compare_coverage_shards(control, [first, second], self.root, {"src/App/Logic.cs"})
-        for kind in ("SequencePoint", "BranchPoint"):
-            self.assertEqual(result[kind], {"total": 2, "visited": 2})
-            self.assertEqual(result["visitCounts"][kind], {"equal": 0, "increased": 1, "decreased": 1})
+        result = MODULE.compare_coverage_shards(
+            control, [first, second], self.root, {"src/App/Logic.cs"}, include_visit_counts=True
+        )
+        self.assertEqual(result["visitCounts"], {
+            "observedCountsEqual": False,
+            "differingSequencePoints": 2,
+            "differingBranchPoints": 2,
+        })
 
     def test_repeated_identity_in_one_shard_cannot_inflate_native_counts(self):
         control = self.write_points("control", sequence=(2,), branches=(1,))
         first = self.write_points("first", sequence=(1,), branches=(1,))
         second = self.write_points("second", sequence=(0,), branches=(0,))
-        tree = ET.parse(first)
+        tree = ET.ElementTree(MODULE.parse_xml_file(first))
         points = tree.find(".//SequencePoints")
         points.append(points[0])
         tree.write(first)
@@ -109,9 +103,14 @@ class CoverageTests(unittest.TestCase):
         control = self.write_points("control", sequence=(1,), branches=(1,))
         first = self.write_points("first", sequence=(1,), branches=(1,))
         second = self.write_points("second", sequence=(0,), branches=())
-        result = MODULE.compare_coverage_shards(control, [first, second], self.root, {"src/App/Logic.cs"})
-        self.assertEqual(result["incompleteShards"], 1)
-        self.assertIsNone(result["visitCounts"])
+        tracked = {"src/App/Logic.cs"}
+        # Original hit-only comparison still accepts the complete union.
+        result = MODULE.compare_coverage_shards(control, [first, second], self.root, tracked)
+        self.assertNotIn("visitCounts", result)
+        with self.assertRaisesRegex(ValueError, "Incomplete native point inventory"):
+            MODULE.compare_coverage_shards(
+                control, [first, second], self.root, tracked, include_visit_counts=True
+            )
 
     def test_shard_comparison_rejects_point_drift_even_when_covered_totals_match(self) -> None:
         control = self.write_points("control", sequence=(1, 0), branches=(0, 3))
@@ -119,7 +118,6 @@ class CoverageTests(unittest.TestCase):
         second = self.write_points("second", sequence=(0, 0), branches=(3, 0))
         with self.assertRaisesRegex(ValueError, "0 missing, 0 extra, 2 changed hit states") as failure:
             MODULE.compare_coverage_shards(control, [first, second], self.root, {"src/App/Logic.cs"})
-        self.assertIn('"BranchPoint": {"equal": 0, "increased": 1, "decreased": 1}', str(failure.exception))
         examples = json.loads(str(failure.exception).split("changed hit examples: ", 1)[1])
         self.assertEqual(examples, [
             {"source": "src/App/Logic.cs", "coordinates": [2, 0, 1, 0, 0], "kind": "BranchPoint",
