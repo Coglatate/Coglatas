@@ -70,6 +70,26 @@ foreach (var reason in Enum.GetValues<Precondition>())
     catch (Blocked error) when (error.Reason == reason) { count++; }
 }
 
+// Independent truth table. Bit 0 enables ungrouped creation, bit 1
+// manages A, bit 2 manages B. Bit 3 enables MembersOnly visibility.
+var second = new Guid(3, 0, 0, new byte[8]);
+for (var mask = 0; mask < 16; mask++)
+{
+    var groups = options with { Groups = [new(group, "first"), new(second, "second")] };
+    source.Return(Options.Success(options with
+    {
+        CanCreateUngrouped = (mask & 1) != 0,
+        Groups = groups.Groups.Where((_, i) => (mask & (2 << i)) != 0).ToArray(),
+        AllowedVisibilities = (mask & 8) == 0 ? [ProjectVisibility.Restricted] : [ProjectVisibility.MembersOnly]
+    }));
+    foreach (var (id, positives) in new (Guid?, int[])[]
+    {
+        (null, [9, 11, 13, 15]), (group, [10, 11, 14, 15]), (second, [12, 13, 14, 15]),
+        (workspace, [])
+    })
+        await Expect(request with { Group = id }, positives.Contains(mask) ? allowed : denied);
+}
+
 source.Read = _ => throw new TimeoutException();
 await Expect(request, dependency);
 using var cancel = new CancellationTokenSource();

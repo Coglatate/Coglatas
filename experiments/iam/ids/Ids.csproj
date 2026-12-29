@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Vogen" Version="[8.0.7]" PrivateAssets="all" />
+    <PackageReference Include="StronglyTypedId" Version="[1.0.0-beta08]" PrivateAssets="all" />
+  </ItemGroup>
+</Project>

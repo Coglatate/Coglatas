@@ -1,5 +1,7 @@
 # IAM authority inventory and comparison protocol
 
+See [Phase III qualification](phase3.md) for the latest experimental scope, replay and outstanding gates.
+
 Draft for #3867, #3868 and #3871. Public source baseline 54dd6adb65d407fd900d12c78d61261023584f4b. Source review only. No runtime qualification, new permission, approved endpoint, dependency or change to the Web migration. Reviewed the controlled Workspace/Project decisions separately. Keep private material and raw evidence outside this tree.
 
 ## Evidence matrix
