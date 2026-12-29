@@ -68,9 +68,9 @@ $filter = 'FullyQualifiedName~ProjectCreateCommitOrder_|FullyQualifiedName~Proje
 dotnet test tests/Coglatas.Tests -m:1 -p:RestoreLockedMode=true --filter $filter --logger "trx;LogFileName=project-authorization.trx"
 ```
 
-## Fixed role template comparison
+## Fixed role template integration
 
-[ProjectCreateRoleTemplate](../../src/Coglatas.Application/Projects/ProjectCreateRoleTemplate.cs) is a pure WPC-DEC-031 candidate used only by tests. The service, Group query and transaction coordinator keep their existing decisions. No template issues or revokes a grant. A role assignment and each direct grant keep their own lifetime.
+[ProjectCreateRoleTemplate](../../src/Coglatas.Application/Projects/ProjectCreateRoleTemplate.cs) now maps existing Application management roles to WPC-DEC-031 contributions in options, submission and the final decision. The SQL Group option predicate remains separately enforced. No template issues or revokes a grant. A role assignment and each direct grant keep their own lifetime. See [Phase IV](iam-phase-iv.md).
 
 | Source after validation | Create | Select non-default visibility |
 | --- | --- | --- |
@@ -81,9 +81,9 @@ dotnet test tests/Coglatas.Tests -m:1 -p:RestoreLockedMode=true --filter $filter
 
 Default visibility still requires creation authority. Membership, archive status, identity, resource scope and time checks remain mandatory. The template has no power to restore a Workspace or change Project read permissions.
 
-- [Decision comparison](../../tests/Coglatas.Tests/Projects/Wpc02CCanonicalProjectCreateRoleTemplateTests.cs) checks 5 Workspace roles × 3 targets × 4 create grant combinations × 4 visibility grant combinations × 3 visibility levels. The expected 588 allows and 132 denials are a bounded oracle. The slots represent already scoped grants. A test adapter passes the original revisions and grant records into the existing commit check. The adapter requires both Workspace contributions to match because the current snapshot has one Workspace manager flag. Splitting those permissions would require a different snapshot.
+- [Decision comparison](../../tests/Coglatas.Tests/Projects/Wpc02CCanonicalProjectCreateRoleTemplateTests.cs) checks 5 Workspace roles × 3 targets × 4 create grant combinations × 4 visibility grant combinations × 3 visibility levels. The expected 588 allows and 132 denials are a bounded oracle. The slots represent already scoped grants. The commit checker now consumes the actual roles, scope and assignment identities. An independent migrated matrix also submits the 720 requests to the real service.
 - [Migrated PostgreSQL comparisons](../../tests/Coglatas.Tests/PostgreSql/Wpc02CCanonicalProjectCreatePostgreSqlTests.RoleTemplates.cs) use one real service command per attempt. They check Group Admin scope, options, denial targets, a surviving direct grant, archive and restore, ownership, idempotency, audit and outbox effects. Fixture edits exercise state transitions separately from authorization of the writers.
-- The filter above includes both suites and separate Project list regressions. Require executed tests with zero skips and compare IDs, permissions, field disclosure and totals independently. Earlier run counts do not qualify this pilot. Removing the candidate and its two test files rolls back the comparison without changing stored assignments.
+- The filter above includes both suites and separate Project list regressions. Require executed tests with zero skips and compare IDs, permissions, field disclosure and totals independently. Earlier run counts do not qualify this pilot. Revert the service, snapshot, coordinator projection and corresponding tests together. No stored assignment changes are required.
 
 ## Remaining P0 gates
 

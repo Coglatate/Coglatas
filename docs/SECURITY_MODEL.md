@@ -478,6 +478,8 @@ counts.
 
 ### WPC-02 Project security status
 
+[Fixed contributions and source continuity](verification/iam-phase-iv.md) apply to canonical creation. No inspector endpoint is registered.
+
 Canonical Project creation now locks supporting PostgreSQL authority through
 commit and checks expiry against the database clock after required waits.
 The Project list uses one Repeatable Read snapshot through field and
@@ -489,7 +491,7 @@ rows remain explicitly unclassified; authorization never infers a broader
 Visibility or activation history for them. WPC-02C provides the canonical,
 idempotent Workspace-scoped create command. It requires current active Tenant
 and Workspace membership plus Workspace governance authority, a current
-Workspace-scoped `project.create` grant, or management of the bound Group.
+Tenant- or Workspace-scoped `project.create` grant, or management of the bound Group.
 Selecting a non-default Visibility additionally requires Workspace governance
 authority or a current `project.visibility.manage` grant. No platform role,
 including SystemAdmin, bypasses those current resource boundaries.
