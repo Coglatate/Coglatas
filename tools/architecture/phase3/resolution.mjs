@@ -1,0 +1,123 @@
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {resolve} from 'node:path';
+import {createHash} from 'node:crypto';
+import {read} from '../registry.mjs';
+
+export const digest = bytes => createHash('sha256').update(bytes).digest('hex');
+export const key = e => JSON.stringify([e.location,e.type,e.evidence]);
+const project = p => /^src\/(Coglatas\.[^/]+)\/\1\.csproj$/.exec(p)?.[1];
+const assembly = p => project(p) && 'assembly:'+project(p);
+const service = new Set(['GetService','GetRequiredService']);
+const tokens = new Map();
+
+function angularToken(edge) {
+  const require = createRequire(resolve('frontend/package.json'));
+  const ts = require('typescript');
+  assert.equal(ts.version,require('./package-lock.json').packages['node_modules/typescript'].version);
+  if (!tokens.has(edge.source)) {
+    const source = ts.createSourceFile(edge.source,read(edge.source),ts.ScriptTarget.Latest,true);
+    const byLine = new Map();
+    const declarations = new Set();
+    for (const stmt of source.statements) {
+      if (ts.isClassDeclaration(stmt)) declarations.add(stmt.name?.text);
+      if (ts.isVariableStatement(stmt))
+        for (const d of stmt.declarationList.declarations) declarations.add(d.name.getText(source));
+    }
+    function visit(n) {
+      if (ts.isCallExpression(n) && n.expression.getText(source)==='inject') {
+        const token = n.arguments[0]?.getText(source);
+        const line = source.getLineAndCharacterOfPosition(n.getStart()).line+1;
+        if (declarations.has(token)) byLine.set(line,byLine.has(line)?null:token);
+      }
+      ts.forEachChild(n,visit);
+    }
+    visit(source);
+    tokens.set(edge.source,byLine);
+  }
+  return tokens.get(edge.source).get(Number(edge.location.split(':').at(-1)));
+}
+
+export function classify(e,s,owners) {
+  const answer = (classification,action,uncertainty,endpoint,confidence='high') =>
+    ({classification,action,uncertainty,endpoint,confidence});
+  if (e.type==='angular-inject') {
+    const token = angularToken(e);
+    return token ? answer('DEPENDENCY_INJECTION','Local declaration '+token,'Provider and runtime selection',e.from,'inferred')
+      : answer('DYNAMIC_INVOCATION','Keep computed token visible','Binding and provider',null,'unknown');
+  }
+  assert.ok(s && key(s)===key(e) && s.revision===e.revision,'Missing matching compiler evidence '+key(e));
+  if (e.type==='call' && s.operation==='NameOf')
+    return answer('DUPLICATE_OR_INVALID_EDGE','Exclude compile-time nameof from execution','No invocation');
+  if (e.type==='call' && s.localFunction && s.declaration===e.source)
+    return answer('ANALYZER_LIMITATION','Resolve local function to its declaring file','Invocation frequency',e.from);
+  if (e.type==='type' && s.anonymous)
+    return answer('GENERATED_CODE','Keep anonymous shape local to use','No reusable declaration',e.from);
+  if (e.type==='transaction' && s.method && s.provider && !s.provider.startsWith('Coglatas.')) {
+    const bcl = s.provider==='System.Data.Common' || s.provider==='System.Runtime';
+    return answer(bcl?'STANDARD_LIBRARY':'EXTERNAL_PACKAGE','Bind operation to compiler assembly',
+      'No participant or commit proof','assembly:'+s.provider);
+  }
+  if (e.type==='resolution' && service.has(e.evidence)) {
+    const endpoint = owners[s.tokenFile];
+    return answer('DEPENDENCY_INJECTION',endpoint?'Bind requested type only':'Retain lookup without a unique internal token',
+      'Provider, lifetime and runtime availability',endpoint,'inferred');
+  }
+  if (e.type==='resolution' && ['GetType','CreateInstance','GetTypes'].includes(e.evidence))
+    return answer('REFLECTION','Retain API identity only','Runtime type or activation');
+  if (e.type==='sql' && s.method)
+    return answer('DYNAMIC_INVOCATION','Retain SQL API and source for statement review','Statement, parameters and affected resources');
+  if (e.type==='write' && ['T.Add','T.Remove'].includes(e.evidence))
+    return answer('ANALYZER_LIMITATION','Open DbSet type parameter needs call-site substitution','Concrete entity');
+  throw Error('Unclassified '+key(e));
+}
+
+export function reconcile(raw,symbols,owners,tables) {
+  const seen = new Set(), occurrences = new Map(), fixes = [], rows = [];
+  const symbolsByKey = new Map(symbols.map(s=>[key(s),s]));
+  assert.equal(symbolsByKey.size,symbols.length,'Ambiguous compiler sidecar');
+  const edges = raw.map(e=>{
+    const fingerprint = digest(JSON.stringify([e.source,e.location,e.type,e.target,e.evidence,e.scope]));
+    const occurrence = occurrences.get(fingerprint)??0;
+    occurrences.set(fingerprint,occurrence+1);
+    const id = fingerprint+':'+occurrence;
+    assert.ok(!seen.has(id)); seen.add(id);
+    let from = e.from ?? assembly(e.source), to = e.to ?? assembly(e.target);
+    let resolution = e.resolution, classification, confidence = e.confidence;
+    const external = e.target.startsWith('pkg:');
+    if (external) to=e.target;
+    if (e.type==='foreignKey') {
+      assert.equal(from,tables[e.evidence.split('(')[0]]);
+      assert.equal(to,tables[e.evidence.split(' -> ')[1].split(' ')[0]]);
+    } else {
+      assert.ok(from && (from===owners[e.source] || from===assembly(e.source)),'Source '+e.location);
+      if (e.table) assert.ok(to && to===tables[e.table],'Table '+e.location);
+      else if (e.to) assert.equal(e.to,owners[e.target],'Target '+e.location);
+    }
+    if (resolution==='unresolved') {
+      const symbol=symbolsByKey.get(key(e));
+      const result=classify(e,symbol,owners);
+      ({classification,confidence}=result);
+      to=result.endpoint;
+      if (to) resolution='resolved';
+      else if (classification==='DUPLICATE_OR_INVALID_EDGE') resolution='invalid';
+      rows.push({id,original:e,symbol,...result,resolution});
+    } else if (!external && (!e.from || !e.to)) {
+      if (['assembly','project'].includes(e.type)) {
+        assert.ok(project(e.source)===e.sourceAssembly && project(e.target)===e.targetAssembly);
+        classification='ASSEMBLY_SCOPE';
+      } else if (e.type==='write' && e.target.endsWith('/MembershipAdmission/WorkspaceAdmission.cs') &&
+          /^Coglatas\.Domain\.MembershipAdmission\.WorkspaceAdmission(Link|Request)\.Add$/.test(e.evidence)) {
+        to=owners[e.target];
+        classification='UNREGISTERED_MODEL';
+      } else throw Error('Unjustified omission '+key(e));
+      fixes.push({id,original:e,from,to,classification,confidence,
+        evidence:classification==='ASSEMBLY_SCOPE'?'Evaluated project and assembly identity':
+          'MembershipAdmission/WorkspaceAdmissionPersistenceModel.cs explicitly excludes automatic registration. Declaration only.'});
+    }
+    assert.ok(from && (to || resolution!=='resolved'),'Missing endpoint '+key(e));
+    return {...e,id,from,to,resolution,classification,confidence,originalResolution:e.resolution};
+  });
+  assert.equal(rows.filter(r=>r.symbol).length,symbols.length);
+  return {edges,fixes,rows};
+}

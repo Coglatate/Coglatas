@@ -1,0 +1,250 @@
+{
+  "workspace": {
+    "decision": "REFINE",
+    "vocabulary": "Membership and active workspace",
+    "exclusion": "Exclude group and channel mutations hiding in OrganizationRepositories",
+    "proposal": "Split adapter attribution by declaring repository and retain workspace admission review",
+    "transaction": "Membership removal must invalidate dependent access and preserve audit",
+    "authorization": "Current tenant and workspace manager, recheck after membership loss"
+  },
+  "group": {
+    "decision": "REFINE",
+    "vocabulary": "Roster and admission",
+    "exclusion": "No identity issuance",
+    "proposal": "Distinguish roster operations from candidate workspace admission commands until registration",
+    "transaction": "Test invitation capacity and simultaneous join without relying on candidate tables",
+    "authorization": "Persisted membership and invitation eligibility"
+  },
+  "tenant": {
+    "decision": "REFINE",
+    "vocabulary": "Tenant scope, plan and export jobs",
+    "exclusion": "No student grant semantics",
+    "proposal": "Review restricted export grants with Student while keeping generic job orchestration",
+    "transaction": "Rollback incomplete grants and deny disabled tenant",
+    "authorization": "Platform scope is distinct from tenant membership"
+  },
+  "auth": {
+    "decision": "RETAIN",
+    "vocabulary": "Account, session, invite and registration",
+    "exclusion": "No resource entitlement",
+    "proposal": "Keep principal lifecycle distinct from IAM decisions",
+    "transaction": "Revoke session and test subsequent denial",
+    "authorization": "Current account and session, reject replay"
+  },
+  "iam": {
+    "decision": "REFINE",
+    "vocabulary": "Grants and policy administration",
+    "exclusion": "No independent mutation of business rows",
+    "proposal": "Bind administration settings by purpose and reuse #3869 operation bindings",
+    "transaction": "Check revocation versus commit on both lock orders",
+    "authorization": "Retain existing authority precedence and independent grant paths"
+  },
+  "project": {
+    "decision": "REFINE",
+    "vocabulary": "Activation, scope and project membership",
+    "exclusion": "No ownership by default over Task and ResearchPlan",
+    "proposal": "Isolate project coordination from task repository methods and reattribute ResearchPlan declarations",
+    "transaction": "Activation, default workflow, audit and invalidation must succeed together",
+    "authorization": "CanManageProject and current tenant and workspace authority through commit"
+  },
+  "task": {
+    "decision": "REFINE",
+    "vocabulary": "Workflow, assignments, dependencies and execution",
+    "exclusion": "No project lifecycle authority",
+    "proposal": "Name Task-owned staging ports behind current coordinator before splitting execution",
+    "transaction": "Test stale versions, concurrent activation and workflow rollback",
+    "authorization": "Task capability plus parent and execution scope"
+  },
+  "projectide": {
+    "decision": "REFINE",
+    "vocabulary": "Revision security evaluation and preview adapter",
+    "exclusion": "No engine implementation or production execution service",
+    "proposal": "Separate persisted decision evidence from local preview integration under one review owner",
+    "transaction": "Keep run and rule results consistent and verify cascade retention",
+    "authorization": "Trusted preview operator is separate from product revision access"
+  },
+  "planning": {
+    "decision": "REFINE",
+    "vocabulary": "Planning query and research plan revisions",
+    "exclusion": "No general Task scheduling engine",
+    "proposal": "Review ResearchPlanService and revision stores together with the planning read surface",
+    "transaction": "Verify parent visibility and revision ordering before moving a write",
+    "authorization": "Preserve project membership scope"
+  },
+  "forms": {
+    "decision": "RETAIN",
+    "vocabulary": "Form schema, survey publication and responses",
+    "exclusion": "No feedback moderation ownership",
+    "proposal": "Maintain one version boundary across published headers and schema",
+    "transaction": "Rollback header replacement and audit on authority or version failure",
+    "authorization": "Recheck creator, scope and publication permission"
+  },
+  "feedback": {
+    "decision": "RETAIN",
+    "vocabulary": "Viewer grants, moderation, private notes and feedback exports",
+    "exclusion": "No survey schema authorship",
+    "proposal": "Keep field visibility and export grant lifecycle together",
+    "transaction": "Test grant consumption, cascade and concurrent expiry",
+    "authorization": "Verify viewer, purpose and field visibility"
+  },
+  "messaging": {
+    "decision": "REFINE",
+    "vocabulary": "Channels, posts, conversations and attachments",
+    "exclusion": "No blob lifecycle",
+    "proposal": "Attribute channel repositories here while preserving DM isolation",
+    "transaction": "Stage attachment link with message and test denied member removal",
+    "authorization": "Check conversation and channel visibility independently"
+  },
+  "files": {
+    "decision": "RETAIN",
+    "vocabulary": "Object metadata, upload, grant and storage ports",
+    "exclusion": "No authority over attached business record",
+    "proposal": "Keep byte compensation under Files and require parent policy callbacks",
+    "transaction": "Exercise failed save, uncertain commit and compensation",
+    "authorization": "Reauthorize owner scope after storage"
+  },
+  "notification": {
+    "decision": "RETAIN",
+    "vocabulary": "Recipient state, notification and delivery requests",
+    "exclusion": "No grant implied by delivery",
+    "proposal": "Keep deduplication and opening policy together",
+    "transaction": "Stage logical key with outbox and test duplicate delivery",
+    "authorization": "Reauthorize recipient when opening"
+  },
+  "calendar": {
+    "decision": "RETAIN",
+    "vocabulary": "Activity events, attendance and presentations",
+    "exclusion": "No feedback policy",
+    "proposal": "Keep event schedule distinct from linked survey rules",
+    "transaction": "Test deletion preserving or clearing optional links",
+    "authorization": "Scope by tenant and event access"
+  },
+  "search": {
+    "decision": "INFRASTRUCTURE_ONLY",
+    "vocabulary": "Authorized read projection",
+    "exclusion": "No owner writes or independent index authority",
+    "proposal": "Keep search behind a query port until freshness and visibility can be proven",
+    "transaction": "Test stale visibility and no writes on denial",
+    "authorization": "Apply resource-specific filtering before projection"
+  },
+  "audit": {
+    "decision": "REFINE",
+    "vocabulary": "Append-only audit effects and finding decisions",
+    "exclusion": "No command authorization",
+    "proposal": "Separate append port from finding workflow and security event stewardship",
+    "transaction": "Roll back success audit with caller and test history preservation",
+    "authorization": "Separate append identity from evidence reader access"
+  },
+  "integration": {
+    "decision": "DEFER",
+    "vocabulary": "Integration accounts and webhook endpoints",
+    "exclusion": "No authority for session issuance",
+    "proposal": "Resolve API token stewardship with Auth before proposing lifecycle separation",
+    "transaction": "Test credential revocation and endpoint deletion",
+    "authorization": "Check tenant administrator and credential scope"
+  },
+  "announcement": {
+    "decision": "RETAIN",
+    "vocabulary": "Drafts, audience, publication and read state",
+    "exclusion": "No channel membership control",
+    "proposal": "Keep scheduled and manual publishing under the same audience semantics",
+    "transaction": "Test publication rollback and revoked schedule author",
+    "authorization": "Recheck persisted author and audience"
+  },
+  "student": {
+    "decision": "REFINE",
+    "vocabulary": "Restricted record and export authorization",
+    "exclusion": "No generic export queue",
+    "proposal": "Review ExportPackageGrant issuance with Tenant and require durable allow evidence",
+    "transaction": "Test grant and allow-audit failure between saves",
+    "authorization": "Current restricted-data entitlement and purpose"
+  },
+  "artifact": {
+    "decision": "RETAIN",
+    "vocabulary": "Artifacts, claims, reports and evidence",
+    "exclusion": "No ownership of project-wide activity log",
+    "proposal": "Use an explicit append operation at the project boundary",
+    "transaction": "Test failed claim with activity rollback",
+    "authorization": "Verify project and artifact scope"
+  },
+  "realtime": {
+    "decision": "REFINE",
+    "vocabulary": "Hub delivery, invalidation and presence",
+    "exclusion": "No authority through group subscription",
+    "proposal": "Delegate durable enqueue and replay obligations to Outbox",
+    "transaction": "Test revocation during delivery and replay",
+    "authorization": "Recheck dispatch and subscription authority"
+  },
+  "interaction": {
+    "decision": "REFINE",
+    "vocabulary": "Interaction descriptors and transition rules",
+    "exclusion": "No journal database ownership",
+    "proposal": "Trial descriptors alone and keep journal coordinator in the integration transaction",
+    "transaction": "Replay transition and failed journal append together",
+    "authorization": "An execution permit requires host-side validation"
+  },
+  "shell": {
+    "decision": "RETAIN",
+    "vocabulary": "Workspace layout, preferences and menus",
+    "exclusion": "No business access from navigation state",
+    "proposal": "Keep persisted panel definitions distinct from client boot",
+    "transaction": "Test preference update and workspace switch",
+    "authorization": "Scope by authenticated workspace and user"
+  },
+  "design": {
+    "decision": "INFRASTRUCTURE_ONLY",
+    "vocabulary": "Widgets and Angular adapters",
+    "exclusion": "No domain semantics",
+    "proposal": "Keep renderer dependencies behind explicit adapters",
+    "transaction": "No persistence claim, test keyboard and renderer parity",
+    "authorization": "Caller supplies allowed actions"
+  },
+  "client": {
+    "decision": "COMPOSITION_ONLY",
+    "vocabulary": "Routes, app bootstrap, local drafts and translations",
+    "exclusion": "No server authority",
+    "proposal": "Review local draft adapters separately from route composition",
+    "transaction": "Test scope reset on logout and refresh",
+    "authorization": "Route guards are navigation hints only"
+  },
+  "api": {
+    "decision": "REFINE",
+    "vocabulary": "HTTP conventions, error mapping and schema transformers",
+    "exclusion": "No ownership of feature payloads",
+    "proposal": "Separate provider schema from client error adapters without changing wire shape",
+    "transaction": "Round-trip omitted, null and error payloads",
+    "authorization": "Preserve concealment and status mapping"
+  },
+  "outbox": {
+    "decision": "INFRASTRUCTURE_ONLY",
+    "vocabulary": "Durable enqueue and replay",
+    "exclusion": "No business payload authority",
+    "proposal": "Include transactional enqueue and replay ports currently grouped with Realtime",
+    "transaction": "Test command and enqueue rollback, retries and idempotency",
+    "authorization": "Revalidate replay operator after row lock"
+  },
+  "shared": {
+    "decision": "SPLIT",
+    "vocabulary": "Co-located declarations and aggregate files",
+    "exclusion": "No blanket authority over mixed contracts",
+    "proposal": "Split by semantic provider or consuming port and retain ambiguous declarations pending review",
+    "transaction": "Preserve existing unit of work and binary and wire behavior",
+    "authorization": "Keep contextual policy with each provider"
+  },
+  "persistence": {
+    "decision": "INFRASTRUCTURE_ONLY",
+    "vocabulary": "EF, migrations, system settings and idempotency storage",
+    "exclusion": "No implicit business write permission",
+    "proposal": "Keep physical migration authority central and review settings separately",
+    "transaction": "Test migration upgrade, savepoints and idempotent retries",
+    "authorization": "Adapters preserve scoped queries and caller authority"
+  },
+  "host": {
+    "decision": "COMPOSITION_ONLY",
+    "vocabulary": "Startup, middleware, adapters and probes",
+    "exclusion": "No general policy ownership",
+    "proposal": "Keep composition explicit and separate fixture-only endpoints",
+    "transaction": "Test startup wiring, scope lifetime and disposal",
+    "authorization": "Resolve tenant and authentication before dispatch"
+  }
+}
