@@ -1,7 +1,9 @@
 using Coglatas.Application.Channels;
 using Coglatas.Application.Common;
 using Coglatas.Application.Common.Interfaces;
+using Coglatas.Application.Common.Tenancy;
 using Coglatas.Application.Groups;
+using Coglatas.Application.Realtime;
 using Coglatas.Application.Workspaces;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
@@ -48,6 +50,7 @@ public sealed class OrganizationAuthorizationTests
 
         Assert.True(result.IsSuccess);
         Assert.Contains(fixture.GroupMembers, member => member.UserId == target.Id);
+        Assert.Equal(target.Id, Assert.Single(fixture.Changes.Recipients));
     }
 
     [Fact]
@@ -63,6 +66,7 @@ public sealed class OrganizationAuthorizationTests
         var result = await fixture.GroupService.AddMemberAsync(fixture.Group.Id, new AddGroupMemberRequest(target.Id, GroupRole.Member));
 
         Assert.False(result.IsSuccess);
+        Assert.Empty(fixture.Changes.Recipients);
     }
 
     [Fact]
@@ -80,6 +84,7 @@ public sealed class OrganizationAuthorizationTests
         var result = await fixture.GroupService.AddMemberAsync(fixture.Group.Id, new AddGroupMemberRequest(target.Id, GroupRole.Member));
 
         Assert.False(result.IsSuccess);
+        Assert.Empty(fixture.Changes.Recipients);
     }
 
     [Fact]
@@ -205,6 +210,17 @@ public sealed class OrganizationAuthorizationTests
         Assert.False(canPin);
     }
 
+    private sealed class ChangesRecorder : IAuthorizationStateChangePublisher
+    {
+        public List<Guid> Recipients { get; } = [];
+        public Task PublishAsync(Guid tenantId, Guid affectedUserId, string scopeType, Guid? scopeId,
+            string change, CancellationToken cancellationToken = default)
+        {
+            Recipients.Add(affectedUserId);
+            return Task.CompletedTask;
+        }
+    }
+
     private sealed class OrgFixture
     {
         private OrgFixture()
@@ -212,7 +228,11 @@ public sealed class OrganizationAuthorizationTests
             WorkspaceAuthorization = new WorkspaceAuthorizationService(Users, Workspaces);
             GroupAuthorization = new GroupAuthorizationService(Groups, Workspaces, WorkspaceAuthorization);
             ChannelAuthorization = new ChannelAuthorizationService(Channels, Groups, GroupAuthorization);
-            GroupService = new GroupService(Groups, Workspaces, Users, GroupAuthorization, WorkspaceAuthorization, Current, Clock, Audit, UnitOfWork);
+            var tenant = new CurrentTenantService();
+            tenant.SetTenant(Guid.NewGuid(), "organization");
+            Workspace.TenantId = Group.TenantId = Channel.TenantId = tenant.TenantId;
+            GroupService = new GroupService(Groups, Workspaces, Users, GroupAuthorization, WorkspaceAuthorization,
+                Current, Clock, Audit, UnitOfWork, tenant, Changes);
         }
 
         private FakeUsers Users { get; } = new();
@@ -220,6 +240,7 @@ public sealed class OrganizationAuthorizationTests
         private FakeGroups Groups { get; } = new();
         private FakeChannels Channels { get; } = new();
         public FakeCurrentUser Current { get; } = new();
+        public ChangesRecorder Changes { get; } = new();
         private FakeClock Clock { get; } = new();
         private FakeAuditLogger Audit { get; } = new();
         private FakeUnitOfWork UnitOfWork { get; } = new();
@@ -263,6 +284,7 @@ public sealed class OrganizationAuthorizationTests
         {
             Workspaces.Members.Add(new WorkspaceMember
             {
+                TenantId = Workspace.TenantId,
                 WorkspaceId = Workspace.Id,
                 UserId = userId,
                 User = Users.Items[userId],
@@ -281,6 +303,7 @@ public sealed class OrganizationAuthorizationTests
         {
             Groups.Members.Add(new GroupMember
             {
+                TenantId = Group.TenantId,
                 GroupId = Group.Id,
                 UserId = userId,
                 User = Users.Items[userId],

@@ -27,7 +27,7 @@ public sealed partial class GroupServiceUpdateValidationTests
         var authorization = new GroupAuthorizationService(groups, workspaces, parentAuthorization);
         // Use the real authorization services in place of the update-validation fixture's stub.
         var service = new GroupService(groups, workspaces, users, authorization,
-            parentAuthorization, fixture.Actor, new FixedClock(), fixture.Audit, fixture.Unit);
+            parentAuthorization, fixture.Actor, new FixedClock(), fixture.Audit, fixture.Unit, fixture.Tenant, fixture.Changes);
         var user = fixture.User.Id;
         var workspace = fixture.Workspace.Id;
         var group = fixture.Subject.Id;

@@ -1,6 +1,7 @@
 using Coglatas.Application.Common.Interfaces;
 using Coglatas.Application.Common.Tenancy;
 using Coglatas.Application.Groups;
+using Coglatas.Application.Realtime;
 using Coglatas.Application.Workspaces;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
@@ -147,10 +148,12 @@ public sealed partial class GroupServiceUpdateValidationTests
         public GrantedBoundary Authorization { get; } = new();
         public AuditRecorder Audit { get; } = new();
         public CountingUnitOfWork Unit { get; }
+        public ICurrentTenant Tenant { get; }
+        public IAuthorizationStateChangePublisher Changes { get; }
         public GroupService Service { get; }
 
         private Fixture(AppDbContext context, User user, Workspace workspace,
-            Group oldParent, Group newParent, Group subject, Group foreignParent)
+            Group oldParent, Group newParent, Group subject, Group foreignParent, ICurrentTenant tenant)
         {
             Context = context; User = user; Workspace = workspace;
             OldParent = oldParent; NewParent = newParent; Subject = subject; ForeignParent = foreignParent;
@@ -158,8 +161,12 @@ public sealed partial class GroupServiceUpdateValidationTests
             Unit = new CountingUnitOfWork(context);
             var workspaces = new WorkspaceRepository(context);
             var users = new UserRepository(context);
+            Tenant = tenant;
+            var clock = new FixedClock();
+            Changes = new AuthorizationStateChangePublisher(
+                new TransactionalOutbox(new OutboxEventRepository(context), tenant, clock), tenant, clock);
             Service = new GroupService(new GroupRepository(context), workspaces, users, Authorization,
-                new WorkspaceAuthorizationService(users, workspaces), Actor, new FixedClock(), Audit, Unit);
+                new WorkspaceAuthorizationService(users, workspaces), Actor, clock, Audit, Unit, Tenant, Changes);
         }
 
         public static async Task<Fixture> CreateAsync(string? connection)
@@ -190,7 +197,7 @@ public sealed partial class GroupServiceUpdateValidationTests
             var foreignParent = NewGroup(foreign.Id, user.Id, "Foreign parent");
             context.Groups.AddRange(oldParent, newParent, subject, foreignParent);
             await context.SaveChangesAsync();
-            return new Fixture(context, user, workspace, oldParent, newParent, subject, foreignParent);
+            return new Fixture(context, user, workspace, oldParent, newParent, subject, foreignParent, scope);
         }
 
         private static Group NewGroup(Guid workspaceId, Guid actor, string name) => new()

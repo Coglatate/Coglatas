@@ -1,5 +1,6 @@
 using Coglatas.Application.Common;
 using Coglatas.Application.Common.Interfaces;
+using Coglatas.Application.Realtime;
 using Coglatas.Application.Workspaces;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
@@ -15,8 +16,13 @@ public sealed class GroupService(
     ICurrentUser currentUser,
     IClock clock,
     IAuditLogger auditLogger,
-    IUnitOfWork unitOfWork) : IGroupService
+    IUnitOfWork unitOfWork,
+    ICurrentTenant currentTenant,
+    IAuthorizationStateChangePublisher authorizationChanges) : IGroupService
 {
+    private static readonly ApplicationErrorDetail MembershipUnavailable =
+        new("DependencyUnavailable", "Group membership could not be changed safely.");
+
     public async Task<Result<IReadOnlyList<GroupListItemResponse>>> ListByWorkspaceAsync(Guid workspaceId, CancellationToken cancellationToken = default)
     {
         if (!TryCurrentUser(out var userId) ||
@@ -213,12 +219,18 @@ public sealed class GroupService(
 
         var member = new GroupMember
         {
+            TenantId = group.TenantId,
             GroupId = groupId,
             UserId = request.UserId,
             User = user,
             Role = request.Role,
             JoinedAt = clock.UtcNow
         };
+
+        if (!await StageMembershipChangeAsync(member, "granted", cancellationToken))
+        {
+            return Result<GroupMemberResponse>.Failure(MembershipUnavailable.Message, MembershipUnavailable);
+        }
 
         await groups.AddMemberAsync(member, cancellationToken);
         await AuditAsync(actorUserId, "GroupMemberAdded", groupId, cancellationToken);
@@ -237,6 +249,11 @@ public sealed class GroupService(
         if (member is null)
         {
             return Result<GroupMemberResponse>.Failure("Group member not found.");
+        }
+
+        if (!await StageMembershipChangeAsync(member, "membershipChanged", cancellationToken))
+        {
+            return Result<GroupMemberResponse>.Failure(MembershipUnavailable.Message, MembershipUnavailable);
         }
 
         member.Role = request.Role;
@@ -258,10 +275,37 @@ public sealed class GroupService(
             return Result.Failure("Group member not found.");
         }
 
+        if (!await StageMembershipChangeAsync(member, "revoked", cancellationToken))
+        {
+            return Result.Failure(MembershipUnavailable.Message, MembershipUnavailable);
+        }
+
         await groups.RemoveMemberAsync(member, cancellationToken);
         await AuditAsync(actorUserId, "GroupMemberRemoved", groupId, cancellationToken);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return Result.Success();
+    }
+
+    private async Task<bool> StageMembershipChangeAsync(
+        GroupMember member, string change, CancellationToken cancellationToken)
+    {
+        // The publisher skips unroutable events. Reject before staging any membership or audit change.
+        if (!currentTenant.IsAvailable || currentTenant.IsPlatformScope || member.TenantId == Guid.Empty ||
+            currentTenant.TenantId != member.TenantId || member.UserId == Guid.Empty)
+        {
+            return false;
+        }
+
+        try
+        {
+            await authorizationChanges.PublishAsync(
+                member.TenantId, member.UserId, "group", null, change, cancellationToken);
+            return true;
+        }
+        catch (RequiredOutboxStagingException)
+        {
+            return false;
+        }
     }
 
     private bool TryCurrentUser(out Guid userId)

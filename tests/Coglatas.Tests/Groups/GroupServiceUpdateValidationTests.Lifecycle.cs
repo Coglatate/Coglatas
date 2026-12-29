@@ -217,6 +217,7 @@ public sealed partial class GroupServiceUpdateValidationTests
         Assert.True((await fixture.Service.RemoveMemberAsync(groupId, participant.Id)).IsSuccess);
         Assert.False(await fixture.Context.GroupMembers.AsNoTracking().AnyAsync(row =>
             row.GroupId == groupId && row.UserId == participant.Id));
+        await AssertMembershipInvalidationsAsync(fixture, participant.Id);
 
         var roster = await fixture.Service.ListMembersAsync(groupId);
         Assert.True(roster.IsSuccess);
@@ -279,6 +280,7 @@ public sealed partial class GroupServiceUpdateValidationTests
             Assert.NotNull(transaction);
             await using var observer = PostgreSqlMigrationTestDatabase.CreatePlatformContext(connection);
             Assert.Equal(0, await observer.Groups.CountAsync(group => group.Id == groupId));
+            Assert.False(await observer.OutboxEvents.AnyAsync(row => row.AggregateId == participant.Id));
         }
     }
 }
