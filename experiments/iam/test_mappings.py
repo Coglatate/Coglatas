@@ -1,8 +1,13 @@
 """Independent review expectations for the Phase III consumer additions."""
 import csv
+import json
 from pathlib import Path
+import subprocess
+import sys
+import tempfile
 import unittest
 
+from contract_review import HANDLERS, MIGRATION, evidence, project_fields, review, sentinels
 from mappings import validate
 from registry import CATALOG, index
 
@@ -68,6 +73,83 @@ class ConsumerTests(unittest.TestCase):
         history = (FORMS / "AqEventLifecycle.cs").read_text(encoding="utf-8-sig")
         for mode in ("aggregate", "detail"):
             self.assertIn(f'"feedback.export.{mode}"', history)
+
+    def test_coverage_and_role_confinement(self):
+        report = review(self.entries, self.rows)
+        self.assertEqual("not-verified", report["openApiInventory"])
+        self.assertEqual(36, len(report["coverage"]))
+        self.assertEqual(32, len(report["unjoinedOperations"]))
+        self.assertEqual(21, len(report["unjoinedSentinels"]))
+        self.assertEqual({"workspace.create", "task.create", "project.create", "project.create-options"},
+                         report["routes"].keys())
+        self.assertEqual({"workspace": ["project.create", "project.visibility.manage"],
+                          "boundGroup": ["project.create"]},
+                         {row["assignment"]: row["contributes"] for row in report["expectedProjectContributions"]})
+        self.assertCountEqual([(scope, role) for scope in ("workspace", "boundGroup") for role in ("Owner", "Admin")],
+                              [(r["assignment"], r["role"]) for r in report["expectedProjectContributions"]])
+        self.assertEqual(report, review(self.entries, list(reversed(self.rows))))
+
+    def test_missing_join_and_unsupported_contribution(self):
+        for name in HANDLERS:
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                review(self.entries, [r for r in self.rows if r["operation"] != name])
+            with self.subTest(scope=name), self.assertRaises(ValueError):
+                review(self.entries, [dict(r, scope="unknown") if r["operation"] == name
+                                      else r for r in self.rows])
+        for keys in ("project.create", "project.create|survey.manage"):
+            with self.subTest(keys=keys), self.assertRaisesRegex(ValueError, "contribution"):
+                review(self.entries, [dict(r, delegated_keys=keys) if r["operation"] == "project.create"
+                                      else r for r in self.rows])
+
+    def test_source_alarms(self):
+        def mutate(token):
+            return lambda path: (ROOT.parents[1] / path).read_text(encoding="utf-8-sig").replace(token, "Changed")
+
+        rows = json.loads((MIGRATION / "p0-operation-inventory.json").read_text())["operations"]
+        with self.assertRaises(ValueError):
+            sentinels(rows + [rows[0]])
+        endpoint = sentinels(rows)["project.create"]
+        for token in ("[Authorize]", "CreateAsync", "Idempotency-Key", "UiDetail", "ProjectCreated"):
+            with self.subTest(token=token), self.assertRaises(ValueError):
+                evidence(endpoint, HANDLERS[endpoint["id"]], mutate(token))
+        for token in ("canCreateUngrouped", "AllowedVisibilities", "ownerUserId"):
+            with self.subTest(token=token), self.assertRaises(ValueError):
+                project_fields(mutate(token))
+
+    def test_synthetic_openapi_join(self):
+        rows = json.loads((MIGRATION / "p0-operation-inventory.json").read_text())["operations"]
+        paths = {}
+        for row in rows:
+            paths.setdefault(row["path"], {})[row["method"]] = {
+                "security": [] if row["anonymous"] else [{"CookieAuth": []}], "operationId": row["id"]}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "synthetic.json"
+            document = {"openapi": "3.1.0", "paths": paths, "components": {"securitySchemes": {
+                "CookieAuth": {"type": "apiKey", "name": ".Coglatas.Auth", "in": "cookie"}}}}
+            path.write_text(json.dumps(document))
+            result = review(self.entries, self.rows, path)
+            self.assertEqual("project.create", result["routes"]["project.create"]["operationId"])
+            self.assertEqual("checked", result["openApiInventory"])
+            from verify_av_mig_contract_boundary_base import BoundaryViolation
+            paths["/api/workspaces/{workspaceId}/projects"]["post"]["security"] = []
+            path.write_text(json.dumps(document))
+            with self.assertRaises(BoundaryViolation):
+                review(self.entries, self.rows, path)
+
+    def test_consumer_bundle_comparison(self):
+        command = [sys.executable, "-B", str(ROOT / "bindings.py")]
+        output = subprocess.check_output(command)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "consumer.json"
+            path.write_bytes(output)
+            command += ["--check", str(path)]
+            self.assertEqual(output, subprocess.check_output(command))
+            bundle = json.loads(output)
+            bundle["review"]["expectedProjectContributions"][-1]["contributes"].append("project.visibility.manage")
+            path.write_text(json.dumps(bundle))
+            result = subprocess.run(command, capture_output=True)
+            self.assertNotEqual(0, result.returncode)
+            self.assertIn(b"review consumer bundle drift", result.stderr)
 
 
 if __name__ == "__main__":

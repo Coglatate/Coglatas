@@ -77,3 +77,48 @@ unclassified. Grant issuance stays dynamic. No stored grants were inspected.
 Open work includes exhaustive call-site and endpoint joins, test and audit
 traceability, persisted scope distribution and transaction qualification.
 The earlier evidence files describe their original revisions.
+
+## Phase IV review bundle
+
+Run from this directory with Python 3.12. Keep generated bundles outside the tree.
+
+```sh
+python registry.py
+python test_mappings.py -v
+python bindings.py > /tmp/observed.json
+python bindings.py --check /tmp/observed.json
+python bindings.py --openapi ../../artifacts/openapi/coglatas-openapi.json
+```
+
+The last command requires a matching generated artifact. It reuses the
+existing P0 inventory and anonymous-operation validators. It preserves a
+missing OpenAPI operationId as null. For a comparison with a previously
+exported bundle, supply the same input mode to both commands. The comparison
+checks the whole JSON value, including C#, TypeScript, localization names,
+role evidence and coverage. Retain the bundle with its source revision.
+Use method and path to join ledger or SDK records. P0 identifiers are local
+review names. Generated metadata confers no visibility, execution or
+assignment rights and carries no public explanation.
+
+At the #3891 base, 20 observed capability keys have examples in 36 rows.
+Four operation names overlap the 25 existing P0 sentinels. Project options,
+Project creation, Workspace creation and Task creation have static checks
+for controller route, handler call and declaration, redaction projection and,
+for the three commands, audit literals and idempotency headers. The three
+Project response records have 19 field names checked against Angular
+declarations. The options request ID comes from the envelope. These lexical
+checks are sensitive to source formatting and cannot prove DTO type, nullability,
+handler execution, redaction correctness or emitted audit records.
+
+WPC-DEC-031 supplies four expected role rows for independent review. They
+do not activate #3893 or duplicate a role as a grant. The two Project keys
+retain tenant and workspace grant scopes. A bound Group contributes creation
+only. The generated coverage table supplies no expected authorization results.
+
+Local Python verification passed 9/9 tests including removed mappings,
+scope and projection mutations, missing source anchors, unsupported
+contributions, changed consumer metadata and a synthetic OpenAPI control.
+The actual generated OpenAPI, compiled SDK and desktop consumers remain
+unverified. The 32 remaining operation rows and 21 remaining sentinels
+are listed separately in the bundle. Runtime policy, CI and approval gates
+are unchanged.
