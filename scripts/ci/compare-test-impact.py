@@ -12,6 +12,8 @@ ROOT = Path(__file__).resolve().parents[2]
 SHA = re.compile(r"[0-9a-f]{40}")
 FEATURE_SPEC = re.compile(r"frontend/src/app/features/[a-z0-9/_-]+\.spec\.ts")
 OUTCOMES = {"passed", "failed", "skipped"}
+VITEST_OUTCOMES = {"passed": "passed", "failed": "failed",
+                   "skipped": "skipped", "pending": "skipped", "todo": "skipped"}
 MAX_RECEIPT_BYTES = 8 * 1024 * 1024
 
 
@@ -21,6 +23,33 @@ def selected_files(changes):
                           for status, path in changes):
         return None
     return {path for _, path in changes}
+
+
+def read_json(path):
+    with path.open("rb") as source:
+        raw = source.read(MAX_RECEIPT_BYTES + 1)
+    if len(raw) > MAX_RECEIPT_BYTES:
+        raise ValueError("Input exceeds the shadow comparison bound.")
+    return json.loads(raw)
+
+
+def vitest_tests(report, source_root):
+    tests = []
+    for suite in report["testResults"]:
+        path = suite["name"].replace("\\", "/")
+        if not path.startswith(source_root + "/"):
+            raise ValueError("Vitest suite path is outside the recorded source root.")
+        path = path[len(source_root) + 1:]
+        assertions = suite["assertionResults"]
+        # Suite setup or import errors can fail a file without a failing test ID.
+        if suite["status"] == "failed" and not any(row["status"] == "failed" for row in assertions):
+            return None
+        for row in assertions:
+            tests.append({"file": path, "id": row["fullName"], "outcome": VITEST_OUTCOMES[row["status"]]})
+    total = report["numTotalTests"]
+    if type(total) is not int or total != len(tests):
+        return None
+    return tests
 
 
 def compare(head, changes, receipt):
@@ -74,8 +103,10 @@ def compare(head, changes, receipt):
 def changed_files(base, head):
     try:
         for sha in (base, head):
-            subprocess.run(["git", "cat-file", "-e", f"{sha}^{{commit}}"], cwd=ROOT,
-                           capture_output=True, timeout=20, check=True)
+            if subprocess.check_output(
+                ["git", "cat-file", "-t", sha], cwd=ROOT, stderr=subprocess.DEVNULL, timeout=20,
+            ).strip() != b"commit":
+                return []
         raw = subprocess.check_output(
             ["git", "diff", "--name-status", "--no-renames", "-z", base, head, "--"],
             cwd=ROOT, stderr=subprocess.DEVNULL, timeout=20,
@@ -99,16 +130,22 @@ def main():
     try:
         receipt = None
         if args.full_receipt:
-            with args.full_receipt.open("rb") as source:
-                raw = source.read(MAX_RECEIPT_BYTES + 1)
-            if len(raw) > MAX_RECEIPT_BYTES:
-                raise ValueError("Full-suite receipt exceeds the input bound.")
-            receipt = json.loads(raw)
+            receipt = read_json(args.full_receipt)
             if not isinstance(receipt, dict):
                 raise ValueError("Invalid full-suite receipt.")
+            if (receipt.get("revision") == args.head and receipt.get("complete") is True
+                    and "vitestReport" in receipt):
+                if "tests" in receipt:
+                    raise ValueError("Only one test inventory may be provided.")
+                source_root = receipt["sourceRoot"].replace("\\", "/").rstrip("/")
+                if not re.fullmatch(r"(?:[A-Za-z]:)?/[^/]+(?:/[^/]+)*", source_root):
+                    raise ValueError("Invalid Vitest source root.")
+                report = read_json(args.full_receipt.parent / receipt["vitestReport"])
+                tests = vitest_tests(report, source_root)
+                receipt.update(tests=tests, complete=tests is not None)
         result = compare(args.head, changed_files(args.base, args.head), receipt)
         print(json.dumps(result, separators=(",", ":")))
-    except (OSError, KeyError, TypeError, ValueError, RecursionError):
+    except (OSError, AttributeError, KeyError, TypeError, ValueError, RecursionError):
         print("Unable to compare the supplied full-suite receipt.", file=sys.stderr)
         return 1
     return 0

@@ -3,7 +3,9 @@ import unittest
 from pathlib import Path
 
 
-compare = runpy.run_path(str(Path(__file__).with_name("compare-test-impact.py")))["compare"]
+PILOT = runpy.run_path(str(Path(__file__).with_name("compare-test-impact.py")))
+compare = PILOT["compare"]
+vitest_tests = PILOT["vitest_tests"]
 HEAD = "a" * 40
 FEATURE = "frontend/src/app/features/workspaces/workspace-page.spec.ts"
 OTHER = "frontend/src/app/features/tasks/task-page.spec.ts"
@@ -53,6 +55,26 @@ class TestImpactTest(unittest.TestCase):
         full_suite["tests"].append(full_suite["tests"][0])
         with self.assertRaises(ValueError):
             compare(HEAD, [("M", FEATURE)], full_suite)
+
+    def test_vitest_adapter_projects_paths_names_and_outcomes(self):
+        report = {"numTotalTests": 2, "testResults": [{
+            "name": f"/work/repo/{FEATURE}", "status": "passed", "assertionResults": [
+                {"fullName": "feature renders", "status": "passed"},
+                {"fullName": "feature placeholder", "status": "todo"},
+            ],
+        }]}
+        tests = vitest_tests(report, "/work/repo")
+        self.assertEqual([(row["file"], row["outcome"]) for row in tests],
+                         [(FEATURE, "passed"), (FEATURE, "skipped")])
+        with self.assertRaises(ValueError):
+            vitest_tests(report, "/work/other")
+        self.assertIsNone(vitest_tests({**report, "numTotalTests": 3}, "/work/repo"))
+
+    def test_vitest_suite_error_does_not_establish_zero_missed_failures(self):
+        report = {"numTotalTests": 0, "testResults": [{
+            "name": f"/work/repo/{OTHER}", "status": "failed", "assertionResults": [],
+        }]}
+        self.assertIsNone(vitest_tests(report, "/work/repo"))
 
 
 if __name__ == "__main__":

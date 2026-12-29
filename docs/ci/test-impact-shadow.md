@@ -24,6 +24,15 @@ that file, and `outcome` of `passed`, `failed`, or `skipped`. Set
 Retain retry receipts independently from the first attempt. The summary
 keeps counts and selected paths local and does not include test IDs.
 
+Alternatively, replace `tests` with `vitestReport` and `sourceRoot`.
+`vitestReport` points to the producer's
+[Vitest JSON report](https://vitest.dev/guide/reporters#json-reporter).
+Use the exact checkout root from the producer, and confirm independently
+that the report belongs to the named revision and run attempt. Set
+`complete` only for a full, unfiltered run with first results available.
+Per-suite import or setup errors without failing test IDs and inconsistent
+totals prevent a zero-miss observation. Keep reporter output local.
+
 An omitted full-suite failure falsifies the selection for that receipt.
 Missing evidence, a different tested revision, zero execution, and selected
 files with no executed test cannot establish a zero-miss observation. A shadow
