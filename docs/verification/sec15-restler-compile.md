@@ -39,42 +39,61 @@ Both first attempts are **FAIL** with actual `COMPILE=139`. All 20 controls pass
 
 The forward diagnostic addition only counts a closed set of fixed public runtime/compiler tokens and byte lengths in the same bounded private buffers. Counts are untrusted token observations, not authenticated stack frames, semantic equivalence, a root-cause finding or compiler success. Unknown/absent tokens keep cause UNKNOWN. No arbitrary line, exception, property, schema, path, body or command output is projected. Exit codes, one native compilation, immutable tool/configuration, exact contract bytes, unlimited existing property-depth setting, container confinement and all success predicates are unchanged. A new source trial must retain nonzero/mismatch failure even when diagnostic flags are present.
 
-## Current-contract nullable compatibility reproduced (2026-10-29)
+## Historical nullable compatibility reproduction (2026-10-29; OpenAPI 3.1.1)
 
-The current Product contract was generated from isolated Linux checkout
-`e3e087925cbb466068ca5482a4913f8b470a44cb` (only CI/test/docs changes relative
-to Main71a2), using the repository-pinned SDK10.0.403 image. Generation succeeded
-with zero warnings/errors. Its unchanged404-operation OpenAPI3.1.1 bytes have
-SHA256 `dc8c9b8a7606251b5c93a6150e912aca08d3731817d671760ebbbec4008c5860`.
+This historical reproduction used the Product contract generated from isolated
+Linux checkout `e3e087925cbb466068ca5482a4913f8b470a44cb` (only CI/test/docs
+changes relative to Main `71a2`), using the repository-pinned SDK 10.0.403 image.
+Generation succeeded with zero warnings/errors. Its unchanged 404-operation
+OpenAPI 3.1.1 bytes have SHA-256
+`dc8c9b8a7606251b5c93a6150e912aca08d3731817d671760ebbbec4008c5860`. This is
+historical reproduction evidence, not the current PR contract result recorded
+below.
 
 The exact official upstream commit/tree above was fetched in Linux and built
 using this candidate's Dockerfile and the original official SDK base digest
 `mcr.microsoft.com/dotnet/sdk@sha256:c0e30f202cfe2461b2755235f15fbe782e82e56da9f43fc5e2c5eed9e1c6297d`.
 Fresh local image `sha256:cdf17edb69b0d3db8a8cc5cae341e1becdc3a0d787803dc10843cbc1d81c6f35`
 ran with the same non-root/network-none/read-only confinement, input configuration
-and full contract. **Exit139**,7479 stderr bytes,SHA256
+and full contract. **Exit 139**, **7,479 stderr bytes**, SHA-256
 `2333860f0b6ef84e14e028ba452ed32e03754d2ba6bfc7c636a6e30bce8d6ce6`.
 These exact stderr bytes match both original native CI failures. The public
 compiler exception reports unsupported body-parameter type `Null, String`.
 
 With the same fresh tool/configuration/confinement, an independent synthetic
-nonnullable minimal contract compiles(exit0); a minimal nullable string body
-reproduces the unsupported-type exception(exit139). These are native compiler
+nonnullable minimal contract compiles (exit 0); a minimal nullable string body
+reproduces the unsupported-type exception (exit 139). These are native compiler
 controls, not authenticated target traffic or security-program acceptance.
 Raw native diagnostic buffers remain local; only closed hashes/counts and this
 fixed public exception classification are recorded here. Binary stderr was
 captured directly; PowerShell text redirection's CRLF conversion is not used
-for the matching digest. No reproducible-image-build claim is made.
+for the matching digest. The reproduction used pinned commit `6d984de`; no
+reproducible-image-build claim is made.
 
-The existing visitor token omitted `.Compiler` from the real namespace and
-therefore missed these frames. The forward repair matches the actual namespace,
-adds one fixed nullable-type token, and includes a canary/redaction regression.
-All26 caller controls pass in Linux. Token metadata still cannot independently
-authenticate a stack frame or establish a root cause; its `UNKNOWN` field and
-all compile failure predicates remain unchanged. The root-cause conclusion
-above comes from independently reproduced native output/hash comparison.
+## Exact reviewed PR-head native result (2026-12-29)
 
-Current official upstream HEAD is still the pinned6d984dee revision. This
+The exact PR head `6cadb93dc9988fc54127c692b443402841815cb9` was tested in
+[SEC-15 run 52527554196, attempt 1](https://github.com/Coglatate/Coglatas/actions/runs/52527554196).
+The unchanged current contract was OpenAPI 3.1.2, with 568 operations and
+SHA-256 `c609cc00e1cddc2a99c697b4583663a0a4dba6de2d198abfd2efc6a7040f6f93`.
+Contract generation, pinned tool acquisition/build and SDK verification
+succeeded; native compilation failed with `COMPILE=139`, zero compiled
+operations, and 5,216 stderr bytes. The closed receipt reports root cause
+`UNKNOWN`; this result does not establish a successful compile or semantic
+compatibility.
+
+At this reviewed PR head, the locally run command
+`python3 -B -m unittest discover -s tests/ci -p test_sec15_restler_compile.py -v`
+passed all 28 tests. These caller controls do not replace the failed native
+compile. The visitor-token control matches the actual `.Compiler` namespace
+and includes a nullable-type token with canary/redaction coverage. Token
+metadata still cannot independently authenticate a stack frame or establish
+a root cause; its `UNKNOWN` field and all compile failure predicates remain
+unchanged. The historical root-cause conclusion above comes from independently
+reproduced native output/hash comparison for the OpenAPI 3.1.1 reproduction
+only.
+
+Current official upstream HEAD is still pinned commit `6d984dee`. This
 candidate remains **Draft / native compile FAIL / BLOCKED_EXTERNAL** until
 compatible tool support preserves all current input semantics and full-operation
 qualification. No null-union stripping, OpenAPI down-conversion, operation
