@@ -48,8 +48,10 @@ def vitest_tests(report, source_root):
         # Suite setup or import errors can fail a file without a failing test ID.
         if suite["status"] == "failed" and not any(row["status"] == "failed" for row in assertions):
             return None
-        for row in assertions:
-            tests.append({"file": path, "id": row["fullName"], "outcome": VITEST_OUTCOMES[row["status"]]})
+        # JSON reporter names can repeat within a file. Use the position in this
+        # report, since the comparison uses one inventory for both populations.
+        for index, row in enumerate(assertions):
+            tests.append({"file": path, "id": str(index), "outcome": VITEST_OUTCOMES[row["status"]]})
     total = report["numTotalTests"]
     if type(total) is not int or total != len(tests):
         return None

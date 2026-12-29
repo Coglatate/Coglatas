@@ -31,7 +31,9 @@ Use the exact checkout root from the producer, and confirm independently
 that the report belongs to the named revision and run attempt. Set
 `complete` only for a full, unfiltered run with first results available.
 Per-suite import or setup errors without failing test IDs and inconsistent
-totals prevent a zero-miss observation. Keep reporter output local.
+totals prevent a zero-miss observation. Vitest display names can repeat.
+For one native report, the comparator distinguishes entries by file and
+position. Those positions are not identities across runs. Keep reporter output local.
 
 For a local diagnostic run, set `producer` to `local` and provide the
 `reportSha256` instead of a GitHub run ID. This requires the original
@@ -47,3 +49,18 @@ files with no executed test cannot establish a zero-miss observation. A shadow
 selection result does not establish runner savings or failure-detection latency.
 Measure actual setup, cache, transfer, execution and timing costs through #3236
 before considering a workflow consumer.
+
+## First local comparison
+
+The exact checkout at `bc3165573277c39e76c429840f3077b2a2cda787` changed only
+`aq-management.spec.ts`. Windows Node 24.22.1 installed locked dependencies
+in 104.78 seconds. The full Angular run took 709.31 seconds and exited 1.
+The native report included 3,131 tests, of which 3,100 passed and 31 timed
+out. The hypothetical selection covered 115 tests and excluded 20 of the
+timeouts.
+
+The retained [hosted Main run](https://github.com/Coglatate/Coglatas/actions/runs/51507347175)
+was green. It has no comparable test-level receipt. The local timeouts show
+that narrowing excluded observable failures in this environment. They do not
+establish regressions at the source revision or a runner saving. This
+selection remains shadow-only and fails the zero-miss promotion target.

@@ -63,12 +63,13 @@ class TestImpactTest(unittest.TestCase):
         report = {"numTotalTests": 2, "testResults": [{
             "name": f"/work/repo/{FEATURE}", "status": "passed", "assertionResults": [
                 {"fullName": "feature renders", "status": "passed"},
-                {"fullName": "feature placeholder", "status": "todo"},
+                {"fullName": "feature renders", "status": "todo"},
             ],
         }]}
         tests = vitest_tests(report, "/work/repo")
         self.assertEqual([(row["file"], row["outcome"]) for row in tests],
                          [(FEATURE, "passed"), (FEATURE, "skipped")])
+        self.assertEqual([row["id"] for row in tests], ["0", "1"])
         with self.assertRaises(ValueError):
             vitest_tests(report, "/work/other")
         self.assertIsNone(vitest_tests({**report, "numTotalTests": 3}, "/work/repo"))
