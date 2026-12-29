@@ -1,6 +1,7 @@
 using Coglatas.Application.Common.Interfaces;
 using Coglatas.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata;
 using System.Text.Json;
 
 namespace Coglatas.Architecture.Backend;
@@ -21,6 +22,11 @@ internal static class DataInventory
                     target = declarations.GetValueOrDefault(f.PrincipalEntityType.Name, "unknown:" + f.PrincipalEntityType.Name),
                     columns = f.Properties.Select(c => c.Name).ToArray(),
                     principalKey = f.PrincipalKey.Properties.Select(c => c.Name).ToArray(),
+                    physicalColumns = f.Properties.Select(Column).ToArray(),
+                    physicalPrincipalKey = f.PrincipalKey.Properties.Select(Column).ToArray(),
+                    nullable = f.Properties.Select(c => c.IsNullable).ToArray(),
+                    required = f.IsRequired,
+                    unique = f.IsUnique,
                     navigation = f.DependentToPrincipal?.Name,
                     inverse = f.PrincipalToDependent?.Name,
                     deleteBehavior = f.DeleteBehavior.ToString()
@@ -47,6 +53,15 @@ internal static class DataInventory
         }
         File.WriteAllText(Path.Combine(directory, "ownership.json"), JsonSerializer.Serialize(rows));
         File.WriteAllText(Path.Combine(directory, "migrations.json"), JsonSerializer.Serialize(db.Database.GetMigrations()));
+    }
+
+    // Keep CLR property names for graph identity. Compare store names separately.
+    private static string Column(IProperty property)
+    {
+        var table = StoreObjectIdentifier.Create(property.DeclaringType, StoreObjectType.Table)
+            ?? throw new InvalidOperationException($"Missing table for {property.Name}");
+        return property.GetColumnName(table)
+            ?? throw new InvalidOperationException($"Unmapped foreign key column {property.Name}");
     }
 
     private sealed class NoTenant : ICurrentTenant
