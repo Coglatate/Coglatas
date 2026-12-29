@@ -1,9 +1,11 @@
+using System.Data;
 using Coglatas.Application.Common;
 using Coglatas.Application.Common.Interfaces;
 using Coglatas.Application.Projects;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Coglatas.Infrastructure.Persistence;
 
@@ -72,12 +74,52 @@ public sealed class ProjectRepository(AppDbContext dbContext) : IProjectReposito
         return new(derived, new(row.ChecklistCompleted, row.ChecklistTotal, row.CommentCount, row.LabelCount, row.SubtaskCount));
     }
 
-    public async Task<PagedResponse<Project>?> ListVisiblePageAsync(
+    public async Task<T> ReadProjectListSnapshotAsync<T>(Func<CancellationToken, Task<T>> read,
+        CancellationToken cancellationToken = default)
+    {
+        if (!dbContext.Database.IsRelational()) return await read(cancellationToken);
+
+        if (dbContext.Database.CurrentTransaction is { } current)
+        {
+            if (current.GetDbTransaction().IsolationLevel is not (IsolationLevel.RepeatableRead or IsolationLevel.Serializable))
+                throw new InvalidOperationException("Project listing requires a consistent transaction snapshot.");
+            return await read(cancellationToken);
+        }
+
+        await using var snapshot = await dbContext.Database.BeginTransactionAsync(
+            IsolationLevel.RepeatableRead, cancellationToken);
+        var result = await read(cancellationToken);
+        await snapshot.CommitAsync(cancellationToken);
+        return result;
+    }
+
+    public Task<bool> IsProjectListSessionCurrentAsync(Guid userId, Guid sessionId, SystemRole? role,
+        DateTimeOffset nowUtc, CancellationToken cancellationToken = default)
+    {
+        if (dbContext.ActiveTenantId is not { } tenantId || role is null) return Task.FromResult(false);
+
+        return dbContext.Sessions.AsNoTracking().AnyAsync(session =>
+            session.Id == sessionId && session.UserId == userId && session.RevokedAt == null &&
+            session.ExpiresAt > nowUtc && session.User != null && session.User.DeletedAt == null &&
+            session.User.Status == UserStatus.Active && session.User.SystemRole == role &&
+            session.AccountGeneration == session.User.SessionGeneration &&
+            dbContext.TenantUsers.Any(member => member.UserId == userId && member.TenantId == tenantId &&
+                member.Status == TenantUserStatus.Active && member.Tenant != null &&
+                member.Tenant.Status == TenantStatus.Active && member.Tenant.DeletedAt == null), cancellationToken);
+    }
+
+    public Task<PagedResponse<Project>?> ListVisiblePageAsync(
         Guid userId, ProjectListQuery query, CancellationToken cancellationToken = default)
     {
         // Preserve the existing OrdinalIgnoreCase search contract. Database
         // case folding is not equivalent for every Unicode character.
-        if (!string.IsNullOrWhiteSpace(query.Search)) return null;
+        if (!string.IsNullOrWhiteSpace(query.Search)) return Task.FromResult<PagedResponse<Project>?>(null);
+        return ReadProjectListSnapshotAsync(token => ReadVisiblePageAsync(userId, query, token), cancellationToken);
+    }
+
+    private async Task<PagedResponse<Project>?> ReadVisiblePageAsync(
+        Guid userId, ProjectListQuery query, CancellationToken cancellationToken)
+    {
         var source = dbContext.ListableProjectsFor(userId)
             .Where(project => !query.WorkspaceId.HasValue || project.WorkspaceId == query.WorkspaceId.Value)
             .Where(project => query.Archived ? project.Status == ProjectStatus.Archived : project.Status != ProjectStatus.Archived && project.Status != ProjectStatus.Deleted)
@@ -183,6 +225,7 @@ public sealed class ProjectRepository(AppDbContext dbContext) : IProjectReposito
     {
         return await dbContext.ListableProjectsFor(userId)
             .OrderBy(project => project.Name)
+            .ThenBy(project => project.Id)
             .ToListAsync(cancellationToken);
     }
 
@@ -194,6 +237,7 @@ public sealed class ProjectRepository(AppDbContext dbContext) : IProjectReposito
         return await dbContext.ListableProjectsFor(userId)
             .Where(project => project.WorkspaceId == workspaceId)
             .OrderBy(project => project.Name)
+            .ThenBy(project => project.Id)
             .ToListAsync(cancellationToken);
     }
 
