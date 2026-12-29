@@ -259,3 +259,36 @@ test('binds explicit cache observations to completed native dependency steps', (
   assert.throws(() => capture({ ...request, cacheObservations: { sourceSha: 'b'.repeat(40), steps: [observation] } }), /cache/i);
   assert.throws(() => capture({ ...request, stepClasses: { [name]: 'artifact-transfer' } }), /cache/i);
 });
+
+test('rejects ambiguous native step identities before timing filters can credit a cache hit', () => {
+  const responses = nativeResponses();
+  const setup = { name: 'Restore', number: 3, conclusion: 'success', started_at: start, completed_at: end };
+  const secondPath = `${path}/attempts/2/jobs?per_page=100`;
+  responses.get(secondPath)[0].jobs[0].steps = [setup];
+  const observation = { runId: 7, attempt: 1, jobId: 13, stepNumber: 3, outcome: 'exact-hit' };
+  const capture = steps => {
+    responses.set(firstPath, [{ total_count: 1, jobs: [{ ...row, steps }] }]);
+    return collectVerificationTiming({ ...inputs, stepClasses: { Restore: 'dependency-setup' },
+      cacheObservations: { sourceSha: sha, steps: [observation] } }, key => responses.get(key));
+  };
+  // Each job has its own step numbering. Only job 13 may receive this hit.
+  const valid = capture([setup, { ...setup, number: 4, name: 'Unclassified' }]);
+  assert.equal(valid.jobs[0].timedSteps[0].cacheOutcome, 'exact-hit');
+  assert.equal(valid.jobs[1].timedSteps[0].cacheOutcome, undefined);
+  for (const shadow of [
+    { ...setup, name: 'Unclassified' },
+    { ...setup, conclusion: 'skipped', started_at: null, completed_at: null },
+    { ...setup, number: 0, name: 'Unclassified' },
+  ]) {
+    assert.throws(() => capture([setup, shadow]), /native step number/);
+    assert.throws(() => capture([shadow, setup]), /native step number/);
+  }
+});
+
+test('does not silently discard artifacts whose expiration state is unknown', () => {
+  for (const expired of [undefined, null, 'false', 0]) {
+    const responses = nativeResponses();
+    responses.get(`${path}/artifacts?per_page=100`)[0].artifacts[1].expired = expired;
+    assert.throws(() => collectVerificationTiming(inputs, key => responses.get(key)), /expiration state/);
+  }
+});
