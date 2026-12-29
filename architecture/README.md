@@ -4,11 +4,17 @@ No product enforcement. Keep a modular monolith. Use Node 24, Git and
 the pinned .NET SDK. The PRs are independently reviewable against
 bfb5a9897da16db04795b6c7b6684aa413d977d6. Run the combined analysis
 with the backend tools from #3915 in the **same** clean checkout. To
-replay before merge, use a detached worktree at that base and restore
-only tools/architecture, tests/architecture and architecture from each
-respective draft using git restore --source=<reviewed-commit> --worktree
-with explicit paths (backend subdirectories for #3915). Do not change
-product inputs. Record the tooling heads separately. No generated output in Git.
+replay the measured history before merge, use a detached worktree at
+b8701883e0bb757ec8196e7c8e2b1607efbefc6c. In that worktree overlay only
+observer paths from the reviewed observer commit (replace OBSERVER below).
+Use a fresh worktree to avoid replacing any local files.
+
+~~~powershell
+git restore --source=OBSERVER --worktree -- architecture/modules.json architecture/exceptions.json ':(glob)tools/architecture/*.mjs' tests/architecture/observe.test.mjs
+~~~
+
+Do not change product inputs. Record the tooling heads separately.
+Keep generated output outside Git.
 
 ~~~powershell
 npm --prefix frontend ci --ignore-scripts
@@ -92,7 +98,7 @@ scope, detail and fingerprint. Output examples below are synthetic.
 | ARCH-004 #3903 P1 | private implementation imported | Persistence paths, internal folders and Internal namespace hint. Expose explicit service. False positives include composition. |
 | ARCH-005 #3904 P0 | foreign staging | Direct resolved write to other proposed owner. Approval unknown. Obtain owner review or coordinate within current transaction. |
 | ARCH-006 #3869 P0 | activation guard removed | Symbol call presence in ProjectActivationService only. Restore CanManageProject and test commit race. Cannot prove control flow or IAM equivalence. |
-| ARCH-007 #3863 P1 | public type removed | Compare assembly and public type names with supplied prior report. Review signature and wire changes separately. Restore compatible shape or approve version. |
+| ARCH-007 #3863 P1 | public type removed | Compare assembly and public type names with supplied prior report. Unavailable without prior API. Review signatures and wire changes separately. Restore compatible shape or approve version. |
 | ARCH-008 #804 P1 | undeclared direct import | Frontend package roots against dependencies, including erased references. Confirm reachability then declare or remove. No NuGet policy inference. |
 | ARCH-009 #823 P0 | UI.Core → persistence | Resolved UI.Core and frontend edges to Persistence or Infrastructure references. Use host injection. No reflection coverage. |
 | ARCH-010 #832 P1 | expired waiver | Date and exact fingerprint checks. Remove debt or request time-bound review. |

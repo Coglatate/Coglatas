@@ -1,5 +1,5 @@
 import {join} from 'node:path';
-import {writeFileSync} from 'node:fs';
+import {existsSync,statSync,writeFileSync} from 'node:fs';
 import {json,read} from './registry.mjs';
 import {evaluate,regression} from './rules.mjs';
 import {inventory} from './identity.mjs';
@@ -10,6 +10,11 @@ const summary=json(join(dir,'summary.json'));
 
 const edges=[], packages=new Set(), bindings=[];
 const expectedBindings=['ProjectActivationService.cs -> Coglatas.Application.Projects.IProjectAuthorizationService.CanManageProject'];
+const destination=join(dir,'findings.json');
+if (baseline && existsSync(destination)) {
+  const a=statSync(baseline,{bigint:true}), b=statSync(destination,{bigint:true});
+  if (a.dev===b.dev && a.ino===b.ino) throw Error('Use separate baseline and output files');
+}
 const prior=baseline?json(baseline):null;
 const deps=json('frontend/package.json');
 const lines=read(join(dir,'edges.jsonl')).trim().split('\n');
@@ -38,7 +43,7 @@ const findings=evaluate({edges,packages:[...packages],declared:Object.keys(deps.
   date,json('architecture/exceptions.json'));
 const unavailable=['ARCH-001','ARCH-002','ARCH-012',...summary.missing];
 const counts=Object.fromEntries([...new Set(findings.map(x=>x.id))].sort().map(id=>[id,findings.filter(x=>x.id===id).length]));
-writeFileSync(join(dir,'findings.json'),JSON.stringify({revision:report.revision,unavailable,counts,api,findings},null,2));
+writeFileSync(destination,JSON.stringify({revision:report.revision,unavailable,apiCompared:Boolean(prior?.api?.length),counts,api,findings},null,2));
 console.log({counts,unavailable});
 if (baseline) {
 
