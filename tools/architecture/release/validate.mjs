@@ -14,7 +14,7 @@ const digest = string('sha256:[0-9a-f]{64}');
 const git = object({
   repository: string('https://[a-zA-Z0-9.-]+/[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+'),
   algorithm: { enum: ['sha1', 'sha256'] },
-  oid: string('[0-9a-f]{40}|[0-9a-f]{64}')
+  oid: string('(?=0*[1-9a-f])(?:[0-9a-f]{40}|[0-9a-f]{64})')
 });
 const subject = { id: token, package: token, version, source: git, digest };
 const epoch = { type: 'integer', minimum: 0, maximum: 2147483647 };

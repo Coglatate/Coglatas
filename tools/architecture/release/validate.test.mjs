@@ -55,3 +55,17 @@ test('ARCH-012 checks a separately pinned identity after a coherent replacement'
   bundle.candidate.inputs = identity(bundle);
   assert.deepEqual(validate(bundle, fixture.candidate.inputs), ['unexpected candidate']);
 });
+
+for (const [index, algorithm, width] of [[0, 'sha1', 40], [1, 'sha256', 64]]) {
+  test('ARCH-012 rejects the null ' + algorithm + ' object in every source identity', () => {
+    const bundle = structuredClone(fixture);
+    const sections = ['manifest.components', 'lock', 'evidence', 'candidate.rollback'];
+    for (const rows of [bundle.manifest.components, bundle.lock, bundle.evidence, bundle.candidate.rollback]) {
+      assert.equal(rows[index].source.algorithm, algorithm);
+      rows[index].source.oid = '0'.repeat(width);
+    }
+    bundle.candidate.inputs = identity(bundle);
+    assert.deepEqual(validate(bundle), sections.map(section =>
+      'invalid field $.' + section + '[' + index + '].source.oid'));
+  });
+}
