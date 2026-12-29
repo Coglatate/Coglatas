@@ -44,7 +44,7 @@ public sealed class ProjectIdeBoundaryTests
                      "System.IO", "System.Net", "System.Data", "System.Environment" })
         {
             var pattern = prefix == "System.Environment" ? EnvironmentDependencyPattern :
-                "^" + System.Text.RegularExpressions.Regex.Escape(prefix) + "[.+]";
+                "^" + Regex.Escape(prefix) + "[.+]";
             Types().That().Are(engine).Should().NotDependOnAny(Types().That().HaveFullNameMatching(pattern))
                 .Because("Foundation evaluation must consume explicit immutable evidence without state, transport, or platform I/O.")
                 .Check(architecture);
@@ -127,7 +127,7 @@ public sealed class ProjectIdeBoundaryTests
                      "Coglatas.Infrastructure", "Coglatas.Web", "System.IO", "System.Net", "System.Environment" })
         {
             var pattern = prefix == "System.Environment" ? EnvironmentDependencyPattern :
-                "^" + System.Text.RegularExpressions.Regex.Escape(prefix) + "[.+]";
+                "^" + Regex.Escape(prefix) + "[.+]";
             Types().That().Are(core).Should().NotDependOnAny(Types().That().HaveFullNameMatching(pattern))
                 .Because("Source primitives must remain independent of UI, transport, persistence and platform I/O.")
                 .Check(architecture);
