@@ -7,7 +7,7 @@ import { verifyFormsTlcJar } from './verify-forms-tlc-jar.mjs';
 
 const [jarArgument, java = 'java', mode, ...extra] = process.argv.slice(2);
 if (!jarArgument || (mode !== undefined && mode !== '--extended') || extra.length) {
-  throw new Error('Supply the qualified TLC v1.8.0 jar and optionally a Java executable and --extended.');
+  throw new Error('Supply the qualified TLC jar or cache directory and optionally a Java executable and --extended.');
 }
 const jar = verifyFormsTlcJar(jarArgument);
 

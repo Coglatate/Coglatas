@@ -37,4 +37,21 @@ Both schedules require an approved source for the qualified bytes. The original 
 | Retain the recovered bytes in approved organizational storage | Preserves the pin and makes availability an organizational responsibility. Requires an approved publication endpoint, access and retention policy, and review of the JAR's bundled license and notice obligations. Local cache availability alone does not establish permission to redistribute. |
 | Qualify a different upstream distribution | Requires owner authorization, authenticated publisher and source evidence, exact dependency and licensing review, control replay on both platforms, independent review and separate approval to update the pin. The current replacement is still served from an overwriteable URL. |
 
-Prefer a stable archive of the exact approved bytes. The organization can retain those bytes if the owner approves a permitted endpoint and license review. Use one digest-pinned fetch contract for both lanes, then replay Nightly and Weekly independently on Ubuntu with the exact reviewed tree and retain the native results. A reproducible upstream release build and whole-file equivalence have yet to be demonstrated. Conflicting manifest, unsupported algorithm, and source-revision rejection need qualification if a future artifact producer introduces those inputs. The existing acquisition guard uses one fixed SHA-256 pin and accepts no manifest or producer metadata. Roll back an endpoint change by reverting the fetch configuration while retaining the guard and local evidence. Until a sustainable source is approved, hosted acquisition is **BLOCKED**.
+Prefer a stable archive of the exact approved bytes. The organization can retain those bytes if the owner approves a permitted endpoint and license review. Use one digest-pinned fetch contract for both lanes, then replay Nightly and Weekly independently on Ubuntu with the exact reviewed tree and retain the native results. Roll back an endpoint change by reverting the fetch configuration while retaining the guard and local evidence. Until a sustainable source is approved, hosted acquisition is **BLOCKED**.
+
+## Local cache recovery
+
+Use the recovered, qualified distribution only. Keep it outside the checkout and do not publish it. Run these commands with the raw JAR path in `TLC_JAR` and a new private directory path in `TLC_CACHE`.
+
+```sh
+node --test tests/ci/forms-tlc-artifact.node-test.mjs
+node tests/ci/qualify-forms-tlc-cache.mjs "$TLC_JAR"
+node scripts/ci/stage-forms-tlc-cache.mjs "$TLC_JAR" "$TLC_CACHE"
+node scripts/ci/qualify-forms-multiple-choice-tlc.mjs "$TLC_CACHE"
+node scripts/ci/qualify-forms-reception-tlc.mjs "$TLC_CACHE"
+node scripts/ci/qualify-forms-reception-tlc.mjs "$TLC_CACHE" java --extended
+```
+
+The two-file cache contains the unmodified `tla2tools.jar` and `manifest.json`. The producer checks the reviewed pin before writing either file. The consumer requires exactly these two regular files. It compares the complete manifest to the reviewed UTF-8 serialization with one trailing LF, then hashes the full binary again. The digest covers the original JAR's embedded `X-Git-Revision`, ZIP entry order, timestamps and compressed data. The manifest records that upstream revision, independent of the Coglatas checkout being tested. Duplicate keys, different algorithms or revisions, alternate encodings and additional classpath files invalidate the cache. Keep the directory private and immutable during the check.
+
+Reproducibility here means identical file names and bytes from an authenticated input. The original build includes a millisecond timestamp. Rebuilding byte-identical Java output from the upstream source has not been demonstrated. The legacy raw JAR argument still authenticates the JAR alone. Supply the directory to check cache metadata. No hosted endpoint, approved pin, model bound or workflow policy changes. To roll back, use the original raw JAR commands and revert the cache change.

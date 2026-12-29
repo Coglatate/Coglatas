@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { verifyFormsTlcJar } from './verify-forms-tlc-jar.mjs';
 
 const [jarArgument, java = 'java'] = process.argv.slice(2);
-if (!jarArgument) throw new Error('Supply the qualified TLC v1.8.0 jar and optionally a Java executable.');
+if (!jarArgument) throw new Error('Supply the qualified TLC jar or cache directory and optionally a Java executable.');
 const jar = verifyFormsTlcJar(jarArgument);
 
 const fixtures = fileURLToPath(new URL('../../tests/ci/', import.meta.url));
