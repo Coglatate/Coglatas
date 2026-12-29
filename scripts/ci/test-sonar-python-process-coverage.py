@@ -431,7 +431,7 @@ class PythonProcessCoverageTests(unittest.TestCase):
 
             report = folder / 'coverage.xml'
             self.run_python(['-m', 'coverage', 'xml', '--rcfile=' + str(CONFIG), '-o', str(report)], folder, env)
-            xml = defusedxml.etree.ElementTree.parse(report).getroot()
+            xml = ET.parse(report).getroot()
             roots = [Path(node.text or '.') for node in xml.findall('./sources/source')]
             classes = [node for node in xml.findall('.//class')
                        if tracked.resolve() in {(root / node.attrib['filename']).resolve() for root in roots}]
