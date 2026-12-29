@@ -34,13 +34,18 @@ public sealed partial class TaskV1Pr05KanbanHostedHttpTests
     public Task ProjectCreateClock_ConflictsStopAtThreeAbortedAttempts() =>
         VerifyClockAsync(expire: false, aborts: 3, HttpStatusCode.Conflict);
 
+    [PostgreSqlFact]
+    [Trait("Category", "PostgreSQLIntegration")]
+    public Task ProjectCreateClock_DeadlockAbortRetriesWithoutDuplicatingEffects() =>
+        VerifyClockAsync(expire: false, aborts: 1, HttpStatusCode.Created, deadlock: true);
+
     private const string RetryTitle = "Creation under a database deadline";
 
-    private static Task VerifyClockAsync(bool expire, int aborts, HttpStatusCode expected) =>
+    private static Task VerifyClockAsync(bool expire, int aborts, HttpStatusCode expected, bool deadlock = false) =>
         PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(
             PostgreSqlTestEnvironment.RequireConnectionString(), async database =>
         {
-            var probe = new CommitClockProbe(aborts);
+            var probe = new CommitClockProbe(aborts, deadlock);
             await using var app = await KanbanHostedTestApp.CreateAsync(database, services =>
                 services.ConfigureDbContext<AppDbContext>(options => options.AddInterceptors(probe)));
             var g = app.Graph;
@@ -83,7 +88,7 @@ public sealed partial class TaskV1Pr05KanbanHostedHttpTests
             Assert.Equal(committed, await observer.Projects.CountAsync(p => p.Name == RetryTitle));
         });
 
-    private sealed class CommitClockProbe(int aborts) : DbTransactionInterceptor, ISaveChangesInterceptor
+    private sealed class CommitClockProbe(int aborts, bool deadlock) : DbTransactionInterceptor, ISaveChangesInterceptor
     {
         public DateTimeOffset? DeadlineUtc { get; set; }
         public bool CrossedDeadline { get; private set; }
@@ -120,12 +125,14 @@ public sealed partial class TaskV1Pr05KanbanHostedHttpTests
             if (Aborted < aborts)
             {
                 // Inject a real PostgreSQL transaction abort after F. Never synthesize a successful commit.
-                command.CommandText = "DO $$ BEGIN RAISE EXCEPTION 'fixture abort' USING ERRCODE = '40001'; END $$";
+                command.CommandText = deadlock
+                    ? "DO $ BEGIN RAISE EXCEPTION 'fixture deadlock' USING ERRCODE = '40P01'; END $"
+                    : "DO $ BEGIN RAISE EXCEPTION 'fixture abort' USING ERRCODE = '40001'; END $$";
                 try
                 {
                     await command.ExecuteNonQueryAsync(cancellationToken);
                 }
-                catch (PostgresException exception) when (exception.SqlState == "40001")
+                catch (PostgresException exception) when (exception.SqlState == (deadlock ? "40P01" : "40001"))
                 {
                     Aborted++;
                     throw;

@@ -59,6 +59,46 @@ public sealed partial class TaskV1Pr05KanbanHostedHttpTests
             await VerifySnapshotAsync(app, barrier);
         });
 
+    [PostgreSqlFact]
+    [Trait("Category", "PostgreSQLIntegration")]
+    public Task ProjectListSnapshotMatchesDetailAndReauthorizesAfterLoss() =>
+        PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(
+            PostgreSqlTestEnvironment.RequireConnectionString(), async database =>
+            {
+                await using var app = await KanbanHostedTestApp.CreateAsync(database);
+                var graph = app.Graph;
+                var actor = await app.LoginAsync(graph.Manager, graph.TenantA);
+                var path = $"/api/projects?workspaceId={graph.Workspace.Id:D}&pageSize=1";
+                var expected = new[] { graph.Project.Id, graph.CrossProjectNeighborTask.ProjectId };
+                foreach (var search in new[] { "", "&search=BoArD" })
+                {
+                    for (var number = 1; number <= 3; number++)
+                    {
+                        using var response = await actor.GetAsync(path + search + $"&page={number}");
+                        var page = await ReadPagingJsonAsync(response);
+                        Assert.Equal(2, page.GetProperty("totalCount").GetInt32());
+                        Assert.Equal(expected.Skip(number - 1).Take(1), PagingIds(page));
+                        Assert.DoesNotContain(graph.UnauthorizedProject.Name, page.GetRawText(), StringComparison.Ordinal);
+                        Assert.DoesNotContain(graph.CrossTenantProject.Name, page.GetRawText(), StringComparison.Ordinal);
+                        if (number == 3) continue;
+                        var row = Assert.Single(page.GetProperty("items").EnumerateArray());
+                        using var open = await actor.GetAsync($"/api/projects/{expected[number - 1]:D}");
+                        var detail = await ReadPagingJsonAsync(open);
+                        foreach (var field in new[] { "id", "title", "workspaceId", "status", "uiPermissions" })
+                            Assert.Equal(detail.GetProperty(field).GetRawText(), row.GetProperty(field).GetRawText());
+                    }
+                }
+                await app.SetWorkspaceMembershipStatusAsync(
+                    graph.TenantA, graph.Workspace, graph.Manager, MembershipStatus.Suspended);
+                using var next = await actor.GetAsync(path + "&page=2");
+                var removed = await ReadPagingJsonAsync(next);
+                Assert.Equal(0, removed.GetProperty("totalCount").GetInt32());
+                Assert.Empty(PagingIds(removed));
+                using var denied = await actor.GetAsync($"/api/projects/{graph.Project.Id:D}");
+                Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+                Assert.DoesNotContain(graph.Project.Name, await denied.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+            });
+
     private static async Task VerifySnapshotAsync(KanbanHostedTestApp app, ProjectListBarrier barrier)
     {
         var graph = app.Graph;
