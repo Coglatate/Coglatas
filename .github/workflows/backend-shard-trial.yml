@@ -27,6 +27,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
+      - name: Reject conflicting trial modes
+        if: inputs.discovery_only == true && inputs.compare_native_coverage == true
+        run: |
+          echo 'Discovery-only mode cannot execute the native coverage comparison.' >&2
+          exit 2
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
@@ -248,8 +253,15 @@ jobs:
         with:
           pattern: native-backend-coverage-*-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/native-coverage
-      - name: Compare original OpenCover points
+      - name: Compare OpenCover visited states and record native counts
         if: inputs.compare_native_coverage == true
         run: |
           python3 -B scripts/ci/test-backend-native-coverage.py
-          python3 -B scripts/ci/backend-native-coverage.py compare "$RUNNER_TEMP/native-coverage"
+          comparison="$(python3 -B scripts/ci/backend-native-coverage.py compare "$RUNNER_TEMP/native-coverage")"
+          printf '%s\n' "$comparison"
+          {
+            printf '%s\n\n' '### OpenCover visited-state comparison'
+            printf '%s\n' 'Matching point identities and visited states are the passing criteria.'
+            printf '%s\n\n' 'Raw visit counts compare the serial report with the sum of the shard reports.'
+            printf '```json\n%s\n```\n' "$comparison"
+          } >> "$GITHUB_STEP_SUMMARY"

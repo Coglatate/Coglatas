@@ -4,6 +4,7 @@ import importlib.util
 import json
 from pathlib import Path
 import unittest
+import xml.etree.ElementTree as ET
 
 
 def load(name):
@@ -58,6 +59,31 @@ class NativeCoverageTrialTests(unittest.TestCase):
         result = self.compare()
         self.assertEqual(result["shards"], 3)
         self.assertEqual(result["BranchPoint"], {"total": 1, "visited": 1})
+
+    def test_reports_native_count_differences_even_when_visited_states_match(self):
+        result = self.compare()
+        self.assertEqual(result["visitCounts"], {
+            "observedCountsEqual": False,
+            "differingSequencePoints": 1,
+            "differingBranchPoints": 1,
+        })
+
+    def test_sums_native_counts_for_identical_point_identities(self):
+        report = self.artifact("control") / trial.REPORT
+        document = ET.parse(report)
+        document.find(".//SequencePoint").set("vc", "3")
+        document.find(".//BranchPoint").set("vc", "2")
+        document.write(report, encoding="utf-8")
+        provenance = self.artifact("control") / trial.PROVENANCE
+        record = json.loads(provenance.read_text(encoding="utf-8"))
+        record["reportSha256"] = trial.digest(report)
+        provenance.write_text(json.dumps(record), encoding="utf-8")
+
+        self.assertEqual(self.compare()["visitCounts"], {
+            "observedCountsEqual": True,
+            "differingSequencePoints": 0,
+            "differingBranchPoints": 0,
+        })
 
     def test_rejects_different_attempt_or_lane(self):
         self.replace_provenance(attempt="2", lane="control")

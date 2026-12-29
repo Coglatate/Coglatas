@@ -55,7 +55,9 @@ def compare(folder, identity, root, tracked):
         elif shared != build:
             raise ValueError(f"Shared build or checkout differs for {lane}")
         reports.append(report)
-    return native_coverage.compare_coverage_shards(reports[0], reports[1:], root, tracked, report_root=build[1])
+    return native_coverage.compare_coverage_shards(
+        reports[0], reports[1:], root, tracked, report_root=build[1], include_visit_counts=True,
+    )
 
 
 def main():
