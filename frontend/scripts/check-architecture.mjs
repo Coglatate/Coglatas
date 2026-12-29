@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const RETIRED_UI_VENDOR_PATTERN = /@syncfusion\/|assets\/vendor\/syncfusion\/|\bejs-(?:grid|gantt)\b|\bregisterLicense\s*\(/iu;
+const RETIRED_BUILD_BINDING_PATTERN = /@syncfusion\/|\bsecrets\.SYNCFUSION_LICENSE\b|\bid=syncfusion_license\b|^\s*SYNCFUSION_LICENSE(?:_FILE)?\s*:|\bnpm[^\r\n]+\brun\s+(?:build:(?:hosted:)?licensed|syncfusion:activate)\b/imu;
 const DHTMLX_IMPORT_PATTERN = /['"]dhtmlx-gantt(?:\/[\w./-]+)?['"]/u;
 export const SIGNALR_IMPORT_PATTERN = /@microsoft\/signalr/u;
 export const AG_GRID_ENTERPRISE_PATTERN = /['"](?:@ag-grid-enterprise\/[\w./-]+|ag-grid-enterprise(?:\/[\w./-]+)?)['"]/u;
@@ -14,6 +15,10 @@ export function findRetiredUiVendorSources(sources) {
   return sources.filter(({ path, source }) =>
     RETIRED_UI_VENDOR_PATTERN.test(source) || /(?:\/syncfusion\/|\/syncfusion-[^/]+\.)/iu.test(path.replaceAll('\\', '/')))
     .map(({ path }) => path);
+}
+
+export function findRetiredUiVendorBuildBindings(sources) {
+  return sources.filter(({ source }) => RETIRED_BUILD_BINDING_PATTERN.test(source)).map(({ path }) => path);
 }
 
 export function findDisallowedDhtmlxImports(sources) {
@@ -61,13 +66,26 @@ const [activeSources, siblingSources] = await Promise.all([textSourcesAt('../src
 const textSources = activeSources.filter(({ path }) => path.replaceAll('\\', '/').includes('/src/app/'));
 const typescriptSources = textSources.filter(({ path }) => path.endsWith('.ts'));
 const offenders = findRetiredUiVendorSources([...activeSources, ...siblingSources]);
+const buildBindings = [
+  '../../Dockerfile',
+  '../../src/Coglatas.Web/Coglatas.Web.csproj',
+  '../../infra/compose/dev/local.yml',
+  '../../infra/compose/test/real-backend-smoke.yml',
+  '../../deploy/onprem/compose.yml',
+  '../../docker-compose.yml',
+  ...((await readdir(new URL('../../.github/workflows/', import.meta.url)))
+    .filter((name) => /\.ya?ml$/u.test(name)).map((name) => '../../.github/workflows/' + name)),
+];
+const buildOffenders = findRetiredUiVendorBuildBindings(await Promise.all(buildBindings.map(async (path) =>
+  ({ path, source: await readFile(new URL(path, import.meta.url), 'utf8') }))));
 const dhtmlxOffenders = findDisallowedDhtmlxImports(typescriptSources);
 const signalrOffenders = findDisallowedSignalrImports(typescriptSources);
 const enterpriseOffenders = findAgGridEnterpriseImports(typescriptSources);
 const legacyThemeOffenders = findLegacyThemeTokens(textSources);
-if (offenders.length || dhtmlxOffenders.length || signalrOffenders.length || enterpriseOffenders.length || legacyThemeOffenders.length) {
+if (offenders.length || buildOffenders.length || dhtmlxOffenders.length || signalrOffenders.length || enterpriseOffenders.length || legacyThemeOffenders.length) {
   const messages = [];
   if (offenders.length) {messages.push(`Retired UI vendor code, styles, or license registration:\n${offenders.join('\n')}`);}
+  if (buildOffenders.length) {messages.push('Retired UI vendor build bindings:\n' + buildOffenders.join('\n'));}
   if (dhtmlxOffenders.length) {messages.push(`Direct DHTMLX imports outside the Coglatas adapter boundary:\n${dhtmlxOffenders.join('\n')}`);}
   if (signalrOffenders.length) {messages.push(`SignalR imports outside the Coglatas realtime transport boundary:\n${signalrOffenders.join('\n')}`);}
   if (enterpriseOffenders.length) {messages.push(`AG Grid Enterprise imports are not approved:\n${enterpriseOffenders.join('\n')}`);}

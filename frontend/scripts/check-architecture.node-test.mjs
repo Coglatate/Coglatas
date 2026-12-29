@@ -6,6 +6,7 @@ import {
   findDisallowedDhtmlxImports,
   findDisallowedSignalrImports,
   findRetiredUiVendorSources,
+  findRetiredUiVendorBuildBindings,
   findLegacyThemeTokens,
   findRetiredStandaloneGridSources
 } from './check-architecture.mjs';
@@ -30,6 +31,16 @@ test('rejects the retired vendor from feature, former adapter, and legacy browse
     { path: legacyRegistration, source: 'registerLicense(value);' },
     { path: '/repo/frontend/src/app/shared/grid/community.ts', source: "import { GridApi } from 'ag-grid-community';" },
   ]), [feature, formerAdapter, theme, legacyRegistration]);
+});
+
+test('rejects active vendor build inputs while retaining secret exclusion checks', () => {
+  const sources = [
+    { path: 'Dockerfile', source: 'RUN --mount=type=secret,id=syncfusion_license npm run build:licensed' },
+    { path: 'build.yml', source: 'SYNCFUSION_LICENSE: ${{ secrets.SYNCFUSION_LICENSE }}' },
+    { path: 'prod.csproj', source: '<Exec Command="npm --prefix frontend run build:hosted:licensed" />' },
+    { path: 'build-image.yml', source: 'environment: syncfusion-licensed-build\nrun: "! env | grep -q ^SYNCFUSION_LICENSE="' },
+  ];
+  assert.deepEqual(findRetiredUiVendorBuildBindings(sources), ['Dockerfile', 'build.yml', 'prod.csproj']);
 });
 
 test('rejects restoring the obsolete Grid rollout selector', () => {
