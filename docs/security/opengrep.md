@@ -19,3 +19,17 @@ git -C "$tmp/rules" checkout --detach f1d2b562b414783763fd02a6ed2736eaed622efa
 ```
 
 Stop if installation or checksum verification fails. Review findings and scanner errors before enabling a required check. Update engine, digest and rule revision through reviewed changes. Keep existing Trivy, Gitleaks, dependency and Qodana checks in place.
+
+## Qualification
+
+The [original Linux PR scan](https://github.com/Coglatate/Coglatas/actions/runs/52221053710/job/161486812499)
+reported three partial files and exited 3. A Windows x86 diagnostic on the
+same source and rules also exited 3. The local SARIF identified two TypeScript
+timeouts and two C# syntax errors. Platform-dependent coverage remains
+unqualified. Keep strict failure handling in place while investigating the
+parser and timeout failures on the pinned Linux runner.
+
+The trusted SARIF upload uses the same reviewed Action pin as the existing
+Qodana publication lane. The Action pin, workflow trust upper-bound and
+publication-readiness validators passed locally. Trusted Main SARIF ingestion
+requires a successful full scan and approval to land the workflow.
