@@ -68,6 +68,23 @@ $filter = 'FullyQualifiedName~ProjectCreateCommitOrder_|FullyQualifiedName~Proje
 dotnet test tests/Coglatas.Tests -m:1 -p:RestoreLockedMode=true --filter $filter --logger "trx;LogFileName=project-authorization.trx"
 ```
 
+## Fixed role template comparison
+
+[ProjectCreateRoleTemplate](../../src/Coglatas.Application/Projects/ProjectCreateRoleTemplate.cs) is a pure WPC-DEC-031 candidate used only by tests. The service, Group query and transaction coordinator keep their existing decisions. No template issues or revokes a grant. A role assignment and each direct grant keep their own lifetime.
+
+| Source after validation | Create | Select non-default visibility |
+| --- | --- | --- |
+| Workspace Owner or Admin | Any eligible target in this Workspace | Yes |
+| Group Owner or Admin | Only that active, bound Group | No |
+| Other Workspace or Group roles | No contribution | No contribution |
+| Active Tenant or Workspace grant | Only with `project.create` | Only with `project.visibility.manage` |
+
+Default visibility still requires creation authority. Membership, archive status, identity, resource scope and time checks remain mandatory. The template has no power to restore a Workspace or change Project read permissions.
+
+- [Decision comparison](../../tests/Coglatas.Tests/Projects/Wpc02CCanonicalProjectCreateRoleTemplateTests.cs) checks 5 Workspace roles × 3 targets × 4 create grant combinations × 4 visibility grant combinations × 3 visibility levels. The expected 588 allows and 132 denials are a bounded oracle. The slots represent already scoped grants. A test adapter passes the original revisions and grant records into the existing commit check. The adapter requires both Workspace contributions to match because the current snapshot has one Workspace manager flag. Splitting those permissions would require a different snapshot.
+- [Migrated PostgreSQL comparisons](../../tests/Coglatas.Tests/PostgreSql/Wpc02CCanonicalProjectCreatePostgreSqlTests.RoleTemplates.cs) use one real service command per attempt. They check Group Admin scope, options, denial targets, a surviving direct grant, archive and restore, ownership, idempotency, audit and outbox effects. Fixture edits exercise state transitions separately from authorization of the writers.
+- The filter above includes both suites and separate Project list regressions. Require executed tests with zero skips and compare IDs, permissions, field disclosure and totals independently. Earlier run counts do not qualify this pilot. Removing the candidate and its two test files rolls back the comparison without changing stored assignments.
+
 ## Remaining P0 gates
 
 - The guard delays competing changes while held, including urgent revocations. Broad account and parent locks can contend with unrelated work. Different writer lock orders can deadlock. Measure wait distributions, timeouts and realistic hot scopes separately. A blocked backend is evidence of ordering only.
