@@ -1,0 +1,412 @@
+{
+  "version": 1,
+  "modules": [
+    {
+      "id": "workspace",
+      "displayName": "Workspace",
+      "responsibility": "Workspace lifecycle, dashboard and member administration",
+      "pattern": "^(?:Workspaces?|Organization|UnavailableWpc)",
+      "contractHint": "Workspace",
+      "allowed": [
+        "tenant",
+        "iam",
+        "group",
+        "audit"
+      ],
+      "ownership": "PROPOSED",
+      "lifecycle": "LANDED"
+    },
+    {
+      "id": "group",
+      "displayName": "Group",
+      "responsibility": "Group membership and admission",
+      "pattern": "^(?:Groups?|MembershipAdmission)",
+      "contractHint": "Group",
+      "allowed": [
+        "iam",
+        "tenant",
+        "audit"
+      ],
+      "ownership": "PROPOSED",
+      "lifecycle": "LANDED"
+    },
+    {
+      "id": "tenant",
+      "displayName": "Tenant",
+      "responsibility": "Tenant scope, plans, administration and exports",
+      "pattern": "^(?:Tenan|PlatformTenants)",
+      "contractHint": "Tenant",
+      "allowed": [
+        "iam",
+        "audit"
+      ],
+      "ownership": "PROPOSED",
+      "lifecycle": "LANDED"
+    },
+    {
+      "id": "auth",
+      "displayName": "Auth",
+      "responsibility": "Account, session and sign-in",
+      "pattern": "^(?:Auth(?!or)|Invites|Users|Identity|SharedRegistration|account|session)",
+      "contractHint": "Auth",
+      "allowed": [
+        "tenant",
+        "iam",
+        "audit"
+      ],
+      "ownership": "PROPOSED",
+      "lifecycle": "LANDED"
+    },
+    {
+      "id": "iam",
+      "displayName": "Iam",
+      "responsibility": "Capability grants, scope decisions and policy",
+      "pattern": "^(?:Security(?!Evaluation)|Capability|Authorization|ScopeAuthorization|CurrentAuthorization|CurrentUser|Admin)",
+      "contractHint": "Capability",
+      "allowed": [
+        "tenant",
+        "audit"
+      ],
+      "ownership": "PROPOSED",
+      "lifecycle": "LANDED"
+    },
+    {
+      "id": "project",
+      "displayName": "Project",
+      "responsibility": "Project lifecycle, Kanban and activation coordination",
+      "pattern": "^(?:Project(?!Ide|Task)|CanonicalProject|ResearchPlan|Production)",
+      "contractHint": "Project",
+      "allowed": [
+        "task",
+        "workspace",
+        "iam",
+        "tenant",
+        "messaging",
+        "audit",
+        "realtime"
+      ],
+      "ownership": "PROPOSED",
+      "lifecycle": "LANDED"
+    },
+    {
+      "id": "task",
+      "displayName": "Task",
+      "responsibility": "Task lifecycle, workflow and execution",
+      "pattern": "^(?:Task|CanonicalTask|ProjectTask|my-tasks|ConfiguredProjectTask)",
+      "contractHint": "Task",
+      "allowed": [
+        "project",
+        "iam",
+        "audit",
+        "notification",
+        "realtime"
+      ],
+      "ownership": "PROPOSED",
+      "lifecycle": "LANDED"
+    },
+    {
+      "id": "projectide",
+      "displayName": "Projectide",
+      "responsibility": "Typed source and security evaluation, preview adapter",
+      "pattern": "^(?:ProjectIde|SecurityEvaluation|projectide-preview)",
+      "contractHint": "ProjectSource",
+      "allowed": [
+        "audit"
+      ],
+      "ownership": "PROPOSED",
+      "lifecycle": "LANDED"
+    },
+    {
+      "id": "planning",
+      "displayName": "Planning",
+      "responsibility": "Planning read and scheduling surface",
+      "pattern": "^(?:Planning)",
+      "contractHint": "Planning",
+      "allowed": [
+        "project",
+        "task",
+        "iam"
+      ],
+      "ownership": "PROPOSED",
+      "lifecycle": "LANDED"
+    },
+    {
+      "id": "forms",
+      "displayName": "Forms",
+      "responsibility": "Forms, publishing, surveys and responses",
+      "pattern": "^(?:Forms?|Aq|Survey(?!Feedback)|PublishedSurvey|CanonicalForm)",
+      "contractHint": "Survey",
+      "allowed": [
+        "workspace",
+        "iam",
+        "tenant",
+        "audit",
+        "files"
+      ],
+      "ownership": "PROPOSED",
+      "lifecycle": "LANDED"
+    },
+    {
+      "id": "feedback",
+      "displayName": "Feedback",
+      "responsibility": "Survey feedback, moderation and export",
+      "pattern": "^(?:Feedback|SurveyFeedback|PresentationFeedback)",
+      "contractHint": "Feedback",
+      "allowed": [
+        "forms",
+        "iam",
+        "audit"
+      ],
+      "ownership": "PROPOSED",
+      "lifecycle": "LANDED"
+    },
+    {
+      "id": "messaging",
+      "displayName": "Messaging",
+      "responsibility": "Conversation, channel and message operations",
+      "pattern": "^(?:Channel|Messaging|Message|Communication|DefaultConversation|Conversation)",
+      "contractHint": "Conversation",
+      "allowed": [
+        "iam",
+        "workspace",
+        "notification",
+        "audit",
+        "realtime"
+      ],
+      "ownership": "PROPOSED",
+      "lifecycle": "LANDED"
+    },
+    {
+      "id": "files",
+      "displayName": "Files",
+      "responsibility": "File metadata, grants, folders and storage ports",
+      "pattern": "^(?:Files?|Attachment|EffectiveFile)",
+      "contractHint": "File",
+      "allowed": [
+        "iam",
+        "audit"
+      ],
+      "ownership": "PROPOSED",
+      "lifecycle": "LANDED"
+    },
+    {
+      "id": "notification",
+      "displayName": "Notification",
+      "responsibility": "Notification preferences, opening and delivery",
+      "pattern": "^(?:Notification|PreferenceAware)",
+      "contractHint": "Notification",
+      "allowed": [
+        "iam",
+        "realtime"
+      ],
+      "ownership": "PROPOSED",
+      "lifecycle": "LANDED"
+    },
+    {
+      "id": "calendar",
+      "displayName": "Calendar",
+      "responsibility": "Event calendar",
+      "pattern": "^(?:Event)",
+      "contractHint": "Event",
+      "allowed": [
+        "workspace",
+        "iam"
+      ],
+      "ownership": "PROPOSED",
+      "lifecycle": "LANDED"
+    },
+    {
+      "id": "search",
+      "displayName": "Search",
+      "responsibility": "Authorized search projections",
+      "pattern": "^(?:Search)",
+      "contractHint": "Search",
+      "allowed": [
+        "iam"
+      ],
+      "ownership": "PROPOSED",
+      "lifecycle": "LANDED"
+    },
+    {
+      "id": "audit",
+      "displayName": "Audit",
+      "responsibility": "Audit append, findings and evidence export",
+      "pattern": "^(?:Audit)",
+      "contractHint": "Audit",
+      "allowed": [
+        "tenant"
+      ],
+      "ownership": "PROPOSED",
+      "lifecycle": "LANDED"
+    },
+    {
+      "id": "integration",
+      "displayName": "Integration",
+      "responsibility": "External integration definitions",
+      "pattern": "^(?:Integration)",
+      "contractHint": "Integration",
+      "allowed": [
+        "iam",
+        "tenant"
+      ],
+      "ownership": "PROPOSED",
+      "lifecycle": "LANDED"
+    },
+    {
+      "id": "announcement",
+      "displayName": "Announcement",
+      "responsibility": "Announcement audience and delivery",
+      "pattern": "^(?:Announcement)",
+      "contractHint": "Announcement",
+      "allowed": [
+        "iam",
+        "notification",
+        "audit"
+      ],
+      "ownership": "PROPOSED",
+      "lifecycle": "LANDED"
+    },
+    {
+      "id": "student",
+      "displayName": "Student",
+      "responsibility": "Student records and grants",
+      "pattern": "^(?:Student)",
+      "contractHint": "Student",
+      "allowed": [
+        "iam",
+        "audit"
+      ],
+      "ownership": "PROPOSED",
+      "lifecycle": "LANDED"
+    },
+    {
+      "id": "artifact",
+      "displayName": "Artifact",
+      "responsibility": "Artifact evidence and reports",
+      "pattern": "^(?:Artifact)",
+      "contractHint": "Artifact",
+      "allowed": [
+        "iam",
+        "audit",
+        "files"
+      ],
+      "ownership": "PROPOSED",
+      "lifecycle": "LANDED"
+    },
+    {
+      "id": "realtime",
+      "displayName": "Realtime",
+      "responsibility": "Realtime transport and invalidation",
+      "pattern": "^(?:Realtime)",
+      "contractHint": "Realtime",
+      "allowed": [
+        "iam"
+      ],
+      "ownership": "PROPOSED",
+      "lifecycle": "LANDED"
+    },
+    {
+      "id": "interaction",
+      "displayName": "Interaction",
+      "responsibility": "Renderer-independent interaction state",
+      "pattern": "^(?:Interaction|CoglatasUiCanonical)",
+      "contractHint": "Interaction",
+      "allowed": [],
+      "ownership": "PROPOSED",
+      "lifecycle": "LANDED"
+    },
+    {
+      "id": "shell",
+      "displayName": "Shell",
+      "responsibility": "Shell and layout preferences",
+      "pattern": "^(?:UiShell|layout)",
+      "contractHint": "UiShell",
+      "allowed": [
+        "interaction"
+      ],
+      "ownership": "PROPOSED",
+      "lifecycle": "LANDED"
+    },
+    {
+      "id": "design",
+      "displayName": "Design",
+      "responsibility": "Shared Angular widgets and adapters",
+      "pattern": "^(?:shared$|theme)",
+      "contractHint": "ui",
+      "allowed": [],
+      "ownership": "PROPOSED",
+      "lifecycle": "LANDED"
+    },
+    {
+      "id": "client",
+      "displayName": "Client",
+      "responsibility": "Angular application and routes",
+      "pattern": "^(?:home|drafts|routing|i18n|feature-flags|app[.])",
+      "contractHint": "routes",
+      "allowed": [
+        "design",
+        "shell"
+      ],
+      "ownership": "PROPOSED",
+      "lifecycle": "LANDED"
+    },
+    {
+      "id": "api",
+      "displayName": "Api",
+      "responsibility": "HTTP client conventions and host API metadata",
+      "pattern": "^(?:api|OpenApi)",
+      "contractHint": "api",
+      "allowed": [],
+      "ownership": "PROPOSED",
+      "lifecycle": "LANDED"
+    },
+    {
+      "id": "outbox",
+      "displayName": "Outbox",
+      "responsibility": "In-process dispatch, background processing",
+      "pattern": "^(?:Outbox|BackgroundJobs)",
+      "contractHint": "Outbox",
+      "allowed": [
+        "realtime"
+      ],
+      "ownership": "PROPOSED",
+      "lifecycle": "LANDED"
+    },
+    {
+      "id": "shared",
+      "displayName": "Shared",
+      "responsibility": "Shared application contracts and aggregate entity files",
+      "pattern": "^(?:Common|Enums|ValueObjects|SystemEntities|Idempotency)",
+      "contractHint": "Result",
+      "allowed": [],
+      "ownership": "PROPOSED",
+      "lifecycle": "LANDED"
+    },
+    {
+      "id": "persistence",
+      "displayName": "Persistence",
+      "responsibility": "EF model, migrations and shared storage adapters",
+      "pattern": "^(?:Migrations|AppDbContext|Persistence|DemoDataset|CreateIdempotency|SystemConfigurations)",
+      "contractHint": "AppDbContext",
+      "allowed": [
+        "shared",
+        "interaction"
+      ],
+      "ownership": "PROPOSED",
+      "lifecycle": "LANDED"
+    },
+    {
+      "id": "host",
+      "displayName": "Host",
+      "responsibility": "Host wiring, middleware and diagnostics",
+      "pattern": "^(?:Configuration|Middleware|Testing|Services|Extensions|Properties|Program|Models|DependencyInjection|AngularSpa|IFileFilter|Performance)",
+      "contractHint": "Program",
+      "allowed": [
+        "shared",
+        "persistence"
+      ],
+      "ownership": "PROPOSED",
+      "lifecycle": "LANDED"
+    }
+  ]
+}

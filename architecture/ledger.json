@@ -1,0 +1,163 @@
+{
+  "version": 1,
+  "scope": "Local qualification before publication. Suite totals overlap. Null means no separate test count or pending PR. See #3899 for exact hosted updates.",
+  "base": "bfb5a9897da16db04795b6c7b6684aa413d977d6",
+  "items": [
+    {
+      "issue": 3899,
+      "workstream": "Lead",
+      "status": "PARTIAL",
+      "revision": "15be0aed2efd186d52879d5100aa9c8ab8a9288b",
+      "evidence": "architecture/readiness.md",
+      "tests": null,
+      "unresolved": "Review proposed owners and preserve all gates",
+      "pr": null,
+      "approval": "Owner review before adoption or extraction",
+      "remaining": "Review proposed owners and preserve all gates"
+    },
+    {
+      "issue": 3900,
+      "workstream": "A",
+      "status": "CONDITIONAL_PASS",
+      "revision": "15be0aed2efd186d52879d5100aa9c8ab8a9288b",
+      "evidence": "architecture/modules.json",
+      "tests": 19,
+      "unresolved": "Confirm path heuristics and generated scopes",
+      "pr": null,
+      "approval": "Owner review before adoption or extraction",
+      "remaining": "Confirm path heuristics and generated scopes"
+    },
+    {
+      "issue": 3901,
+      "workstream": "B/C",
+      "status": "PARTIAL",
+      "revision": "15be0aed2efd186d52879d5100aa9c8ab8a9288b",
+      "evidence": "architecture/readiness.md",
+      "tests": 19,
+      "unresolved": "Resolve dynamic links and separate fixtures from production",
+      "pr": null,
+      "approval": "Owner review before adoption or extraction",
+      "remaining": "Resolve dynamic links and separate fixtures from production"
+    },
+    {
+      "issue": 3902,
+      "workstream": "E",
+      "status": "CONDITIONAL_PASS",
+      "revision": "15be0aed2efd186d52879d5100aa9c8ab8a9288b",
+      "evidence": "architecture/boundaries.md",
+      "tests": null,
+      "unresolved": "Ratify empty Kernel decision",
+      "pr": null,
+      "approval": "Owner review before adoption or extraction",
+      "remaining": "Ratify empty Kernel decision"
+    },
+    {
+      "issue": 3903,
+      "workstream": "E",
+      "status": "PARTIAL",
+      "revision": "15be0aed2efd186d52879d5100aa9c8ab8a9288b",
+      "evidence": "architecture/boundaries.md",
+      "tests": null,
+      "unresolved": "Complete operation and consumer bindings with #3869",
+      "pr": null,
+      "approval": "Owner review before adoption or extraction",
+      "remaining": "Complete operation and consumer bindings with #3869"
+    },
+    {
+      "issue": 3904,
+      "workstream": "D",
+      "status": "PARTIAL",
+      "revision": "b8701883e0bb757ec8196e7c8e2b1607efbefc6c",
+      "evidence": "architecture/backend/README.md",
+      "tests": null,
+      "unresolved": "Prove revocation ordering and sign off per-table obligations",
+      "pr": "https://github.com/Coglatate/Coglatas/pull/3915",
+      "approval": "Owner review before adoption or extraction",
+      "remaining": "Prove revocation ordering and sign off per-table obligations"
+    },
+    {
+      "issue": 3905,
+      "workstream": "F",
+      "status": "PARTIAL",
+      "revision": "15be0aed2efd186d52879d5100aa9c8ab8a9288b",
+      "evidence": "architecture/README.md",
+      "tests": 19,
+      "unresolved": "Qualify hosted costs and review baseline classifications",
+      "pr": null,
+      "approval": "Owner review before adoption or extraction",
+      "remaining": "Qualify hosted costs and review baseline classifications"
+    },
+    {
+      "issue": 3906,
+      "workstream": "G",
+      "status": "CONDITIONAL_PASS",
+      "revision": "c6579dd4cd1a45f248320a8857bb9198dc409144",
+      "evidence": "architecture/release/README.md",
+      "tests": 29,
+      "unresolved": "Qualify NuGet, SDK, binary and event compatibility",
+      "pr": "https://github.com/Coglatate/Coglatas/pull/3914",
+      "approval": "Owner review before adoption or extraction",
+      "remaining": "Qualify NuGet, SDK, binary and event compatibility"
+    },
+    {
+      "issue": 3907,
+      "workstream": "H",
+      "status": "CONDITIONAL_PASS",
+      "revision": "15be0aed2efd186d52879d5100aa9c8ab8a9288b",
+      "evidence": "architecture/lineage.md",
+      "tests": 19,
+      "unresolved": "Verify mixed integrations, IDE and complex history",
+      "pr": null,
+      "approval": "Owner review before adoption or extraction",
+      "remaining": "Verify mixed integrations, IDE and complex history"
+    },
+    {
+      "issue": 3908,
+      "workstream": "G",
+      "status": "CONDITIONAL_PASS",
+      "revision": "c6579dd4cd1a45f248320a8857bb9198dc409144",
+      "evidence": "architecture/release/README.md",
+      "tests": 29,
+      "unresolved": "Authenticate evidence and rehearse PostgreSQL recovery",
+      "pr": "https://github.com/Coglatate/Coglatas/pull/3914",
+      "approval": "Owner review before adoption or extraction",
+      "remaining": "Authenticate evidence and rehearse PostgreSQL recovery"
+    },
+    {
+      "issue": 3909,
+      "workstream": "A/E",
+      "status": "PARTIAL",
+      "revision": "15be0aed2efd186d52879d5100aa9c8ab8a9288b",
+      "evidence": "architecture/readiness.md",
+      "tests": null,
+      "unresolved": "Qualify isolated consumer and tested revert",
+      "pr": null,
+      "approval": "Owner review before adoption or extraction",
+      "remaining": "Qualify isolated consumer and tested revert"
+    },
+    {
+      "issue": 3910,
+      "workstream": "I",
+      "status": "BLOCKED",
+      "revision": "15be0aed2efd186d52879d5100aa9c8ab8a9288b",
+      "evidence": "architecture/readiness.md",
+      "tests": null,
+      "unresolved": "Await readiness decision before pilot",
+      "pr": null,
+      "approval": "Owner review before adoption or extraction",
+      "remaining": "Await readiness decision before pilot"
+    },
+    {
+      "issue": 3911,
+      "workstream": "I",
+      "status": "BLOCKED",
+      "revision": "15be0aed2efd186d52879d5100aa9c8ab8a9288b",
+      "evidence": "architecture/readiness.md",
+      "tests": null,
+      "unresolved": "Await pilot, recovery proof and per-wave authorization",
+      "pr": null,
+      "approval": "Owner review before adoption or extraction",
+      "remaining": "Await pilot, recovery proof and per-wave authorization"
+    }
+  ]
+}
