@@ -47,6 +47,36 @@ test('collects all attempts and pages without counting skipped jobs or expired a
   assert.deepEqual(report.retainedArtifacts, { count: 1, bytes: 40 });
 });
 
+test('rejects a duplicate skipped job across otherwise count-matching pages', () => {
+  const skipped = { ...row, id: 15, runner_id: null, conclusion: 'skipped' };
+  const responses = nativeResponses().set(firstPath, [
+    { total_count: 3, jobs: [row, skipped] },
+    { total_count: 3, jobs: [skipped] },
+  ]);
+  assert.throws(() => collectVerificationTiming(inputs, key => responses.get(key)), /duplicate native jobs/);
+});
+
+test('rejects a duplicate expired artifact across otherwise count-matching pages', () => {
+  const expired = { id: 18, size_in_bytes: 80, expired: true, workflow_run: artifactRun };
+  const responses = nativeResponses().set(`${path}/artifacts?per_page=100`, [
+    { total_count: 3, artifacts: [{ ...expired, id: 17, expired: false }, expired] },
+    { total_count: 3, artifacts: [expired] },
+  ]);
+  assert.throws(() => collectVerificationTiming(inputs, key => responses.get(key)), /duplicate native artifacts/);
+});
+
+test('requires a native ID even for a job without a runner or an expired artifact', () => {
+  const responses = nativeResponses().set(firstPath, [
+    { total_count: 1, jobs: [{ ...row, id: undefined, runner_id: null, conclusion: 'skipped' }] },
+  ]);
+  assert.throws(() => collectVerificationTiming(inputs, key => responses.get(key)), /Invalid native jobs ID/);
+
+  const invalidArtifact = nativeResponses().set(`${path}/artifacts?per_page=100`, [
+    { total_count: 1, artifacts: [{ id: 0, expired: true, workflow_run: artifactRun }] },
+  ]);
+  assert.throws(() => collectVerificationTiming(inputs, key => invalidArtifact.get(key)), /Invalid native artifacts ID/);
+});
+
 test('a merge queue capture requires a native merge_group event', () => {
   const responses = nativeResponses();
   const request = { ...inputs, tier: 'merge-queue' };

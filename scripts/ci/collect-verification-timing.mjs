@@ -23,6 +23,13 @@ function listFromPages(pages, key) {
   if (pages.some(page => page.total_count !== rows.length)) {
     throw new Error(`Incomplete or changing native ${key} inventory.`);
   }
+  const ids = new Set();
+  for (const row of rows) {
+    const id = row?.id;
+    if (!Number.isSafeInteger(id) || id < 1) throw new Error(`Invalid native ${key} ID.`);
+    if (ids.has(id)) throw new Error(`Found a duplicate native ${key} ID across inventory rows.`);
+    ids.add(id);
+  }
   return rows;
 }
 
