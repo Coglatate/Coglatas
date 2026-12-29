@@ -18,7 +18,7 @@ public sealed partial class Wpc02AWorkspaceAuthorizationTests
         {
             var fixture = Fixture.Create(status);
             var workspace = fixture.Workspace;
-            if (softDeleted) workspace.DeletedAt = DateTimeOffset.UnixEpoch;
+            if (softDeleted) workspace.MarkDeleted(DateTimeOffset.UnixEpoch);
             var actor = fixture.AddUser(systemRole);
             if (role.HasValue) fixture.AddMember(actor.Id, role.Value, membership);
 
