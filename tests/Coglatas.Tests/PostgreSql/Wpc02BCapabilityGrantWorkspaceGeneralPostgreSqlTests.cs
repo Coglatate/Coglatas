@@ -284,6 +284,7 @@ public sealed partial class Wpc02BCapabilityGrantWorkspaceGeneralPostgreSqlTests
             Assert.False(participant.CanCreateThread);
             Assert.NotNull(participant.RemovedAt);
             Assert.Contains(changes.Events, item =>
+                item.TenantId == graph.Tenant.Id && item.ScopeType == "conversation" &&
                 item.AffectedUserId == secondUser.Id && item.ScopeId == general.Id && item.Change == "revoked");
         });
     }
