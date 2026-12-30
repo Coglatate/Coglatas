@@ -1,9 +1,11 @@
+using System.Text.RegularExpressions;
 using ArchUnitNET.Domain;
 using ArchUnitNET.Domain.Exceptions;
 using ArchUnitNET.Fluent;
 using ArchUnitNET.Loader;
 using ArchUnitNET.xUnit;
 using Coglatas.Domain.Entities;
+using Coglatas.Infrastructure.Persistence;
 using Xunit;
 using static ArchUnitNET.Fluent.ArchRuleDefinition;
 
@@ -23,13 +25,13 @@ public sealed class LayerDependencyTests
     private static readonly System.Reflection.Assembly WebAssembly =
         System.Reflection.Assembly.Load("Coglatas.Web");
 
-    private static readonly ArchUnitNET.Domain.Architecture LoadedArchitecture = new ArchLoader()
+    private static readonly Lazy<ArchUnitNET.Domain.Architecture> LoadedArchitecture = new(() => new ArchLoader()
         .LoadAssemblies(
             DomainAssembly,
             ApplicationAssembly,
             InfrastructureAssembly,
             WebAssembly)
-        .Build();
+        .Build());
 
     private static readonly IObjectProvider<IType> DomainLayer =
         Types().That().ResideInAssembly(DomainAssembly).As("Domain");
@@ -105,16 +107,28 @@ public sealed class LayerDependencyTests
     [Fact]
     public void LayerRuleRecognizesAnActualForbiddenDependency()
     {
-        var dependency = new ForbiddenDomainDependency(new Tenant());
-        var fixtureType = dependency.GetType();
-        var architecture = new ArchLoader().LoadAssemblies(fixtureType.Assembly, DomainAssembly).Build();
-        var fixture = Types().That().HaveFullNameMatching(
-            "^" + System.Text.RegularExpressions.Regex.Escape(fixtureType.FullName!) + "$");
+        var invalid = new InfrastructureSignatureFixture(null);
+        var valid = new DomainSignatureFixture(new Tenant());
+        Assert.Null(invalid.Context);
+        Assert.IsType<Tenant>(valid.Tenant);
+        var architecture = new ArchLoader()
+            .LoadAssemblies(typeof(LayerDependencyTests).Assembly, DomainAssembly, InfrastructureAssembly)
+            .Build();
+        var invalidFixture = ExactType(typeof(InfrastructureSignatureFixture));
+        var validFixture = ExactType(typeof(DomainSignatureFixture));
+        Assert.Single(invalidFixture.GetObjects(architecture));
+        Assert.Single(validFixture.GetObjects(architecture));
+        Assert.Contains(InfrastructureLayer.GetObjects(architecture), type => type.FullName == typeof(AppDbContext).FullName);
 
-        var error = Assert.ThrowsAny<Xunit.Sdk.XunitException>(() =>
-            AssertNoDependency(fixture, DomainLayer, "Synthetic forbidden Domain dependency.", architecture));
-        Assert.Contains(fixtureType.Name, error.Message);
-        Assert.Contains(dependency.Tenant.GetType().Name, error.Message);
+        const string reason = "An application-layer signature must not expose an infrastructure implementation.";
+        AssertNoDependency(validFixture, InfrastructureLayer, reason, architecture);
+        var error = Assert.Throws<FailedArchRuleException>(() =>
+            AssertNoDependency(invalidFixture, InfrastructureLayer, reason, architecture));
+        Assert.Contains(typeof(InfrastructureSignatureFixture).Name, error.Message, StringComparison.Ordinal);
+        Assert.Contains(typeof(AppDbContext).FullName!, error.Message, StringComparison.Ordinal);
+
+        static IObjectProvider<IType> ExactType(System.Type type) =>
+            Types().That().HaveFullNameMatching("^" + Regex.Escape(type.FullName!) + "$");
     }
 
     private static void AssertNoDependency(
@@ -123,7 +137,7 @@ public sealed class LayerDependencyTests
         string reason,
         ArchUnitNET.Domain.Architecture? architecture = null)
     {
-        architecture ??= LoadedArchitecture;
+        architecture ??= LoadedArchitecture.Value;
         Assert.True(source.GetObjects(architecture).Any(), "The source layer type selection is empty.");
         Assert.True(forbidden.GetObjects(architecture).Any(), "The forbidden layer type selection is empty.");
         IArchRule rule = Types()
@@ -136,8 +150,13 @@ public sealed class LayerDependencyTests
         rule.Check(architecture);
     }
 
-    private sealed class ForbiddenDomainDependency(Tenant tenant)
+    private sealed class DomainSignatureFixture(Tenant tenant)
     {
         public Tenant Tenant { get; } = tenant;
+    }
+
+    private sealed class InfrastructureSignatureFixture(AppDbContext? context)
+    {
+        public AppDbContext? Context { get; } = context;
     }
 }

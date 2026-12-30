@@ -630,6 +630,46 @@ public sealed class StudentRecordRestrictedTests
     }
 
     [Fact]
+    public async Task SuccessfulExportStagesSubmitScopedMetadataOnlyAuditEntries()
+    {
+        var fixture = new Fixture(new StudentRecordSchoolAccessContext(
+            SchoolRole.Guardian,
+            HasGuardianRelationship: true));
+        const string reason = "Synthetic administrative reason for export";
+        var request = await fixture.Service.RequestRestrictedExportAsync(fixture.Record.Id,
+            ExportRequest([StudentRecordDataPolicy.GuardianContact], reason));
+        Assert.True(request.IsSuccess);
+        var grantId = request.Value!.ExportPackageGrantId;
+        Assert.True((await fixture.Service.BuildRestrictedExportAsync(grantId)).IsSuccess);
+        Assert.True((await fixture.Service.DownloadRestrictedExportAsync(grantId)).IsSuccess);
+
+        var entries = fixture.Audit.Entries;
+        Assert.Equal(new[]
+        {
+            ("export_package.reauthorization_passed", "issue"),
+            ("export_package.grant_issued", "issue"),
+            ("export_package.reauthorization_passed", "build"),
+            ("export_package.reauthorization_passed", "download"),
+            ("export_package.grant_used", "download")
+        }, entries.Select(entry => (entry.Action, Assert.IsType<string>(entry.Metadata!["stage"]))));
+        Assert.All(entries, entry =>
+        {
+            Assert.Equal(grantId, entry.EntityId);
+            Assert.Equal(fixture.Record.TenantId, entry.TenantId);
+            Assert.Equal(fixture.Record.WorkspaceId, entry.WorkspaceId);
+            Assert.Equal("allow", entry.Metadata!["decision"]);
+            Assert.Equal(StudentRecordDataPolicy.GuardianContact, entry.Metadata["authorizedRestrictedFields"]);
+        });
+
+        var serialized = JsonSerializer.Serialize(entries);
+        Assert.DoesNotContain(reason, serialized);
+        Assert.DoesNotContain(fixture.Record.HealthNotes!, serialized);
+        Assert.DoesNotContain(fixture.Record.GuardianContact!, serialized);
+        Assert.DoesNotContain(fixture.Record.Grades!, serialized);
+        Assert.DoesNotContain(fixture.Record.InternalSensitiveNotes!, serialized);
+    }
+
+    [Fact]
     public async Task DenialAuditForExportDoesNotContainRestrictedValues()
     {
         var fixture = new Fixture(new StudentRecordSchoolAccessContext(SchoolRole.ExternalGuest));
