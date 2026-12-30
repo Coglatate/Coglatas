@@ -2421,7 +2421,8 @@ public sealed partial class ProjectServiceTests
                 new NoopInvalidations(),
                 new FakeTaskCommandUnitOfWork(),
                 new UtcTimeZoneResolver(),
-                taskNotifications: TaskNotifications);
+                taskNotifications: TaskNotifications,
+                detailsTransaction: new TestTaskDetailsTransaction());
         }
 
         private FakeUsers Users { get; } = new();

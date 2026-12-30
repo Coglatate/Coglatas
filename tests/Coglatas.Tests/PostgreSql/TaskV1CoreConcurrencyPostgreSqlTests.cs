@@ -2235,6 +2235,7 @@ public sealed class TaskV1CoreConcurrencyPostgreSqlTests
             services.AddSingleton(new CommunicationSafetyOptions());
             services.AddSingleton<ICommunicationSafetyGuard, InMemoryCommunicationSafetyGuard>();
             services.AddScoped<ITaskWorkspaceTimeZoneResolver, UtcTimeZoneResolver>();
+            services.AddScoped<ITaskDetailsTransaction, TaskDetailsTransaction>();
             services.AddScoped<ITaskCommandService, TaskCommandService>();
             services.AddScoped<ITaskSubresourceService, TaskSubresourceService>();
             services.AddScoped<IProjectService, ProjectService>();

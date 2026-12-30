@@ -1,7 +1,6 @@
 using System.Data;
 using Coglatas.Application.Common;
 using Coglatas.Application.Projects;
-using Coglatas.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
@@ -40,7 +39,7 @@ public sealed class ProjectActivationUnitOfWork(AppDbContext dbContext) : IProje
 
             // Authentication can have loaded the actor and Tenant before the snapshot.
             // Never let EF identity resolution substitute those values for current facts.
-            await RefreshAuthorityAsync(cancellationToken);
+            await ProjectWriteAuthority.RefreshAuthorityAsync(dbContext, cancellationToken);
             var result = await operation(cancellationToken);
             if (!result.IsSuccess)
             {
@@ -49,7 +48,8 @@ public sealed class ProjectActivationUnitOfWork(AppDbContext dbContext) : IProje
             }
 
             await dbContext.SaveChangesAsync(cancellationToken);
-            if (!await ProtectAuthorityAsync(scope, cancellationToken))
+            if (!await ProjectWriteAuthority.ProtectAuthorityAsync(
+                    dbContext, scope.TenantId, scope.ProjectId, scope.ActorId, scope.SessionId, true, cancellationToken))
             {
                 await RollbackAndClearAsync(transaction);
                 return Result.Failure(new ApplicationErrorDetail(
@@ -107,56 +107,6 @@ public sealed class ProjectActivationUnitOfWork(AppDbContext dbContext) : IProje
                 await transaction.DisposeAsync();
             }
         }
-    }
-
-    private async Task RefreshAuthorityAsync(CancellationToken cancellationToken)
-    {
-        foreach (var entry in dbContext.ChangeTracker.Entries().Where(e =>
-                     e.Entity is User or Tenant or TenantUser or Workspace or WorkspaceMember or
-                         Group or GroupMember or Project or ProjectMember).ToArray())
-        {
-            await entry.ReloadAsync(cancellationToken);
-        }
-    }
-
-    private async Task<bool> ProtectAuthorityAsync(ProjectActivationScope scope, CancellationToken cancellationToken)
-    {
-        var (tenant, project, actor, session) = scope;
-        // The Project UPDATE already protects its parents' identities and visibility.
-        // In SERIALIZABLE, a concurrent UPDATE/DELETE since our snapshot aborts the
-        // locking read (40001). Later writers wait until commit or rollback. Protect
-        // every explicit participant used to provision ProjectGeneral, not just the actor.
-        await dbContext.Database.ExecuteSqlAsync($"""
-            SELECT 1 FROM users WHERE "Id"={actor} FOR SHARE;
-            SELECT 1 FROM sessions WHERE "Id"={session.GetValueOrDefault()} AND "UserId"={actor} FOR SHARE;
-            SELECT 1 FROM tenants WHERE "Id"={tenant} FOR SHARE;
-            SELECT 1 FROM tenant_users WHERE "TenantId"={tenant} AND "UserId"={actor} ORDER BY "Id" FOR SHARE;
-            SELECT 1 FROM workspaces w JOIN projects p ON p."Id"={project} AND p."TenantId"={tenant}
-                LEFT JOIN groups g ON g."Id"=p."GroupId" AND g."TenantId"={tenant}
-                WHERE w."TenantId"={tenant} AND w."Id" IN (p."WorkspaceId", g."WorkspaceId")
-                ORDER BY w."Id" FOR SHARE OF w;
-            SELECT 1 FROM workspace_members m JOIN projects p ON p."Id"={project} AND p."TenantId"={tenant}
-                LEFT JOIN groups g ON g."Id"=p."GroupId" AND g."TenantId"={tenant}
-                WHERE m."TenantId"={tenant} AND m."UserId"={actor}
-                  AND m."WorkspaceId" IN (p."WorkspaceId", g."WorkspaceId") ORDER BY m."Id" FOR SHARE OF m;
-            SELECT 1 FROM groups g JOIN projects p ON p."GroupId"=g."Id"
-                WHERE p."Id"={project} AND p."TenantId"={tenant} AND g."TenantId"={tenant} FOR SHARE OF g;
-            SELECT 1 FROM group_members m JOIN projects p ON p."GroupId"=m."GroupId"
-                WHERE p."Id"={project} AND p."TenantId"={tenant} AND m."TenantId"={tenant}
-                  AND m."UserId"={actor} FOR SHARE OF m;
-            SELECT 1 FROM project_members WHERE "TenantId"={tenant} AND "ProjectId"={project}
-                ORDER BY "Id" FOR SHARE
-            """, cancellationToken);
-
-        // The HTTP boundary always supplies a session. Sample expiry on the primary
-        // after lock waits, preserving the existing sessionless service fixtures.
-        return session is null || await dbContext.Database.SqlQuery<bool>($"""
-            SELECT EXISTS (
-                SELECT 1 FROM sessions s JOIN users u ON s."UserId"=u."Id"
-                WHERE s."Id"={session.Value} AND u."Id"={actor} AND s."RevokedAt" IS NULL
-                  AND s."AccountGeneration"=u."SessionGeneration" AND s."ExpiresAt">clock_timestamp()
-            ) AS "Value"
-            """).SingleAsync(cancellationToken);
     }
 
     private async Task RollbackAndClearAsync(IDbContextTransaction? transaction)
