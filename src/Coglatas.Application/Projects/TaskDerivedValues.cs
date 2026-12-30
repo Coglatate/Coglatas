@@ -87,41 +87,6 @@ public static class TaskDeadlineCalculator
     }
 }
 
-public interface ITaskWorkspaceTimeZoneResolver
-{
-    Task<TimeZoneInfo> ResolveAsync(Guid tenantId, Guid workspaceId, CancellationToken cancellationToken = default);
-}
-
-/// <summary>
-/// Resolves the workspace-local planning timezone, using the owning tenant's
-/// setting only when the Workspace candidate is absent or invalid.
-/// </summary>
-public sealed class TaskWorkspaceTimeZoneResolver(
-    Common.Interfaces.IWorkspaceRepository workspaces,
-    Common.Interfaces.ITenantPlanRepository tenantPlans) : ITaskWorkspaceTimeZoneResolver
-{
-    public async Task<TimeZoneInfo> ResolveAsync(Guid tenantId, Guid workspaceId, CancellationToken cancellationToken = default)
-    {
-        var workspace = await workspaces.GetByIdAsync(workspaceId, cancellationToken);
-        var workspaceZone = workspace?.TenantId == tenantId ? TryResolve(workspace.TimeZone) : null;
-        if (workspaceZone is not null)
-            return workspaceZone;
-
-        var tenantZone = TryResolve((await tenantPlans.GetTenantSettingsAsync(tenantId, cancellationToken))?.TimeZone);
-        return tenantZone ?? TimeZoneInfo.Utc;
-    }
-
-    private static TimeZoneInfo? TryResolve(string? zoneId)
-    {
-        if (string.IsNullOrWhiteSpace(zoneId))
-            return null;
-
-        try { return TimeZoneInfo.FindSystemTimeZoneById(zoneId.Trim()); }
-        catch (TimeZoneNotFoundException) { return null; }
-        catch (InvalidTimeZoneException) { return null; }
-    }
-}
-
 public static class TaskWatchStateInitializer
 {
     public static WorkItemWatchState ForCreator(TaskItem task, Guid creatorUserId, DateTimeOffset now) => new()
