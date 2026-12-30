@@ -28,6 +28,39 @@ jobs:
     if: github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'ck/phase3-')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:19.0@sha256:a3b48114862b375a73475637947e96ac529f8833eb805f85e9b3c7257e5f03e8 # PostgreSQL 18.7
+        env:
+          POSTGRES_DB: coglatas_ci
+          POSTGRES_USER: coglatas_ci
+          POSTGRES_PASSWORD: coglatas_ci_password
+          # Set before any migration/test write: runner teardown publishes service stderr.
+          POSTGRES_INITDB_ARGS: >-
+            --set=log_error_verbosity=terse
+            --set=log_min_error_statement=panic
+            --set=log_parameter_max_length=0
+            --set=log_parameter_max_length_on_error=0
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U coglatas_ci -d coglatas_ci"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      ASPNETCORE_ENVIRONMENT: Test
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+      DOTNET_MULTILEVEL_LOOKUP: "0"
+      DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE: "1"
+      # Provider tests that only need the latest schema clone one migrated template
+      # instead of replaying the full EF migration chain for every isolated database.
+      COGLATAS_TEST_USE_MIGRATED_TEMPLATE: "true"
+      ConnectionStrings__DefaultConnection: Host=localhost;Port=5432;Database=coglatas_ci;Username=coglatas_ci;Password=coglatas_ci_password
+      POSTGRES_TEST_CONNECTION_STRING: Host=localhost;Port=5432;Database=coglatas_ci;Username=coglatas_ci;Password=coglatas_ci_password
+
     continue-on-error: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -79,4 +112,30 @@ jobs:
             ${{ runner.temp }}/architecture/full/contracts/*.json
             ${{ runner.temp }}/architecture/full/projections/*.json
             ${{ runner.temp }}/architecture/full/projections/canonical.jsonl
+          retention-days: 7
+      - name: Verify scoped activation and provider invariants
+        if: "!cancelled()"
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B scripts/ci/verify-postgres-log-privacy.py --container "$POSTGRES_CONTAINER"
+          out="$RUNNER_TEMP/activation"
+          dotnet restore tests/Coglatas.Tests --locked-mode
+          dotnet test tests/Coglatas.Tests --no-restore --filter 'FullyQualifiedName~ProjectActivationCompositionPostgreSqlTests' \
+            --logger 'trx;LogFileName=activation.trx' --results-directory "$out"
+          bash scripts/ci/verify-trx-results.sh "$out/activation.trx" --minimum-total 1
+          node -e 'const fs=require("node:fs"),crypto=require("node:crypto"),dir=process.argv[1]
+            const trxSha256=crypto.createHash("sha256").update(fs.readFileSync(dir+"/activation.trx")).digest("hex")
+            fs.writeFileSync(dir+"/receipt.json",JSON.stringify({sourceRevision:process.env.GITHUB_SHA,exitCode:0,trxSha256}))' "$out"
+          dotnet test tests/Coglatas.Tests --no-restore --no-build \
+            --filter 'FullyQualifiedName~ProjectActivationAuthorityHostedHttpTests|FullyQualifiedName~ProjectCreateCommitOrderHostedHttpTests|FullyQualifiedName~ProjectCreateClockHostedHttpTests|FullyQualifiedName~RestrictedExportAuditPostgreSqlTests|FullyQualifiedName~Wpc02D|FullyQualifiedName~CoglatasUiCanonicalChangeJournalPostgreSqlTests|FullyQualifiedName~FutureRetentionCanDeleteParentAndCascadeWithoutAnOrdinaryDeletionApi|FullyQualifiedName~RetainedRepairBoundaryAndLatestSchemaSurviveARealMigrationRoundTrip' \
+            --logger 'console;verbosity=normal' --logger 'trx;LogFileName=provider.trx' --results-directory "$RUNNER_TEMP/provider"
+          bash scripts/ci/verify-trx-results.sh "$RUNNER_TEMP/provider/provider.trx" --minimum-total 25
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        if: success()
+        with:
+          name: scoped-activation
+          path: ${{ runner.temp }}/activation
           retention-days: 7
