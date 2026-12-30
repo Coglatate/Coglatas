@@ -45,7 +45,10 @@ jobs:
         run: |
           npm --prefix frontend ci --ignore-scripts --no-audit
           node --test tests/architecture/*.test.mjs
+      - name: Test isolated Interaction and Source Codec consumers
+        run: node --test tools/architecture/release/candidates.test.mjs
       - name: Compare clean and reused compiler evidence through all projections
+        if: "!cancelled()"
         shell: bash
         run: |
           set -euo pipefail
