@@ -2,40 +2,56 @@ name: Playwright Shard Receipt Contract Trial
 
 on:
   workflow_dispatch:
-  pull_request:
-    branches: [ci/integration-verification]
-    paths:
-      - '.github/workflows/playwright-shard-receipt-trial.yml'
-      - 'scripts/ci/*playwright*shard*.py'
-      - 'tests/ui/playwright-shard-evidence*.mjs'
-      - 'tests/ui/playwright-shard-capture*.mjs'
-      - 'tests/ui/qualify-playwright-shard-discovery.mjs'
-      - 'tests/ui/qualify-playwright-shard-reporter.mjs'
 
 permissions:
   contents: read
 
 jobs:
-  replay:
-    name: Replay synthetic Playwright shard receipt controls
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+  native-frontend-lanes:
+    name: Verify native frontend lane evidence contracts
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'Coglatate/Coglatas' && github.ref == 'refs/heads/qualification/qe-native-frontend-lanes-20261230'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    env:
+      TESTED_SHA: 1b4f50fc287341771d9cf49012d691b474dc3680
+      TESTED_TREE: e8eb69253818366397df361887f7b3f45f9b36fa
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: ${{ env.TESTED_SHA }}
           persist-credentials: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
-        with:
-          node-version: '26'
-      - run: |
-          node --test tests/ui/playwright-shard-evidence.node-test.mjs tests/ui/playwright-shard-capture.node-test.mjs
-          python3 -B scripts/ci/test-playwright-shard-interop.py
-          python3 -B scripts/ci/test-playwright-shard-reconcile.py
-
-      - name: Compare native full and sharded Playwright discovery
+      - name: Verify workflow and tested revision identity
+        shell: bash
         run: |
-          npm install --global npm@11.17.0 --ignore-scripts --no-audit --no-fund
-          bash scripts/ci/npm-ci-retry.sh . --ignore-scripts
-          node tests/ui/qualify-playwright-shard-discovery.mjs
-          node tests/ui/qualify-playwright-shard-reporter.mjs
+          set -euo pipefail
+          test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD)" = "$TESTED_SHA"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$TESTED_TREE"
+          printf 'workflowRef=%s\nworkflowRevision=%s\ntestedRevision=%s\ntestedTree=%s\nrunId=%s\nattempt=%s\n' \
+            "$GITHUB_WORKFLOW_REF" "$GITHUB_WORKFLOW_SHA" "$TESTED_SHA" "$TESTED_TREE" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+          git --version
+          python3 --version
+          ruby --version
+      - name: Execute the three native Linux suites
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          run_suite() {
+            local script="$1" expected="$2" output
+            if ! output="$(python3 -B "$script" -v 2>&1)"; then
+              printf '%s\n' "$output"
+              return 1
+            fi
+            printf '%s\n' "$output"
+            if [[ "${output##*$'\n'}" != OK ]] || ! grep -Eqx "Ran $expected tests in [0-9]+([.][0-9]+)?s" <<<"$output"; then
+              printf 'Unexpected unittest result for %s\n' "$script" >&2
+              return 1
+            fi
+          }
+
+          failed=0
+          run_suite scripts/ci/test-frontend-lane-evidence.py 24 || failed=1
+          run_suite scripts/ci/test-frontend-execution-workflow.py 7 || failed=1
+          run_suite scripts/ci/test-mvp-a-required-a11y-tests.py 7 || failed=1
+          exit "$failed"
