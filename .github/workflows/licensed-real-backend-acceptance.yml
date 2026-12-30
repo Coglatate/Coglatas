@@ -20,6 +20,7 @@ on:
         type: choice
         options:
           - p0
+          - schedule
           - fci04
           - mobile
           - mobile-mvp0
@@ -217,6 +218,18 @@ jobs:
       - name: Run canonical FCI-04 fast and full owner on the reviewed candidate
         if: startsWith(github.ref, 'refs/heads/test/fci04-') || inputs.suite == 'fci04'
         run: node tests/ui/run-real-backend-fci04.mjs functional-fast functional-full
+
+      - name: Run canonical Schedule acceptance
+        if: inputs.suite == 'schedule'
+        shell: bash
+        env:
+          COGLATAS_REAL_BACKEND_SMOKE_GREP: TASK-V1-PR06 exercises canonical Gantt commands, rollback, degradation, and revocation through PostgreSQL
+          COGLATAS_REAL_BACKEND_SMOKE_SCOPE: Schedule renderer qualification
+        run: |
+          set -euo pipefail
+          npm run test:ui:real-backend
+          printf '%s\n' "$COGLATAS_REAL_BACKEND_SMOKE_GREP" > "$RUNNER_TEMP/schedule-required-tests.txt"
+          node scripts/ci/verify-playwright-required-tests.mjs "$RUNNER_TEMP/schedule-required-tests.txt" test-results/playwright-results.xml
 
       - name: Run P0 acceptance
         if: inputs.reuse_main_artifacts == true || (github.event_name == 'push' && !startsWith(github.ref, 'refs/heads/test/fci04-')) || inputs.suite == 'p0' || inputs.suite == 'all'
