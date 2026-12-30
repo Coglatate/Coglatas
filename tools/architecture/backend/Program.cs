@@ -97,7 +97,7 @@ void Visit(Project p)
             if (type.DeclaredAccessibility == Accessibility.Public) publicTypes.Add(type.ToDisplayString());
         }
     }
-    metrics.Add(new { p.Assembly, inputs = files.Length, regexContext, analyzed = analyzed.Length, errors, publicTypes });
+    metrics.Add(new { revision, p.Assembly, inputs = files.Length, regexContext, analyzed = analyzed.Length, errors, publicTypes });
     Console.WriteLine($"{p.Assembly}: {analyzed.Length} sources, {errors.Length} reconstruction errors");
     foreach (var tree in analyzed)
     {
