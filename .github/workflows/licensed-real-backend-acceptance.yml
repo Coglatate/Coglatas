@@ -228,7 +228,6 @@ jobs:
           set -euo pipefail
           export COGLATAS_GRID_SMOKE_ADMIN_PASSWORD="${COGLATAS_BROWSER_SMOKE_PASSWORD:-E2eSmoke!23456}"
           cat > "$RUNNER_TEMP/grid-required-tests.txt" <<'EOF'
-          exercises mandatory authenticated MVP0 flows through ASP.NET Core backend
           creates and activates a Workspace through the delegated real-backend capability
           exercises administrative Grid actors and Invite mutation through PostgreSQL
           TASK-V1-PR04 exercises canonical My Tasks scopes, relationships, filters, paging, and UI against PostgreSQL

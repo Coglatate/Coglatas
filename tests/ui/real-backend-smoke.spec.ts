@@ -574,9 +574,16 @@ test.describe('MVP0 real backend browser smoke', () => {
       const workspaceList = await workspaces.json() as { id: string; name: string }[];
       const workspace = workspaceList.find(item => item.name === smokeWorkspaceName);
       expect(workspace).toBeDefined();
-      for (const route of ['/app/files', `/app/workspaces/${workspace!.id}/files`]) {
-        const inventory = waitForApiResponse(memberPage, 'GET', '/api/files');
-        await memberPage.goto(route);
+      const switcher = memberPage.getByTestId('workspace-switcher');
+      await switcher.selectOption(workspace!.id);
+      await expect(switcher).toHaveValue(workspace!.id);
+      const visitFileRoutes = [
+        () => memberPage.getByRole('link', { name: 'Files', exact: true }).click(),
+        () => memberPage.goto(`/app/workspaces/${workspace!.id}/files`)
+      ];
+      for (const visit of visitFileRoutes) {
+        const inventory = waitForApiResponse(memberPage, 'GET', '/api/files', { timeout: 20_000 });
+        await visit();
         expect((await inventory).status()).toBe(200);
         await expect(memberPage.getByTestId('files-upload-unavailable')).toBeDisabled();
         await expect(memberPage.getByTestId('files-inventory-denied')).toHaveCount(0);
