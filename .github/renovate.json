@@ -149,6 +149,20 @@
       ]
     },
     {
+      "description": "Keep msgpackr-extract on its reviewed lifecycle version",
+      "matchManagers": [
+        "npm"
+      ],
+      "matchPackageNames": [
+        "msgpackr-extract"
+      ],
+      "matchFileNames": [
+        "frontend/package.json",
+        "coglatas-frontend/package.json"
+      ],
+      "allowedVersions": "3.0.4"
+    },
+    {
       "description": "Hold Storybook checker override pending minimatch remediation",
       "matchManagers": [
         "npm"
