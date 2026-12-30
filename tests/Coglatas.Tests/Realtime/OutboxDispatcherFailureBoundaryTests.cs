@@ -215,6 +215,34 @@ public sealed class OutboxDispatcherFailureBoundaryTests
         Assert.Equal(1, fixture.Diagnostics.Snapshot().DispatchSuccessCount);
     }
 
+    [Fact]
+    public async Task PasswordInvalidationRemovesOnlyTheRecipientsSubscriptionsInItsOwnTenant()
+    {
+        await using var fixture = new Fixture(passwordChange: true);
+        var registry = fixture.Registry;
+        var tenant = fixture.Event.TenantId;
+        var user = fixture.Recipient;
+        var otherUser = Guid.NewGuid();
+        var workspace = Guid.NewGuid();
+        Assert.True(registry.TryAdd(new HubSubscription("target-connection", user, Guid.NewGuid(),
+            tenant, RealtimeSubscriptionType.Workspace, workspace, "workspace-group", DateTimeOffset.UtcNow), 20));
+        Assert.True(registry.TryAdd(new HubSubscription("other-connection", otherUser, Guid.NewGuid(),
+            tenant, RealtimeSubscriptionType.User, otherUser, "other-group", DateTimeOffset.UtcNow), 20));
+
+        await fixture.DispatchAsync();
+
+        Assert.Equal("target-connection", Assert.Single(fixture.Hub.Sends).Connection);
+        Assert.Empty(registry.GetForTarget(tenant, RealtimeSubscriptionType.User, user));
+        Assert.Empty(registry.GetForTarget(tenant, RealtimeSubscriptionType.Workspace, workspace));
+        Assert.Single(registry.GetForTarget(tenant, RealtimeSubscriptionType.User, otherUser));
+        Assert.Single(registry.GetForTarget(fixture.ForeignTenant, RealtimeSubscriptionType.User, user));
+        Assert.Equal(2, fixture.Hub.Removals.Count);
+        Assert.Contains(("target-connection", "synthetic-target-group"), fixture.Hub.Removals);
+        Assert.Contains(("target-connection", "workspace-group"), fixture.Hub.Removals);
+        Assert.Empty(fixture.Repository.Failures);
+        Assert.Null(Assert.Single(fixture.Repository.Delivered));
+    }
+
     private sealed record Failure(bool Retryable, DateTimeOffset? NextAttempt, string Code, string Summary);
 
     private sealed class Fixture : IAsyncDisposable
@@ -233,12 +261,30 @@ public sealed class OutboxDispatcherFailureBoundaryTests
         public RealtimeOptions Options { get; } = new();
         public RealtimeDiagnostics Diagnostics { get; } = new();
 
-        public Fixture()
+        public HubSubscriptionRegistry Registry { get; } = new();
+        public Guid ForeignTenant { get; } = Guid.NewGuid();
+
+        public Fixture(bool passwordChange = false)
         {
             var aggregate = Guid.NewGuid();
             Envelope = new DurableEventEnvelope(Guid.NewGuid(), "Notifications.NotificationCreated.v1", 1,
                 DateTimeOffset.UtcNow, Guid.NewGuid(), "Notification", aggregate, 1, RealtimeActor.System(), null, null,
                 JsonSerializer.SerializeToElement(new { notificationId = aggregate, stateVersion = 1, requiresRefetch = true }));
+            if (passwordChange)
+            {
+                aggregate = Recipient;
+                Envelope = Envelope with
+                {
+                    EventType = "Security.AuthorizationStateChanged.v1",
+                    AggregateType = "AuthorizationState",
+                    AggregateId = Recipient,
+                    Payload = JsonSerializer.SerializeToElement(new
+                    {
+                        affectedUserId = Recipient, scopeType = "account", change = "sessionsRevoked", authorizationVersion = 1
+                    })
+                };
+                Hub.AllowRemoval = true;
+            }
             Event = new OutboxEvent(Envelope.EventId)
             {
                 TenantId = Envelope.TenantId, EventType = Envelope.EventType, PayloadSchemaVersion = 1,
@@ -259,11 +305,11 @@ public sealed class OutboxDispatcherFailureBoundaryTests
                 .AddScoped<IFeatureFlagService>(_ => Flags)
                 .AddScoped<IRealtimeDispatchAuthorizer>(_ => Authorizer)
                 .BuildServiceProvider(validateScopes: true);
-            var registry = new HubSubscriptionRegistry();
+            var registry = Registry;
             Assert.True(registry.TryAdd(new HubSubscription("target-connection", Recipient, Guid.NewGuid(),
                 Event.TenantId, RealtimeSubscriptionType.User, Recipient, "synthetic-target-group", DateTimeOffset.UtcNow), 20));
             Assert.True(registry.TryAdd(new HubSubscription("foreign-connection", Recipient, Guid.NewGuid(),
-                Guid.NewGuid(), RealtimeSubscriptionType.User, Recipient, "synthetic-foreign-group", DateTimeOffset.UtcNow), 20));
+                ForeignTenant, RealtimeSubscriptionType.User, Recipient, "synthetic-foreign-group", DateTimeOffset.UtcNow), 20));
             _dispatcher = new OutboxDispatcher(_services.GetRequiredService<IServiceScopeFactory>(), Hub, registry,
                 Diagnostics, Microsoft.Extensions.Options.Options.Create(Options), NullLogger<OutboxDispatcher>.Instance);
         }
@@ -424,7 +470,14 @@ public sealed class OutboxDispatcherFailureBoundaryTests
         public IClientProxy User(string userId) => throw UnexpectedHub(nameof(User));
         public IClientProxy Users(IReadOnlyList<string> userIds) => throw UnexpectedHub(nameof(Users));
         public Task AddToGroupAsync(string connectionId, string groupName, CancellationToken cancellationToken = default) => throw UnexpectedHub(nameof(AddToGroupAsync));
-        public Task RemoveFromGroupAsync(string connectionId, string groupName, CancellationToken cancellationToken = default) => throw UnexpectedHub(nameof(RemoveFromGroupAsync));
+        public bool AllowRemoval { get; set; }
+        public List<(string Connection, string Group)> Removals { get; } = [];
+        public Task RemoveFromGroupAsync(string connectionId, string groupName, CancellationToken cancellationToken = default)
+        {
+            if (!AllowRemoval) throw UnexpectedHub(nameof(RemoveFromGroupAsync));
+            Removals.Add((connectionId, groupName));
+            return Task.CompletedTask;
+        }
     }
 
     private static InvalidOperationException Unexpected() => new("Unexpected broad transport or repository operation.");

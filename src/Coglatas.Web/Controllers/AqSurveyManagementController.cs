@@ -292,12 +292,19 @@ public sealed partial class AqSurveyManagementController(AqSurveyManagementServi
         Respond(await service.ReadTemplatePreviewAsync(templateId, versionId, ct));
 
     [HttpPost("survey-templates")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqTemplateSummary>>(StatusCodes.Status201Created, "application/json")]
+    [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status413PayloadTooLarge, "application/json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType, "application/problem+json")]
+    public async Task<IActionResult> PublishSurveyTemplate(AqTemplatePublishRequest request, CancellationToken ct) =>
+        Respond(await service.PublishTemplateAsync(null, request, ct), StatusCodes.Status201Created);
+
     [HttpPost("survey-templates/{templateId:guid}/versions")]
     [ProducesResponseType<ApiSuccessEnvelope<AqTemplateSummary>>(StatusCodes.Status201Created, "application/json")]
     [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
     [ProducesResponseType<ErrorResponse>(StatusCodes.Status413PayloadTooLarge, "application/json")]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType, "application/problem+json")]
-    public async Task<IActionResult> PublishSurveyTemplateVersion([FromRoute] Guid? templateId, AqTemplatePublishRequest request, CancellationToken ct) =>
+    public async Task<IActionResult> PublishSurveyTemplateVersion([FromRoute] Guid templateId, AqTemplatePublishRequest request, CancellationToken ct) =>
         Respond(await service.PublishTemplateAsync(templateId, request, ct), StatusCodes.Status201Created);
 
     [HttpPost("survey-templates/{templateId:guid}/retire")]

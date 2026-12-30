@@ -11,6 +11,9 @@ Last verified: 2026-06-18.
 
 The repository pins `dotnet-ef` 10.0.8 in both `dotnet-tools.json` and `.config/dotnet-tools.json`.
 
+For local schedule, replay and source diagnostics from the standalone ProjectIDE
+execution runner, see the [ProjectIDE execution preview](../tools/projectide-preview/README.md).
+
 ## Restore and build
 
 ```bash

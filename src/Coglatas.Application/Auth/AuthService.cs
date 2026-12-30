@@ -701,36 +701,52 @@ public sealed class AuthService(
         return Result.Success();
     }
 
-    public async Task<Result> ChangePasswordAsync(ChangePasswordRequest request, CancellationToken cancellationToken = default)
+    public async Task<Result<LoginResponse>> ChangePasswordAsync(ChangePasswordRequest request, CancellationToken cancellationToken = default)
     {
-        if (!currentUser.UserId.HasValue)
+        if (currentUser.UserId is not { } userId)
         {
-            return Result.Failure("Authentication is required.");
+            return Result<LoginResponse>.Failure("Authentication is required.");
         }
 
         if (!IsValidPassword(request.NewPassword))
         {
-            return Result.Failure($"Password must be at least {MinimumPasswordLength} characters.");
+            return Result<LoginResponse>.Failure($"Password must be at least {MinimumPasswordLength} characters.");
         }
 
-        var user = await users.GetByIdAsync(currentUser.UserId.Value, cancellationToken);
-        if (user is null || user.DeletedAt.HasValue || user.Status != UserStatus.Active)
+        return await unitOfWork.ExecuteInTransactionAsync(
+            token => RotatePasswordAsync(userId, request, token), cancellationToken);
+    }
+
+    private async Task<Result<LoginResponse>> RotatePasswordAsync(
+        Guid userId, ChangePasswordRequest request, CancellationToken cancellationToken)
+    {
+        var user = await users.GetByIdAsync(userId, cancellationToken);
+        if (user is null || !await unitOfWork.LockCurrentAccountForSessionIssuanceAsync(user, cancellationToken) ||
+            user.DeletedAt.HasValue || user.Status != UserStatus.Active)
         {
-            return Result.Failure("Authentication is required.");
+            return Result<LoginResponse>.Failure("Authentication is required.");
         }
 
         if (!passwordHasher.VerifyPassword(user.PasswordHash, request.CurrentPassword))
         {
-            return Result.Failure("Current password is incorrect.");
+            return Result<LoginResponse>.Failure("Current password is incorrect.");
         }
 
         user.PasswordHash = passwordHasher.HashPassword(request.NewPassword);
         await auditLogger.LogAsync(new AuditLogEntry(user.Id, "PasswordChanged", "User", user.Id, "Password changed."), cancellationToken);
         await auditLogger.LogSecurityAsync("PasswordChanged", "Password changed.", new Dictionary<string, object?> { ["userId"] = user.Id }, cancellationToken: cancellationToken);
-        await userSessions.RevokeUserSessionsAsync(user.Id, user.Id, "PasswordChanged", currentUser.SessionId, cancellationToken);
+        // Revoke every session, including the submitting one, so a previously copied
+        // cookie cannot survive the credential change. The caller receives a freshly
+        // issued session identifier that is bound to the rotated account generation.
+        await userSessions.RevokeUserSessionsAsync(user.Id, user.Id, "PasswordChanged", null, cancellationToken);
+        // The session service saves its own revocations. Keep those writes, each
+        // required tenant event and the replacement session in the outer transaction.
+        await sessions.StagePasswordChangeInvalidationsAsync(user.Id, clock, cancellationToken);
+        var replacementSession = CreateSession(user);
+        await sessions.AddAsync(replacementSession, cancellationToken);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
-        return Result.Success();
+        return Result<LoginResponse>.Success(await ToLoginResponseAsync(user, replacementSession, cancellationToken));
     }
 
     public async Task<Result<CurrentUserResponse>> GetCurrentUserAsync(CancellationToken cancellationToken = default)

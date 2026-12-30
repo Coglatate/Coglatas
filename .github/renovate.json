@@ -75,6 +75,7 @@
         "actions/upload-artifact",
         "aquasecurity/trivy-action",
         "azure/login",
+        "Coglatate/AutoLabel",
         "github/codeql-action",
         "google/osv-scanner-action"
       ],
