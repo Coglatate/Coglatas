@@ -81,8 +81,8 @@ public sealed class TaskV1CoreConcurrencyPostgreSqlTests
         await using var second = harness.CreateScope();
 
         harness.Race.Arm();
-        var firstTask = ExecuteAsync(first, request => request.Subresources.CreateSubtaskAsync(graph.Task.Id, new CreateTaskSubtaskRequest("first child", null, TaskPriority.Medium)));
-        var secondTask = ExecuteAsync(second, request => request.Subresources.CreateSubtaskAsync(graph.Task.Id, new CreateTaskSubtaskRequest("second child", null, TaskPriority.Medium)));
+        var firstTask = ExecuteAsync(first, request => request.Subresources.CreateSubtaskAsync(graph.Task.Id, new CreateTaskSubtaskRequest("first child", null)));
+        var secondTask = ExecuteAsync(second, request => request.Subresources.CreateSubtaskAsync(graph.Task.Id, new CreateTaskSubtaskRequest("second child", null)));
         var results = await Task.WhenAll(firstTask, secondTask);
 
         Assert.Equal(1, results.Count(result => result.Result.IsSuccess));
@@ -105,7 +105,7 @@ public sealed class TaskV1CoreConcurrencyPostgreSqlTests
         }
 
         await using var retry = harness.CreateScope();
-        var retried = await retry.Subresources.CreateSubtaskAsync(graph.Task.Id, new CreateTaskSubtaskRequest("retry child", null, TaskPriority.Medium));
+        var retried = await retry.Subresources.CreateSubtaskAsync(graph.Task.Id, new CreateTaskSubtaskRequest("retry child", null));
         Assert.True(retried.IsSuccess);
     }
 
@@ -493,7 +493,7 @@ public sealed class TaskV1CoreConcurrencyPostgreSqlTests
         await using var harness = await ServiceHarness.CreateAsync();
         var graph = harness.Graph;
         await using var creator = harness.CreateScope();
-        var created = await creator.Subresources.CreateSubtaskAsync(graph.Task.Id, new CreateTaskSubtaskRequest("child", null, TaskPriority.Medium));
+        var created = await creator.Subresources.CreateSubtaskAsync(graph.Task.Id, new CreateTaskSubtaskRequest("child", null));
         Assert.True(created.IsSuccess);
         var child = created.Value!;
 
@@ -1965,7 +1965,7 @@ public sealed class TaskV1CoreConcurrencyPostgreSqlTests
     {
         var graph = harness.Graph;
         await using var scope = harness.CreateScope();
-        var result = await scope.Subresources.CreateSubtaskAsync(graph.Task.Id, new CreateTaskSubtaskRequest(title, null, TaskPriority.Medium));
+        var result = await scope.Subresources.CreateSubtaskAsync(graph.Task.Id, new CreateTaskSubtaskRequest(title, null));
         Assert.True(result.IsSuccess);
         return result.Value!;
     }
@@ -2035,7 +2035,7 @@ public sealed class TaskV1CoreConcurrencyPostgreSqlTests
         int outboxDelta)
     {
         Assert.Equal(auditDelta, outboxDelta);
-        await AssertTaskMutationSequenceAsync(db, before, taskId, Enumerable.Repeat(action, auditDelta).ToArray());
+        await AssertTaskMutationSequenceAsync(db, before, taskId, Enumerable.Repeat(action, auditDelta).ToArray(), outboxDelta);
     }
 
     private static async Task AssertLabelArchiveUpdateRaceAsync(bool archivedInitially, bool archiveCommand)
@@ -2092,7 +2092,8 @@ public sealed class TaskV1CoreConcurrencyPostgreSqlTests
         AppDbContext db,
         SideEffectSnapshot before,
         Guid taskId,
-        IReadOnlyList<string> expectedAuditActions)
+        IReadOnlyList<string> expectedAuditActions,
+        int? expectedOutboxDelta = null)
     {
         var task = await db.TaskItems.SingleAsync(value => value.Id == taskId);
         Assert.Equal(before.TaskVersion + expectedAuditActions.Count, task.VersionNo);
@@ -2105,10 +2106,11 @@ public sealed class TaskV1CoreConcurrencyPostgreSqlTests
         var outbox = await db.OutboxEvents
             .Where(value => value.AggregateId == taskId && value.EventType == "Projects.TaskChanged.v1")
             .ToListAsync();
-        Assert.Equal(before.OutboxCount + expectedAuditActions.Count, outbox.Count);
+        var outboxDelta = expectedOutboxDelta ?? expectedAuditActions.Count;
+        Assert.Equal(before.OutboxCount + outboxDelta, outbox.Count);
         var newEvents = outbox.Where(value => value.AggregateVersion > before.TaskVersion).OrderBy(value => value.AggregateVersion).ToList();
         Assert.Equal(expectedAuditActions.Count, newEvents.Count);
-        Assert.Equal(Enumerable.Range(1, expectedAuditActions.Count).Select(offset => before.TaskVersion + offset), newEvents.Select(value => value.AggregateVersion!.Value));
+        Assert.Equal(Enumerable.Range(1, outboxDelta).Select(offset => before.TaskVersion + offset), newEvents.Select(value => value.AggregateVersion!.Value));
         foreach (var value in newEvents)
         {
             Assert.Equal("Task", value.AggregateType);
