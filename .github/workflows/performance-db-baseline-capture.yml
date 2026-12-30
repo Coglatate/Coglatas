@@ -62,7 +62,6 @@ jobs:
           TARGET_SHA: ${{ steps.declaration.outputs.source_sha }}
         run: |
           bash measured-source/scripts/ci/restore-main-build-artifacts.sh "$RUNNER_TEMP/main-build-artifacts" "$TARGET_SHA" "$GITHUB_WORKSPACE/measured-source"
-          echo "SYNCFUSION_LICENSE=artifact-reuse-no-build" >> "$GITHUB_ENV"
       - name: Generate synthetic fixture credential
         run: |
           password="$(python3 -c 'import secrets; print("PerfCi-" + secrets.token_urlsafe(24))')"

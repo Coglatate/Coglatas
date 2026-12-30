@@ -21,17 +21,14 @@ enabled() {
   [[ "${1:-false}" == "true" ]]
 }
 
-run_build() { npm --prefix frontend run build; }
+run_build() { npm --prefix frontend run build && npm --prefix frontend run analyze:bundle; }
 run_unit() { npm --prefix frontend test; }
 
 run_static() {
   if enabled "${FRONTEND_ARCHITECTURE:-false}"; then
     npm --prefix frontend run check:architecture
-    npm --prefix frontend run test:architecture
   fi
-  if enabled "${FRONTEND_LICENSE_GUARD:-false}"; then
-    npm --prefix frontend run test:syncfusion-license
-  fi
+  npm --prefix frontend run test:architecture
 }
 
 run_storybook() {

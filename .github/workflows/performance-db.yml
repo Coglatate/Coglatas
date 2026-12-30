@@ -141,7 +141,6 @@ jobs:
         if: github.event_name != 'pull_request'
         run: |
           bash scripts/ci/restore-main-build-artifacts.sh "$RUNNER_TEMP/main-build-artifacts" "$TARGET_SHA" "$GITHUB_WORKSPACE"
-          echo "SYNCFUSION_LICENSE=artifact-reuse-no-build" >> "$GITHUB_ENV"
       - name: Generate synthetic fixture credential
         run: |
           password="$(python3 -c 'import secrets; print("PerfCi-" + secrets.token_urlsafe(24))')"

@@ -5,8 +5,10 @@ import {
   findAgGridEnterpriseImports,
   findDisallowedDhtmlxImports,
   findDisallowedSignalrImports,
-  findDisallowedSyncfusionImports,
-  findLegacyThemeTokens
+  findRetiredUiVendorSources,
+  findRetiredUiVendorBuildBindings,
+  findLegacyThemeTokens,
+  findRetiredStandaloneGridSources
 } from './check-architecture.mjs';
 
 test('keeps DHTMLX imports inside the visual adapter', () => {
@@ -17,34 +19,38 @@ test('keeps DHTMLX imports inside the visual adapter', () => {
   ]), ['/repo/frontend/src/app/features/projects/page.ts']);
 });
 
-test('rejects direct Syncfusion imports from a feature path', () => {
-  const offenders = findDisallowedSyncfusionImports([
-    {
-      path: '/repo/frontend/src/app/features/files/files-page.component.ts',
-      source: "import { UploaderComponent } from '@syncfusion/ej2-angular-inputs';"
-    }
-  ]);
-
-  assert.deepEqual(offenders, ['/repo/frontend/src/app/features/files/files-page.component.ts']);
+test('rejects the retired vendor from feature, former adapter, and legacy browser sources', () => {
+  const feature = '/repo/frontend/src/app/features/files/files-page.component.ts';
+  const formerAdapter = '/repo/frontend/src/app/shared/ui/adapters/syncfusion/gantt.ts';
+  const theme = '/repo/frontend/src/index.html';
+  const legacyRegistration = '/repo/coglatas-frontend/src/main.ts';
+  assert.deepEqual(findRetiredUiVendorSources([
+    { path: feature, source: "const grid = import('@syncfusion/ej2-angular-grids/safe-path');" },
+    { path: formerAdapter, source: 'export const placeholder = true;' },
+    { path: theme, source: '<link href="assets/vendor/syncfusion/gantt/material3.css">' },
+    { path: legacyRegistration, source: 'registerLicense(value);' },
+    { path: '/repo/frontend/src/app/shared/grid/community.ts', source: "import { GridApi } from 'ag-grid-community';" },
+  ]), [feature, formerAdapter, theme, legacyRegistration]);
 });
 
-test('allows Syncfusion imports only in approved adapter locations', () => {
-  const offenders = findDisallowedSyncfusionImports([
-    {
-      path: '/repo/frontend/src/app/shared/ui/adapters/syncfusion/syncfusion-uploader.adapter.ts',
-      source: "import { UploaderComponent } from '@syncfusion/ej2-angular-inputs';"
-    },
-    {
-      path: '/repo/frontend/src/app/shared/ui/adapters/syncfusion/syncfusion-uploader.adapter.ts',
-      source: "import { UploaderComponent } from '@syncfusion/ej2-angular-inputs';"
-    },
-    {
-      path: '/repo/frontend/src/app/shared/ui/adapters/syncfusion/syncfusion-gantt.component.ts',
-      source: "import { GanttModule } from '@syncfusion/ej2-angular-gantt';"
-    }
-  ]);
+test('rejects active vendor build inputs while retaining secret exclusion checks', () => {
+  const sources = [
+    { path: 'Dockerfile', source: 'RUN --mount=type=secret,id=syncfusion_license npm run build:licensed' },
+    { path: 'build.yml', source: 'SYNCFUSION_LICENSE: ${{ secrets.SYNCFUSION_LICENSE }}' },
+    { path: 'prod.csproj', source: '<Exec Command="npm --prefix frontend run build:hosted:licensed" />' },
+    { path: 'build-image.yml', source: 'environment: syncfusion-licensed-build\nrun: "! env | grep -q ^SYNCFUSION_LICENSE="' },
+  ];
+  assert.deepEqual(findRetiredUiVendorBuildBindings(sources), ['Dockerfile', 'build.yml', 'prod.csproj']);
+});
 
-  assert.deepEqual(offenders, []);
+test('rejects restoring the obsolete Grid rollout selector', () => {
+  const routeSelector = '/repo/frontend/src/app/features/admin/audit.html';
+  const adapterInput = '/repo/frontend/src/app/shared/grid/app-data-grid/app-data-grid.component.ts';
+  assert.deepEqual(findRetiredStandaloneGridSources([
+    { path: routeSelector, source: '<app-data-grid [migrationTarget]="target" />' },
+    { path: adapterInput, source: '@Input() migrationTarget?: string;' },
+    { path: '/repo/frontend/src/app/shared/grid/community.ts', source: "import { GridApi } from 'ag-grid-community';" },
+  ]), [routeSelector, adapterInput]);
 });
 
 test('rejects direct SignalR imports outside the realtime transport adapter', () => {

@@ -1,6 +1,13 @@
 # Syncfusion adapter foundation (v0.4 PR02)
 
-Status: `PENDING_VENDOR_CONFIRMATION` for package adoption; license activation path implemented
+This record documents the former Web adapter rollout. The current Web source uses Community Grid and standalone DHTMLX Gantt. For the licensed obligations of historical releases, use that revision's runbook and artifacts. [Current frontend build](../../frontend/README.md) [Web retirement #3738](https://github.com/Coglatate/Coglatas/issues/3738)
+
+This page records the original v0.4 foundation. The active Files feature now
+uses the native uploader with no vendor rollout key. Grid and Gantt still have
+vendor paths tracked by the [Web UI modernization epic](https://github.com/Coglatate/Coglatas/issues/3718).
+
+The original package adoption status was `PENDING_VENDOR_CONFIRMATION`.
+The license activation path was implemented at that stage.
 
 This foundation keeps complex UI contracts owned by Coglatas. Feature code uses
 the contracts in `frontend/src/app/shared/ui/contracts/`; only future code in

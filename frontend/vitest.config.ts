@@ -3,14 +3,6 @@ import { fileURLToPath } from 'node:url';
 
 export default defineConfig({
   test: {
-    server: {
-      deps: {
-        // Syncfusion's Angular wrappers publish CommonJS interop through
-        // @syncfusion/ej2-angular-base. Keep the scope vendor-specific so Vitest
-        // runs these packages through Vite instead of native Node ESM loading.
-        inline: [/@syncfusion\/ej2-angular-/u],
-      },
-    },
     // Print individual test results in CI and locally.
     reporters: ['verbose'],
     coverage: {

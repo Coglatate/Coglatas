@@ -41,8 +41,6 @@ services:
     build:
       context: ../../..
       dockerfile: Dockerfile
-      secrets:
-        - syncfusion_license
     environment:
       ASPNETCORE_ENVIRONMENT: Development
       ConnectionStrings__DefaultConnection: Host=postgres;Port=5432;Database=${POSTGRES_DB:-coglatas};Username=${POSTGRES_USER:-coglatas};Password=${POSTGRES_PASSWORD:-coglatas_password}
@@ -88,7 +86,3 @@ volumes:
   coglatas_local_pgdata:
   coglatas_local_uploads:
   coglatas_local_nuget:
-
-secrets:
-  syncfusion_license:
-    environment: SYNCFUSION_LICENSE

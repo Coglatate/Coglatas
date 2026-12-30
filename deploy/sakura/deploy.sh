@@ -80,7 +80,6 @@ case "$VALIDATE_ONLY" in
 esac
 
 require_owner_only_file "$DEPLOY_ENV" "Deployment environment file"
-require_owner_only_file "$LICENSE_FILE" "Syncfusion license file"
 
 PERSISTED_EDGE_MODE="$(read_deploy_env_value COGLATAS_EDGE_MODE)"
 if (( $# == 1 )); then
@@ -130,7 +129,13 @@ fi
 
 export COGLATAS_SOURCE_DIR="$SOURCE_DIR"
 export COGLATAS_CADDYFILE="$CADDY_FILE"
-export SYNCFUSION_LICENSE_FILE="$LICENSE_FILE"
+# Historical source trees can still declare the license as a build secret.
+if grep -Eq '^  syncfusion_license:[[:space:]]*$' "$COMPOSE_FILE"; then
+  require_owner_only_file "$LICENSE_FILE" "Syncfusion license file"
+  export SYNCFUSION_LICENSE_FILE="$LICENSE_FILE"
+else
+  unset SYNCFUSION_LICENSE_FILE SYNCFUSION_LICENSE
+fi
 
 compose=(docker compose --env-file "$DEPLOY_ENV" --project-name deploy -f "$COMPOSE_FILE")
 if [[ "$EDGE_MODE" == "trycloudflare" ]]; then

@@ -32,7 +32,7 @@ def require_source_sdk_image(rendered_compose: dict, sdk_version: str) -> None:
 
     The public PR runs its application from the SDK image; both the app and
     migration service must use the exact pinned SDK from global.json. A
-    leftover licensed production build in the merged override is forbidden.
+    leftover production build in the merged override is forbidden.
     """
     services = rendered_compose.get("services")
     if not isinstance(services, dict):
@@ -48,7 +48,7 @@ def require_source_sdk_image(rendered_compose: dict, sdk_version: str) -> None:
         if not isinstance(image, str) or not expected.fullmatch(image):
             fail(f"rendered performance {service_name} image must match global.json and use an immutable SHA-256 digest")
         if service_name == "app" and service.get("build") is not None:
-            fail("public PR performance runtime must not have a licensed build")
+            fail("public PR performance runtime must not build a production image")
 
 
 def render_source_compose(environment_path: Path, override_path: Path) -> dict:
@@ -159,6 +159,8 @@ def main() -> int:
         fail("fixture hashes must distinguish small/medium/large profiles")
 
     compose = compose_path.read_text(encoding="utf-8")
+    if "SYNCFUSION_LICENSE" in compose or "syncfusion_license" in compose:
+        fail("current production performance Compose must not request a retired vendor credential")
     for token in (
         "image: postgres:18-alpine",
         "Database=coglatas_performance",

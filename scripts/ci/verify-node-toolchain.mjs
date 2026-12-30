@@ -55,7 +55,7 @@ async function verifyFrontendDockerStages(filePath) {
   const content = await readFile(filePath, 'utf8');
   for (const [pattern, label] of [
     [/^FROM\s+frontend-deps\s+AS\s+frontend-unlicensed-smoke\s*$/m, 'unlicensed smoke stage'],
-    [/^FROM\s+frontend-deps\s+AS\s+frontend-build\s*$/m, 'licensed frontend build stage'],
+    [/^FROM\s+frontend-deps\s+AS\s+frontend-build\s*$/m, 'production frontend build stage'],
     [/^COPY scripts\/ci\/verify-docker-frontend-deps\.mjs \/usr\/local\/lib\/coglatas\/verify-docker-frontend-deps\.mjs$/m, 'Docker install smoke probe'],
     [/npm ci\s*\\\s*\n\s*--ignore-scripts\s*\\/, 'script-free npm ci'],
     [/^RUN --network=none node \/usr\/local\/lib\/coglatas\/verify-docker-frontend-deps\.mjs$/m, 'network-isolated dependency smoke'],

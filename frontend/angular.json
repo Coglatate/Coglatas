@@ -31,36 +31,6 @@
               {
                 "glob": "**/*",
                 "input": "public"
-              },
-              {
-                "glob": "material3.css",
-                "input": "node_modules/@syncfusion/ej2-base/styles",
-                "output": "assets/vendor/syncfusion/base"
-              },
-              {
-                "glob": "material3.css",
-                "input": "node_modules/@syncfusion/ej2-grids/styles",
-                "output": "assets/vendor/syncfusion/grids"
-              },
-              {
-                "glob": "material3.css",
-                "input": "node_modules/@syncfusion/ej2-treegrid/styles",
-                "output": "assets/vendor/syncfusion/treegrid"
-              },
-              {
-                "glob": "material3.css",
-                "input": "node_modules/@syncfusion/ej2-layouts/styles",
-                "output": "assets/vendor/syncfusion/layouts"
-              },
-              {
-                "glob": "material3.css",
-                "input": "node_modules/@syncfusion/ej2-popups/styles",
-                "output": "assets/vendor/syncfusion/popups"
-              },
-              {
-                "glob": "material3.css",
-                "input": "node_modules/@syncfusion/ej2-gantt/styles",
-                "output": "assets/vendor/syncfusion/gantt"
               }
             ],
             "styles": [
@@ -96,19 +66,6 @@
                 }
               ],
               "outputHashing": "all"
-            },
-            "syncfusion-gantt-control": {
-              "outputPath": {
-                "base": "dist/syncfusion-gantt-control",
-                "browser": ""
-              },
-              "fileReplacements": [
-                {
-                  "replace": "src/app/shared/ui/adapters/dhtmlx/dhtmlx-gantt.component.ts",
-                  "with": "src/testing/syncfusion-gantt-control.ts"
-                }
-              ],
-              "styles": ["src/styles.scss"]
             },
             "development": {
               "optimization": false,
@@ -164,36 +121,6 @@
                 "glob": "dhtmlx-gantt.MIT.txt",
                 "input": ".angular/dhtmlx-gantt",
                 "output": "licenses"
-              },
-              {
-                "glob": "material3.css",
-                "input": "node_modules/@syncfusion/ej2-base/styles",
-                "output": "assets/vendor/syncfusion/base"
-              },
-              {
-                "glob": "material3.css",
-                "input": "node_modules/@syncfusion/ej2-grids/styles",
-                "output": "assets/vendor/syncfusion/grids"
-              },
-              {
-                "glob": "material3.css",
-                "input": "node_modules/@syncfusion/ej2-treegrid/styles",
-                "output": "assets/vendor/syncfusion/treegrid"
-              },
-              {
-                "glob": "material3.css",
-                "input": "node_modules/@syncfusion/ej2-layouts/styles",
-                "output": "assets/vendor/syncfusion/layouts"
-              },
-              {
-                "glob": "material3.css",
-                "input": "node_modules/@syncfusion/ej2-popups/styles",
-                "output": "assets/vendor/syncfusion/popups"
-              },
-              {
-                "glob": "material3.css",
-                "input": "node_modules/@syncfusion/ej2-gantt/styles",
-                "output": "assets/vendor/syncfusion/gantt"
               }
             ],
             "styles": [

@@ -5,7 +5,7 @@ import {
   CoglatasGanttContract,
   CoglatasGanttItem
 } from '../../contracts/coglatas-complex-adapter.contracts';
-import { CoglatasGanttComponent } from '../syncfusion/coglatas-adapter-shells.components';
+import { CoglatasGanttComponent } from '../shells/coglatas-adapter-shells.components';
 import { DhtmlxGanttComponent } from './dhtmlx-gantt.component';
 
 vi.mock('dhtmlx-gantt', () => ({ Gantt: { getGanttInstance: vi.fn() }, escapeHTML: (title: string) => title }));

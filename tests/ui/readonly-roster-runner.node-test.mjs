@@ -41,7 +41,7 @@ function setup(reuse = false) {
   let collision = false;
   let failRemoval = false;
   let servedFailure = false;
-  const io = { projectName, environment: { SYNCFUSION_LICENSE: 'synthetic-fixture-license', COGLATAS_APP_IMAGE: 'synthetic:test' },
+  const io = { projectName, environment: { COGLATAS_APP_IMAGE: 'synthetic:test' },
     async docker(args, options = {}) {
       calls.push({ args, input: options.input });
       let output = '';
