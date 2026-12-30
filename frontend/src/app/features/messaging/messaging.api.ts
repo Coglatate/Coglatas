@@ -1,10 +1,9 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
+import type { ItemsResponseDto as PagedResponseDto } from '../../core/api/page-response.dto';
 
-export interface PagedResponseDto<T> {
-  readonly items?: readonly T[];
-}
+export type { ItemsResponseDto as PagedResponseDto } from '../../core/api/page-response.dto';
 
 export type ConversationInboxViewDto = 'All' | 'Unread' | 'Mentions' | 'Later';
 
