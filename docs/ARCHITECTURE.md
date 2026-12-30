@@ -54,6 +54,12 @@ Contains:
 
 Services are registered in `Coglatas.Application/DependencyInjection.cs`.
 
+Artifact manifest attachment uses the Artifacts-owned `IArtifactEvidenceRepository`
+contract, which retains its existing `Coglatas.Application.Common.Interfaces`
+namespace for callers. The Audit domain aggregate constructs the initial finding
+and its triage history together. The manifest command stages that graph and the
+attachment audit in its existing unit of work.
+
 Security Foundation's pure coordinator/rules reside in `ProjectIde.Security`.
 The separate `ProjectIde.Evaluations` adapter may await evaluation and the
 authorized persistence contract, but architecture tests exclude existing mutation/

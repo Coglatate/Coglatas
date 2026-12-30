@@ -242,29 +242,8 @@ public sealed class ArtifactEvidenceManifestService(
                     return Failure("ValidationFailed", "Finding detector key and policy version are required and bounded.");
                 }
 
-                var finding = new ArtifactFinding
-                {
-                    TenantId = version.TenantId,
-                    ArtifactClaimId = claim.Id,
-                    Severity = severity,
-                    ConfidencePercent = item.Finding.ConfidencePercent,
-                    DetectorKey = detectorKey,
-                    PolicyVersion = policyVersion,
-                    Status = AuditFindingTriageStatus.Open,
-                    ArtifactClaim = claim
-                };
-                finding.History.Add(new AuditFindingHistory
-                {
-                    TenantId = version.TenantId,
-                    ArtifactFindingId = finding.Id,
-                    FromStatus = null,
-                    ToStatus = AuditFindingTriageStatus.Open,
-                    OwnerUserId = null,
-                    Reason = null,
-                    ChangedByUserId = userId,
-                    Finding = finding
-                });
-                claim.Finding = finding;
+                claim.Finding = ArtifactFinding.CreateForManifest(
+                    claim, severity, item.Finding.ConfidencePercent, detectorKey, policyVersion, userId);
                 findingCount += 1;
             }
 
