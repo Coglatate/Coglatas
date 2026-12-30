@@ -144,3 +144,35 @@ export function reconcile(raw,symbols,owners,tables) {
   assert.equal(rows.filter(r=>r.symbol).length,symbols.length);
   return {edges,fixes,rows};
 }
+
+// #3898 inserted two typeof references before the prior line 35. Preserve
+// all current locations. Only the comparison copy uses historical coordinates.
+export function historicalGraph(observed,revision,expected) {
+  const hash=rows=>digest(rows.map(e=>JSON.stringify({...e,revision})).join('\n')+'\n');
+  const normalized=hash(observed);
+  if (normalized===expected) return {normalized,added:[],moved:[]};
+  const path='src/Coglatas.Web/OpenApi/SecurityOpenApiSchemaTransformer.cs';
+  const additions=[
+    ['AqWorkspaceResponseCatalogue','AqWorkspaceSurveyResultsService'],
+    ['AqEventHeaderPublication','AqEventSurveyHeaderPublication']
+  ];
+  const added=[], moved=[], prior=[];
+  for (const e of observed) {
+    if (e.source!==path) { prior.push(e); continue; }
+    const line=Number(e.location.split(':').at(-1));
+    if (line===35 || line===36) {
+      const [symbol,file]=additions[line-35];
+      assert.equal(e.evidence,'Coglatas.Application.Forms.SurveyManagement.'+symbol+'.'+symbol);
+      assert.equal(e.target,'src/Coglatas.Application/Forms/SurveyManagement/'+file+'.cs');
+      assert.deepEqual([e.type,e.from,e.to,e.scope,e.resolution],['type','api','forms','build','resolved']);
+      added.push(e);
+    } else if (line>36) {
+      const location=path+':'+(line-2);
+      moved.push({location:e.location,originalLocation:location,evidence:e.evidence});
+      prior.push({...e,location});
+    } else prior.push(e);
+  }
+  assert.deepEqual(added.map(e=>e.location),[path+':35',path+':36'],'Unknown source delta');
+  assert.equal(hash(prior),expected,'Unexpected graph drift outside reviewed #3898 delta');
+  return {normalized,added,moved};
+}

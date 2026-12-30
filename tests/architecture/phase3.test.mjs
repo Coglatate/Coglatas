@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {classify,reconcile} from '../../tools/architecture/phase3/resolution.mjs';
+import {classify,reconcile,digest,historicalGraph} from '../../tools/architecture/phase3/resolution.mjs';
 import {analyze,exclusion,views} from '../../tools/architecture/phase3/projections.mjs';
 import {inventory} from '../../tools/architecture/phase3/modules.mjs';
 import {json} from '../../tools/architecture/registry.mjs';
@@ -74,4 +74,18 @@ test('external service tokens retain their own identity, unknown tokens never in
   assert.equal(result.endpoint,'external-type:Microsoft.Extensions.Configuration.IConfiguration');
   assert.equal(exclusion('G18',{...e,to:result.endpoint}),null);
   assert.equal(classify(e,{...e,requestedType:'Unreviewed.IService'},{}).endpoint,undefined);
+});
+
+test('reviewed schema references preserve the old graph and reject unrelated drift',()=>{
+  const source='src/Coglatas.Web/OpenApi/SecurityOpenApiSchemaTransformer.cs';
+  const base={...edge('api','forms','type'),source,scope:'build',location:source+':35'};
+  const expected=digest(JSON.stringify(base)+'\n');
+  assert.deepEqual(historicalGraph([base],'fixture',expected).added,[]);
+  const inserted=['AqWorkspaceResponseCatalogue','AqEventHeaderPublication'].map((symbol,i)=>({
+    ...base,location:source+':'+(35+i),evidence:'Coglatas.Application.Forms.SurveyManagement.'+symbol+'.'+symbol,
+    target:'src/Coglatas.Application/Forms/SurveyManagement/'+(i?'AqEventSurveyHeaderPublication':'AqWorkspaceSurveyResultsService')+'.cs'}));
+  const shifted={...base,location:source+':37'};
+  assert.equal(historicalGraph([...inserted,shifted],'fixture',expected).moved[0].originalLocation,base.location);
+  assert.throws(()=>historicalGraph([...inserted,{...shifted,to:'iam'}],'fixture',expected));
+  assert.throws(()=>historicalGraph([...inserted,inserted[0],shifted],'fixture',expected));
 });

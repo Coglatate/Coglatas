@@ -9,7 +9,7 @@ including duplicated observations. Changes stop replay before interpretation.
 
 Use #3915 and #3916 with #3924 to reproduce the original observation stream.
 The digest in qualify.mjs checks every row against the Epic, substituting
-only the original revision. The canonical stream carries the actual revision,
+only the original revision on the initial replay. For Main #3898, source-delta.json records two added type references and displaced locations. The comparison reverses only these edits before checking the historical digest. The canonical stream carries the actual revision,
 scope, path, confidence, type, status and evidence. SHA-256 over source,
 location, type, target, detail and scope plus a zero-based occurrence
 disambiguates coincident sites. Moving a line requires a new reconciliation.

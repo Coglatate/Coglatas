@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {mkdirSync,writeFileSync} from 'node:fs';
 import {join,resolve} from 'node:path';
 import {read,json} from '../registry.mjs';
-import {digest,reconcile} from './resolution.mjs';
+import {digest,reconcile,historicalGraph} from './resolution.mjs';
 import {analyze,project,exclusion} from './projections.mjs';
 import {inventory,assess,compare} from './modules.mjs';
 
@@ -22,8 +22,8 @@ const originalDigest='d8d0fa8282acaeecf71b2d0814100a729dbb022041734e9a4fe1e30cb7
 const observed=lines('edges');
 assert.ok(observed.every(e=>e.revision===summary.revision));
 assert.ok(tables.every(t=>t.revision===summary.revision));
-assert.equal(digest(observed.map(e=>JSON.stringify({...e,revision:originalRevision})).join('\n')+'\n'),
-  originalDigest,'Graph changed. Reconcile against the prior inventory before accepting new evidence.');
+const delta=historicalGraph(observed,originalRevision,originalDigest);
+save('source-delta.json',delta);
 const {ids,ownership}=inventory(input);
 const {edges,rows,fixes}=reconcile(observed,lines('symbols'),ownership,
   Object.fromEntries(tables.map(r=>[r.table,r.proposedOwner])));
