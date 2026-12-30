@@ -21,8 +21,8 @@ function record(file, lines, category, coordinator, api, authorization, transact
   }
 }
 
-record('DbAuditLogger', '150:LogSecurityAsync', audit,
-  'DbAuditLogger.LogSecurityAsync:133-162 and calling operation', null,
+record('DbAuditLogger', '151:LogSecurityAsync', audit,
+  'DbAuditLogger.LogSecurityAsync and calling operation', null,
   'Trusted security event source, current tenant and actor if present. No business grant.',
   'Stage security event and audit, caller owns save. Check action-specific rethrow policy.',
   'Preserve attribution and event multiplicity on retries.', 'SecurityEvent plus LogAsync',
@@ -113,9 +113,9 @@ record('OrganizationRepositories', '274:AddPostAsync 279:AddThreadAsync', owners
   'Keep post and thread persistence with Messaging.');
 
 record('ProjectActivationWorkflowStore', '33:AddDefinitionAsync 41:AddStageAsync', coordinate,
-  'ProjectActivationService:127-219 → ProjectActivationTaskWorkflow:211-215 → ProjectActivationUnitOfWork:21-110',
+  'ProjectActivationService.ActivateInsideTransactionAsync → ProjectActivationTaskWorkflow:211-215 → ProjectActivationUnitOfWork.ExecuteActivationAsync',
   'ProjectActivationController:15',
-  'Active account, tenant and Workspace memberships, Project scope, CanManageProject. Commit order unproven.',
+  'Active account, tenant and Workspace memberships, Project scope, CanManageProject. Verify the final authority locks and session deadline.',
   'Serializable, no ambient transaction, one save and commit. On failure roll back and clear tracker.',
   'Expected version, rival activation, revocation before commit and uncertain commit.',
   'ProjectActivated', pg + 'Wpc02DProjectActivationPostgreSqlTests',
@@ -129,30 +129,30 @@ function task(sites, coordinator, api, authorization, concurrency, test) {
     concurrency, 'Check caller-specific Task audit and denial path', test, taskWorkflow,
     'Verify Task, Project and notification invalidations for each caller, including retry and rollback.');
 }
-task('609:AddTaskAsync', 'CanonicalTaskCreateService:145, ProjectService:733, TaskSubresourceService:171',
+task('653:AddTaskAsync', 'CanonicalTaskCreateService:145, ProjectService:733, TaskSubresourceService:171',
   'ProjectTaskCreateController:38 and ProjectsController:89,174', 'Project creation rights for Tasks, parent eligibility',
   'Race create claim, duplicate task and stale parent.', 'Projects/CanonicalTaskCreateServiceTests');
-task('657:AddCollaboratorAsync 702:RemoveCollaborator', 'TaskCommandService:460,480 and ProjectService:2238-2242',
+task('701:AddCollaboratorAsync 746:RemoveCollaborator', 'TaskCommandService:460,480 and ProjectService:2238-2242',
   'ProjectsController:139,142', 'Task collaborator management and eligible user',
   'Concurrent roster reconciliation and stale version.', 'Projects/TaskCommandServiceTests');
-task('661:AddAssignmentAsync 681:RemoveAssignment', 'ProjectService:843-1061', 'ProjectsController:224,230',
+task('705:AddAssignmentAsync 725:RemoveAssignment', 'ProjectService:843-1061', 'ProjectsController:224,230',
   'CanAssignTask and matching Task member', 'Concurrent assignment removal and reassignment.',
   pg + 'TaskV1CoreConcurrencyPostgreSqlTests');
-task('666:AddDependencyAsync 686:RemoveDependency', 'ProjectService:1151-1403', 'ProjectsController:239,244',
+task('710:AddDependencyAsync 730:RemoveDependency', 'ProjectService:1151-1403', 'ProjectsController:239,244',
   'CanViewProject and CanManageGanttDependenciesAsync', 'Race inverse edges, stale version and Project graph update.',
   pg + 'TaskV1Pr06GanttPostgreSqlTests');
-task('690:AddWatchStateAsync', 'TaskCommandService:660,1249, ProjectService:734,2390, creation commands',
+task('734:AddWatchStateAsync', 'TaskCommandService:660,1249, ProjectService:734,2390, creation commands',
   'ProjectsController:166 and creation routes', 'Task visibility, actor and creation path eligibility',
   'Unique user watch and concurrent unwatch.', pg + 'TaskV1WatchBackfillPostgreSqlTests');
-task('691:AddChecklistItemAsync 704:RemoveChecklistItem', 'TaskSubresourceService:181-204',
+task('735:AddChecklistItemAsync 748:RemoveChecklistItem', 'TaskSubresourceService:181-204',
   'ProjectsController:186,190', 'EditableTaskAsync and item belongs to Task', 'Check item version and ordering limit.',
   'Projects/TaskSubresourceServiceTests');
-task('692:AddTaskCommentAsync', 'TaskSubresourceService:240-253', 'ProjectsController:197',
+task('736:AddTaskCommentAsync', 'TaskSubresourceService:240-253', 'ProjectsController:197',
   'VisibleTaskAsync, CanCommentOnTarget and safety guard', 'Recheck visibility and mentions on retry.',
   'Projects/TaskSubresourceServiceTests');
-task('693:AddTaskLabelAsync', 'TaskSubresourceService:339-345', 'ProjectsController:208',
+task('737:AddTaskLabelAsync', 'TaskSubresourceService:339-345', 'ProjectsController:208',
   'ManagedProjectAsync', 'Race duplicate normalized labels.', pg + 'TaskV1LabelMigrationPostgreSqlTests');
-task('694:AddWorkItemLabelAsync 705:RemoveWorkItemLabel', 'TaskSubresourceService:417-458',
+task('738:AddWorkItemLabelAsync 749:RemoveWorkItemLabel', 'TaskSubresourceService:417-458',
   'ProjectsController:216,218', 'EditableTaskAsync and same Project label', 'Version, archive and retry conflicts.',
   'Projects/TaskSubresourceServiceTests');
 
@@ -162,13 +162,13 @@ record('ResearchPlanRepository', '49:AddPlanAsync 55:AddRevisionAsync 61:AddStep
   'ExpectedVersion and unique revision under concurrent replacement.', 'LogAsync at 160',
   pg + 'ResearchPlanPostgreSqlTests', 'Attribute adapter to Planning. Keep Task coordination explicit.',
   'TaskChangedAsync at 176');
-record('StudentRecordExportGrantRepository', '17:AddAsync', 'UNRESOLVED',
-  'StudentRecordService:82-139,490-524', 'StudentRecordsController:30',
+record('StudentRecordExportGrantRepository', '90:AddAsync', 'UNRESOLVED',
+  'StudentRecordService.RequestCoreAsync, InExportTransactionAsync', 'StudentRecordsController:30',
   'Reason, field-level decision and AuthorizeRestrictedStudentRecordAsync',
-  'Grant saved before allow audit staging. No later service save identified. Verify request completion.',
+  'Independent request, locked authority and a single save for grant and metadata, then transaction commit.',
   'Revoke between issue, build and download. Inject failed allow-audit persistence.',
-  'export_package.reauthorization_passed and grant_issued staging after save, durability unproven',
-  'StudentRecords/StudentRecordRestrictedTests',
+  'Allow audit staged before save. Verify disposal, failure and cancellation in PostgreSQL.',
+  pg + 'RestrictedExportAuditPostgreSqlTests',
   'Review Student as semantic grant owner. Require durable evidence with grant before accepting handoff.');
 record('TaskDeadlineDigestRepository', '1088:RestartFailedAsync', audit,
   'AdminService:33-56 → TaskDeadlineDigestRepository:1017-1109', 'AdminController:135',

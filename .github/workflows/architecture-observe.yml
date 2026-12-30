@@ -113,6 +113,27 @@ jobs:
             ${{ runner.temp }}/architecture/full/projections/*.json
             ${{ runner.temp }}/architecture/full/projections/canonical.jsonl
           retention-days: 7
+      - name: Reconcile a migrated catalog against the reviewed staging sites
+        if: "!cancelled()"
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B scripts/ci/verify-postgres-log-privacy.py --container "$POSTGRES_CONTAINER"
+          dotnet tool restore
+          dotnet ef database update --project src/Coglatas.Infrastructure --startup-project src/Coglatas.Web --no-build
+          out="$RUNNER_TEMP/catalog"
+          mkdir "$out"
+          docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U coglatas_ci -d coglatas_ci -At \
+            < tools/architecture/phase3/catalog.sql > "$out/foreign-keys.json"
+          node tools/architecture/phase3/data.mjs "$RUNNER_TEMP/architecture/full" "$out" "$out/foreign-keys.json"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        if: always()
+        with:
+          name: architecture-catalog
+          path: ${{ runner.temp }}/catalog
+          retention-days: 7
       - name: Verify scoped activation and provider invariants
         if: "!cancelled()"
         env:
@@ -130,7 +151,7 @@ jobs:
             const trxSha256=crypto.createHash("sha256").update(fs.readFileSync(dir+"/activation.trx")).digest("hex")
             fs.writeFileSync(dir+"/receipt.json",JSON.stringify({sourceRevision:process.env.GITHUB_SHA,exitCode:0,trxSha256}))' "$out"
           dotnet test tests/Coglatas.Tests --no-restore --no-build \
-            --filter 'FullyQualifiedName~ProjectActivationAuthorityHostedHttpTests|FullyQualifiedName~ProjectCreateCommitOrderHostedHttpTests|FullyQualifiedName~ProjectCreateClockHostedHttpTests|FullyQualifiedName~RestrictedExportAuditPostgreSqlTests|FullyQualifiedName~Wpc02D|FullyQualifiedName~CoglatasUiCanonicalChangeJournalPostgreSqlTests|FullyQualifiedName~FutureRetentionCanDeleteParentAndCascadeWithoutAnOrdinaryDeletionApi|FullyQualifiedName~RetainedRepairBoundaryAndLatestSchemaSurviveARealMigrationRoundTrip' \
+            --filter 'FullyQualifiedName~TaskAccountProjectionPostgreSqlTests|FullyQualifiedName~TaskDetailsRoleLoss|FullyQualifiedName~TaskV1CoreConcurrencyPostgreSqlTests|FullyQualifiedName~TaskV1Pr07BNotificationAtomicityPostgreSqlTests|FullyQualifiedName~ProjectActivationAuthorityHostedHttpTests|FullyQualifiedName~ProjectCreateCommitOrderHostedHttpTests|FullyQualifiedName~ProjectCreateClockHostedHttpTests|FullyQualifiedName~RestrictedExportAuditPostgreSqlTests|FullyQualifiedName~Wpc02D|FullyQualifiedName~CoglatasUiCanonicalChangeJournalPostgreSqlTests|FullyQualifiedName~FutureRetentionCanDeleteParentAndCascadeWithoutAnOrdinaryDeletionApi|FullyQualifiedName~RetainedRepairBoundaryAndLatestSchemaSurviveARealMigrationRoundTrip' \
             --logger 'console;verbosity=normal' --logger 'trx;LogFileName=provider.trx' --results-directory "$RUNNER_TEMP/provider"
           bash scripts/ci/verify-trx-results.sh "$RUNNER_TEMP/provider/provider.trx" --minimum-total 25
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7

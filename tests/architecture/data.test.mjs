@@ -66,7 +66,8 @@ test('write validation rejects missing, duplicate, stale and new sites', () => {
   assert.throws(() => validateWrites([site,site], [row,row]), /Duplicate/);
   assert.throws(() => validateWrites([site], [{ ...row, table: 'projects' }]), /identity/);
   assert.throws(() => writePolicy('UnreviewedRepository.cs:33'), /Unreviewed/);
-  assert.equal(writePolicy('StudentRecordExportGrantRepository.cs:17').category, 'UNRESOLVED');
+  assert.throws(() => writePolicy('StudentRecordExportGrantRepository.cs:17'), /Unreviewed/);
+  assert.equal(writePolicy('StudentRecordExportGrantRepository.cs:90').category, 'UNRESOLVED');
 });
 
 test('two distinct Forms audit writes retain individual records despite one diagnostic', () => {
