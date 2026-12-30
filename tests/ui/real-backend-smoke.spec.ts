@@ -2506,6 +2506,9 @@ test.describe('MVP0 real backend browser smoke', () => {
         'the PR06 revocation fixture is group-scoped so removing Project membership revokes view access'
       ).toMatch(/^(?!00000000-0000-0000-0000-000000000000$)[0-9a-f-]{36}$/i);
 
+      // The roster can redact email addresses. Match each seeded role to the
+      // independently authenticated account ID before relying on its permissions.
+      const seededProjectRoles = { owner: 0, manager: 1, viewer: 4 } as const;
       const members = await recordFetchJson(
         page,
         evidence,
@@ -2513,17 +2516,16 @@ test.describe('MVP0 real backend browser smoke', () => {
         `/api/projects/${evidence.projectId}/members`,
         {
           validate: (body) => Array.isArray(body) &&
-            body.some((member: unknown) => hasStringValue(member, 'email', pr05ManagerEmail)) &&
-            body.some((member: unknown) => hasStringValue(member, 'email', pr06ViewerEmail)) &&
-            body.some((member: unknown) => hasStringValue(member, 'email', smokeEmail))
+            body.every((member: unknown) => hasString(member, 'userId') &&
+              hasString(member, 'displayName') && hasString(member, 'email') && hasString(member, 'joinedAt')) &&
+            Object.values(seededProjectRoles).every((role) => body.filter((member) => member.role === role).length === 1)
         }
-      ) as Record<string, any>[];
-      const managerMember = members.find((member) => member.email === pr05ManagerEmail)!;
-      const viewerMember = members.find((member) => member.email === pr06ViewerEmail)!;
-      const ownerMember = members.find((member) => member.email === smokeEmail)!;
-      expect(String(managerMember.userId)).toBe(evidence.userId);
-      expect(String(viewerMember.userId)).not.toBe(evidence.userId);
-      expect(String(ownerMember.userId)).not.toBe(evidence.userId);
+      ) as { userId: string; role: number }[];
+      const managerMember = members.find((member) => member.role === seededProjectRoles.manager)!;
+      const viewerMember = members.find((member) => member.role === seededProjectRoles.viewer)!;
+      const ownerMember = members.find((member) => member.role === seededProjectRoles.owner)!;
+      expect(managerMember.userId).toBe(evidence.userId);
+      expect(new Set([managerMember.userId, viewerMember.userId, ownerMember.userId]).size).toBe(3);
 
       const ganttPath = `/api/projects/${evidence.projectId}/gantt`;
       const initialSnapshotResponse = waitForApiResponse(page, 'GET', ganttPath);
