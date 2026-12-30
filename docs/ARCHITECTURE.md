@@ -87,6 +87,10 @@ Contains:
 - PBKDF2 password hashing and SHA-256 token hashing;
 - database-backed audit, notifications, and search.
 
+The Files application module owns `IFileUploadPolicy`, `IFileStorageService`,
+and `IFileDownloadGrantRepository`. Their existing interface namespace and
+assembly identities support current Files and other module consumers.
+
 Infrastructure registrations are in `Coglatas.Infrastructure/DependencyInjection.cs`.
 
 ### `Coglatas.Web`
