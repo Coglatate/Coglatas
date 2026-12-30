@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
 using Coglatas.Domain.ProjectIde;
+using FsCheck.Xunit;
 using static Coglatas.Tests.ProjectIde.CompilerContractFixtures;
 
 namespace Coglatas.Tests.ProjectIde;
@@ -58,22 +59,7 @@ public sealed class ScenarioElapsedScheduleImpactTests
     [Fact]
     public void MultipleSuccessorsUseTheTightestLatestFinish()
     {
-        var input = ProjectSimulationTests.Plan().Input;
-        var tasks = JsonNode.Parse(input.Source.Declarations.CanonicalText)!.AsArray();
-        var task = tasks.Single(node => node!["entityId"]!.GetValue<string>() == Id(9))!.DeepClone();
-        task["entityId"] = Id(10);
-        task["payload"]!["duration"]!["value"] = "10";
-        tasks.Add(task);
-
-        var relations = JsonNode.Parse(input.Source.Relations.CanonicalText)!.AsArray();
-        var dependency = relations.Single(node => node!["relationId"]!.GetValue<string>() == Id(37))!.DeepClone();
-        dependency["relationId"] = Id(39);
-        dependency["source"]!["reference"]!["entityId"] = Id(10);
-        dependency["payload"]!["lag"]!["value"] = "8";
-        relations.Add(dependency);
-
-        var source = ProjectSource.Create(input.Source.Context, input.Source.Documents, Json(tasks), Json(relations));
-        var (scenario, before, after) = Pair(Plan(new(source, input.Settings)), 8);
+        var (scenario, before, after) = Pair(ForkPlan(ProjectSimulationTests.Plan(), 10, 8), 8);
         var impact = Compare(scenario, before, after);
 
         Assert.Equal(ScenarioElapsedScheduleImpactState.Complete, impact.State);
@@ -160,6 +146,20 @@ public sealed class ScenarioElapsedScheduleImpactTests
     [InlineData(1, 2, 1, 1, 0, 3)]
     [InlineData(3, 1, 2, 0, 1, 0)]
     public void ElapsedJoinMatchesExhaustiveFeasibleSchedules(
+        int first, int second, int last, int firstLag, int secondLag, int changedFirst) =>
+        CheckElapsedJoin(first, second, last, firstLag, secondLag, changedFirst);
+
+    [Property(MaxTest = 40, EndSize = 16, Replay = "3254,3255")]
+    public void GeneratedElapsedJoinsMatchExhaustiveFeasibleSchedules(
+        uint firstTicks, uint secondTicks, uint lastTicks, uint firstLagTicks, uint secondLagTicks, uint change)
+    {
+        var first = (int)(firstTicks % 4);
+        var changedFirst = (first + 1 + (int)(change % 3)) % 4;
+        CheckElapsedJoin(first, (int)(secondTicks % 4), (int)(lastTicks % 4),
+            (int)(firstLagTicks % 3), (int)(secondLagTicks % 3), changedFirst);
+    }
+
+    private static void CheckElapsedJoin(
         int first, int second, int last, int firstLag, int secondLag, int changedFirst)
     {
         var (scenario, before, after) = Pair(ProjectSimulationTests.Plan(first, second, last, firstLag, secondLag), changedFirst);
@@ -183,6 +183,30 @@ public sealed class ScenarioElapsedScheduleImpactTests
         var reorderedImpact = Compare(reorderedScenario, reorderedBefore, reorderedAfter);
         Assert.Equal(ScenarioElapsedScheduleImpactState.Complete, reorderedImpact.State);
         Assert.Equal(impact.ModeledFinishDeltaTicks, reorderedImpact.ModeledFinishDeltaTicks);
+
+        // Changing the elapsed tick scale preserves the ordering and scales every offset.
+        const int scale = 2;
+        var (scaledScenario, scaledBefore, scaledAfter) = Pair(
+            ProjectSimulationTests.Plan(first * scale, second * scale, last * scale, firstLag * scale, secondLag * scale),
+            changedFirst * scale);
+        var scaled = Compare(scaledScenario, scaledBefore, scaledAfter);
+        Assert.Equal(ScenarioElapsedScheduleImpactState.Complete, scaled.State);
+        Assert.Equal(impact.ModeledFinishDeltaTicks * scale, scaled.ModeledFinishDeltaTicks);
+        AssertScaledJoin(baseline, Assert.IsType<ElapsedRunSchedule>(scaled.Baseline), scale);
+        AssertScaledJoin(hypothesis, Assert.IsType<ElapsedRunSchedule>(scaled.Hypothesis), scale);
+    }
+
+    private static void AssertScaledJoin(ElapsedRunSchedule original, ElapsedRunSchedule scaled, int scale)
+    {
+        Assert.Equal(original.FinishOffsetTicks * scale, scaled.FinishOffsetTicks);
+        foreach (var taskId in new[] { 7, 8, 9 })
+        {
+            var expected = Task(original, taskId);
+            var actual = Task(scaled, taskId);
+            Assert.Equal(expected.StartOffsetTicks * scale, actual.StartOffsetTicks);
+            Assert.Equal(expected.FinishOffsetTicks * scale, actual.FinishOffsetTicks);
+            Assert.Equal(expected.TotalFloatTicks * scale, actual.TotalFloatTicks);
+        }
     }
 
     [Theory]
@@ -277,6 +301,88 @@ public sealed class ScenarioElapsedScheduleImpactTests
         var finish = feasible.Min(schedule => schedule.Finish);
         var optimal = feasible.Where(schedule => schedule.Finish == finish).ToArray();
         return (finish, optimal.Max(schedule => schedule.FirstStart), optimal.Max(schedule => schedule.SecondStart));
+    }
+
+    [Theory]
+    [InlineData(0, 0, 0, 0, 1, 1)]
+    [InlineData(0, 0, 0, 1, 0, 1)]
+    [InlineData(1, 2, 2, 0, 0, 2)]
+    [InlineData(2, 0, 1, 2, 1, 0)]
+    public void ElapsedForkAndJoinMatchExhaustiveFeasibleSchedules(
+        int first, int second, int joinDuration, int fork, int forkLag, int changedFirst) =>
+        CheckElapsedFork(first, second, joinDuration, fork, forkLag, changedFirst);
+
+    [Property(MaxTest = 20, EndSize = 12, Replay = "3255,3257")]
+    public void GeneratedElapsedForksMatchExhaustiveFeasibleSchedules(
+        uint firstTicks, uint secondTicks, uint joinTicks, uint forkTicks, uint lagTicks, uint change)
+    {
+        var first = (int)(firstTicks % 3);
+        var changedFirst = (first + 1 + (int)(change % 2)) % 3;
+        CheckElapsedFork(first, (int)(secondTicks % 3), (int)(joinTicks % 3),
+            (int)(forkTicks % 3), (int)(lagTicks % 3), changedFirst);
+    }
+
+    private static void CheckElapsedFork(int first, int second, int joinDuration, int fork, int forkLag, int changedFirst)
+    {
+        foreach (var reverse in new[] { false, true })
+        {
+            var plan = ForkPlan(ProjectSimulationTests.Plan(first, second, joinDuration, 0, 0, reverse: reverse), fork, forkLag);
+            var (scenario, before, after) = Pair(plan, changedFirst);
+            var result = Compare(scenario, before, after);
+            Assert.Equal(ScenarioElapsedScheduleImpactState.Complete, result.State);
+            var baseline = Assert.IsType<ElapsedRunSchedule>(result.Baseline);
+            var hypothesis = Assert.IsType<ElapsedRunSchedule>(result.Hypothesis);
+            var expectedBefore = EnumerateForkSchedules(first, second, joinDuration, fork, forkLag);
+            var expectedAfter = EnumerateForkSchedules(changedFirst, second, joinDuration, fork, forkLag);
+            AssertForkProjection(baseline, expectedBefore);
+            AssertForkProjection(hypothesis, expectedAfter);
+            Assert.Equal(expectedAfter.Finish - expectedBefore.Finish, result.ModeledFinishDeltaTicks);
+        }
+    }
+
+    private static void AssertForkProjection(ElapsedRunSchedule run, (long Finish, long FirstFloat, long SecondFloat) expected)
+    {
+        Assert.Equal(expected.Finish, run.FinishOffsetTicks);
+        Assert.Equal(expected.FirstFloat, Task(run, 7).TotalFloatTicks);
+        Assert.Equal(expected.SecondFloat, Task(run, 8).TotalFloatTicks);
+    }
+
+    // Enumerate feasible integer starts for two roots, their join, and a fork from the first root.
+    private static (long Finish, long FirstFloat, long SecondFloat) EnumerateForkSchedules(
+        int first, int second, int joinDuration, int fork, int forkLag)
+    {
+        var starts = Enumerable.Range(0, first + second + joinDuration + fork + forkLag + 1).ToArray();
+        var schedules = (from firstStart in starts
+                         from secondStart in starts
+                         from joinStart in starts
+                         from forkStart in starts
+                         where joinStart >= firstStart + first && joinStart >= secondStart + second
+                            && forkStart >= firstStart + first + forkLag
+                         select (FirstStart: firstStart, SecondStart: secondStart,
+                             Finish: Math.Max(joinStart + joinDuration, forkStart + fork))).ToArray();
+        var finish = schedules.Min(schedule => schedule.Finish);
+        var optimal = schedules.Where(schedule => schedule.Finish == finish).ToArray();
+        return (finish, optimal.Max(schedule => schedule.FirstStart), optimal.Max(schedule => schedule.SecondStart));
+    }
+
+    private static CompilerExecutionPlan ForkPlan(CompilerExecutionPlan joinPlan, long fork, long lag)
+    {
+        var input = joinPlan.Input;
+        var tasks = JsonNode.Parse(input.Source.Declarations.CanonicalText)!.AsArray();
+        var task = tasks.Single(node => node!["entityId"]!.GetValue<string>() == Id(9))!.DeepClone();
+        task["entityId"] = Id(10);
+        task["payload"]!["duration"]!["value"] = fork.ToString(CultureInfo.InvariantCulture);
+        tasks.Add(task);
+
+        var relations = JsonNode.Parse(input.Source.Relations.CanonicalText)!.AsArray();
+        var dependency = relations.Single(node => node!["relationId"]!.GetValue<string>() == Id(37))!.DeepClone();
+        dependency["relationId"] = Id(39);
+        dependency["source"]!["reference"]!["entityId"] = Id(10);
+        dependency["payload"]!["lag"]!["value"] = lag.ToString(CultureInfo.InvariantCulture);
+        relations.Add(dependency);
+
+        var source = ProjectSource.Create(input.Source.Context, input.Source.Documents, Json(tasks), Json(relations));
+        return Plan(new(source, input.Settings));
     }
 
     private static (ProjectScenarioPlan Scenario, ProjectSimulationRun Before, ProjectSimulationRun After) Pair(
