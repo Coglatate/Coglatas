@@ -75,6 +75,26 @@ describe('I18nService', () => {
     }).replace(/\s+/gu, ' ')).toBe(`12,345.7 ${unit}`);
   });
 
+  it.each([
+    { locale: 'ja', date: '2026年3月8日' },
+    { locale: 'en', date: 'March 8, 2026' },
+  ] as const)('skips the nonexistent spring hour in $locale', ({ locale, date }) => {
+    const service = TestBed.inject(I18nService);
+    service.setLocale(locale);
+    const options: Intl.DateTimeFormatOptions = {
+      timeZone: 'America/New_York', year: 'numeric', month: 'long', day: 'numeric',
+      hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZoneName: 'shortOffset',
+    };
+
+    const before = service.formatDateTime('2026-03-08T06:59:00Z', options);
+    const after = service.formatDateTime('2026-03-08T07:00:00Z', options);
+    expect(before).toContain(date);
+    expect(after).toContain(date);
+    expect(before).toMatch(/01:59\s+GMT-5$/u);
+    expect(after).toMatch(/03:00\s+GMT-4$/u);
+    expect(service.formatDateTime(Date.UTC(2026, 2, 8, 7), options)).toBe(after);
+  });
+
   it('switches typed work statuses without changing their machine identities', () => {
     const service = TestBed.inject(I18nService);
     expect(service.workStatusLabel('needsReview')).toBe('要レビュー');

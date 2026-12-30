@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+from heapq import nsmallest
 import json
 import re
 import subprocess
@@ -138,7 +139,19 @@ def compare_coverage_shards(
         missing = len(expected.keys() - observed.keys())
         extra = len(observed.keys() - expected.keys())
         changed = sum(expected[key] != observed[key] for key in expected.keys() & observed.keys())
-        raise ValueError(f"Native coverage differs: {missing} missing, {extra} extra, {changed} changed hit states")
+        # Keep failure output small and exclude labels from the collector.
+        examples = nsmallest(
+            8,
+            ((key[4], key[5:], key[0], expected[key], observed[key])
+             for key in expected.keys() & observed.keys() if expected[key] != observed[key]),
+        )
+        details = [{"source": path, "coordinates": coordinates, "kind": kind,
+                    "controlVisited": control_hit, "shardsVisited": shard_hit}
+                   for path, coordinates, kind, control_hit, shard_hit in examples]
+        raise ValueError(
+            f"Native coverage differs: {missing} missing, {extra} extra, {changed} changed hit states; "
+            f"changed hit examples: {json.dumps(details)}"
+        )
 
     result = {"scope": "OFFLINE_COVERAGE_COMPARISON_ONLY", "shards": len(shards)}
     for tag in ("SequencePoint", "BranchPoint"):

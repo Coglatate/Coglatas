@@ -90,14 +90,16 @@ test.describe('FCI-07 real-stack authorization negative matrix', () => {
       };
 
       try {
-        const anonymous = await anonymousApi.get('/api/workspaces');
-        evidence.anonymousWorkspaceStatus = (
-          await assertSafeDenial(anonymous, {
-            label: 'FCI-07 anonymous Workspace list',
-            expectedStatus: 401,
-            forbiddenMarkers: [ALPHA_WORKSPACE_TITLE, ALPHA_PROJECT_TITLE, ALPHA_TASK_TITLE, ALPHA_FILE_NAME],
-          })
-        ).status;
+        await test.step('FUNC-AUTHZ-001 / AUTHZ-01 Anonymous access', async () => {
+          const anonymous = await anonymousApi.get('/api/workspaces');
+          evidence.anonymousWorkspaceStatus = (
+            await assertSafeDenial(anonymous, {
+              label: 'FCI-07 anonymous Workspace list',
+              expectedStatus: 401,
+              forbiddenMarkers: [ALPHA_WORKSPACE_TITLE, ALPHA_PROJECT_TITLE, ALPHA_TASK_TITLE, ALPHA_FILE_NAME],
+            })
+          ).status;
+        });
 
         await loginViaApi(memberApi, { email: ALPHA_MEMBER_EMAIL, password: securityPassword });
         const memberAdmin = await memberApi.get('/api/admin/invites');
@@ -147,15 +149,17 @@ test.describe('FCI-07 real-stack authorization negative matrix', () => {
           expect((await readManagedWorkspaceMembers(ownerApi, alpha.workspaceId)).length).toBe(membersBefore.length);
         }
 
-        await logoutViaApi(memberApi);
-        const postLogout = await memberApi.get('/api/workspaces');
-        evidence.postLogoutStatus = (
-          await assertSafeDenial(postLogout, {
-            label: 'FCI-07 protected API after logout',
-            expectedStatus: 401,
-            forbiddenMarkers: [ALPHA_WORKSPACE_TITLE, ALPHA_PROJECT_TITLE, ALPHA_TASK_TITLE, ALPHA_FILE_NAME],
-          })
-        ).status;
+        await test.step('FUNC-AUTHZ-001 / AUTHZ-02 Access after logout', async () => {
+          await logoutViaApi(memberApi);
+          const postLogout = await memberApi.get('/api/workspaces');
+          evidence.postLogoutStatus = (
+            await assertSafeDenial(postLogout, {
+              label: 'FCI-07 protected API after logout',
+              expectedStatus: 401,
+              forbiddenMarkers: [ALPHA_WORKSPACE_TITLE, ALPHA_PROJECT_TITLE, ALPHA_TASK_TITLE, ALPHA_FILE_NAME],
+            })
+          ).status;
+        });
       } finally {
         await attachEvidence(testInfo, 'fci-07-authz-001-evidence.json', evidence);
         await Promise.all([anonymousApi.dispose(), memberApi.dispose(), ownerApi.dispose()]);
@@ -365,26 +369,30 @@ test.describe('FCI-07 real-stack authorization negative matrix', () => {
         await assertSafeResponse(revoke, { label: 'FCI-07 Workspace membership revoke', expectedStatus: 200 });
         evidence.revokeStatus = revoke.status();
 
-        const postRevokeTask = await alphaMemberApi.get(`/api/tasks/${alpha.taskId}`);
-        evidence.postRevokeTaskStatus = (
-          await assertSafeDenial(postRevokeTask, {
-            label: 'FCI-07 Task read after Workspace membership revoke',
-            expectedStatus: [403, 404],
-            forbiddenMarkers: [ALPHA_TASK_TITLE, ALPHA_PROJECT_TITLE, ALPHA_FILE_NAME],
-          })
-        ).status;
-        evidence.sec16AfterRevocation = await sec16.afterRevocation();
+        await test.step('FUNC-AUTHZ-002 / AUTHZ-01 Access after membership change', async () => {
+          const postRevokeTask = await alphaMemberApi.get(`/api/tasks/${alpha.taskId}`);
+          evidence.postRevokeTaskStatus = (
+            await assertSafeDenial(postRevokeTask, {
+              label: 'FCI-07 Task read after Workspace membership revoke',
+              expectedStatus: [403, 404],
+              forbiddenMarkers: [ALPHA_TASK_TITLE, ALPHA_PROJECT_TITLE, ALPHA_FILE_NAME],
+            })
+          ).status;
+          evidence.sec16AfterRevocation = await sec16.afterRevocation();
+        });
 
-        await page.goBack();
-        await expect(page).toHaveURL(new RegExp(`/app/projects/${alpha.projectId}/tasks/${alpha.taskId}$`));
-        await expect(page.getByTestId('permission-denied-state')).toBeVisible();
-        await expect(page.getByRole('heading', { name: ALPHA_TASK_TITLE })).toHaveCount(0);
-        evidence.backForwardCacheCleared = true;
+        await test.step('FUNC-AUTHZ-002 / AUTHZ-02 Browser reauthorization', async () => {
+          await page.goBack();
+          await expect(page).toHaveURL(new RegExp(`/app/projects/${alpha.projectId}/tasks/${alpha.taskId}$`));
+          await expect(page.getByTestId('permission-denied-state')).toBeVisible();
+          await expect(page.getByRole('heading', { name: ALPHA_TASK_TITLE })).toHaveCount(0);
+          evidence.backForwardCacheCleared = true;
 
-        await page.reload();
-        await expect(page.getByTestId('permission-denied-state')).toBeVisible();
-        await expect(page.getByRole('heading', { name: ALPHA_TASK_TITLE })).toHaveCount(0);
-        evidence.staleUiCleared = true;
+          await page.reload();
+          await expect(page.getByTestId('permission-denied-state')).toBeVisible();
+          await expect(page.getByRole('heading', { name: ALPHA_TASK_TITLE })).toHaveCount(0);
+          evidence.staleUiCleared = true;
+        });
       } finally {
         await attachEvidence(testInfo, 'fci-07-authz-002-evidence.json', evidence);
         await Promise.all([alphaOwnerApi.dispose(), alphaMemberApi.dispose(), betaOwnerApi.dispose()]);

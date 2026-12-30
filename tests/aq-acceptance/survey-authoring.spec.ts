@@ -348,6 +348,68 @@ test('authors and publishes a generic survey and Event common survey through the
   checkpoint('event-draft-create-focus');
   await createEventForm.focus();
   await expect(createEventForm).toBeFocused();
+  // Keep the observed node so a subsequent render cannot redirect the diagnostic read.
+  const observedCreateButton = await createEventForm.elementHandle({ timeout: 1_000 }).catch(() => null);
+  const createActivation = await observedCreateButton?.evaluateHandle(button => {
+    const originalButton = button as HTMLButtonElement;
+    const originalForm = originalButton.form;
+    if (!originalForm) return null;
+    const document = originalButton.ownerDocument;
+    const formSelector = 'section[aria-labelledby="aq-management-questions"] > form';
+    const matchesForm = (form: HTMLFormElement | null): form is HTMLFormElement =>
+      Boolean(form && (form === originalForm || form.matches(formSelector)));
+    let keydown = false, click = false, invalid = false;
+    let submitEvent: Event | undefined;
+    let commandObserved = false, commandButtonReplaced = false, commandFormReplaced = false;
+    const validity = (form: HTMLFormElement) => {
+      const title = form.querySelector<HTMLInputElement>('input[type="text"][required]');
+      const description = form.querySelector('textarea');
+      return { titlePresent: Boolean(title?.value.trim()), titleValid: title?.validity.valid === true,
+        descriptionValid: description?.validity.valid === true };
+    };
+    let fields = validity(originalForm);
+    const activation = (event: Event) => {
+      if (!event.isTrusted || !(event.target instanceof Element) ||
+          (event.type === 'keydown' && (event as KeyboardEvent).key !== 'Enter')) return;
+      const control = event.target.closest<HTMLButtonElement>('button[type="submit"]');
+      if (!control || !matchesForm(control.form)) return;
+      if (!commandObserved) {
+        commandObserved = true;
+        commandButtonReplaced = control !== originalButton;
+        commandFormReplaced = control.form !== originalForm;
+        fields = validity(control.form);
+      }
+      if (control === originalButton && event.type === 'keydown') keydown = true;
+      if (control === originalButton && event.type === 'click') click = true;
+    };
+    const onSubmit = (event: Event) => {
+      if (event.isTrusted && event.target instanceof HTMLFormElement && matchesForm(event.target)) submitEvent ??= event;
+    };
+    const onInvalid = (event: Event) => {
+      const control = event.target;
+      if (event.isTrusted &&
+          (control instanceof HTMLInputElement || control instanceof HTMLTextAreaElement || control instanceof HTMLSelectElement) &&
+          matchesForm(control.form)) invalid = true;
+    };
+    document.addEventListener('keydown', activation, true);
+    document.addEventListener('click', activation, true);
+    document.addEventListener('submit', onSubmit, true);
+    document.addEventListener('invalid', onInvalid, true);
+    return {
+      read: () => ({
+        keydown, click, connected: originalButton.isConnected,
+        focused: document.activeElement === originalButton, disabled: originalButton.matches(':disabled'),
+        commandObserved, commandButtonReplaced, commandFormReplaced, submit: Boolean(submitEvent), invalid, ...fields,
+        ...(submitEvent ? { submitPrevented: submitEvent.defaultPrevented } : {}),
+      }),
+      stop() {
+        document.removeEventListener('keydown', activation, true);
+        document.removeEventListener('click', activation, true);
+        document.removeEventListener('submit', onSubmit, true);
+        document.removeEventListener('invalid', onInvalid, true);
+      },
+    };
+  }).catch(() => null); // Diagnostic setup must not change qualification.
   checkpoint('event-draft-create-command');
   let eventCreateRequested = false;
   let eventCreateFailed = false;
@@ -368,15 +430,24 @@ test('authors and publishes a generic survey and Event common survey through the
     void eventCreate.catch(() => undefined);
     await createEventForm.press('Enter');
     checkpoint('event-draft-create-await-response');
-    eventCreated = await eventCreate.catch((error: unknown) => {
+    eventCreated = await eventCreate.catch(async (error: unknown) => {
+      const requestObserved = eventCreateRequested || eventCreateFailed;
       checkpoint(eventCreateFailed ? 'event-draft-create-request-failed'
-        : eventCreateRequested ? 'event-draft-create-request-without-response'
+        : requestObserved ? 'event-draft-create-request-without-response'
           : 'event-draft-create-request-not-observed');
+      try {
+        const observation = await createActivation?.evaluate(observer => observer?.read());
+        if (observation) testInfo.annotations.push({ type: 'aq-event-create-observation',
+          description: JSON.stringify({ ...observation, request: requestObserved }) });
+      } catch { /* A destroyed document supplies no diagnostic evidence. */ }
       throw error;
     });
   } finally {
     page.off('request', onEventCreateRequest);
     page.off('requestfailed', onEventCreateFailure);
+    await createActivation?.evaluate(observer => observer?.stop()).catch(() => {});
+    await createActivation?.dispose().catch(() => {});
+    await observedCreateButton?.dispose().catch(() => {});
   }
   checkpoint('event-draft-create-receipt');
   if (eventCreated.status() !== 201) {
@@ -657,12 +728,27 @@ test('authors and publishes a generic survey and Event common survey through the
     checkpoint('group-survey-archive-focus-' + state);
     throw cause;
   }
+  checkpoint('group-survey-archive-dialog-open');
   await page.keyboard.press('Enter');
   const groupArchiveReview = lifecycle.getByRole('dialog', { name: archiveName + ' · ' + groupTitle, exact: true });
   await expect(groupArchiveReview).toBeVisible();
+  checkpoint('group-survey-archive-cancel-focus');
   await expect(groupArchiveReview.getByRole('button', { name: 'キャンセル', exact: true })).toBeFocused();
+  checkpoint('group-survey-archive-confirm-focus');
   await page.keyboard.press('Tab');
-  await expect(groupArchiveReview.getByRole('button', { name: archiveName, exact: true })).toBeFocused();
+  try {
+    await expect(groupArchiveReview.getByRole('button', { name: archiveName, exact: true })).toBeFocused();
+  } catch (cause) {
+    const observation = await lifecycle.locator('dialog').evaluateAll(dialogs => {
+      const [dialog] = dialogs;
+      if (dialogs.length !== 1 || !(dialog instanceof HTMLDialogElement)) return 'unavailable';
+      if (!dialog.open) return 'closed';
+      return dialog.contains(dialog.ownerDocument.activeElement) ? 'inside' : 'outside';
+    }).catch(() => 'unavailable');
+    checkpoint('group-survey-archive-confirm-focus-' + observation);
+    throw cause;
+  }
+  checkpoint('group-survey-archive-receipt');
   const [groupArchived] = await Promise.all([
     observe(page, 'PATCH', groupLifecyclePath),
     page.keyboard.press('Enter'),
@@ -690,7 +776,24 @@ test('authors and publishes a generic survey and Event common survey through the
     .getByRole('button', { name: restoreName, exact: true });
   await expect(groupRestore).toBeEnabled();
   await groupRestore.focus();
-  await expect(groupRestore).toBeFocused();
+  try {
+    await expect(groupRestore).toBeFocused();
+  } catch (cause) {
+    const state = await groupRestore.evaluateAll(buttons => {
+      if (buttons.length === 0) return 'missing';
+      if (buttons.length !== 1) return 'ambiguous';
+      const [button] = buttons;
+      const { activeElement, body, documentElement } = button.ownerDocument;
+      if (activeElement === button) return 'focused';
+      if (button.matches(':disabled')) return 'disabled';
+      if (activeElement === button.closest('details')?.querySelector(':scope > summary')) return 'archive-summary';
+      if (activeElement?.closest('dialog[open]')) return 'dialog';
+      if (!activeElement || activeElement === body || activeElement === documentElement) return 'document';
+      return 'other';
+    }).catch(() => 'unavailable');
+    checkpoint('group-survey-restore-focus-' + state);
+    throw cause;
+  }
   await page.keyboard.press('Enter');
   const groupRestoreReview = lifecycle.getByRole('dialog', { name: restoreName + ' · ' + groupTitle, exact: true });
   await expect(groupRestoreReview).toBeVisible();
@@ -1016,8 +1119,9 @@ test('publishes reviewed Event branching and submits both pinned respondent path
   await loginViaApi(page.request, credentials('SYNTHETIC'));
   await openEventReception(page, eventId);
 
-  async function write<T>(method: string, path: string, data: unknown, expected: number): Promise<T> {
+  async function write<T>(method: string, path: string, data: unknown, expected: number, onResponse?: () => void): Promise<T> {
     const response = await csrfAwareRequest(page.request, method, path, { data });
+    onResponse?.();
     expect(response.status(), method + ' ' + path).toBe(expected);
     return (await response.json() as { data: T }).data;
   }
@@ -1031,6 +1135,7 @@ test('publishes reviewed Event branching and submits both pinned respondent path
     fieldKey: 'route', label: 'Continue to the follow-up?', type: 'boolean', required: true,
     constraints: { section: { sectionKey: 'branch-start', label: 'Start' } },
   }];
+  checkpoint('event-branch-seed-common-version');
   const common = await write<{ id: string; versionNo: number }>('POST', route + '/versions',
     { expectedVersionNo: form.versionNo, action: 'publish', fields }, 201);
   const rules = [{
@@ -1039,36 +1144,46 @@ test('publishes reviewed Event branching and submits both pinned respondent path
       destination: { kind: 'complete' },
     }],
   }];
+  checkpoint('event-branch-seed-draft');
   const draft = await write<{ revision: number }>('PUT', route + '/question-draft',
     { expectedVersionNo: 0, fields, branch: { rules } }, 200);
+  checkpoint('event-branch-seed-review-snapshot');
   const snapshot = await write<{ id: string; digest: string }>('POST', route + '/branch-review-snapshots',
     { expectedDraftRevision: draft.revision }, 200);
+  checkpoint('event-branch-seed-graph');
   const graph = await write<{ id: string }>('POST', route + '/versions/' + common.id + '/branch-graphs', {
     expectedFormVersionNo: common.versionNo + 1, expectedDraftRevision: draft.revision,
     snapshotId: snapshot.id, snapshotDigest: snapshot.digest,
   }, 200);
 
   const now = Date.now();
+  checkpoint('event-branch-seed-presentation');
   const presentation = await write<{ presentation: { id: string } }>('POST', eventPath + '/presentations', {
     schedule: { title, startAt: new Date(now).toISOString(), endAt: new Date(now + 60_000).toISOString() },
   }, 201);
+  checkpoint('event-branch-seed-campaign');
   const campaign = await write<{ id: string; versionNo: number }>('POST', eventPath + '/survey-campaigns',
     { formDefinitionId: form.id }, 201);
   const campaignPath = core + '/survey-campaigns/' + campaign.id;
+  checkpoint('event-branch-seed-target');
   const target = await write<{ id: string; versionNo: number; surveyEntryRef: string }>('POST', campaignPath + '/targets', {
     presentationId: presentation.presentation.id, commonVersionId: common.id, settings: { enabled: true, resultsStopped: false },
   }, 201);
   const targetPath = core + '/survey-targets/' + target.id;
   const followUp = 'Required presentation follow-up';
+  checkpoint('event-branch-seed-follow-up');
   await write('POST', targetPath + '/question-set-versions', {
     expectedVersionNo: target.versionNo, action: 'publish', fields: [{
       fieldKey: 'follow-up', label: followUp, type: 'text', required: true,
       constraints: { section: { sectionKey: 'branch-follow-up', label: 'Follow-up' } },
     }],
-  }, 201);
+  }, 201, () => checkpoint('event-branch-seed-follow-up-response'));
+  checkpoint('event-branch-seed-campaign-publish');
   await write('PATCH', campaignPath, { expectedVersionNo: campaign.versionNo, enabled: true, published: true }, 200);
 
+  checkpoint('event-branch-seed-editor-reload');
   await page.reload();
+  checkpoint('event-branch-seed-editor-setup');
   await page.getByTestId('aq-campaign').selectOption(campaign.id);
   await page.getByTestId('aq-target').selectOption(target.id);
   await page.getByTestId('aq-edit-target-questions').click();

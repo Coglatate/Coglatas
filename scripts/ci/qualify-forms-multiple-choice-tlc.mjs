@@ -14,17 +14,30 @@ if (sha256 !== 'b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7
 }
 
 const fixtures = fileURLToPath(new URL('../../tests/ci/', import.meta.url));
-const model = 'FormsMultipleChoiceTally.tla';
-for (const { config, exit, evidence } of [
+for (const { model, config, exit, evidence } of [
   {
+    model: 'FormsMultipleChoiceTally.tla',
     config: 'FormsMultipleChoiceTally.cfg',
     exit: 0,
     evidence: [/Model checking completed\. No error has been found/, /137 states generated, 73 distinct states found, 0 states left on queue/],
   },
   {
+    model: 'FormsMultipleChoiceTally.tla',
     config: 'FormsMultipleChoiceTallyDropped.cfg',
     exit: 12,
     evidence: [/Invariant CountInvariant is violated/, /responses = <<\{"A", "B"\}>>/, /counts = \[A \|-> 1, B \|-> 0, C \|-> 0\]/],
+  },
+  {
+    model: 'FormsSingleChoiceTally.tla',
+    config: 'FormsSingleChoiceTally.cfg',
+    exit: 0,
+    evidence: [/Model checking completed\. No error has been found/, /67 states generated, 40 distinct states found, 0 states left on queue/],
+  },
+  {
+    model: 'FormsSingleChoiceTally.tla',
+    config: 'FormsSingleChoiceTallyDropped.cfg',
+    exit: 12,
+    evidence: [/Invariant CountInvariant is violated/, /responses = <<"B">>/, /counts = \[A \|-> 0, B \|-> 0, C \|-> 0\]/],
   },
 ]) {
   const work = mkdtempSync(join(tmpdir(), 'coglatas-tlc-'));

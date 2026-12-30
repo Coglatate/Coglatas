@@ -654,6 +654,25 @@ describe('Workspace survey draft editor', () => {
     });
   });
 
+  it('preserves focus moved elsewhere before question reordering renders', () => {
+    const followUp = { ...field, fieldKey: 'follow-up', label: 'Follow-up question' };
+    const read = vi.fn().mockReturnValue(of(draft(4, field, followUp)));
+    const fixture = render(read, vi.fn());
+    const root = fixture.nativeElement as HTMLElement;
+    const move = root.querySelector<HTMLButtonElement>('button[aria-label="Question 2 Move up"]')!;
+    const tools = root.querySelector<HTMLSelectElement>('.aq-authoring-tools select')!;
+
+    move.focus();
+    move.click();
+    tools.focus();
+    expect(document.activeElement).toBe(tools);
+    fixture.detectChanges();
+
+    const outline = [...root.querySelectorAll('nav[aria-label="Form outline"] button')];
+    expect(outline.map(button => button.textContent?.trim())).toEqual([followUp.label, field.label]);
+    expect(document.activeElement).toBe(tools);
+  });
+
   it('keeps outline navigation aligned with reordered question cards', () => {
     const followUp = { ...field, fieldKey: 'follow-up', label: 'Follow-up question' };
     const read = vi.fn().mockReturnValue(of(draft(4, field, followUp)));

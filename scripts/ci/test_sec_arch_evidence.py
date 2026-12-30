@@ -584,7 +584,7 @@ class ExecutionEvidenceTests(unittest.TestCase):
         result = observe(fixture())
         self.assertEqual("PASS", result["outcome"])
         self.assertEqual(sum(evidence.EXPECTED.values()), result["observedCaseCount"])
-        self.assertEqual(358, result["observedCaseCount"])
+        self.assertEqual(361, result["observedCaseCount"])
         self.assertEqual([], result["missingMethods"])
         for row in result["cases"]:
             expected = {"method", "caseDigest", "outcome"} | ({"verifierCaseId"} if row["method"] in evidence.THEORY_CASES else set())
@@ -657,7 +657,7 @@ class ExecutionEvidenceTests(unittest.TestCase):
                     recalculate(root)
                     result = observe(root)
                     self.assertEqual(outcome, result["outcome"])
-                    self.assertEqual(358, result["requiredCaseCount"])
+                    self.assertEqual(361, result["requiredCaseCount"])
                     if mutation == "missing":
                         self.assertIn(method, result["missingMethods"])
 
@@ -693,7 +693,7 @@ class ExecutionEvidenceTests(unittest.TestCase):
                 else:
                     result = observe(root)
                     self.assertEqual(expected, result["outcome"])
-                    self.assertEqual(358, result["requiredCaseCount"])
+                    self.assertEqual(361, result["requiredCaseCount"])
                     if mutation == "missing":
                         self.assertIn(method, result["missingMethods"])
                     else:
@@ -721,7 +721,7 @@ class ExecutionEvidenceTests(unittest.TestCase):
                 recalculate(root)
                 result = observe(root)
                 self.assertEqual(expected, result["outcome"])
-                self.assertEqual(358, result["requiredCaseCount"])
+                self.assertEqual(361, result["requiredCaseCount"])
                 if outcome == "missing":
                     self.assertIn(method, result["missingMethods"])
                 else:

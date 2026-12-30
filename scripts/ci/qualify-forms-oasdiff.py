@@ -5,6 +5,7 @@ import copy
 import hashlib
 import json
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import time
@@ -26,6 +27,9 @@ def reference_names(value):
 
 
 def forms_projection(source, path, method):
+    version = source.get("openapi")
+    if not isinstance(version, str) or re.fullmatch(r"3\.1\.[0-9]+", version) is None:
+        raise ValueError("The Forms pilot requires an OpenAPI 3.1 document.")
     operation = source["paths"][path][method]
     schemas = source["components"]["schemas"]
     selected = {}
@@ -39,7 +43,7 @@ def forms_projection(source, path, method):
     security_schemes = source["components"].get("securitySchemes", {})
     list(reference_names(security_schemes))
     return {
-        "openapi": source["openapi"],
+        "openapi": version,
         "info": {"title": "Forms comparison pilot", "version": "1"},
         "paths": {path: {method: operation}},
         "components": {"schemas": selected, "securitySchemes": security_schemes},
