@@ -559,7 +559,7 @@ test.describe('MVP0 real backend browser smoke', () => {
       ({ baseURL, email, steps: [], pageErrors: [], consoleErrors: [], failedApiResponses: [] });
 
     try {
-      for (const path of [auditPath, invitePath]) {
+      for (const path of [auditPath, invitePath, '/api/files']) {
         expect((await page.request.get(path)).status()).toBe(401);
       }
       const ordinary = actorEvidence(smokeEmail);
@@ -574,6 +574,14 @@ test.describe('MVP0 real backend browser smoke', () => {
       const workspaceList = await workspaces.json() as { id: string; name: string }[];
       const workspace = workspaceList.find(item => item.name === smokeWorkspaceName);
       expect(workspace).toBeDefined();
+      for (const route of ['/app/files', `/app/workspaces/${workspace!.id}/files`]) {
+        const inventory = waitForSuccessfulApiResponse(memberPage, 'GET', '/api/files');
+        await memberPage.goto(route);
+        expect((await inventory).status()).toBe(200);
+        await expect(memberPage.getByTestId('files-upload-unavailable')).toBeDisabled();
+        await expect(memberPage.getByTestId('files-inventory-denied')).toHaveCount(0);
+        await expect(memberPage.getByTestId('files-inventory-failed')).toHaveCount(0);
+      }
       const email = 'grid-invite-actor@example.test';
       for (const recipient of [email, 'grid-invite-paging@example.test']) {
         const invite = await requestWithCsrf(page, 'POST', invitePath, {
