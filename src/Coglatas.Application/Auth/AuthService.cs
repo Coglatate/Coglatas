@@ -739,6 +739,9 @@ public sealed class AuthService(
         // cookie cannot survive the credential change. The caller receives a freshly
         // issued session identifier that is bound to the rotated account generation.
         await userSessions.RevokeUserSessionsAsync(user.Id, user.Id, "PasswordChanged", null, cancellationToken);
+        // The session service saves its own revocations. Keep those writes, each
+        // required tenant event and the replacement session in the outer transaction.
+        await sessions.StagePasswordChangeInvalidationsAsync(user.Id, clock, cancellationToken);
         var replacementSession = CreateSession(user);
         await sessions.AddAsync(replacementSession, cancellationToken);
         await unitOfWork.SaveChangesAsync(cancellationToken);
