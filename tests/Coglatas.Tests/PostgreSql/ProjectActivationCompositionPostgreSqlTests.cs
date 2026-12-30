@@ -85,8 +85,8 @@ public sealed class ProjectActivationCompositionPostgreSqlTests
 
     private static TImplementation AssertScoped<TContract, TImplementation>(
         IServiceProvider scope, IServiceProvider otherScope)
-        where TContract : notnull
-        where TImplementation : class, TContract
+        where TContract : class
+        where TImplementation : TContract
     {
         var instance = Assert.IsType<TImplementation>(scope.GetRequiredService<TContract>());
         Assert.Same(instance, scope.GetRequiredService<TContract>());
