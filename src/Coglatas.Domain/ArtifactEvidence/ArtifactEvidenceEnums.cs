@@ -1,3 +1,5 @@
+// Keep the existing CLR namespace for consumers of the relocated contract.
+// ReSharper disable once CheckNamespace
 namespace Coglatas.Domain.Enums;
 
 public enum ArtifactClaimSupportStatus
