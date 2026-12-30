@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, ElementRef, EventEmitter, Injector, Input, Output, QueryList, ViewChildren, afterNextRender, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, EventEmitter, Injector, Input, Output, type QueryList, ViewChildren, afterNextRender, computed, inject, signal } from '@angular/core';
 import { injectFilesI18n } from '../../../core/i18n/providers/files-i18n';
 import { LucideChevronLeft, LucideChevronRight, LucideClock3, LucideFolder, LucideFolderOpen, LucideShare2, LucideStar } from '@lucide/angular';
 
@@ -18,10 +18,10 @@ interface VisibleFolderNode extends FileBrowserFolderNode {
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-file-browser-sidebar',
-  standalone: true,
   imports: [LucideChevronLeft, LucideChevronRight, LucideClock3, LucideFolder, LucideFolderOpen, LucideShare2, LucideStar],
+  standalone: true,
   templateUrl: './file-browser-sidebar.component.html',
-  styleUrl: './file-browser-sidebar.component.scss',
+  styleUrl: './file-browser-sidebar.component.scss'
 })
 export class FileBrowserSidebarComponent {
   @Input() loading = false;
@@ -33,7 +33,7 @@ export class FileBrowserSidebarComponent {
   @Output() readonly folderMoveRequested = new EventEmitter<string>();
   @Output() readonly shortcutSelected = new EventEmitter<FileBrowserShortcut>();
 
-  @ViewChildren('treeitem', { read: ElementRef }) private treeItems?: QueryList<ElementRef<HTMLElement>>;
+  @ViewChildren('treeitem', { read: ElementRef }) private readonly treeItems?: QueryList<ElementRef<HTMLElement>>;
 
   private readonly injector = inject(Injector);
   private knownFolderIds = new Set<string>();

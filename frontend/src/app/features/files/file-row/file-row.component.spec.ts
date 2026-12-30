@@ -1,7 +1,7 @@
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { type ComponentFixture, TestBed } from '@angular/core/testing';
 
 import { I18nService } from '../../../core/i18n/i18n.service';
-import { FileViewModel } from '../files.types';
+import type { FileViewModel } from '../files.types';
 import { FileRowComponent } from './file-row.component';
 
 const downloadableFile = (overrides: Partial<FileViewModel> = {}): FileViewModel => ({
@@ -64,7 +64,7 @@ describe('FileRowComponent input lifecycle', () => {
   const downloadAction = (): HTMLButtonElement => {
     const button = (fixture.nativeElement as HTMLElement)
       .querySelector<HTMLButtonElement>('[data-testid="download-action"]');
-    if (!button) throw new Error('Expected the rendered download action.');
+    if (!button) {throw new Error('Expected the rendered download action.');}
     return button;
   };
 
@@ -142,7 +142,7 @@ describe('FileRowComponent input lifecycle', () => {
     const reason = host.querySelector<HTMLTextAreaElement>('[data-testid="admin-override-reason"]');
     const action = host.querySelector<HTMLButtonElement>('[data-testid="admin-override-action"]');
     if (hasCapability) {
-      if (!reason || !action) throw new Error('Expected the inert override presentation.');
+      if (!reason || !action) {throw new Error('Expected the inert override presentation.');}
       reason.value = 'Synthetic review reason';
       reason.dispatchEvent(new Event('input', { bubbles: true }));
       fixture.detectChanges();

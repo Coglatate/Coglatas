@@ -22,12 +22,12 @@ async function assemblyDigest(path) {
     for (;;) {
       // Read at most maximum+1, including a growing/replaced input after opening.
       const { bytesRead } = await source.read(buffer, 0, Math.min(buffer.length, maximumAssemblyBytes - total + 1), null);
-      if (bytesRead === 0) break;
+      if (bytesRead === 0) {break;}
       total += bytesRead;
-      if (total > maximumAssemblyBytes) throw new Error('Compiled assembly exceeds the bounded input size');
+      if (total > maximumAssemblyBytes) {throw new Error('Compiled assembly exceeds the bounded input size');}
       hash.update(buffer.subarray(0, bytesRead));
     }
-    if (total === 0) throw new Error('Empty compiled assembly identity');
+    if (total === 0) {throw new Error('Empty compiled assembly identity');}
     return hash.digest('hex');
   } finally {
     await source.close();
@@ -41,7 +41,7 @@ export async function captureRuntimeAssemblyBinding(root) {
       name === 'Coglatas.SecurityArchitecture' ? 'tools/Coglatas.SecurityArchitecture' : `src/${name}`;
     const canonical = await assemblyDigest(resolve(root, directory, `bin/Release/net11.0/${name}.dll`));
     const copied = await assemblyDigest(resolve(root, 'tests/Coglatas.Tests', `bin/Release/net11.0/${name}.dll`));
-    if (canonical !== copied) throw new Error('Loaded dependency copy differs from the producer build');
+    if (canonical !== copied) {throw new Error('Loaded dependency copy differs from the producer build');}
     assemblyDigests[name] = canonical;
   }
   return { schemaVersion: 2, verifierVersion: '2', assemblyBindingScope: runtimeAssemblyScope,

@@ -21,7 +21,7 @@
         </div>
       }
     </header>
-    <nav class="project-detail-page__tabs" [attr.aria-label]="t('Project views')" role="tablist">
+    <nav class="project-detail-page__tabs" role="tablist" [attr.aria-label]="t('Project views')">
       @for (item of tabs(); track item.id) {
         <button type="button" class="coglatas-button coglatas-button--quiet" role="tab" [attr.aria-selected]="tab() === item.id" (click)="tab.set(item.id)">{{ t(item.label) }}</button>
       }

@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, Input } from '@angular/core';
 
-import { ANNOUNCEMENT_AUDIENCE_LABELS, AnnouncementAudienceScope } from '../announcements.types';
+import { ANNOUNCEMENT_AUDIENCE_LABELS, type AnnouncementAudienceScope } from '../announcements.types';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,

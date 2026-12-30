@@ -24,7 +24,7 @@
     <section class="home-panel" aria-labelledby="home-workspaces-title" [attr.aria-busy]="dashboard().status === 'loading'">
       <header class="home-panel-header">
         <h2 id="home-workspaces-title">{{ i18n.translate('workspace.joined') }}</h2>
-        <button class="home-button" type="button" (click)="refresh()" [disabled]="dashboard().status === 'loading'">{{ i18n.translate('home.refresh') }}</button>
+        <button class="home-button" type="button" [disabled]="dashboard().status === 'loading'" (click)="refresh()">{{ i18n.translate('home.refresh') }}</button>
       </header>
       @if (dashboard().status === 'loading') {
         <output class="home-state" data-testid="home-loading">{{ i18n.translate('shared.loading') }}</output>

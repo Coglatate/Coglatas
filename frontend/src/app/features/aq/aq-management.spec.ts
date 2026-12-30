@@ -4,12 +4,12 @@ import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
-import { EMPTY, Observable, of, Subject, throwError } from 'rxjs';
+import { EMPTY, type Observable, Subject, of, throwError } from 'rxjs';
 import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
 import { I18nService } from '../../core/i18n/i18n.service';
-import { RealtimeFacade, type ProtectedStateClearReason, type RealtimeCatchUpCallback } from '../../core/realtime/realtime.facade';
+import { type ProtectedStateClearReason, type RealtimeCatchUpCallback, RealtimeFacade } from '../../core/realtime/realtime.facade';
 import { AppDataGridComponent } from '../../shared/grid/app-data-grid/app-data-grid.component';
-import { AqApi, SurveyField } from './aq-api';
+import { AqApi, type SurveyField } from './aq-api';
 import { AqManagement } from './aq-management';
 import { AqQrHistory } from './aq-qr-history';
 import { requireFontSelection } from './testing/appearance-controls';
@@ -85,13 +85,13 @@ describe('AqManagement workspace navigation', () => {
         { provide: AqApi, useValue: { read, command, download, eventScope, updateEventDetails, publishDraftEvent, projectWorkspaceMembers: memberReader } },
         { provide: RealtimeFacade, useValue: {
           registerCatchUp: (owner: string, callback: RealtimeCatchUpCallback) => {
-            if (owner.startsWith('aq-draft')) catchUp = callback;
-            if (owner.startsWith('aq-event-scope')) catchUpEventScope = callback;
+            if (owner.startsWith('aq-draft')) {catchUp = callback;}
+            if (owner.startsWith('aq-event-scope')) {catchUpEventScope = callback;}
             return () => {};
           },
           registerProtectedStateClearer: (owner: string, callback: (reason?: ProtectedStateClearReason) => void) => {
-            if (owner.startsWith('aq-selected-qr')) clearSelectedQr = callback;
-            else if (!owner.startsWith('aq-reception-notice')) clearReportCount = callback;
+            if (owner.startsWith('aq-selected-qr')) {clearSelectedQr = callback;}
+            else if (!owner.startsWith('aq-reception-notice')) {clearReportCount = callback;}
             return () => {};
           },
           initialSynchronizationSettled: signal(false),
@@ -623,16 +623,16 @@ describe('AqManagement workspace navigation', () => {
   it('reviews the explicit rollout selection and confirms only the server-reviewed revisions', async () => {
     const route = 'survey-campaigns/campaign/common-version-rollout';
     read.mockImplementation(path => {
-      if (path === 'events/event/presentations') return of({ items: [
+      if (path === 'events/event/presentations') {return of({ items: [
         { presentation: { id: 'presentation', title: 'First presentation' }, versionNo: 1 },
         { presentation: { id: 'other', title: 'Other presentation' }, versionNo: 1 },
         { presentation: { id: 'omitted', title: 'Omitted presentation' }, versionNo: 1 },
-      ] });
-      if (path === 'survey-campaigns/campaign/targets') return of({ items: [
+      ] });}
+      if (path === 'survey-campaigns/campaign/targets') {return of({ items: [
         { id: 'target', campaignId: 'campaign', presentationId: 'presentation', versionNo: 3, settings: {} },
         { id: 'other', campaignId: 'campaign', presentationId: 'other', versionNo: 3, settings: {} },
         { id: 'omitted', campaignId: 'campaign', presentationId: 'omitted', versionNo: 3, settings: {} },
-      ] });
+      ] });}
       return readDefault(path);
     });
     const targets = [
@@ -685,13 +685,13 @@ describe('AqManagement workspace navigation', () => {
     const delayedVersions = new Subject<{ items: { id: string; versionNo: number; state: string }[] }>();
     let delayVersions = false;
     read.mockImplementation((path, params) => {
-      if (path === 'forms/form/versions' && delayVersions) return delayedVersions;
-      if (path === 'events/event/presentations') return of({ items: [
+      if (path === 'forms/form/versions' && delayVersions) {return delayedVersions;}
+      if (path === 'events/event/presentations') {return of({ items: [
         { presentation: { id: 'presentation', title: 'First presentation' }, versionNo: 1 },
         { presentation: { id: 'later-presentation', title: 'Later presentation' }, versionNo: 1 },
-      ] });
-      if (path === 'survey-campaigns/campaign/targets') return params?.['cursor']
-        ? of({ items: laterAllowed ? [later] : [] }) : of({ items: [target], nextCursor: 'later-page' });
+      ] });}
+      if (path === 'survey-campaigns/campaign/targets') {return params?.['cursor']
+        ? of({ items: laterAllowed ? [later] : [] }) : of({ items: [target], nextCursor: 'later-page' });}
       return readDefault(path);
     });
     const review = {
@@ -838,8 +838,8 @@ describe('AqManagement workspace navigation', () => {
     const versions = new Subject();
     const detail = new Subject();
     read.mockImplementation(path => {
-      if (path === versionsPath) return versions;
-      if (path === versionsPath + '/latest') return detail;
+      if (path === versionsPath) {return versions;}
+      if (path === versionsPath + '/latest') {return detail;}
       return readDefault(path);
     });
     const harness = await RouterTestingHarness.create('/manage/event');
@@ -873,12 +873,12 @@ describe('AqManagement workspace navigation', () => {
     const versionsPath = 'survey-targets/target/question-set-versions';
     const historical = { ...fields[0], label: 'Original target question' };
     read.mockImplementation(path => {
-      if (path === versionsPath) return of({ items: [
+      if (path === versionsPath) {return of({ items: [
         { id: 'newer', versionNo: 2, state: 'published' },
         { id: 'older', versionNo: 1, state: 'published' },
-      ] });
-      if (path === versionsPath + '/newer') return of({ fields: [fields[0]] });
-      if (path === versionsPath + '/older') return of({ fields: [historical] });
+      ] });}
+      if (path === versionsPath + '/newer') {return of({ fields: [fields[0]] });}
+      if (path === versionsPath + '/older') {return of({ fields: [historical] });}
       return readDefault(path);
     });
     const harness = await RouterTestingHarness.create('/manage/event');
@@ -1092,7 +1092,7 @@ describe('AqManagement workspace navigation', () => {
           { id: 'newer', versionNo: 2, state: 'published' },
         ] });
       }
-      if (path === 'forms/form/versions/newer') return of({ fields: fields.slice(0, 1) });
+      if (path === 'forms/form/versions/newer') {return of({ fields: fields.slice(0, 1) });}
       return readDefault(path);
     });
     const harness = await RouterTestingHarness.create('/manage/event');
@@ -1248,15 +1248,15 @@ describe('AqManagement workspace navigation', () => {
       ...original, constraints: { section, labelTranslations: { en: 'Translated question' } },
     };
     read.mockImplementation(request => {
-      if (request === path) return of({ revision: 4, questions: [{ field: original, versionNo: 4 }] });
-      if (request === 'forms/form/versions') return of({ items: [
+      if (request === path) {return of({ revision: 4, questions: [{ field: original, versionNo: 4 }] });}
+      if (request === 'forms/form/versions') {return of({ items: [
         { id: 'version', versionNo: 1, state: 'published' },
         { id: 'changed', versionNo: 2, state: 'published' },
-      ] });
-      if (request === 'forms/form/versions/version') return of({ fields: [structuredClone(original)] });
-      if (request === 'forms/form/versions/changed') return of({ fields: [{
+      ] });}
+      if (request === 'forms/form/versions/version') {return of({ fields: [structuredClone(original)] });}
+      if (request === 'forms/form/versions/changed') {return of({ fields: [{
         ...original, constraints: { section: { ...section, labelTranslations: { ja: '変更後の概要' } } },
-      }] });
+      }] });}
       return readDefault(request);
     });
     command.mockReturnValue(of({ revision: 5, questions: [{ field: structuredClone(edited), versionNo: 5 }] }));
@@ -1476,8 +1476,8 @@ describe('AqManagement workspace navigation', () => {
     const binding = new Subject();
     const route = 'survey-targets/target/branch-review-composition';
     read.mockImplementation(request => {
-      if (request === route) return binding;
-      if (request === 'forms/form/branch-review-snapshots') return of({ items: [], canFreeze: true });
+      if (request === route) {return binding;}
+      if (request === 'forms/form/branch-review-snapshots') {return of({ items: [], canFreeze: true });}
       return readDefault(request);
     });
     const harness = await RouterTestingHarness.create('/manage/event');
@@ -1561,11 +1561,11 @@ describe('AqManagement workspace navigation', () => {
     let overrides: { font?: string } = {};
     const sources = Object.fromEntries(Object.keys(baseTheme).map(key => [key, 'default']));
     read.mockImplementation(request => {
-      if (request === eventPath) return of({ revision, overrides });
-      if (request === targetPath) return of({
+      if (request === eventPath) {return of({ revision, overrides });}
+      if (request === targetPath) {return of({
         targetVersionNo: 3, eventAppearanceRevision: revision, tokens: { ...baseTheme, ...overrides },
         sources: { ...sources, font: overrides.font ? 'event' : 'default' }, contrastIssues: [],
-      });
+      });}
       return readDefault(request);
     });
     command.mockImplementationOnce(() => {
@@ -1907,8 +1907,8 @@ describe('AqManagement workspace navigation', () => {
     const lists = Object.keys(paths) as (keyof typeof paths)[];
     read.mockImplementation((path, params) => {
       const list = lists.find(key => paths[key] === path);
-      if (!list) return readDefault(path);
-      if (params?.['cursor'] === `${list}-cursor`) return of({ items: [rows[list](26)] });
+      if (!list) {return readDefault(path);}
+      if (params?.['cursor'] === `${list}-cursor`) {return of({ items: [rows[list](26)] });}
       return of({ items: Array.from({ length: 25 }, (_, i) => rows[list](i + 1)), nextCursor: `${list}-cursor` });
     });
 
@@ -1942,7 +1942,7 @@ describe('AqManagement workspace navigation', () => {
   it('ignores an old event page after navigation and sends only one request for a pending cursor', async () => {
     const pending = new Subject<{ items: { presentation: { id: string; title: string }; versionNo: number }[] }>();
     read.mockImplementation((path, params) => {
-      if (path !== 'events/event/presentations') return readDefault(path);
+      if (path !== 'events/event/presentations') {return readDefault(path);}
       return params?.['cursor'] ? pending : of({
         items: [{ presentation: { id: 'old', title: 'Previous event talk' }, versionNo: 1 }], nextCursor: 'previous',
       });
@@ -1975,10 +1975,10 @@ describe('AqManagement workspace navigation', () => {
     read.mockImplementation((path, params) => {
       switch (path) {
         case 'events/event/presentations':
-          if (denied) return throwError(() => new HttpErrorResponse({ status: 404 }));
-          if (params?.['search'] === 'old') return late;
-          if (params?.['cursor'] === 'poster-cursor') return of({ items: [venue] });
-          if (params?.['search'] === 'Poster') return of({ items: firstPage, nextCursor: 'poster-cursor' });
+          if (denied) {return throwError(() => new HttpErrorResponse({ status: 404 }));}
+          if (params?.['search'] === 'old') {return late;}
+          if (params?.['cursor'] === 'poster-cursor') {return of({ items: [venue] });}
+          if (params?.['search'] === 'Poster') {return of({ items: firstPage, nextCursor: 'poster-cursor' });}
           return of({ items: [baseline] });
         case 'events/event/survey-campaigns':
           return of({ items: [{ id: 'campaign', eventId: 'event', formDefinitionId: 'form', versionNo: 1 }] });
@@ -2126,7 +2126,7 @@ describe('AqManagement workspace navigation', () => {
   it('retries an unavailable approval page and clears loaded rows if access is denied', async () => {
     let attempts = 0;
     read.mockImplementation((path, params) => {
-      if (path !== 'events/event/feedback-invitations/approval-queue') return readDefault(path);
+      if (path !== 'events/event/feedback-invitations/approval-queue') {return readDefault(path);}
       if (params?.['cursor']) {
         const status = ++attempts === 1 ? 503 : 404;
         return throwError(() => new HttpErrorResponse({ status }));
@@ -2151,8 +2151,8 @@ describe('AqManagement workspace navigation', () => {
 
   it('removes the protected event workspace when a presentation continuation loses event access', async () => {
     read.mockImplementation((path, params) => {
-      if (path !== 'events/event/presentations') return readDefault(path);
-      if (params?.['cursor']) return throwError(() => new HttpErrorResponse({ status: 404 }));
+      if (path !== 'events/event/presentations') {return readDefault(path);}
+      if (params?.['cursor']) {return throwError(() => new HttpErrorResponse({ status: 404 }));}
       return of({ items: [{ presentation: { id: 'talk', title: 'Protected talk' } }], nextCursor: 'talk-page' });
     });
     const harness = await RouterTestingHarness.create('/manage/event');
@@ -2219,10 +2219,10 @@ describe('AqManagement workspace navigation', () => {
     let campaignListLoaded = false;
     read.mockImplementation(path => {
       if (path === 'events/event/survey-campaigns') {
-        if (campaignListLoaded) return of({ items: [campaign] });
+        if (campaignListLoaded) {return of({ items: [campaign] });}
         return campaignCreated ? campaigns : of({ items: [] });
       }
-      if (path === 'survey-campaigns/' + campaign.id + '/targets') return targetCreated ? targets : of({ items: [] });
+      if (path === 'survey-campaigns/' + campaign.id + '/targets') {return targetCreated ? targets : of({ items: [] });}
       return readDefault(path);
     });
     command.mockImplementation((_method, path) => {
@@ -2309,11 +2309,11 @@ describe('AqManagement workspace navigation', () => {
     const omitted = target('omitted');
     const later = target('later');
     read.mockImplementation((path, params) => {
-      if (path === list) return params?.['cursor']
-        ? of({ items: [later] }) : of({ items: [first, omitted], nextCursor: 'page-two' });
-      if (path === 'events/event/presentations') return of({ items: [first, omitted, later].map(item => ({
+      if (path === list) {return params?.['cursor']
+        ? of({ items: [later] }) : of({ items: [first, omitted], nextCursor: 'page-two' });}
+      if (path === 'events/event/presentations') {return of({ items: [first, omitted, later].map(item => ({
         presentation: { id: item.presentationId, title: item.id + ' presentation' }, versionNo: 1,
-      })) });
+      })) });}
       return readDefault(path);
     });
     download.mockReturnValue(of(new Blob(['%PDF-1.4'], { type: 'application/pdf' })));
@@ -2363,11 +2363,11 @@ describe('AqManagement workspace navigation', () => {
     const target = (id: string, campaignId: string) => ({ id, presentationId: 'presentation', campaignId,
       versionNo: 1, settings: { enabled: true, resultsStopped: false } });
     read.mockImplementation(path => {
-      if (path === 'events/event/survey-campaigns') return of({ items: ['campaign', 'other'].map(id => ({
+      if (path === 'events/event/survey-campaigns') {return of({ items: ['campaign', 'other'].map(id => ({
         id, eventId: 'event', formDefinitionId: 'form', enabled: true, published: true, versionNo: 1,
-      })) });
-      if (path === 'survey-campaigns/campaign/targets') return of({ items: [target('first', 'campaign')] });
-      if (path === 'survey-campaigns/other/targets') return of({ items: [target('second', 'other')] });
+      })) });}
+      if (path === 'survey-campaigns/campaign/targets') {return of({ items: [target('first', 'campaign')] });}
+      if (path === 'survey-campaigns/other/targets') {return of({ items: [target('second', 'other')] });}
       return readDefault(path);
     });
     const response = new Subject<Blob>();
@@ -2511,7 +2511,7 @@ describe('AqManagement workspace navigation', () => {
       if (path === 'presentations/presentation/feedback-settings') {
         return of({ resultsStopped: false, effectiveResultsStopped: true, versionNo: 7 });
       }
-      if (path === 'presentations/denied/feedback-settings') return throwError(() => ({ httpStatus: 404 }));
+      if (path === 'presentations/denied/feedback-settings') {return throwError(() => ({ httpStatus: 404 }));}
       return readDefault(path);
     });
     command.mockReturnValue(of({ resultsStopped: true, effectiveResultsStopped: true, versionNo: 8 }));
@@ -2556,7 +2556,7 @@ describe('AqManagement workspace navigation', () => {
       if (path === 'presentations/presentation/feedback-settings') {
         return of({ resultsStopped: false, effectiveResultsStopped: false, versionNo: 7 });
       }
-      if (path === 'presentations/poster/feedback-settings') return delayed;
+      if (path === 'presentations/poster/feedback-settings') {return delayed;}
       return readDefault(path);
     });
     const harness = await RouterTestingHarness.create('/manage/event');
@@ -2593,10 +2593,10 @@ describe('AqManagement workspace navigation', () => {
     const denied = { ...firstTarget, id: 'denied-target' };
     const countPath = (id: string) => 'presentations/presentation/survey-targets/' + id + '/feedback-report-count';
     read.mockImplementation(path => {
-      if (path === 'survey-campaigns/campaign/targets') return of({ items: [firstTarget, secondTarget, denied, stoppedTarget] });
-      if (path === countPath(firstTarget.id)) return first;
-      if (path === countPath(secondTarget.id)) return second;
-      if (path === countPath(denied.id)) return throwError(() => new HttpErrorResponse({ status: 404 }));
+      if (path === 'survey-campaigns/campaign/targets') {return of({ items: [firstTarget, secondTarget, denied, stoppedTarget] });}
+      if (path === countPath(firstTarget.id)) {return first;}
+      if (path === countPath(secondTarget.id)) {return second;}
+      if (path === countPath(denied.id)) {return throwError(() => new HttpErrorResponse({ status: 404 }));}
       return readDefault(path);
     });
 
@@ -2847,9 +2847,9 @@ describe('AqManagement workspace navigation', () => {
     const updated = { presentation: { ...initial.presentation, title: 'Updated presentation', venue: null }, versionNo: 5 };
     let saved = false;
     read.mockImplementation((path, params) => {
-      if (path !== 'events/event/presentations') return readDefault(path);
-      if (!params?.['search']) return of({ items: saved ? [first, updated] : [first] });
-      if (params['cursor']) return of({ items: [initial] });
+      if (path !== 'events/event/presentations') {return readDefault(path);}
+      if (!params?.['search']) {return of({ items: saved ? [first, updated] : [first] });}
+      if (params['cursor']) {return of({ items: [initial] });}
       return of(saved ? { items: [first, updated] } : { items: [first], nextCursor: 'later' });
     });
     command.mockImplementation(() => {
@@ -2942,8 +2942,8 @@ describe('AqManagement workspace navigation', () => {
       startAt: '2026-11-29T08:00:00Z', endAt: '2026-11-29T09:00:00Z' }, versionNo: 1 };
     const latest = { presentation: { ...first.presentation, title: 'Another organizer’s edit' }, versionNo: 2 };
     read.mockImplementation(path => {
-      if (path === 'events/event/presentations') return of({ items: [first] });
-      if (path === 'events/event/presentations/talk') return of(latest);
+      if (path === 'events/event/presentations') {return of({ items: [first] });}
+      if (path === 'events/event/presentations/talk') {return of(latest);}
       return readDefault(path);
     });
     command.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 409 })));

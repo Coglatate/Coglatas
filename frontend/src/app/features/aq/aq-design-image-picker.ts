@@ -1,5 +1,5 @@
 import { HttpClient } from '@angular/common/http';
-import { Component, DestroyRef, ElementRef, InjectionToken, computed, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
+import { Component, DestroyRef, type ElementRef, InjectionToken, computed, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { map, switchMap } from 'rxjs';
 import { I18nService } from '../../core/i18n/i18n.service';
@@ -53,7 +53,7 @@ const copy = {
 @Component({
   selector: 'app-aq-design-image-picker',
   template: `
-    <details class="aq-panel" [attr.lang]="i18n.localeTag()" #picker (toggle)="toggle(picker.open)">
+    <details #picker class="aq-panel" [attr.lang]="i18n.localeTag()" (toggle)="toggle(picker.open)">
       <summary>{{ labels().title }}</summary>
       <p>{{ labels().only }}</p>
       @if (pending()) { <p role="status">{{ labels().waiting }}</p> }
@@ -96,7 +96,7 @@ const copy = {
           <legend>{{ labels().crop }}</legend>
           @for (edge of cropEdges; track edge) {
             <label>{{ labels().edges[edge] }}
-              <input type="number" min="0" max="99" step="1" [value]="crop()[edge]" #amount
+              <input #amount type="number" min="0" max="99" step="1" [value]="crop()[edge]"
                 [attr.aria-invalid]="invalidCropEdges()[edge] || null"
                 [attr.aria-describedby]="invalidCropEdges()[edge] ? cropErrorId() : null"
                 (input)="setCrop(edge, amount.valueAsNumber)">
@@ -105,17 +105,17 @@ const copy = {
           <span role="status" [id]="cropErrorId()">{{ cropClip() === null ? labels().cropError : '' }}</span>
         </fieldset>
         <label>{{ labels().placement }}
-          <select [value]="placement()" #position (change)="setPlacement(position.value)">
+          <select #position [value]="placement()" (change)="setPlacement(position.value)">
             @for (option of placements; track option) {
               <option [value]="option" [selected]="placement() === option">{{ labels().placements[option] }}</option>
             }
           </select>
         </label>
-        <label><input type="checkbox" [checked]="decorative()" #decoration
+        <label><input #decoration type="checkbox" [checked]="decorative()"
           (change)="decorative.set(decoration.checked)"> {{ labels().decorative }}</label>
         @if (!decorative()) {
           <label>{{ labels().alt }}
-            <input type="text" maxlength="500" required [value]="alternativeText()" #description
+            <input #description type="text" maxlength="500" required [value]="alternativeText()"
               [attr.aria-describedby]="alternativeText().trim() ? null : altHintId()"
               (input)="alternativeText.set(description.value)">
           </label>
@@ -123,8 +123,8 @@ const copy = {
         }
         @if (cropClip(); as clip) {
           <div style="display:flex" [style.justify-content]="placement()">
-            <img [src]="src" [alt]="decorative() ? '' : (alternativeText().trim() || labels().preview)"
-              [style.clip-path]="clip" style="display:block;max-width:100%;max-height:12rem" (error)="imageFailed()">
+            <img style="display:block;max-width:100%;max-height:12rem" [src]="src"
+              [alt]="decorative() ? '' : (alternativeText().trim() || labels().preview)" [style.clip-path]="clip" (error)="imageFailed()">
           </div>
         }
         <button type="button" (click)="selectVersion('')">{{ labels().remove }}</button>
@@ -185,7 +185,7 @@ export class AqDesignImagePicker {
       this.projectId();
       untracked(() => {
         this.toggle(false);
-        if (this.picker()?.nativeElement.open) this.toggle(true);
+        if (this.picker()?.nativeElement.open) {this.toggle(true);}
       });
     });
   }
@@ -196,7 +196,7 @@ export class AqDesignImagePicker {
 
   protected setPlacement(value: string): void {
     const placement = placements.find(option => option === value);
-    if (placement) this.placement.set(placement);
+    if (placement) {this.placement.set(placement);}
   }
 
   protected imageFailed(): void {
@@ -212,7 +212,7 @@ export class AqDesignImagePicker {
   }
 
   protected fileLabel(file: ImageFile, index: number): string {
-    if (this.visibleName(file.originalFileName)) return file.originalFileName;
+    if (this.visibleName(file.originalFileName)) {return file.originalFileName;}
     return [this.labels().untitled + ' ' + (index + 1), ...this.choiceMetadata(file.createdAt, file.sizeBytes)].join(' · ');
   }
 
@@ -224,14 +224,14 @@ export class AqDesignImagePicker {
   }
 
   private visibleName(name: string): boolean {
-    return !!name?.trim() && !name.includes('[redacted:');
+    return Boolean(name?.trim()) && !name.includes('[redacted:');
   }
 
   private choiceMetadata(createdAt: string, sizeBytes: number): string[] {
     const date = new Date(createdAt);
     const locale = this.i18n.localeTag();
     const metadata: string[] = [];
-    if (Number.isFinite(date.getTime())) metadata.push(new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(date));
+    if (Number.isFinite(date.getTime())) {metadata.push(new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(date));}
     if (Number.isFinite(sizeBytes) && sizeBytes >= 0) {
       metadata.push(new Intl.NumberFormat(locale, { style: 'unit', unit: 'byte' }).format(sizeBytes));
     }
@@ -240,7 +240,7 @@ export class AqDesignImagePicker {
 
   protected toggle(open: boolean): void {
     if (open) {
-      if (!this.page() && !this.pending()) this.loadFiles(1);
+      if (!this.page() && !this.pending()) {this.loadFiles(1);}
     } else {
       this.cancel();
       this.page.set(0);
@@ -255,11 +255,11 @@ export class AqDesignImagePicker {
   }
 
   protected loadFiles(page: number): void {
-    if (this.pending()) return;
+    if (this.pending()) {return;}
     const generation = this.start();
     this.request = this.http.get<{ id: string; workspaceId: string }>('/api/projects/' + aqSegment(this.projectId()))
       .pipe(switchMap(project => {
-        if (project.id !== this.projectId() || !project.workspaceId) throw new Error('Project scope unavailable');
+        if (project.id !== this.projectId() || !project.workspaceId) {throw new Error('Project scope unavailable');}
         return this.http.get<FilePage>('/api/files', {
           params: { workspaceId: project.workspaceId, page, pageSize: 20 },
         }).pipe(map(response => ({
@@ -267,10 +267,10 @@ export class AqDesignImagePicker {
         })));
       }), takeUntilDestroyed(this.destroy)).subscribe({
         next: response => {
-          if (this.generation !== generation) return;
+          if (this.generation !== generation) {return;}
           const known = new Map(this.files().map(item => [item.fileObjectId, item]));
           for (const item of response.items) {
-            if (item.fileObjectId && imageTypes.includes(item.contentType)) known.set(item.fileObjectId, item);
+            if (item.fileObjectId && imageTypes.includes(item.contentType)) {known.set(item.fileObjectId, item);}
           }
           this.files.set([...known.values()]);
           this.page.set(response.page);
@@ -295,7 +295,7 @@ export class AqDesignImagePicker {
     this.request = this.http.get<FileActivity>('/api/files/' + aqSegment(file.fileObjectId) + '/activity')
       .pipe(takeUntilDestroyed(this.destroy)).subscribe({
         next: activity => {
-          if (this.generation !== generation) return;
+          if (this.generation !== generation) {return;}
           if (activity.fileObjectId !== file.fileObjectId) {
             this.fail(generation);
             return;
@@ -322,7 +322,7 @@ export class AqDesignImagePicker {
       aqSegment(fileId) + '/versions/' + aqSegment(version.versionId);
     this.request = this.http.get(path, { responseType: 'blob' }).pipe(takeUntilDestroyed(this.destroy)).subscribe({
       next: blob => {
-        if (this.generation !== generation) return;
+        if (this.generation !== generation) {return;}
         if (blob.type !== version.contentType || blob.size !== version.sizeBytes) {
           this.fail(generation);
           return;
@@ -336,13 +336,13 @@ export class AqDesignImagePicker {
   private async normalize(generation: number, blob: Blob, name: string): Promise<void> {
     try {
       const header = await blob.arrayBuffer();
-      if (this.generation !== generation) return;
+      if (this.generation !== generation) {return;}
       if (!boundedAqDesignImageHeader(header, blob.type)) {
         this.fail(generation);
         return;
       }
       const image = await this.normalizeImage(new File([blob], name, { type: blob.type }));
-      if (this.generation !== generation) return;
+      if (this.generation !== generation) {return;}
       this.image.set(image);
       this.pending.set(false);
     } catch {
@@ -365,7 +365,7 @@ export class AqDesignImagePicker {
   }
 
   private fail(generation: number): void {
-    if (this.generation !== generation) return;
+    if (this.generation !== generation) {return;}
     this.clearImage();
     this.pending.set(false);
     this.unavailable.set(true);

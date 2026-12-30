@@ -11,9 +11,9 @@ export interface CoglatasFileUploaderItem {
 }
 
 @Component({
+  changeDetection: ChangeDetectionStrategy.OnPush,
   selector: 'app-coglatas-file-uploader',
   standalone: true,
-  changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section
       class="coglatas-uploader"
@@ -66,7 +66,7 @@ export interface CoglatasFileUploaderItem {
       }
     </section>
   `,
-  styles: [`
+  styles: `
     :host { display: block; min-width: 0; container-type: inline-size; }
     .coglatas-uploader { min-width: 0; border: 1px dashed var(--coglatas-color-border-strong); border-radius: 0.75rem; padding: 1rem; background: var(--coglatas-color-bg-elevated); color: var(--coglatas-color-text-primary); }
     .coglatas-uploader--disabled { opacity: 0.65; }
@@ -83,7 +83,7 @@ export interface CoglatasFileUploaderItem {
     .coglatas-uploader__queue li > div { display: grid; flex: 1 1 12rem; gap: 0.2rem; min-width: 0; }
     .coglatas-uploader__queue strong, .coglatas-uploader__queue span, .coglatas-uploader__queue small { overflow-wrap: anywhere; }
     @container (max-width: 26rem) { .coglatas-uploader__queue li > button { width: 100%; } }
-  `]
+  `
 })
 export class CoglatasFileUploaderComponent {
   readonly i18n = inject(I18nService);
@@ -102,7 +102,7 @@ export class CoglatasFileUploaderComponent {
   @Output() readonly retry = new EventEmitter<string>();
 
   handleInputChange(event: Event): void {
-    const target = event.target;
+    const {target} = event;
     if (!(target instanceof HTMLInputElement)) {
       return;
     }

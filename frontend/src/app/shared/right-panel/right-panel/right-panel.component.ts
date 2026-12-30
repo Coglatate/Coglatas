@@ -3,20 +3,20 @@ import { A11yModule } from '@angular/cdk/a11y';
 import {
   ChangeDetectionStrategy,
   Component,
-  ElementRef,
+  type ElementRef,
   Input,
-  OnChanges,
-  SimpleChanges,
+  type OnChanges,
+  type SimpleChanges,
   ViewChild,
   inject,
 } from '@angular/core';
 
-import { AuthSessionSnapshot } from '../../../core/auth/auth-session.facade';
-import { WorkspaceSummary } from '../../../core/workspace/active-workspace.facade';
+import type { AuthSessionSnapshot } from '../../../core/auth/auth-session.facade';
+import type { WorkspaceSummary } from '../../../core/workspace/active-workspace.facade';
 import { MembersTabComponent } from '../members-tab/members-tab.component';
 import { NotificationsTabComponent } from '../notifications-tab/notifications-tab.component';
 import { RightPanelFacade } from '../right-panel.facade';
-import {
+import type {
   RightPanelMode,
   RightPanelPermission,
   RightPanelScope,
@@ -32,8 +32,8 @@ const DEFAULT_RIGHT_PANEL_SCOPE: RightPanelScope = {
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-right-panel',
-  standalone: true,
   imports: [A11yModule, MembersTabComponent, NotificationsTabComponent],
+  standalone: true,
   template: `
     @let vm = facade.viewModel();
 
@@ -44,13 +44,13 @@ const DEFAULT_RIGHT_PANEL_SCOPE: RightPanelScope = {
     <div
       class="right-panel"
       data-testid="right-panel"
+      tabindex="-1"
       [class.right-panel--collapsed]="vm.mode === 'collapsed'"
       [class.right-panel--expanded]="vm.mode === 'expanded'"
       [class.right-panel--drawer]="vm.mode === 'drawer'"
       [attr.role]="vm.mode === 'drawer' ? 'dialog' : 'complementary'"
       [attr.aria-modal]="vm.mode === 'drawer' ? 'true' : null"
       [attr.aria-label]="i18n.translate('panel.label')"
-      tabindex="-1"
       [cdkTrapFocus]="vm.mode === 'drawer'"
       [cdkTrapFocusAutoCapture]="vm.mode === 'drawer'"
       (keydown.escape)="closeFromEscape($event)"
@@ -114,9 +114,9 @@ const DEFAULT_RIGHT_PANEL_SCOPE: RightPanelScope = {
             role="tab"
             id="right-panel-tab-notifications"
             class="right-panel__tab"
+            aria-controls="right-panel-panel-notifications"
             [class.right-panel__tab--active]="vm.selectedTab === 'notifications'"
             [attr.aria-selected]="vm.selectedTab === 'notifications'"
-            aria-controls="right-panel-panel-notifications"
             (click)="selectTab('notifications')"
           >
             {{ i18n.translate('panel.notifications') }}
@@ -129,9 +129,9 @@ const DEFAULT_RIGHT_PANEL_SCOPE: RightPanelScope = {
             role="tab"
             id="right-panel-tab-members"
             class="right-panel__tab"
+            aria-controls="right-panel-panel-members"
             [class.right-panel__tab--active]="vm.selectedTab === 'members'"
             [attr.aria-selected]="vm.selectedTab === 'members'"
-            aria-controls="right-panel-panel-members"
             (click)="selectTab('members')"
           >
             {{ i18n.translate('panel.members') }}
@@ -162,7 +162,7 @@ const DEFAULT_RIGHT_PANEL_SCOPE: RightPanelScope = {
       }
     </div>
   `,
-  styleUrl: './right-panel.component.scss',
+  styleUrl: './right-panel.component.scss'
 })
 export class RightPanelComponent implements OnChanges {
   readonly i18n = inject(I18nService);

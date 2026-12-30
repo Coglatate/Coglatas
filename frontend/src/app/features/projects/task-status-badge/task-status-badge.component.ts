@@ -2,15 +2,14 @@ import { ChangeDetectionStrategy, Component, Input } from '@angular/core';
 
 import { injectProjectsI18n } from '../../../core/i18n/providers/projects-i18n';
 
-import { TaskStatus } from '../projects.types';
+import type { TaskStatus } from '../projects.types';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-task-status-badge',
   standalone: true,
   template: `<span class="task-status-badge" [attr.data-status]="status">{{ canonicalStatus || !label ? statusLabel() : label }}</span>`,
-  styles: [
-    `
+  styles: `
       .task-status-badge {
         display: inline-flex;
         align-items: center;
@@ -39,8 +38,7 @@ import { TaskStatus } from '../projects.types';
         border-color: #a8b3cf;
         background: #f1f5f9;
       }
-    `
-  ],
+    `,
 })
 export class TaskStatusBadgeComponent {
   readonly i18n = injectProjectsI18n();

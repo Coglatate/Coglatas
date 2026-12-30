@@ -1,10 +1,10 @@
-import { I18nService, TranslationKey } from '../../../core/i18n/i18n.service';
+import { I18nService, type TranslationKey } from '../../../core/i18n/i18n.service';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
-  ElementRef,
+  type ElementRef,
   ViewChild,
   computed,
   inject,
@@ -24,14 +24,14 @@ import {
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-workspace-research-quick-create-page',
-  standalone: true,
   imports: [RouterLink],
+  standalone: true,
   templateUrl: './workspace-research-quick-create-page.component.html',
-  styleUrl: './workspace-research-quick-create-page.component.scss',
+  styleUrl: './workspace-research-quick-create-page.component.scss'
 })
 export class WorkspaceResearchQuickCreatePageComponent {
   readonly i18n = inject(I18nService);
-  @ViewChild('titleInput') private titleInput?: ElementRef<HTMLInputElement>;
+  @ViewChild('titleInput') private readonly titleInput?: ElementRef<HTMLInputElement>;
 
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
@@ -107,7 +107,7 @@ export class WorkspaceResearchQuickCreatePageComponent {
       this.requestIdentity = createQuickResearchIdempotencyKey();
     }
 
-    const requestIdentity = this.requestIdentity;
+    const {requestIdentity} = this;
     this.submitting.set(true);
     this.errorState.set(null);
     this.quickCreate
@@ -119,7 +119,7 @@ export class WorkspaceResearchQuickCreatePageComponent {
       .subscribe({
         next: (projectId) => {
           // A verified canonical HTTP 201 has committed this command. From
-          // here, recovery is navigation-only and must never post a new key.
+          // Here, recovery is navigation-only and must never post a new key.
           this.requestIdentity = null;
           this.requestTitle = null;
           this.createdProjectId.set(projectId);

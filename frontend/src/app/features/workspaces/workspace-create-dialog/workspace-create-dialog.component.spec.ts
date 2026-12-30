@@ -1,7 +1,7 @@
 import { I18nService } from '../../../core/i18n/i18n.service';
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { type ComponentFixture, TestBed } from '@angular/core/testing';
 
-import { WorkspaceCreateViewModel } from '../workspaces.types';
+import type { WorkspaceCreateViewModel } from '../workspaces.types';
 import { WorkspaceCreateDialogComponent } from './workspace-create-dialog.component';
 
 const idleState: WorkspaceCreateViewModel = { status: 'idle', fieldErrors: [] };

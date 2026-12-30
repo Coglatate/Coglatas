@@ -2,7 +2,7 @@ import { Component, DestroyRef, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { distinctUntilChanged, map } from 'rxjs';
-import { AqApi, Program, ProgramFilters } from './aq-api';
+import { AqApi, type Program, type ProgramFilters } from './aq-api';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { AqPublicLanguage } from './aq-public-language';
 import { AQ_PUBLIC_COPY } from './aq-public-copy';
@@ -10,7 +10,7 @@ import { AQ_PUBLIC_COPY } from './aq-public-copy';
 @Component({
   imports: [RouterLink, AqPublicLanguage],
   template: `
-    <main [attr.lang]="i18n.localeTag()" class="aq-page aq-audience">
+    <main class="aq-page aq-audience" [attr.lang]="i18n.localeTag()">
       <header class="aq-header">
         <h1>{{ program()?.title ?? copy.program }}</h1>
         <app-aq-public-language />
@@ -22,7 +22,7 @@ import { AQ_PUBLIC_COPY } from './aq-public-copy';
       }
       @if (program(); as list) {
         @if (list.filters?.length) {
-          <form #filters (submit)="$event.preventDefault(); applyFilters(filters)" class="aq-program-filters">
+          <form #filters class="aq-program-filters" (submit)="$event.preventDefault(); applyFilters(filters)">
             @if (list.filters?.includes('search')) {
               <label>{{ copy.filterTitle }} <input type="search" name="search" maxlength="160"></label>
             }
@@ -93,7 +93,7 @@ export class AqPublicProgram {
   }
 
   protected displayTime(value: string, timeZone?: string): string {
-    if (!timeZone) return value;
+    if (!timeZone) {return value;}
     try {
       const formatted = this.i18n.formatDateTime(value, { dateStyle: 'short', timeStyle: 'short', timeZone });
       return formatted ? `${formatted} (${timeZone})` : value;
@@ -114,13 +114,13 @@ export class AqPublicProgram {
       (until !== undefined && !Number.isFinite(until.getTime())) ||
       (from !== undefined && until !== undefined && from >= until);
     this.invalidTime.set(invalidTime);
-    if (invalidTime) return;
+    if (invalidTime) {return;}
 
     const filters: ProgramFilters = {};
-    if (search) filters.search = search;
-    if (venue) filters.venue = venue;
-    if (from) filters.from = from.toISOString();
-    if (until) filters.until = until.toISOString();
+    if (search) {filters.search = search;}
+    if (venue) {filters.venue = venue;}
+    if (from) {filters.from = from.toISOString();}
+    if (until) {filters.until = until.toISOString();}
     this.activeFilters.set(Object.keys(filters).length ? filters : undefined);
     this.showResults.set(false);
     this.load();
@@ -133,14 +133,14 @@ export class AqPublicProgram {
     this.failed.set(false);
     this.api.program(this.code, cursor, this.activeFilters()).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: page => {
-        if (request !== this.request) return;
+        if (request !== this.request) {return;}
         const previous = cursor ? this.program()?.presentations ?? [] : [];
         this.program.set({ ...page, presentations: [...previous, ...page.presentations] });
         this.showResults.set(true);
         this.loading.set(false);
       },
       error: () => {
-        if (request !== this.request) return;
+        if (request !== this.request) {return;}
         this.loading.set(false);
         this.failed.set(true);
       },

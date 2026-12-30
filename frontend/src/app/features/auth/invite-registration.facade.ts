@@ -1,9 +1,9 @@
-import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { inject, Injectable, InjectionToken, signal } from '@angular/core';
-import { catchError, map, Observable, of, switchMap } from 'rxjs';
+import { HttpClient, type HttpErrorResponse } from '@angular/common/http';
+import { Injectable, InjectionToken, inject, signal } from '@angular/core';
+import { type Observable, catchError, map, of, switchMap } from 'rxjs';
 
-import { AuthSessionFacade, AuthSessionSnapshot } from '../../core/auth/auth-session.facade';
-import {
+import { AuthSessionFacade, type AuthSessionSnapshot } from '../../core/auth/auth-session.facade';
+import type {
   InviteBootstrapAction,
   InviteRegistrationScenario,
   InviteRegistrationSubmitModel,

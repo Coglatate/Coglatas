@@ -27,7 +27,7 @@ export class FrontendFeatureFlagsService {
   readonly designSystemV04Enabled = computed(() => this.values()['frontend.designSystemV04'] ?? true);
   // The canonical rollout amendment intentionally has no separate
   // `frontend.syncfusionAdapters` key. These flags switch only an adapter
-  // implementation; they never grant a product capability.
+  // Implementation; they never grant a product capability.
   readonly syncfusionGridEnabled = computed(() => this.values()['frontend.syncfusionGrid'] ?? false);
   readonly syncfusionUploaderEnabled = computed(() => this.values()['frontend.syncfusionUploader'] ?? false);
   readonly myTasksV1Enabled = computed(() => this.values()['tasks.myTasksV1'] ?? true);

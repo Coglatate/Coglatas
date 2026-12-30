@@ -62,7 +62,7 @@
   font-weight: 700;
 }
 
-@media (max-width: 860px) {
+@media (width <= 860px) {
   .announcement-list__item {
     padding: 14px;
   }

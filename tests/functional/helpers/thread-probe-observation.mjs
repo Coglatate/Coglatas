@@ -113,7 +113,7 @@ export function observeThreadRequests(page, matches, clock = () => performance.n
     } catch { /* Clock failures cannot replace a mandatory test result. */ }
     return null;
   };
-  let next = 0, truncated = false, orphanResponse = false, freshRequest = null, frozen = false, snapshot = null;
+  let freshRequest = null, frozen = false, next = 0, orphanResponse = false, snapshot = null, truncated = false;
   let preActionDeniedCallback = null, preActionDeniedRecorded = false;
   const append = (kind, request = null, status = null) => {
     if (frozen) { return false; }
@@ -182,7 +182,7 @@ export function observeThreadRequests(page, matches, clock = () => performance.n
 
 /** Secondary diagnostics/cleanup can fail a success, but cannot replace the primary owner failure. */
 export async function withThreadProbeLifecycle(run, capture, publish, restore, reportSecondary) {
-  let primary, secondary, hasPrimary = false, hasSecondary = false, result;
+  let hasPrimary = false, hasSecondary = false, primary, result, secondary;
   const attempt = async (stage, action) => {
     try { await action(); }
     catch (error) {
@@ -207,6 +207,6 @@ export async function withThreadProbeLifecycle(run, capture, publish, restore, r
 function compareCodeUnits(left, right) {
   const leftString = `${left}`;
   const rightString = `${right}`;
-  if (leftString === rightString) return 0;
+  if (leftString === rightString) {return 0;}
   return leftString < rightString ? -1 : 1;
 }

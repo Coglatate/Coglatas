@@ -118,7 +118,7 @@ h2 {
 
 .right-panel__status-action {
   min-height: var(--shell-touch-target, 40px);
-  border: 1px solid currentColor;
+  border: 1px solid currentcolor;
   border-radius: 6px;
   padding: 4px 8px;
   background: transparent;
@@ -199,7 +199,7 @@ h2 {
   outline-offset: var(--coglatas-focus-offset);
 }
 
-@media (max-width: 840px) {
+@media (width <= 840px) {
   .right-panel--expanded {
     width: 100%;
     padding: 12px 8px;

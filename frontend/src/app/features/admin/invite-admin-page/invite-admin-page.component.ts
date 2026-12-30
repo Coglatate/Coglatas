@@ -3,12 +3,12 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 import { FormsModule } from '@angular/forms';
 import { finalize } from 'rxjs';
 
-import { FrontendApiError } from '../../../core/api/api-error.model';
+import type { FrontendApiError } from '../../../core/api/api-error.model';
 import { AppEmptyStateComponent } from '../../../shared/empty-state/app-empty-state/app-empty-state.component';
 import { AppInlineLoadingComponent } from '../../../shared/loading/app-inline-loading/app-inline-loading.component';
 import { AppPermissionDeniedComponent } from '../../../shared/permission/app-permission-denied/app-permission-denied.component';
 import { AppDataGridComponent } from '../../../shared/grid/app-data-grid/app-data-grid.component';
-import { AppDataGridColumnDef } from '../../../shared/grid/app-data-grid/app-data-grid.types';
+import type { AppDataGridColumnDef } from '../../../shared/grid/app-data-grid/app-data-grid.types';
 import { CoglatasDateTimePickerComponent } from '../../../shared/ui/coglatas-date-time-picker/coglatas-date-time-picker.component';
 import { CoglatasDialogComponent } from '../../../shared/ui/coglatas-dialog/coglatas-dialog.component';
 
@@ -74,10 +74,10 @@ const WORKSPACE_ROLE: Record<WorkspaceRoleName, WorkspaceRoleValue> = {
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-invite-admin-page',
-  standalone: true,
   imports: [FormsModule, CoglatasDateTimePickerComponent, CoglatasDialogComponent, AppDataGridComponent, AppEmptyStateComponent, AppInlineLoadingComponent, AppPermissionDeniedComponent],
+  standalone: true,
   templateUrl: './invite-admin-page.component.html',
-  styleUrl: './invite-admin-page.component.scss',
+  styleUrl: './invite-admin-page.component.scss'
 })
 export class InviteAdminPageComponent {
   private readonly http = inject(HttpClient);
@@ -329,7 +329,7 @@ function workspaceRoleLabel(value: unknown): string {
 function isFrontendApiError(error: unknown): error is FrontendApiError {
   const candidate = error as Partial<FrontendApiError>;
   return (
-    !!candidate &&
+    Boolean(candidate) &&
     typeof candidate === 'object' &&
     typeof candidate.message === 'string' &&
     Array.isArray(candidate.details) &&

@@ -1,30 +1,29 @@
 import { injectMessagingI18n } from '../../../core/i18n/providers/messaging-i18n';
-import { MessagingTextKey } from '../messaging.types';
+import type { MessagingTextKey } from '../messaging.types';
 import {
   ChangeDetectionStrategy,
   Component,
   ElementRef,
   HostListener,
   Input,
-  OnChanges,
-  SimpleChanges,
+  type OnChanges,
+  type SimpleChanges,
   ViewChild,
+  computed,
   inject,
   signal,
-  computed,
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
-import { MessagingApi, ParticipantStateDto } from '../messaging.api';
+import { MessagingApi, type ParticipantStateDto } from '../messaging.api';
 
 type ConversationSettingsStatus = 'idle' | 'loading' | 'ready' | 'saving' | 'error';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-conversation-settings-panel',
-  host: { '[class.conversation-settings--container]': "panelAnchor === 'container'" },
-  standalone: true,
   imports: [RouterLink],
+  standalone: true,
   template: `
     <button
       #triggerButton
@@ -55,8 +54,8 @@ type ConversationSettingsStatus = 'idle' | 'loading' | 'ready' | 'saving' | 'err
           <button
             #closeButton
             type="button"
-            [attr.aria-label]="i18n.translate('messaging.settings.closeAria')"
             data-testid="conversation-settings-close"
+            [attr.aria-label]="i18n.translate('messaging.settings.closeAria')"
             (click)="closePanel()"
           >
             ×
@@ -80,9 +79,9 @@ type ConversationSettingsStatus = 'idle' | 'loading' | 'ready' | 'saving' | 'err
             <select
               id="conversation-notification-level"
               data-testid="conversation-notification-level"
+              aria-describedby="conversation-settings-scope conversation-notification-level-current"
               [value]="isMuted() ? 'muted' : 'all'"
               [disabled]="status() === 'saving'"
-              aria-describedby="conversation-settings-scope conversation-notification-level-current"
               (change)="onNotificationLevelChange($event)"
             >
               <option value="all">{{ i18n.translate('messaging.settings.allActivity') }}</option>
@@ -106,7 +105,7 @@ type ConversationSettingsStatus = 'idle' | 'loading' | 'ready' | 'saving' | 'err
       </section>
     }
   `,
-  styles: [`
+  styles: `
     :host { position: relative; display: inline-block; }
     .conversation-settings__trigger,
     .conversation-settings__header button,
@@ -135,7 +134,8 @@ type ConversationSettingsStatus = 'idle' | 'loading' | 'ready' | 'saving' | 'err
     .conversation-settings__footer { display: grid; gap: .25rem; margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--coglatas-color-border-default); font-size: .875rem; }
     .conversation-settings__footer a { color: var(--coglatas-color-action-primary); font-weight: 800; }
     .conversation-settings__panel :focus-visible, .conversation-settings__trigger:focus-visible { outline: 2px solid var(--coglatas-color-focus); outline-offset: 3px; }
-  `],
+  `,
+  host: { '[class.conversation-settings--container]': "panelAnchor === 'container'" }
 })
 export class ConversationSettingsPanelComponent implements OnChanges {
   readonly i18n = injectMessagingI18n();
@@ -143,7 +143,7 @@ export class ConversationSettingsPanelComponent implements OnChanges {
   private requestGeneration = 0;
 
   @ViewChild('triggerButton', { read: ElementRef })
-  private triggerButton?: ElementRef<HTMLButtonElement>;
+  private readonly triggerButton?: ElementRef<HTMLButtonElement>;
   private closeControl?: ElementRef<HTMLButtonElement>;
 
   @ViewChild('closeButton', { read: ElementRef })
@@ -228,7 +228,7 @@ export class ConversationSettingsPanelComponent implements OnChanges {
       return;
     }
 
-    const conversationId = this.conversationId;
+    const {conversationId} = this;
     const generation = ++this.requestGeneration;
     this.status.set('loading');
     this.messageKey.set(null);
@@ -262,7 +262,7 @@ export class ConversationSettingsPanelComponent implements OnChanges {
       return;
     }
 
-    const conversationId = this.conversationId;
+    const {conversationId} = this;
     const generation = ++this.requestGeneration;
     this.status.set('saving');
     this.messageKey.set(null);

@@ -1,13 +1,13 @@
 import { Component, EventEmitter, Input, Output, signal } from '@angular/core';
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, convertToParamMap } from '@angular/router';
 import { BehaviorSubject, of } from 'rxjs';
 
 import { AppDataGridComponent } from '../../../shared/grid/app-data-grid/app-data-grid.component';
 import {
-  AppDataGridActionEvent,
-  AppDataGridColumnDef,
+  type AppDataGridActionEvent,
+  type AppDataGridColumnDef,
   clampAppDataGridPageSize
 } from '../../../shared/grid/app-data-grid/app-data-grid.types';
 import { COGLATAS_WORKSPACE_MEMBERS_MOCK, WorkspaceMembersFacade } from '../members.facade';
@@ -16,17 +16,17 @@ import {
   WORKSPACE_MEMBERS_PRIMARY_WORKSPACE_ID,
   WORKSPACE_MEMBERS_SCENARIOS,
 } from '../members.mock';
-import { WorkspaceMemberGridRow, WorkspaceMemberRole, WorkspaceMembersScenario } from '../members.types';
+import type { WorkspaceMemberGridRow, WorkspaceMemberRole, WorkspaceMembersScenario } from '../members.types';
 import { WorkspaceMembersPageComponent } from './workspace-members-page.component';
 import { ActiveWorkspaceFacade } from '../../../core/workspace/active-workspace.facade';
 import { I18nService } from '../../../core/i18n/i18n.service';
 import { WorkspaceMemberManagementFacade } from '../member-management.facade';
-import { WorkspaceMemberEditor } from '../member-management.types';
+import type { WorkspaceMemberEditor } from '../member-management.types';
 
 @Component({
   selector: 'app-data-grid',
-  standalone: true,
   imports: [FormsModule],
+  standalone: true,
   template: `
     <section data-testid="app-data-grid">
       <p data-testid="stub-page-size">{{ defaultPageSize }}/{{ maximumPageSize }}</p>
@@ -252,7 +252,7 @@ describe('WorkspaceMembersPageComponent', () => {
 
   it('does not directly depend on AgGridAngular or enterprise grid packages', () => {
     const dependencies = ((WorkspaceMembersPageComponent as unknown as { ɵcmp: { dependencies?: unknown[] } }).ɵcmp
-      .dependencies ?? []) as Array<{ name?: string; type?: { name?: string } }>;
+      .dependencies ?? []) as { name?: string; type?: { name?: string } }[];
     const dependencyNames = dependencies.map((dependency) => dependency.type?.name ?? dependency.name ?? '');
     const enterprisePackageName = 'ag-grid' + '-enterprise';
 

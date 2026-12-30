@@ -1,4 +1,4 @@
-import { expect, type Page, test } from '@playwright/test';
+import { type Page, expect, test } from '@playwright/test';
 import { expectNoAccessibilityViolations } from './a11y';
 
 const WORKSPACE_ID = '35600000-0000-4000-8000-000000000001';
@@ -272,8 +272,8 @@ async function expectHealthyAngularPage(page: Page): Promise<void> {
 
 async function expectNoDocumentHorizontalOverflow(page: Page): Promise<void> {
   const overflow = await page.evaluate(() => {
-    const documentElement = document.documentElement;
-    const body = document.body;
+    const {documentElement} = document;
+    const {body} = document;
     return {
       bodyScrollWidth: body.scrollWidth,
       documentScrollWidth: documentElement.scrollWidth,

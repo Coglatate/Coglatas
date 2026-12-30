@@ -29,17 +29,17 @@
             <h3>{{ i18n.translate('projectExecution.plan.step', { number: i18n.formatNumber(index + 1) }) }}</h3>
             @if (canManage()) {
               <div class="task-research-plan__step-actions" [attr.aria-label]="i18n.translate('projectExecution.plan.stepActionsAria', { number: i18n.formatNumber(index + 1) })">
-                <button type="button" [disabled]="previewing() || saving() || index === 0" (click)="moveStep(index, -1)" [attr.aria-label]="i18n.translate('projectExecution.plan.upAria', { number: i18n.formatNumber(index + 1) })">{{ i18n.translate('projectExecution.plan.up') }}</button>
-                <button type="button" [disabled]="previewing() || saving() || index === draft().length - 1" (click)="moveStep(index, 1)" [attr.aria-label]="i18n.translate('projectExecution.plan.downAria', { number: i18n.formatNumber(index + 1) })">{{ i18n.translate('projectExecution.plan.down') }}</button>
-                <button type="button" [disabled]="previewing() || saving()" (click)="removeStep(index)" [attr.aria-label]="i18n.translate('projectExecution.plan.removeAria', { number: i18n.formatNumber(index + 1) })">{{ i18n.translate('projectExecution.plan.remove') }}</button>
+                <button type="button" [disabled]="previewing() || saving() || index === 0" [attr.aria-label]="i18n.translate('projectExecution.plan.upAria', { number: i18n.formatNumber(index + 1) })" (click)="moveStep(index, -1)">{{ i18n.translate('projectExecution.plan.up') }}</button>
+                <button type="button" [disabled]="previewing() || saving() || index === draft().length - 1" [attr.aria-label]="i18n.translate('projectExecution.plan.downAria', { number: i18n.formatNumber(index + 1) })" (click)="moveStep(index, 1)">{{ i18n.translate('projectExecution.plan.down') }}</button>
+                <button type="button" [disabled]="previewing() || saving()" [attr.aria-label]="i18n.translate('projectExecution.plan.removeAria', { number: i18n.formatNumber(index + 1) })" (click)="removeStep(index)">{{ i18n.translate('projectExecution.plan.remove') }}</button>
               </div>
             }
           </div>
           @if (canManage()) {
-            <label>{{ i18n.translate('projectExecution.plan.field.title') }} <input type="text" maxlength="240" [value]="step.title" (input)="updateText(index, 'title', $any($event.target).value)" [disabled]="previewing() || saving()" /></label>
-            <label>{{ i18n.translate('projectExecution.plan.field.objective') }} <textarea maxlength="4000" [value]="step.objective" (input)="updateText(index, 'objective', $any($event.target).value)" [disabled]="previewing() || saving()"></textarea></label>
-            <label>{{ i18n.translate('projectExecution.plan.field.scopeSummary') }} <textarea maxlength="4000" [value]="step.scopeSummary" (input)="updateText(index, 'scopeSummary', $any($event.target).value)" [disabled]="previewing() || saving()"></textarea></label>
-            <label>{{ i18n.translate('projectExecution.plan.field.status') }} <select [value]="step.status" (change)="updateStatus(index, $any($event.target).value)" [disabled]="previewing() || saving()">@for (status of statuses; track status) { <option [value]="status">{{ stepStatusLabel(status) }}</option> }</select></label>
+            <label>{{ i18n.translate('projectExecution.plan.field.title') }} <input type="text" maxlength="240" [value]="step.title" [disabled]="previewing() || saving()" (input)="updateText(index, 'title', $any($event.target).value)" /></label>
+            <label>{{ i18n.translate('projectExecution.plan.field.objective') }} <textarea maxlength="4000" [value]="step.objective" [disabled]="previewing() || saving()" (input)="updateText(index, 'objective', $any($event.target).value)"></textarea></label>
+            <label>{{ i18n.translate('projectExecution.plan.field.scopeSummary') }} <textarea maxlength="4000" [value]="step.scopeSummary" [disabled]="previewing() || saving()" (input)="updateText(index, 'scopeSummary', $any($event.target).value)"></textarea></label>
+            <label>{{ i18n.translate('projectExecution.plan.field.status') }} <select [value]="step.status" [disabled]="previewing() || saving()" (change)="updateStatus(index, $any($event.target).value)">@for (status of statuses; track status) { <option [value]="status">{{ stepStatusLabel(status) }}</option> }</select></label>
           } @else {
             <dl><div><dt>{{ i18n.translate('projectExecution.plan.field.title') }}</dt><dd>{{ step.title }}</dd></div><div><dt>{{ i18n.translate('projectExecution.plan.field.objective') }}</dt><dd>{{ step.objective || i18n.translate('projectExecution.plan.notSpecified') }}</dd></div><div><dt>{{ i18n.translate('projectExecution.plan.field.scopeSummary') }}</dt><dd>{{ step.scopeSummary || i18n.translate('projectExecution.plan.notSpecified') }}</dd></div><div><dt>{{ i18n.translate('projectExecution.plan.field.status') }}</dt><dd>{{ stepStatusLabel(step.status) }}</dd></div></dl>
           }
@@ -111,10 +111,10 @@
 
     @if (canManage()) {
       <div class="task-research-plan__actions">
-        <button type="button" (click)="addStep()" [disabled]="previewing() || saving() || draft().length >= 100">{{ i18n.translate('projectExecution.plan.add') }}</button>
-        <button type="button" (click)="discard()" [disabled]="previewing() || saving() || !dirty()">{{ i18n.translate('projectExecution.plan.discard') }}</button>
-        <button type="button" (click)="reviewChanges()" [disabled]="previewing() || saving() || !dirty()">{{ i18n.translate(previewing() ? 'projectExecution.plan.reviewing' : 'projectExecution.plan.reviewChanges') }}</button>
-        <button type="button" class="task-research-plan__save" (click)="save()" [disabled]="!canSaveReviewed()">{{ i18n.translate(saving() ? 'projectExecution.plan.saving' : 'projectExecution.plan.saveReviewed') }}</button>
+        <button type="button" [disabled]="previewing() || saving() || draft().length >= 100" (click)="addStep()">{{ i18n.translate('projectExecution.plan.add') }}</button>
+        <button type="button" [disabled]="previewing() || saving() || !dirty()" (click)="discard()">{{ i18n.translate('projectExecution.plan.discard') }}</button>
+        <button type="button" [disabled]="previewing() || saving() || !dirty()" (click)="reviewChanges()">{{ i18n.translate(previewing() ? 'projectExecution.plan.reviewing' : 'projectExecution.plan.reviewChanges') }}</button>
+        <button type="button" class="task-research-plan__save" [disabled]="!canSaveReviewed()" (click)="save()">{{ i18n.translate(saving() ? 'projectExecution.plan.saving' : 'projectExecution.plan.saveReviewed') }}</button>
       </div>
     }
   }

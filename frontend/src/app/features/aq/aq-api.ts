@@ -1,7 +1,7 @@
 import type { AqSurveyTheme } from './aq-survey-theme';
 import { HttpBackend, HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { inject, Injectable } from '@angular/core';
-import { Observable, catchError, map, switchMap, throwError } from 'rxjs';
+import { Injectable, inject } from '@angular/core';
+import { type Observable, catchError, map, switchMap, throwError } from 'rxjs';
 import { CsrfTokenService } from '../../core/auth/csrf-token.service';
 import type { AppLocale } from '../../core/i18n/i18n.service';
 
@@ -154,7 +154,7 @@ export class AqApi {
       })),
     );
     // A guest POST follows its own session policy. A definitive CSRF rejection can refresh
-    // once, keeping the original body and key and avoiding the signed-in redirect interceptor.
+    // Once, keeping the original body and key and avoiding the signed-in redirect interceptor.
     return post().pipe(
       catchError((error: unknown) => {
         if (error instanceof HttpErrorResponse && error.status === 403 && error.error?.error?.code === 'CsrfRejected') {
@@ -164,7 +164,7 @@ export class AqApi {
         return throwError(() => error);
       }),
       map(response => {
-        if (response.data?.accepted !== true) throw new Error('Invalid AQ submission receipt');
+        if (response.data?.accepted !== true) {throw new Error('Invalid AQ submission receipt');}
         return response.data;
       }),
     );
@@ -180,7 +180,7 @@ export class AqApi {
 
   updateEventDetails(id: string, body: AqEventDetailsPatch): Observable<AqEventScope> {
     return this.http.patch<AqEventScope>('/api/events/' + aqSegment(id), body).pipe(map(receipt => {
-      if (receipt?.id !== id) throw new Error('The Event update receipt did not match the request.');
+      if (receipt?.id !== id) {throw new Error('The Event update receipt did not match the request.');}
       return receipt;
     }));
   }
@@ -189,7 +189,7 @@ export class AqApi {
     return this.command<{ id: string; projectId: string; status: string }>('POST',
       'events/' + aqSegment(id) + '/publish', {}).pipe(map(receipt => {
       if (receipt?.id !== id || receipt.projectId !== projectId || receipt.status !== 'published')
-        throw new Error('The Event publication receipt did not match the request.');
+        {throw new Error('The Event publication receipt did not match the request.');}
     }));
   }
 

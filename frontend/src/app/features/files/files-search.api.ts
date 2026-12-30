@@ -1,7 +1,7 @@
 import { HttpParams } from '@angular/common/http';
 
-import { FileDisplayLocalizer, FileListItemDto, mapFileListItem } from './files.api';
-import { FileSearchFilters, FileSearchPage } from './files.types';
+import { type FileDisplayLocalizer, type FileListItemDto, mapFileListItem } from './files.api';
+import type { FileSearchFilters, FileSearchPage } from './files.types';
 
 interface FileSearchResponseDto {
   readonly page?: unknown;
@@ -106,7 +106,7 @@ export function mapFileSearchResponse(
   }
 
   const response = value as FileSearchResponseDto;
-  const items = response.items;
+  const {items} = response;
   if (!Array.isArray(items)) {
     return null;
   }
@@ -188,7 +188,7 @@ function mapFileSearchItem(
     canManageSharing: item.canManageSharing,
     sharingVersion: item.sharingVersion,
     // Search is a read surface. A mutation capability must come from the
-    // canonical inventory projection, never be inferred from a result row.
+    // Canonical inventory projection, never be inferred from a result row.
     canDelete: false,
   };
   return mapFileListItem(dto, displayLocalizer);

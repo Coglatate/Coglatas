@@ -190,7 +190,7 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   outline-offset: 2px;
 }
 
-@media (max-width: 860px) {
+@media (width <= 860px) {
   :host { min-width: 0; }
 
   .browser {

@@ -7,7 +7,7 @@
   display: grid;
   gap: 0.75rem;
   min-width: 0;
-  border-block-start: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+  border-block-start: 1px solid color-mix(in srgb, currentcolor 20%, transparent);
   padding-block-start: 1rem;
 }
 
@@ -33,7 +33,7 @@
 }
 
 .decision-panel__completion {
-  border: 1px solid currentColor;
+  border: 1px solid currentcolor;
   border-radius: 999px;
   padding: 0.2rem 0.55rem;
   font-size: 0.8rem;
@@ -87,7 +87,7 @@
 
 .decision-panel select,
 .decision-panel textarea {
-  border: 1px solid currentColor;
+  border: 1px solid currentcolor;
   border-radius: 0.4rem;
   padding: 0.55rem 0.65rem;
   background: transparent;
@@ -95,7 +95,7 @@
 }
 
 .decision-panel button {
-  border: 1px solid currentColor;
+  border: 1px solid currentcolor;
   border-radius: 0.45rem;
   padding: 0.55rem 0.75rem;
   background: transparent;
@@ -113,7 +113,7 @@
 }
 
 .decision-panel__history {
-  border-block-start: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+  border-block-start: 1px solid color-mix(in srgb, currentcolor 20%, transparent);
   padding-block-start: 0.75rem;
 }
 
@@ -141,7 +141,7 @@
   overflow-wrap: anywhere;
 }
 
-@media (max-width: 480px) {
+@media (width <= 480px) {
   .decision-panel__header,
   .decision-panel__current {
     display: grid;

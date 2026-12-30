@@ -2,15 +2,15 @@ import { I18nService } from '../../../core/i18n/i18n.service';
 import { ChangeDetectionStrategy, Component, Input, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
-import { WorkspaceActionCapability } from '../workspaces.types';
+import type { WorkspaceActionCapability } from '../workspaces.types';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-workspace-quick-actions',
-  standalone: true,
   imports: [RouterLink],
+  standalone: true,
   templateUrl: './workspace-quick-actions.component.html',
-  styleUrl: './workspace-quick-actions.component.scss',
+  styleUrl: './workspace-quick-actions.component.scss'
 })
 export class WorkspaceQuickActionsComponent {
   readonly i18n = inject(I18nService);

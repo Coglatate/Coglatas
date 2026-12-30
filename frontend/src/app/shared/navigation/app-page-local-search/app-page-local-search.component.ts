@@ -1,5 +1,5 @@
 import { I18nService } from '../../../core/i18n/i18n.service';
-import { ChangeDetectionStrategy, Component, EventEmitter, Input, OnChanges, Output, SimpleChanges, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, EventEmitter, Input, type OnChanges, Output, type SimpleChanges, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 export interface PageLocalSearchRow {
@@ -10,22 +10,21 @@ export interface PageLocalSearchRow {
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-page-local-search',
-  standalone: true,
   imports: [FormsModule],
+  standalone: true,
   template: `
     <label class="page-local-search">
       <span>{{ label || i18n.translate('shared.localSearch') }}</span>
       <input
         type="search"
-        [ngModel]="searchValue"
-        (ngModelChange)="updateSearch($event)"
-        [placeholder]="placeholder || i18n.translate('shared.localSearchPlaceholder')"
         autocomplete="off"
+        [ngModel]="searchValue"
+        [placeholder]="placeholder || i18n.translate('shared.localSearchPlaceholder')"
+        (ngModelChange)="updateSearch($event)"
       />
     </label>
   `,
-  styles: [
-    `
+  styles: `
       .page-local-search {
         display: grid;
         gap: 0.35rem;
@@ -42,7 +41,6 @@ export interface PageLocalSearchRow {
         font-weight: 400;
       }
     `
-  ],
 })
 export class AppPageLocalSearchComponent implements OnChanges {
   readonly i18n = inject(I18nService);

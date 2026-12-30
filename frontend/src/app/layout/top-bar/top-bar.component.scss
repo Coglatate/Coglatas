@@ -261,6 +261,7 @@
   .top-bar__workspace select { width: 100%; }
   .top-bar__action { padding-inline: 8px; font-size: 12px; }
   .top-bar__actions { gap: 8px; }
+
   .top-bar__action-group,
   .top-bar__action-group--global { width: auto; gap: 6px; padding: 0; border: 0; }
 
@@ -313,6 +314,7 @@
 @container shell-body (max-width: 600px) {
   @media (width >= 861px) {
     .top-bar { grid-template-columns: minmax(0, 1fr); }
+
     .top-bar__research, .top-bar__search, .top-bar__actions {
       grid-column: 1;
       grid-row: auto;

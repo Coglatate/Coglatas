@@ -46,7 +46,7 @@
 
 .findings-page__views a,
 .finding-detail__trace-actions a {
-  border: 1px solid currentColor;
+  border: 1px solid currentcolor;
   border-radius: 0.5rem;
   padding: 0.5rem 0.75rem;
   text-decoration: none;
@@ -64,7 +64,7 @@
 .findings-page__filters,
 .finding-queue,
 .finding-detail {
-  border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+  border: 1px solid color-mix(in srgb, currentcolor 22%, transparent);
   border-radius: 0.75rem;
   padding: 1rem;
 }
@@ -92,7 +92,7 @@
 .findings-page select,
 .findings-page textarea {
   max-width: 100%;
-  border: 1px solid currentColor;
+  border: 1px solid currentcolor;
   border-radius: 0.4rem;
   padding: 0.55rem 0.65rem;
   background: transparent;
@@ -100,7 +100,7 @@
 }
 
 .findings-page button {
-  border: 1px solid currentColor;
+  border: 1px solid currentcolor;
   border-radius: 0.45rem;
   padding: 0.55rem 0.75rem;
   background: transparent;
@@ -197,7 +197,7 @@
 }
 
 .finding-card--selected {
-  outline: 2px solid currentColor;
+  outline: 2px solid currentcolor;
   outline-offset: 2px;
 }
 
@@ -217,7 +217,7 @@
 .finding-detail__status,
 .finding-card__overdue,
 .finding-detail__overdue {
-  border: 1px solid currentColor;
+  border: 1px solid currentcolor;
   border-radius: 999px;
   padding: 0.15rem 0.5rem;
   font-size: 0.8rem;
@@ -248,7 +248,7 @@
 
 .finding-detail__claim {
   padding: 0.75rem;
-  border-inline-start: 0.25rem solid currentColor;
+  border-inline-start: 0.25rem solid currentcolor;
 }
 
 .finding-detail__facts {
@@ -277,7 +277,7 @@
 .finding-detail__actions,
 .finding-detail__workflow-history,
 .finding-detail__history {
-  border-block-start: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+  border-block-start: 1px solid color-mix(in srgb, currentcolor 20%, transparent);
   padding-block-start: 1rem;
 }
 

@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 
-import { AppLocale, I18nService } from '../../../core/i18n/i18n.service';
+import { type AppLocale, I18nService } from '../../../core/i18n/i18n.service';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,

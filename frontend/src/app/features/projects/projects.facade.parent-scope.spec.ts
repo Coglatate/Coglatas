@@ -44,8 +44,8 @@ describe('ProjectsFacade uncached Task parent request ownership', () => {
   afterEach(() => { http.verify(); TestBed.resetTestingModule(); });
 
   function changeWorkspace(change: 'cleared' | 'replaced') {
-    if (change === 'cleared') workspace.clearWorkspace();
-    else workspace.setActiveWorkspace({ id: 'workspace-2', label: 'Workspace 2' });
+    if (change === 'cleared') {workspace.clearWorkspace();}
+    else {workspace.setActiveWorkspace({ id: 'workspace-2', label: 'Workspace 2' });}
   }
 
   for (const change of ['cleared', 'replaced'] as const) {
@@ -54,7 +54,7 @@ describe('ProjectsFacade uncached Task parent request ownership', () => {
       const task = http.expectOne('/api/tasks/task-1');
       changeWorkspace(change); task.flush(detail);
       const parents = http.match('/api/projects/project-1');
-      for (const parent of parents) parent.flush(project);
+      for (const parent of parents) {parent.flush(project);}
       expect(parents).toHaveLength(0);
       expect(touchProject).not.toHaveBeenCalled();
       expect(facade.getTaskDetail('project-1', 'task-1').detail).toBeUndefined();
@@ -66,8 +66,8 @@ describe('ProjectsFacade uncached Task parent request ownership', () => {
       const parent = http.expectOne('/api/projects/project-1');
       changeWorkspace(change);
       const before = facade.getTaskDetail('project-1', 'task-1');
-      if (status === 200) parent.flush(project);
-      else parent.flush({ message: 'Old parent response' }, { status, statusText: 'Unavailable' });
+      if (status === 200) {parent.flush(project);}
+      else {parent.flush({ message: 'Old parent response' }, { status, statusText: 'Unavailable' });}
       expect(facade.getTaskDetail('project-1', 'task-1')).toEqual(before);
       expect(touchProject).not.toHaveBeenCalled();
     });

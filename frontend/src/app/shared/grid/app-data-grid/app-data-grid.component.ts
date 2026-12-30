@@ -1,15 +1,15 @@
 import {
-  AfterViewInit,
+  type AfterViewInit,
   ChangeDetectionStrategy,
   Component,
-  ComponentRef,
+  type ComponentRef,
   EventEmitter,
   Input,
-  OnChanges,
-  OnDestroy,
-  OnInit,
+  type OnChanges,
+  type OnDestroy,
+  type OnInit,
   Output,
-  SimpleChanges,
+  type SimpleChanges,
   ViewChild,
   ViewContainerRef,
   computed,
@@ -20,10 +20,10 @@ import {
 import { AgGridAngular } from 'ag-grid-angular';
 import {
   AllCommunityModule,
-  CellClickedEvent,
-  ColDef,
-  GridOptions,
-  Module,
+  type CellClickedEvent,
+  type ColDef,
+  type GridOptions,
+  type Module,
   ModuleRegistry
 } from 'ag-grid-community';
 
@@ -32,15 +32,15 @@ import { I18nService } from '../../../core/i18n/i18n.service';
 import {
   APP_DATA_GRID_DEFAULT_PAGE_SIZE,
   APP_DATA_GRID_MAXIMUM_PAGE_SIZE,
-  AppDataGridActionEvent,
-  AppDataGridColumnDef,
-  AppDataGridFilterChange,
-  AppDataGridMigrationTarget,
-  AppDataGridPageChange,
-  AppDataGridRowActivationEvent,
-  AppDataGridSelectionChange,
-  AppDataGridSelectionMode,
-  AppDataGridSortChange,
+  type AppDataGridActionEvent,
+  type AppDataGridColumnDef,
+  type AppDataGridFilterChange,
+  type AppDataGridMigrationTarget,
+  type AppDataGridPageChange,
+  type AppDataGridRowActivationEvent,
+  type AppDataGridSelectionChange,
+  type AppDataGridSelectionMode,
+  type AppDataGridSortChange,
   clampAppDataGridPageSize
 } from './app-data-grid.types';
 import type { SyncfusionDataGridComponent } from '../../ui/adapters/syncfusion/syncfusion-data-grid.component';
@@ -50,16 +50,16 @@ ModuleRegistry.registerModules([AllCommunityModule]);
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-data-grid',
-  standalone: true,
   imports: [AgGridAngular],
+  standalone: true,
   templateUrl: './app-data-grid.component.html',
-  styleUrl: './app-data-grid.component.scss',
+  styleUrl: './app-data-grid.component.scss'
 })
 export class AppDataGridComponent<TData extends object> implements OnInit, AfterViewInit, OnChanges, OnDestroy {
   private readonly flags = inject(FrontendFeatureFlagsService);
   protected readonly i18n = inject(I18nService);
-  @ViewChild('syncfusionHost', { read: ViewContainerRef }) private syncfusionHost?: ViewContainerRef;
-  @ViewChild(AgGridAngular) private agGrid?: AgGridAngular<TData>;
+  @ViewChild('syncfusionHost', { read: ViewContainerRef }) private readonly syncfusionHost?: ViewContainerRef;
+  @ViewChild(AgGridAngular) private readonly agGrid?: AgGridAngular<TData>;
 
   @Input() rows: readonly TData[] = [];
   @Input() columns: readonly AppDataGridColumnDef<TData>[] = [];
@@ -81,12 +81,12 @@ export class AppDataGridComponent<TData extends object> implements OnInit, After
   @Input() error: string | null = null;
   @Input() emptyState: string | null = null;
   @Input() permissionDenied = false;
-  @Output() actionInvoked = new EventEmitter<AppDataGridActionEvent<TData>>();
-  @Output() rowActivated = new EventEmitter<AppDataGridRowActivationEvent<TData>>();
-  @Output() selectionChanged = new EventEmitter<AppDataGridSelectionChange<TData>>();
-  @Output() pageChanged = new EventEmitter<AppDataGridPageChange>();
-  @Output() sortChanged = new EventEmitter<AppDataGridSortChange>();
-  @Output() filterChanged = new EventEmitter<AppDataGridFilterChange>();
+  @Output() readonly actionInvoked = new EventEmitter<AppDataGridActionEvent<TData>>();
+  @Output() readonly rowActivated = new EventEmitter<AppDataGridRowActivationEvent<TData>>();
+  @Output() readonly selectionChanged = new EventEmitter<AppDataGridSelectionChange<TData>>();
+  @Output() readonly pageChanged = new EventEmitter<AppDataGridPageChange>();
+  @Output() readonly sortChanged = new EventEmitter<AppDataGridSortChange>();
+  @Output() readonly filterChanged = new EventEmitter<AppDataGridFilterChange>();
 
   readonly syncfusionRequested = signal(false);
   readonly syncfusionLoadError = signal(false);
@@ -109,8 +109,8 @@ export class AppDataGridComponent<TData extends object> implements OnInit, After
     autoHeaderHeight: true
   };
   // Keep these references stable. Recreating GridOptions on every Angular
-  // change-detection pass causes AG Grid to reprocess its configuration while
-  // a feature updates unrelated local state such as density or columns.
+  // Change-detection pass causes AG Grid to reprocess its configuration while
+  // A feature updates unrelated local state such as density or columns.
   private readonly autoHeightGridOptions: GridOptions<TData> = {
     theme: 'legacy',
     rowModelType: 'clientSide',
@@ -124,9 +124,9 @@ export class AppDataGridComponent<TData extends object> implements OnInit, After
   private readonly stickyHeaderGridOptions: GridOptions<TData> = {
     ...this.autoHeightGridOptions,
     // A sticky audit header needs a bounded adapter scroll surface. With
-    // autoHeight, an overflow-x ancestor prevents CSS sticky from following
-    // document scroll; normal layout keeps the native AG header fixed while
-    // its rows scroll beneath it instead.
+    // AutoHeight, an overflow-x ancestor prevents CSS sticky from following
+    // Document scroll; normal layout keeps the native AG header fixed while
+    // Its rows scroll beneath it instead.
     domLayout: 'normal',
   };
 
@@ -144,8 +144,8 @@ export class AppDataGridComponent<TData extends object> implements OnInit, After
         ? (params) => column.valueFormatter?.({ data: params.data, value: params.value })
         : undefined,
       // Existing feature-owned renderers remain authoritative. The generic
-      // vendor-neutral action renderer is only the fallback for columns that
-      // declare action metadata without their own renderer (Files #337).
+      // Vendor-neutral action renderer is only the fallback for columns that
+      // Declare action metadata without their own renderer (Files #337).
       cellRenderer: column.cellRenderer ?? (column.actions
         ? (params: { data?: TData }) => this.renderActions(column, params.data)
         : undefined)

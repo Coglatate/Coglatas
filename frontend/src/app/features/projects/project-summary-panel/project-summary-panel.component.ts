@@ -1,17 +1,17 @@
 import { injectProjectsI18n } from '../../../core/i18n/providers/projects-i18n';
-import { projectUiText, ProjectUiCopy } from '../projects.i18n';
+import { type ProjectUiCopy, projectUiText } from '../projects.i18n';
 import { ChangeDetectionStrategy, Component, Input } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
 import { WorkStatusBadgeComponent } from '../../../shared/ui/work-status/work-status-badge.component';
 import { projectWorkStatus } from '../projects.mapper';
-import { ProjectSummaryViewModel } from '../projects.types';
+import type { ProjectSummaryViewModel } from '../projects.types';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-project-summary-panel',
-  standalone: true,
   imports: [RouterLink, WorkStatusBadgeComponent],
+  standalone: true,
   template: `
     <section class="project-summary-panel" data-testid="project-summary-panel" data-presentation="card">
       @for (project of projects; track project.id) {
@@ -62,8 +62,7 @@ import { ProjectSummaryViewModel } from '../projects.types';
       }
     </section>
   `,
-  styles: [
-    `
+  styles: `
       .project-summary-panel {
         display: grid;
         grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
@@ -170,7 +169,6 @@ import { ProjectSummaryViewModel } from '../projects.types';
         }
       }
     `
-  ],
 })
 export class ProjectSummaryPanelComponent {
   readonly i18n = injectProjectsI18n();

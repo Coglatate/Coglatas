@@ -1,10 +1,10 @@
 import { spawn } from 'node:child_process';
-import { randomUUID, createHash } from 'node:crypto';
-import { readFile, writeFile, mkdir } from 'node:fs/promises';
-import { dirname, resolve, relative, isAbsolute } from 'node:path';
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname, isAbsolute, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { platform, arch } from 'node:os';
-import { runtimeArguments, preparePrivateDirectory, postgresStorageArguments, verifyPostgresStorage } from './sec-arch-runtime-options.mjs';
+import { arch, platform } from 'node:os';
+import { postgresStorageArguments, preparePrivateDirectory, runtimeArguments, verifyPostgresStorage } from './sec-arch-runtime-options.mjs';
 import { captureRuntimeAssemblyBinding, unverifiedRuntimeAssemblyBinding } from './sec-arch-runtime-assemblies.mjs';
 
 // Local qualification owns its PostgreSQL environment; it cannot accept an external connection string.
@@ -74,11 +74,11 @@ async function command(executable, args, env = process.env, timeout = 60000) {
     let timedOut = false;
     const timer = setTimeout(() => {
       timedOut = true;
-      if (process.platform === 'win32') spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'],
-        { windowsHide: true, stdio: 'ignore' });
+      if (process.platform === 'win32') {spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'],
+        { windowsHide: true, stdio: 'ignore' });}
       else { try { process.kill(-child.pid, 'SIGKILL'); } catch { /* Already exited. */ } }
     }, timeout);
-    const collect = bytes => { if (output.length < 1024 * 1024) output += bytes.toString(); };
+    const collect = bytes => { if (output.length < 1024 * 1024) {output += bytes.toString();} };
     child.stdout.on('data', collect);
     child.stderr.on('data', collect);
     child.on('error', () => { clearTimeout(timer); reject(new Error('Fixture executable unavailable')); });
@@ -87,7 +87,7 @@ async function command(executable, args, env = process.env, timeout = 60000) {
 }
 const docker = args => command('docker', args);
 const requireSuccess = result => {
-  if (result.code !== 0 || result.timedOut) throw new Error('Fixture command failed');
+  if (result.code !== 0 || result.timedOut) {throw new Error('Fixture command failed');}
   return result.output.trim();
 };
 async function cleanCandidate() {
@@ -97,7 +97,7 @@ async function cleanCandidate() {
 }
 
 try {
-  if (!await cleanCandidate()) throw new Error('Fixture exact clean candidate required');
+  if (!await cleanCandidate()) {throw new Error('Fixture exact clean candidate required');}
   let privateDirectory;
   if (options.privateDirectory !== undefined) {
     stage = 'private disclosure boundary';
@@ -107,7 +107,7 @@ try {
   }
   // Do not silently overwrite a retained receipt.
   try { await readFile(reportPath); throw new Error('Fixture report already exists'); }
-  catch (error) { if (error.code !== 'ENOENT') throw error; }
+  catch (error) { if (error.code !== 'ENOENT') {throw error;} }
   stage = 'isolated PostgreSQL setup';
   // Internal networks cannot publish the host port on the supported Docker Desktop engine.
   // A dedicated bridge publishes only loopback; masquerading and peer communication are disabled.
@@ -127,16 +127,16 @@ try {
     if (result.code === 0) { ready = true; break; }
     await new Promise(resolveWait => setTimeout(resolveWait, 500));
   }
-  if (!ready) throw new Error('Fixture PostgreSQL readiness failed');
+  if (!ready) {throw new Error('Fixture PostgreSQL readiness failed');}
   const port = requireSuccess(await docker(['port', container, '5432/tcp']));
-  if (!/^127\.0\.0\.1:\d+$/.test(port)) throw new Error('Fixture loopback binding invalid');
+  if (!/^127\.0\.0\.1:\d+$/.test(port)) {throw new Error('Fixture loopback binding invalid');}
   stage = 'isolated PostgreSQL storage identity';
   const inspection = JSON.parse(requireSuccess(await docker(['inspect', container])))[0];
   const filesystemType = requireSuccess(await docker(['exec', container, 'stat', '-f', '-c', '%T', '/var/lib/postgresql']));
   const mountType = verifyPostgresStorage(options.postgresStorage, inspection, filesystemType);
   const durabilitySettings = requireSuccess(await docker(['exec', container, 'psql', '-U', 'sec_arch_migration',
     '-d', 'sec_arch_fixture', '-Atc', "SELECT current_setting('fsync') || '|' || current_setting('full_page_writes')"]));
-  if (durabilitySettings !== 'on|on') throw new Error('Fixture PostgreSQL durability settings differ');
+  if (durabilitySettings !== 'on|on') {throw new Error('Fixture PostgreSQL durability settings differ');}
   environment = { platform: platform(), architecture: arch(), postgresImage: image,
     postgresVersion: requireSuccess(await docker(['exec', container, 'psql', '-U', 'sec_arch_migration', '-d', 'sec_arch_fixture', '-Atc', 'SHOW server_version'])),
     dotnetSdk: requireSuccess(await command('dotnet', ['--version'])), fixture: 'SEC02_SYNTHETIC',
@@ -150,11 +150,11 @@ try {
   delete testEnvironment.COGLATAS_SEC_ARCH_PRIVATE_INVENTORY_DIRECTORY;
   testEnvironment.COGLATAS_SEC_ARCH_CANDIDATE_SHA = options.candidateSha;
   if (privateDirectory !== undefined)
-    testEnvironment.COGLATAS_SEC_ARCH_PRIVATE_INVENTORY_DIRECTORY = privateDirectory;
+    {testEnvironment.COGLATAS_SEC_ARCH_PRIVATE_INVENTORY_DIRECTORY = privateDirectory;}
   stage = 'exact-candidate build';
   console.log('SEC-ARCH runtime: isolated PostgreSQL ready; compiling exact candidate');
   requireSuccess(await command('dotnet', ['build', 'tests/Coglatas.Tests/Coglatas.Tests.csproj', '--configuration', 'Release'], testEnvironment, 600000));
-  if (!await cleanCandidate()) throw new Error('Fixture candidate changed during build');
+  if (!await cleanCandidate()) {throw new Error('Fixture candidate changed during build');}
   await mkdir(resolve(root, 'artifacts/ci'), { recursive: true });
   await writeFile(resolve(root, 'artifacts/ci/dotnet-build-sha'), options.candidateSha + '\n');
   console.log('SEC-ARCH runtime: executing required controls');
@@ -180,17 +180,17 @@ try {
   if (created) {
     const label = await docker(['inspect', '--format', '{{index .Config.Labels "coglatas.fixture"}}', container]);
     if (label.code === 0 && label.output.trim() === nonce)
-      cleanupVerified &&= (await docker(['rm', '--force', '--volumes', container])).code === 0;
-    else cleanupVerified = false;
+      {cleanupVerified &&= (await docker(['rm', '--force', '--volumes', container])).code === 0;}
+    else {cleanupVerified = false;}
   }
   if (networkCreated) {
     const label = await docker(['network', 'inspect', '--format', '{{index .Labels "coglatas.fixture"}}', network]);
     if (label.code === 0 && label.output.trim() === nonce)
-      cleanupVerified &&= (await docker(['network', 'rm', network])).code === 0;
-    else cleanupVerified = false;
+      {cleanupVerified &&= (await docker(['network', 'rm', network])).code === 0;}
+    else {cleanupVerified = false;}
   }
-  if (!cleanupVerified) outcome = 'ERROR';
-  if (!await cleanCandidate()) candidateVerified = false;
+  if (!cleanupVerified) {outcome = 'ERROR';}
+  if (!await cleanCandidate()) {candidateVerified = false;}
   const report = { ...assemblyBinding, verifierId: 'SEC-ARCH-RUNTIME-ISOLATED',
     candidateSha: options.candidateSha, candidateVerified, cleanupVerified,
     environmentFingerprint: environment ? digest(JSON.stringify(environment)) : null,

@@ -3,8 +3,8 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 
 import {
-  AnnouncementEngagementClient,
   type AnnouncementAnalyticsDto,
+  AnnouncementEngagementClient,
   mapAnnouncementAnalytics
 } from './announcement-engagement.client';
 

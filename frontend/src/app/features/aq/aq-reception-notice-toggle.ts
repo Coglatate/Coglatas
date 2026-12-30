@@ -75,8 +75,8 @@ export class AqReceptionNoticeToggle {
   protected toggle(): void {
     const eventId = this.eventId();
     const current = this.preference();
-    const generation = this.generation;
-    if (!current || this.saving() || this.feedback() === 'error' || this.activeEvent !== eventId) return;
+    const {generation} = this;
+    if (!current || this.saving() || this.feedback() === 'error' || this.activeEvent !== eventId) {return;}
 
     this.saving.set(true);
     this.feedback.set(null);
@@ -85,12 +85,12 @@ export class AqReceptionNoticeToggle {
       enabled: !current.enabled,
     }).pipe(takeUntilDestroyed(this.destroy)).subscribe({
       next: preference => {
-        if (generation !== this.generation || this.eventId() !== eventId) return;
+        if (generation !== this.generation || this.eventId() !== eventId) {return;}
         this.accept(preference);
         this.saving.set(false);
       },
       error: error => {
-        if (generation !== this.generation || this.eventId() !== eventId) return;
+        if (generation !== this.generation || this.eventId() !== eventId) {return;}
         const { httpStatus } = normalizeApiError(error);
         if (httpStatus === 409) {
           this.read(eventId, generation, 'conflict');
@@ -109,13 +109,13 @@ export class AqReceptionNoticeToggle {
     return this.api.read<ReceptionNoticePreference>(this.path(eventId))
       .pipe(takeUntilDestroyed(this.destroy)).subscribe({
         next: preference => {
-          if (generation !== this.generation || this.eventId() !== eventId) return;
+          if (generation !== this.generation || this.eventId() !== eventId) {return;}
           this.accept(preference);
           this.feedback.set(feedback);
           this.saving.set(false);
         },
         error: () => {
-          if (generation !== this.generation || this.eventId() !== eventId) return;
+          if (generation !== this.generation || this.eventId() !== eventId) {return;}
           this.preference.set(null);
           this.saving.set(false);
         },

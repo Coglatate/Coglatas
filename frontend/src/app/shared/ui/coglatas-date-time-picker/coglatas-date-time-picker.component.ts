@@ -1,10 +1,10 @@
 import { I18nService } from '../../../core/i18n/i18n.service';
-import { ChangeDetectionStrategy, Component, EventEmitter, Input, OnChanges, Output, SimpleChanges, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, EventEmitter, Input, type OnChanges, Output, type SimpleChanges, inject } from '@angular/core';
 
 @Component({
+  changeDetection: ChangeDetectionStrategy.OnPush,
   selector: 'app-coglatas-date-time-picker',
   standalone: true,
-  changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <input
       type="datetime-local"
@@ -14,12 +14,12 @@ import { ChangeDetectionStrategy, Component, EventEmitter, Input, OnChanges, Out
       (input)="handleInput($event)"
     />
   `,
-  styles: [`
+  styles: `
     :host { display: block; }
     input { width: 100%; min-height: 2.75rem; box-sizing: border-box; border: 1px solid var(--coglatas-color-border-strong); border-radius: 0.5rem; padding: 0.55rem 0.7rem; background: var(--coglatas-color-bg-control); color: var(--coglatas-color-text-primary); }
     input:focus-visible { outline: var(--coglatas-focus-outline); outline-offset: var(--coglatas-focus-offset); }
     input:read-only { opacity: 0.7; }
-  `]
+  `
 })
 export class CoglatasDateTimePickerComponent implements OnChanges {
   readonly i18n = inject(I18nService);
@@ -39,7 +39,7 @@ export class CoglatasDateTimePickerComponent implements OnChanges {
   }
 
   handleInput(event: Event): void {
-    const target = event.target;
+    const {target} = event;
     if (!(target instanceof HTMLInputElement)) {
       return;
     }

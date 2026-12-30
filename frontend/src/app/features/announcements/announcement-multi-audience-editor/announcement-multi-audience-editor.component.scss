@@ -115,7 +115,7 @@
   font-weight: 600;
 }
 
-@media (max-width: 640px) {
+@media (width <= 640px) {
   .multi-audience__header,
   .multi-audience__summary li,
   .multi-audience__final-review li {

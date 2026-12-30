@@ -1,4 +1,4 @@
-import { WorkspaceMemberMockRecord, WorkspaceMembersScenario } from './members.types';
+import type { WorkspaceMemberMockRecord, WorkspaceMembersScenario } from './members.types';
 
 export const WORKSPACE_MEMBERS_PRIMARY_WORKSPACE_ID = 'workspace-alpha';
 export const WORKSPACE_MEMBERS_OTHER_WORKSPACE_ID = 'workspace-hidden-other';

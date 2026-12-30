@@ -6,11 +6,11 @@
     <button
       #announcementAction
       class="announcement-list__item"
-      [class.announcement-list__item--selected]="announcement.id === selectedAnnouncementId"
       type="button"
+      data-testid="announcement-list-item"
+      [class.announcement-list__item--selected]="announcement.id === selectedAnnouncementId"
       [attr.data-announcement-id]="announcement.id"
       (click)="announcementSelected.emit(announcement.id)"
-      data-testid="announcement-list-item"
     >
       <span class="announcement-list__title" data-testid="announcement-list-title">{{ announcement.title }}</span>
       <span class="announcement-list__meta">

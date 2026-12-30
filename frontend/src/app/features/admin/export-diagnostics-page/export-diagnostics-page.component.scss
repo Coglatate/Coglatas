@@ -75,7 +75,7 @@
   font-weight: 700;
 }
 
-@media (max-width: 860px) {
+@media (width <= 860px) {
   .admin-page {
     padding: 0.75rem;
   }

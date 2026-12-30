@@ -60,7 +60,7 @@ export class AqSurveyThemeStyle {
     if (!theme || ![theme.background, theme.text, theme.actionBackground, theme.actionText]
       .every(value => typeof value === 'string' && /^#[\da-f]{6}$/i.test(value)) ||
       !Object.hasOwn(aqThemeFonts, theme.font) || !Object.hasOwn(aqThemeRadii, theme.radius) ||
-      !Object.hasOwn(aqThemeSpacing, theme.spacing)) return null;
+      !Object.hasOwn(aqThemeSpacing, theme.spacing)) {return null;}
 
     return { ...theme, font: aqThemeFonts[theme.font], radius: aqThemeRadii[theme.radius], spacing: aqThemeSpacing[theme.spacing] };
   });

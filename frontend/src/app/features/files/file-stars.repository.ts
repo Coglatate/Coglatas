@@ -1,6 +1,6 @@
 import { Injectable, InjectionToken, inject } from '@angular/core';
 
-import { ContinueWorkingScope, ContinueWorkingStorage } from '../../shared/continue-working/continue-working-history.service';
+import type { ContinueWorkingScope, ContinueWorkingStorage } from '../../shared/continue-working/continue-working-history.service';
 
 export const LOCAL_FILE_STARS_LIMIT = 32;
 export const COGLATAS_FILE_STARS_STORAGE = new InjectionToken<ContinueWorkingStorage | null>(

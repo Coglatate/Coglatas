@@ -1,4 +1,4 @@
-import { expect, type Locator, type Page, type Request, type TestInfo, test } from '@playwright/test';
+import { type Locator, type Page, type Request, type TestInfo, expect, test } from '@playwright/test';
 import { expectNoAccessibilityViolations } from './a11y';
 
 const coreResponsiveRoutes = [
@@ -383,7 +383,7 @@ test.describe('MVP-A P0 Angular frontend smoke', () => {
     await expect(grid.locator('.ag-paging-panel')).toBeVisible();
     const header = grid.locator('.ag-header');
     // AG Grid v36 owns the normal-layout scroll on ag-grid-viewport; keep the
-    // older class alternatives for the retained adapter's compatible builds.
+    // Older class alternatives for the retained adapter's compatible builds.
     const bodyViewport = grid.locator('.ag-grid-viewport, .ag-center-cols-viewport, .ag-body-viewport').first();
     await expect(grid).toBeVisible();
     await expect(header).toBeVisible();
@@ -420,7 +420,7 @@ test.describe('MVP-A P0 Angular frontend smoke', () => {
     }, visibleHeaderBounds.y + visibleHeaderBounds.height);
     expect(openerIndex).toBeGreaterThanOrEqual(0);
     // Do not let Playwright scroll an offscreen first row back to the top:
-    // activate a row already visible in the bounded viewport we are testing.
+    // Activate a row already visible in the bounded viewport we are testing.
     const opener = bodyViewport.locator('button[data-grid-action="openAuditDetail"]').nth(openerIndex);
     await expect(opener).toBeVisible();
     const openerBounds = await opener.boundingBox();
@@ -437,7 +437,7 @@ test.describe('MVP-A P0 Angular frontend smoke', () => {
     await expect(page.getByTestId('audit-detail-close')).toBeFocused();
 
     // Simulate a user moving the bounded grid while its non-modal inspector
-    // is open. Closing must return to the original virtualized row context.
+    // Is open. Closing must return to the original virtualized row context.
     await bodyViewport.evaluate((element) => { element.scrollTop = 0; });
     await page.getByTestId('audit-detail-close').click();
 
@@ -865,8 +865,8 @@ test.describe('MVP-A P0 Angular frontend smoke', () => {
     });
 
     // A populated inventory is required: empty/denied states intentionally do
-    // not mount either list renderer. Check both sides of the Files breakpoints
-    // and the existing 769/768 shell boundary independently.
+    // Not mount either list renderer. Check both sides of the Files breakpoints
+    // And the existing 769/768 shell boundary independently.
     const cases = [
       { width: 1536, columns: 3, usesMobileList: false },
       { width: 1440, columns: 3, usesMobileList: false },
@@ -1219,7 +1219,7 @@ test.describe('MVP-A P0 Angular frontend smoke', () => {
     const editAction = page.getByTestId('announcement-edit-action');
     const previewSideEffects: string[] = [];
     const collectPreviewSideEffects = (request: Request) => {
-      const pathname = new URL(request.url()).pathname;
+      const {pathname} = new URL(request.url());
       if (
         request.method() === 'POST' &&
         (pathname === '/api/announcements' ||
@@ -1317,7 +1317,7 @@ test.describe('MVP-A P0 Angular frontend smoke', () => {
       await page.keyboard.press('Tab');
       await expect(dialogContent).toBeFocused();
       const scrollable = await dialogContent.evaluate(element => element.scrollHeight > element.clientHeight);
-      if (width === 320) expect(scrollable).toBe(true);
+      if (width === 320) {expect(scrollable).toBe(true);}
       if (scrollable) {
         await page.keyboard.press('Home');
         await expect.poll(() => dialogContent.evaluate(element => element.scrollTop)).toBe(0);
@@ -1610,7 +1610,7 @@ test.describe('MVP-A P0 Angular frontend smoke', () => {
     if (stoppedBeforeDispatch) {
       // The registered authorization clearer can win before browser dispatch.
       // The original form stays local, but the next POST is only user-led
-      // after the authoritative options endpoint is rechecked.
+      // After the authoritative options endpoint is rechecked.
       expect(api.createRequests).toHaveLength(0);
       await expect(page.getByTestId('project-create-create-status')).toContainText('stopped before it was sent');
       await page.getByTestId('project-create-options-retry').click();
@@ -1626,7 +1626,7 @@ test.describe('MVP-A P0 Angular frontend smoke', () => {
       expect((await recoveredAttempt).status()).toBe(201);
     } else {
       // The fixture deterministically holds the first actual POST so this
-      // remains the posted/in-flight duplicate-command regression.
+      // Remains the posted/in-flight duplicate-command regression.
       await expect.poll(() => api.createRequests.length).toBe(1);
       const firstAttempt = page.waitForResponse((response) =>
         response.request().method() === 'POST' &&
@@ -1960,7 +1960,7 @@ test.describe('MVP-A P0 Angular frontend smoke', () => {
     await expect(page.locator('.coglatas-dialog__confirm')).toBeDisabled();
 
     // Native submit plus the facade's synchronous busy guard must suppress a
-    // second request even if Enter is pressed while the first response waits.
+    // Second request even if Enter is pressed while the first response waits.
     await page.getByTestId('workspace-create-name').press('Enter');
     await expect.poll(() => api.createRequests.length).toBe(1);
 
@@ -2366,8 +2366,8 @@ test.describe('MVP-A P0 Angular frontend smoke', () => {
     await expect(scope.getByRole('heading', { name: 'Source settings' })).toBeVisible();
 
     // This remains a policy-only UI. It deliberately has no source inventory,
-    // provider picker, URL input, execution action, or browser-originated
-    // runtime request from this screen.
+    // Provider picker, URL input, execution action, or browser-originated
+    // Runtime request from this screen.
     await expect(scope.getByRole('button', { name: /start|run|execute/i })).toHaveCount(0);
     await expect(scope.locator('a[href^="http"]')).toHaveCount(0);
     await expect(scope.locator('input[type="url"], input[type="text"], textarea, select')).toHaveCount(0);
@@ -2936,12 +2936,12 @@ async function installProjectGanttApi(page: Page) {
       commandBodies.push({ kind: 'schedule', taskId, ...body });
       csrfHeaders.push(request.headers()['x-csrf-token'] ?? '');
       const item = findGanttDto(snapshot, taskId);
-      expect(body['expectedVersion']).toBe(item.version);
+      expect(body.expectedVersion).toBe(item.version);
       const updated = {
         ...item,
-        plannedStartDate: body['plannedStartDate'] as string | null,
-        plannedEndDate: body['plannedEndDate'] as string | null,
-        milestoneDate: body['milestoneDate'] as string | null,
+        plannedStartDate: body.plannedStartDate as string | null,
+        plannedEndDate: body.plannedEndDate as string | null,
+        milestoneDate: body.milestoneDate as string | null,
         version: item.version + 1
       };
       if (updated.kind === 'Task' && updated.plannedStartDate === null && updated.plannedEndDate === null) {
@@ -2970,10 +2970,10 @@ async function installProjectGanttApi(page: Page) {
       commandBodies.push({ kind: 'progress', taskId, ...body });
       csrfHeaders.push(request.headers()['x-csrf-token'] ?? '');
       const item = findGanttDto(snapshot, taskId);
-      expect(body['expectedVersion']).toBe(item.version);
+      expect(body.expectedVersion).toBe(item.version);
       const updated = {
         ...item,
-        progressPercent: Number(body['progressPercent']),
+        progressPercent: Number(body.progressPercent),
         version: item.version + 1
       };
       snapshot = replaceGanttDto(snapshot, updated);
@@ -2992,12 +2992,12 @@ async function installProjectGanttApi(page: Page) {
       commandBodies.push({
         kind: 'addDependency',
         successorTaskId,
-        predecessorTaskId: body['predecessorTaskId'],
-        expectedVersion: body['expectedVersion']
+        predecessorTaskId: body.predecessorTaskId,
+        expectedVersion: body.expectedVersion
       });
       csrfHeaders.push(request.headers()['x-csrf-token'] ?? '');
       const successor = findGanttDto(snapshot, successorTaskId);
-      expect(body['expectedVersion']).toBe(successor.version);
+      expect(body.expectedVersion).toBe(successor.version);
       const version = successor.version + 1;
       snapshot = replaceGanttDto(snapshot, { ...successor, version });
       snapshot = {
@@ -3005,7 +3005,7 @@ async function installProjectGanttApi(page: Page) {
         projectVersion: snapshot.projectVersion + 1,
         dependencies: [...snapshot.dependencies, {
           dependencyId: 'dependency-gantt-added',
-          predecessorTaskId: String(body['predecessorTaskId']),
+          predecessorTaskId: String(body.predecessorTaskId),
           successorTaskId,
           type: 'FinishToStart',
           editable: true,
@@ -3018,7 +3018,7 @@ async function installProjectGanttApi(page: Page) {
         contentType: 'application/json',
         body: JSON.stringify({
           id: 'dependency-gantt-added',
-          predecessorTaskId: String(body['predecessorTaskId']),
+          predecessorTaskId: String(body.predecessorTaskId),
           successorTaskId,
           dependencyType: 'FinishToStart',
           createdAt: '2026-07-30T00:00:00Z',
@@ -3066,7 +3066,7 @@ async function installProjectGanttApi(page: Page) {
   };
 }
 
-type MockGanttWarning = {
+interface MockGanttWarning {
   code: string;
   message: string;
   severity: 'Info' | 'Warning';
@@ -3074,9 +3074,9 @@ type MockGanttWarning = {
   targetId: string | null;
   field: string | null;
   blocking: false;
-};
+}
 
-type MockGanttItem = {
+interface MockGanttItem {
   taskId: string;
   kind: 'Task' | 'Milestone';
   parentTaskId: string | null;
@@ -3096,17 +3096,17 @@ type MockGanttItem = {
   version: number;
   scheduleEditPermissions: MockGanttPermissions;
   warnings: MockGanttWarning[];
-};
+}
 
-type MockGanttPermissions = {
+interface MockGanttPermissions {
   canEditSchedule: boolean;
   canEditProgress: boolean;
   canManageDependencies: boolean;
   canClearSchedule: boolean;
   canOpen: boolean;
-};
+}
 
-type MockGanttSnapshot = {
+interface MockGanttSnapshot {
   projectId: string;
   projectTitle: string;
   projectVersion: number;
@@ -3134,7 +3134,7 @@ type MockGanttSnapshot = {
   permissions: MockGanttPermissions;
   maximumItems: number;
   totalItems: number;
-};
+}
 
 const ganttEditorPermissions: MockGanttPermissions = {
   canEditSchedule: true,
@@ -3442,9 +3442,9 @@ async function installDirectTaskContextApi(
     if (path === `/api/tasks/${context.taskId}` && request.method() === 'PATCH' && context.canEdit === true) {
       const body = request.postDataJSON() as Record<string, unknown>;
       patchBodies.push(body);
-      if ('goal' in body) {goal = typeof body['goal'] === 'string' ? body['goal'] : null;}
-      if ('deliverable' in body) {deliverable = typeof body['deliverable'] === 'string' ? body['deliverable'] : null;}
-      if ('constraints' in body) {constraints = typeof body['constraints'] === 'string' ? body['constraints'] : null;}
+      if ('goal' in body) {goal = typeof body.goal === 'string' ? body.goal : null;}
+      if ('deliverable' in body) {deliverable = typeof body.deliverable === 'string' ? body.deliverable : null;}
+      if ('constraints' in body) {constraints = typeof body.constraints === 'string' ? body.constraints : null;}
       version += 1;
       await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(taskDto()) });
       return;
@@ -3576,28 +3576,28 @@ async function installDirectTaskContextApi(
   };
 }
 
-type TaskExecutionScopeApiProjectPolicy = {
+interface TaskExecutionScopeApiProjectPolicy {
   webEnabled: boolean;
   projectFilesEnabled: boolean;
   version: number;
   canManage: boolean;
-};
+}
 
-type TaskExecutionScopeApiLatestRun = {
+interface TaskExecutionScopeApiLatestRun {
   status: 'Accepted' | 'Queued' | 'Running' | 'Succeeded' | 'Failed';
   snapshotScopeOrigin: 'ProjectDefault' | 'TaskOverride';
   snapshotWebEnabled: boolean;
   snapshotProjectFilesEnabled: boolean;
-};
+}
 
-type TaskExecutionScopeApiTaskPolicy = {
+interface TaskExecutionScopeApiTaskPolicy {
   origin: 'ProjectDefault' | 'TaskOverride';
   webEnabled: boolean;
   projectFilesEnabled: boolean;
   overrideVersion: number | null;
   canManage: boolean;
   latestRun: TaskExecutionScopeApiLatestRun | null;
-};
+}
 
 /**
  * Registered after the direct Task fixture so it owns only the additive
@@ -3660,9 +3660,9 @@ async function installTaskExecutionScopeApi(
       if (method === 'PUT') {
         const body = request.postDataJSON() as Record<string, unknown>;
         if (
-          typeof body['webEnabled'] !== 'boolean' ||
-          typeof body['projectFilesEnabled'] !== 'boolean' ||
-          body['expectedVersion'] !== projectPolicy.version
+          typeof body.webEnabled !== 'boolean' ||
+          typeof body.projectFilesEnabled !== 'boolean' ||
+          body.expectedVersion !== projectPolicy.version
         ) {
           throw new Error('Unexpected Project execution-scope policy request.');
         }
@@ -3670,8 +3670,8 @@ async function installTaskExecutionScopeApi(
         projectDefaultUpdates.push(body);
         projectPolicy = {
           ...projectPolicy,
-          webEnabled: body['webEnabled'],
-          projectFilesEnabled: body['projectFilesEnabled'],
+          webEnabled: body.webEnabled,
+          projectFilesEnabled: body.projectFilesEnabled,
           version: projectPolicy.version + 1,
         };
         await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(projectResponse()) });
@@ -3788,7 +3788,7 @@ async function installProjectKanbanApi(
       moveBodies.push(moveBody);
       csrfHeaders.push(request.headers()['x-csrf-token'] ?? '');
       if (moveCount === 1) {
-        const targetStage = projectKanbanStageId(moveBody['targetWorkflowStageId']);
+        const targetStage = projectKanbanStageId(moveBody.targetWorkflowStageId);
         authoritativeSnapshot = projectKanbanSnapshot(targetStage, 8, 4);
         if (targetStage === 'stage-done') {
           authoritativeTasks = authoritativeTasks.map((task) => task.id === 'static-task-kanban'
@@ -4436,7 +4436,7 @@ async function installAnnouncementMobileDetailApi(
   });
   await page.route('**/api/announcements**', async (route) => {
     const request = route.request();
-    const pathname = new URL(request.url()).pathname;
+    const {pathname} = new URL(request.url());
     if (pathname === '/api/announcements/audiences' && request.method() === 'GET') {
       await route.fulfill({
         status: 200,
@@ -4551,16 +4551,16 @@ async function installAnnouncementEditorApi(
 
   await page.route('**/api/announcement-drafts**', async (route) => {
     const request = route.request();
-    const pathname = new URL(request.url()).pathname;
+    const {pathname} = new URL(request.url());
 
     if (pathname === '/api/announcement-drafts' && request.method() === 'POST') {
       const payload = request.postDataJSON() as { content?: Record<string, unknown> };
       const content = payload.content ?? {};
       persistedDraft = {
-        title: typeof content['title'] === 'string' ? content['title'] : '',
-        body: typeof content['body'] === 'string' ? content['body'] : '',
-        priority: typeof content['priority'] === 'number' ? content['priority'] : 0,
-        requiresReadConfirmation: content['requiresReadConfirmation'] === true
+        title: typeof content.title === 'string' ? content.title : '',
+        body: typeof content.body === 'string' ? content.body : '',
+        priority: typeof content.priority === 'number' ? content.priority : 0,
+        requiresReadConfirmation: content.requiresReadConfirmation === true
       };
       await route.fulfill({
         status: 201,
@@ -4972,15 +4972,15 @@ async function installTaskCreateStaticApi(
             taskId: scope.taskId,
             projectId: scope.projectId,
             workspaceId: scope.workspaceId,
-            milestoneId: body['milestoneId'] ?? null,
-            primaryAssigneeUserId: body['primaryAssigneeUserId'] ?? null,
-            title: body['title'],
-            priority: body['priority'],
+            milestoneId: body.milestoneId ?? null,
+            primaryAssigneeUserId: body.primaryAssigneeUserId ?? null,
+            title: body.title,
+            priority: body.priority,
             status: 0,
             workflowStageId,
             version: 1,
-            sourceScopeMode: body['sourceScopeMode'],
-            taskOverridePolicy: body['taskOverridePolicy'] ?? null,
+            sourceScopeMode: body.sourceScopeMode,
+            taskOverridePolicy: body.taskOverridePolicy ?? null,
           },
           warnings: [],
         }),
@@ -5024,26 +5024,26 @@ async function installTaskCreateStaticApi(
             projectId: scope.projectId,
             kind: 0,
             parentTaskId: null,
-            milestoneId: created['milestoneId'] ?? null,
-            title: created['title'] ?? 'Accessible evidence Task',
-            description: created['description'] ?? '',
+            milestoneId: created.milestoneId ?? null,
+            title: created.title ?? 'Accessible evidence Task',
+            description: created.description ?? '',
             brief: {
-              goal: { value: created['goal'] ?? null, source: 'taskSpecific' },
-              deliverable: { value: created['deliverable'] ?? null, source: 'taskSpecific' },
-              constraints: { value: created['constraints'] ?? null, source: 'taskSpecific' },
+              goal: { value: created.goal ?? null, source: 'taskSpecific' },
+              deliverable: { value: created.deliverable ?? null, source: 'taskSpecific' },
+              constraints: { value: created.constraints ?? null, source: 'taskSpecific' },
             },
             workflowStageId,
             workflowStageName: 'Todo',
             status: 0,
             stageCategory: 0,
             isBlocked: false,
-            priority: created['priority'] ?? 1,
-            plannedStartDate: created['startDate'] ?? null,
-            plannedEndDate: created['dueDate'] ?? null,
+            priority: created.priority ?? 1,
+            plannedStartDate: created.startDate ?? null,
+            plannedEndDate: created.dueDate ?? null,
             progressPercent: 0,
             progressIsDerived: false,
-            primaryAssignee: created['primaryAssigneeUserId']
-              ? { userId: created['primaryAssigneeUserId'], displayName: 'Named project member' }
+            primaryAssignee: created.primaryAssigneeUserId
+              ? { userId: created.primaryAssigneeUserId, displayName: 'Named project member' }
               : null,
             reviewStatus: 0,
             version: 1,
@@ -5219,8 +5219,8 @@ async function pressTabUntilFocused(
 
 async function expectNoDocumentHorizontalOverflow(page: Page) {
   const overflow = await page.evaluate(() => {
-    const documentElement = document.documentElement;
-    const body = document.body;
+    const {documentElement} = document;
+    const {body} = document;
     return {
       bodyScrollWidth: body.scrollWidth,
       documentScrollWidth: documentElement.scrollWidth,

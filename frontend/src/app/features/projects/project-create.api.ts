@@ -1,10 +1,10 @@
 import { HttpClient, HttpContext, HttpHeaders } from '@angular/common/http';
-import { inject, Injectable } from '@angular/core';
-import { map, Observable } from 'rxjs';
+import { Injectable, inject } from '@angular/core';
+import { type Observable, map } from 'rxjs';
 
 import {
-  HttpRequestDispatchSignal,
   HTTP_REQUEST_DISPATCH_SIGNAL,
+  HttpRequestDispatchSignal,
 } from '../../core/api/http-request-dispatch.context';
 
 export type ProjectVisibility = 0 | 1 | 2;

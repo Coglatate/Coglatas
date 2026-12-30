@@ -170,7 +170,7 @@
   padding-inline: var(--coglatas-space-2);
 }
 
-@media (max-width: 600px) {
+@media (width <= 600px) {
   .coglatas-gantt {
     gap: var(--coglatas-space-3);
   }

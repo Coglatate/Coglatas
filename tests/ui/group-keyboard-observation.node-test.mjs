@@ -8,7 +8,7 @@ import test from 'node:test';
 import * as yaml from 'js-yaml';
 import { compareCodeUnits } from './test-support/code-unit-order.mjs';
 import { collectGroupKeyboardObservations } from '../../scripts/ci/collect-group-keyboard-observations.mjs';
-import { groupKeyboardByteLimit, groupKeyboardV1ByteLimit, groupKeyboardFilename, groupKeyboardInputDirectory, groupKeyboardOutputDirectory,
+import { groupKeyboardByteLimit, groupKeyboardFilename, groupKeyboardInputDirectory, groupKeyboardOutputDirectory, groupKeyboardV1ByteLimit,
   observeGroupKeyboardCase, validateGroupKeyboardObservation, withGroupKeyboardObservation } from './helpers/group-keyboard-observation.mjs';
 
 const event = () => ({ kind: 'KEYDOWN', key: 'HOME', target: 'LIST', active: 'LIST', documentFocused: true,
@@ -248,7 +248,7 @@ void test('collector refuses a linked artifacts parent before publication', () =
 
 void test('CI retains only validated finite files after retry-success without expanding general browser publication', () => {
   const workflow = yaml.load(readFileSync('.github/workflows/ci.yml', 'utf8'));
-  const steps = workflow.jobs['frontend-test'].steps;
+  const {steps} = workflow.jobs['frontend-test'];
   const collect = steps.find((step) => step.id === 'collect-group-keyboard-observations');
   const upload = steps.find((step) => step.with?.name === 'group-keyboard-observations');
   assert.equal(collect.if, "always() && needs.frontend-build.outputs.frontend_playwright == 'true'");

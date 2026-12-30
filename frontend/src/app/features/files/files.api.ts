@@ -1,4 +1,4 @@
-import {
+import type {
   FileAccessState,
   FileKind,
   FileScanStatus,
@@ -96,7 +96,7 @@ export function mapFileListItem(
   const contentType = stringValue(dto.contentType) ?? 'application/octet-stream';
   const scanStatus = toScanStatus(dto.scanStatus, dto.status);
   const active = isActiveStatus(dto.status) && !stringValue(dto.deletedAt);
-  const canDownload = active && scanStatus === 'allowed' && !!canonicalFileId;
+  const canDownload = active && scanStatus === 'allowed' && Boolean(canonicalFileId);
   const createdAt = stringValue(dto.createdAt);
   const modifiedAt = stringValue(dto.updatedAt) ?? createdAt;
 
@@ -117,7 +117,7 @@ export function mapFileListItem(
     kind: fileKind(originalFileName, contentType),
     downloadPolicy: canDownload ? 'available' : 'denied',
     capabilities: canDownload ? ['download'] : [],
-    canDelete: active && !!canonicalFileId && dto.canDelete === true,
+    canDelete: active && Boolean(canonicalFileId) && dto.canDelete === true,
     sharing: mapFileSharingPresentation(dto),
     downloadState: 'idle',
   };

@@ -4,17 +4,17 @@ import {
   Component,
   EventEmitter,
   Input,
-  OnChanges,
-  OnDestroy,
+  type OnChanges,
+  type OnDestroy,
   Output,
-  SimpleChanges,
+  type SimpleChanges,
   computed,
   effect,
   inject,
   signal,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { Subscription } from 'rxjs';
+import type { Subscription } from 'rxjs';
 
 import type { PROJECT_EXECUTION_ENGLISH_MESSAGES } from '../../../core/i18n/messages/project-execution.messages';
 import { injectProjectsI18n } from '../../../core/i18n/providers/projects-i18n';
@@ -113,10 +113,10 @@ const EMPTY_STEP: EditableStep = Object.freeze({
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-task-research-plan',
-  standalone: true,
   imports: [FormsModule],
+  standalone: true,
   templateUrl: './task-research-plan.component.html',
-  styleUrl: './task-research-plan.component.scss',
+  styleUrl: './task-research-plan.component.scss'
 })
 export class TaskResearchPlanComponent implements OnChanges, OnDestroy {
   readonly i18n = injectProjectsI18n();
@@ -221,7 +221,7 @@ export class TaskResearchPlanComponent implements OnChanges, OnDestroy {
   }
 
   reviewChanges(): void {
-    const http = this.http;
+    const {http} = this;
     const current = this.state();
     if (!http || !current || !current.canManage || this.busy() || !this.dirty() || !this.normalizedTaskId()) {return;}
 
@@ -264,7 +264,7 @@ export class TaskResearchPlanComponent implements OnChanges, OnDestroy {
   }
 
   save(): void {
-    const http = this.http;
+    const {http} = this;
     const current = this.state();
     const reviewed = this.preview();
     if (!http || !current || !current.canManage || !reviewed || !this.canSaveReviewed() || !this.normalizedTaskId()) {return;}
@@ -308,7 +308,7 @@ export class TaskResearchPlanComponent implements OnChanges, OnDestroy {
   }
 
   private load(): void {
-    const http = this.http;
+    const {http} = this;
     const taskId = this.normalizedTaskId();
     this.generation.update(value => value + 1);
     const requestGeneration = this.generation();

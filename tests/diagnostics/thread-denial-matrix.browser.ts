@@ -1,10 +1,10 @@
-import { expect, test, type Page, type Response, type TestInfo } from '@playwright/test';
+import { type Page, type Response, type TestInfo, expect, test } from '@playwright/test';
 import { installThreadApi, threadFixtureIds } from '../ui/fixtures/thread-api';
 import { responseToFreshRequest } from '../functional/helpers/fresh-request-response';
 import { installThreadDiagnosticGate } from './thread-gate';
 
 const { rootMessageId, conversationId } = threadFixtureIds;
-const body = 'Pinned parent body', reply = 'Existing thread reply', draft = 'Synthetic retained private draft';
+const body = 'Pinned parent body', draft = 'Synthetic retained private draft', reply = 'Existing thread reply';
 const matches = (request: { method(): string; url(): string }) => request.method() === 'GET' &&
   new URL(request.url()).pathname === `/api/messages/${rootMessageId}/thread`;
 const note = (id: string) => ({ annotation: [{ type: 'investigationCase', description: id }, { type: 'backend', description: 'mocked-transport' }] });
@@ -53,7 +53,7 @@ async function background(page: Page, gate: Awaited<ReturnType<typeof installThr
   gate.hold = true; gate.rejectNextReply = true;
   const response = page.waitForResponse((value) => matches(value.request()));
   // A real product UI validation failure starts refreshThreadProjection while
-  // retaining the ready body and draft. No Angular service/global is injected.
+  // Retaining the ready body and draft. No Angular service/global is injected.
   await page.getByTestId('send-thread-reply').click();
   await expect.poll(() => gate.rejectedReplies).toBe(1);
   await expect.poll(() => gate.held.length).toBe(1);
@@ -84,7 +84,7 @@ test('TD-02 an earlier denied background response legitimately removes the next 
   await denied(await pending.response); await cleared(page);
   expect(gate.gets).toBe(beforeRelease);
   // The next click's precondition is absent. Do not force a missing tab or
-  // represent zero new requests as proof of current-actor isolation.
+  // Represent zero new requests as proof of current-actor isolation.
   await expect(page.getByTestId(`thread-tab-${rootMessageId}`)).toHaveCount(0);
   await attach(info, { caseId: 'TD-02', classification: 'LEGITIMATE_EARLY_REDACTION', phases: [], backgroundStatus: 400, freshStatus: null,
     earlyRedaction: true, clickPerformed: false, oldResponseExcluded: null, uiCleared: true });
@@ -102,7 +102,7 @@ test('TD-03 an old denied background response cannot satisfy a new retained-tab 
   await expect.poll(() => gate.held.length).toBe(2);
   await denied(await pending.response);
   // Flush rendering after the old response; the newer generation still owns
-  // the visible loading tab until its own held response completes.
+  // The visible loading tab until its own held response completes.
   await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
   await expect(page.getByTestId(`thread-tab-${rootMessageId}`)).toHaveCount(1);
   await expect(page.getByTestId('thread-load-failure')).toHaveCount(0);

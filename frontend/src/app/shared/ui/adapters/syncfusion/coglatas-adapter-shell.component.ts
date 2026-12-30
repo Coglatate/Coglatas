@@ -1,7 +1,7 @@
 import { I18nService } from '../../../../core/i18n/i18n.service';
 import { ChangeDetectionStrategy, Component, Input, inject } from '@angular/core';
 
-import { CoglatasAdapterPresentation, CoglatasAdapterState, CoglatasComplexAdapterName } from '../../contracts/coglatas-complex-adapter.contracts';
+import type { CoglatasAdapterPresentation, CoglatasAdapterState, CoglatasComplexAdapterName } from '../../contracts/coglatas-complex-adapter.contracts';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,

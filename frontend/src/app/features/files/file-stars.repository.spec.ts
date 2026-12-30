@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 
-import { ContinueWorkingScope } from '../../shared/continue-working/continue-working-history.service';
+import type { ContinueWorkingScope } from '../../shared/continue-working/continue-working-history.service';
 import { COGLATAS_FILE_STARS_STORAGE, LOCAL_FILE_STARS_LIMIT, LocalFileStarsRepository } from './file-stars.repository';
 
 const SCOPE: ContinueWorkingScope = { tenantId: 'tenant-a', userId: 'user-a', workspaceId: '11111111-1111-4111-8111-111111111111' };

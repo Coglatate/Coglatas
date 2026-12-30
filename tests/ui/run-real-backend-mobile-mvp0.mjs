@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { buildPlaywrightGrep } from '../../scripts/ci/build-playwright-grep.mjs';
 import { verifyPlaywrightRequiredTests } from '../../scripts/ci/verify-playwright-required-tests.mjs';
-import { validateMobileMvp0Actors, mobileMvp0FailureLocation } from './mobile-mvp0-profile.mjs';
+import { mobileMvp0FailureLocation, validateMobileMvp0Actors } from './mobile-mvp0-profile.mjs';
 
 const directory = 'artifacts/mobile-mvp0';
 const junitPath = 'test-results/playwright-results.xml';
@@ -49,7 +49,7 @@ export async function runMobileMvp0(io = realIo) {
     }
     receipt = { ...receipt, sourceSha: sha, treeSha: tree, status: 'FAIL' };
     io.writeFileSync(`${directory}/source-sha`, sha + '\n', { flag: 'wx' });
-    for (const key of ['DEBUG', 'PWDEBUG', 'NODE_OPTIONS', 'PLAYWRIGHT_JSON_OUTPUT_NAME', 'PLAYWRIGHT_JUNIT_OUTPUT_NAME']) delete env[key];
+    for (const key of ['DEBUG', 'PWDEBUG', 'NODE_OPTIONS', 'PLAYWRIGHT_JSON_OUTPUT_NAME', 'PLAYWRIGHT_JUNIT_OUTPUT_NAME']) {delete env[key];}
     env.COGLATAS_REAL_BACKEND_SMOKE_GREP = await io.buildPlaywrightGrep(manifest, {
       verifyPath: new URL('./real-backend-smoke.spec.ts', import.meta.url),
     });
@@ -62,13 +62,13 @@ export async function runMobileMvp0(io = realIo) {
     env.COGLATAS_APP_IMAGE = `coglatas-mobile-mvp0:${sha}`;
     scenarioStarted = true;
     const actualExitCode = await io.runCompose();
-    if (actualExitCode !== 0) throw new Error('The actual Compose execution did not succeed.');
+    if (actualExitCode !== 0) {throw new Error('The actual Compose execution did not succeed.');}
     const junit = await io.verifyPlaywrightRequiredTests(manifest, new URL('../../test-results/playwright-results.xml', import.meta.url));
-    if (junit.requiredCount !== 1 || junit.discoveredCaseCount !== 1) throw new Error('Exactly one mandatory Mobile case is required.');
+    if (junit.requiredCount !== 1 || junit.discoveredCaseCount !== 1) {throw new Error('Exactly one mandatory Mobile case is required.');}
     const profiles = JSON.parse(io.readFileSync(`${directory}/profile.json`, 'utf8'));
     const verifiedActors = validateMobileMvp0Actors(profiles);
     const imageDigest = io.execFileSync('docker', ['image', 'inspect', '--format', '{{.Id}}', env.COGLATAS_APP_IMAGE], { encoding: 'utf8' }).trim();
-    if (!/^sha256:[0-9a-f]{64}$/.test(imageDigest)) throw new Error('The source-built image identity is required.');
+    if (!/^sha256:[0-9a-f]{64}$/.test(imageDigest)) {throw new Error('The source-built image identity is required.');}
     receipt = { ...receipt, status: 'PASS', verifiedActors, imageDigest, junitCases: junit.discoveredCaseCount };
     exitCode = 0;
     io.info('Independent MVP0 Mobile acceptance: one unchanged scenario, four narrow touch actors, attempt 1, retry 0.');
@@ -81,7 +81,7 @@ export async function runMobileMvp0(io = realIo) {
       } catch { /* No raw XML, assertion, message body or cookie is published. */ }
     }
   } finally {
-    if (ownsEvidence) io.writeFileSync(`${directory}/execution.json`, JSON.stringify(receipt, null, 2) + '\n', { flag: 'wx' });
+    if (ownsEvidence) {io.writeFileSync(`${directory}/execution.json`, JSON.stringify(receipt, null, 2) + '\n', { flag: 'wx' });}
   }
   return exitCode;
 }

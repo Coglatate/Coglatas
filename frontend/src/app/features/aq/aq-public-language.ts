@@ -35,6 +35,6 @@ export class AqPublicLanguage {
   protected readonly labels = AQ_PUBLIC_COPY;
 
   protected choose(locale: string): void {
-    if (locale === 'ja' || locale === 'en') this.i18n.setLocale(locale);
+    if (locale === 'ja' || locale === 'en') {this.i18n.setLocale(locale);}
   }
 }

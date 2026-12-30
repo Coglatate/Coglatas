@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { readFileSync, writeFileSync, realpathSync } from 'node:fs';
+import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 // Run inside only the explicitly owned app's network namespace. Credentials and
-// cookie state stay in this private mount, never in stdout or uploaded output.
+// Cookie state stay in this private mount, never in stdout or uploaded output.
 const origin = 'http://127.0.0.1:8080';
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 
@@ -69,7 +69,7 @@ export class Actor {
   }
   async foreignFile(foreign, expectedBytes) {
     // Bind the denial oracle to bytes just downloaded by their rightful owner,
-    // rather than accepting an error status that still returns private content.
+    // Rather than accepting an error status that still returns private content.
     assert.ok(Buffer.isBuffer(expectedBytes) && expectedBytes.length > 0);
     assert.equal(expectedBytes.length, foreign.fileBytes);
     assert.equal(digest(expectedBytes), foreign.fileSha256);

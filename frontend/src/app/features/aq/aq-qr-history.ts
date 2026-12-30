@@ -1,6 +1,6 @@
 import { Component, effect, inject, input, linkedSignal, signal } from '@angular/core';
 import { I18nService } from '../../core/i18n/i18n.service';
-import { AqApi, Page } from './aq-api';
+import { AqApi, type Page } from './aq-api';
 
 interface QrGeneration {
   generatedAtUtc: string;
@@ -46,7 +46,6 @@ const historyCopy = {
 
 @Component({
   selector: 'app-aq-qr-history',
-  host: { '[attr.lang]': 'i18n.localeTag()' },
   template: `
     <div>
       <button type="button" [attr.aria-expanded]="open()" (click)="toggle()">{{ copy[kind()] }}</button>
@@ -73,6 +72,7 @@ const historyCopy = {
       }
     </div>
   `,
+  host: { '[attr.lang]': 'i18n.localeTag()' }
 })
 export class AqQrHistory {
   readonly path = input.required<string>();
@@ -102,11 +102,11 @@ export class AqQrHistory {
       this.failed.set(false);
       const open = this.open();
       this.loading.set(open);
-      if (!open) return;
+      if (!open) {return;}
 
       const params: Record<string, string> = {};
-      if (targetId) params['targetId'] = targetId;
-      if (cursor) params['cursor'] = cursor;
+      if (targetId) {params['targetId'] = targetId;}
+      if (cursor) {params['cursor'] = cursor;}
       const subscription = this.api.read<Page<QrGeneration>>(path, params).subscribe({
         next: page => { this.page.set(page); this.loading.set(false); },
         error: () => { this.failed.set(true); this.loading.set(false); },

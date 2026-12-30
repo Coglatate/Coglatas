@@ -110,9 +110,9 @@ void test('final outcome must match every attempt rather than only the last resu
   for (const mutation of ['hidden-retry', 'invented-flaky', 'wrong-final-expectation', 'invented-failure']) {
     const value = observation(), executed = value.execution.tests[0];
     executed.attempts.push({ ...attempt(), retry: 1, workerIndex: 1 });
-    if (mutation === 'hidden-retry') executed.attempts[0].status = 'failed';
-    if (mutation === 'invented-flaky') executed.outcome = 'flaky';
-    if (mutation === 'wrong-final-expectation') executed.finalExpectedStatus = 'failed';
+    if (mutation === 'hidden-retry') {executed.attempts[0].status = 'failed';}
+    if (mutation === 'invented-flaky') {executed.outcome = 'flaky';}
+    if (mutation === 'wrong-final-expectation') {executed.finalExpectedStatus = 'failed';}
     if (mutation === 'invented-failure') {
       executed.outcome = 'unexpected'; value.execution.status = 'failed'; value.execution.processExitCode = 1;
     }
@@ -124,7 +124,7 @@ void test('closed schemas reject private fields, forged qualification and change
   for (const path of [[], ['environment'], ['settings'], ['settings', 'projects', 0], ['discovery'], ['discovery', 'tests', 0],
     ['execution'], ['execution', 'tests', 0], ['execution', 'tests', 0, 'attempts', 0]]) {
     const value = observation();
-    let target = value; for (const key of path) target = target[key];
+    let target = value; for (const key of path) {target = target[key];}
     target.privateText = 'private-canary';
     assert.throws(() => validateObservation(value));
   }

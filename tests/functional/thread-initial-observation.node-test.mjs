@@ -58,7 +58,7 @@ void test('actual response comparisons export booleans and distinguish invalid i
 
 void test('body observation never joins progress and a sealed lease rejects late completion or rejection', async () => {
   for (const outcome of ['resolve-before-seal', 'resolve-after-seal', 'reject-after-seal', 'never-resolves']) {
-    let resolve, reject;
+    let reject, resolve;
     const body = new Promise((yes, no) => { resolve = yes; reject = no; });
     const initial = { responseShape: null, failureDom: null };
     const seal = observeInitialThreadShape(initial, () => body, privateValue, privateValue);
@@ -269,7 +269,7 @@ function ownerCallback() {
 for (const condition of ['missing-root', 'shape-unavailable', 'dom-unavailable', 'restore-failure', 'failure-capture-error', 'request-failure', 'body-never-resolves', 'root-pass-body-never-resolves']) {
   void test(`exact owner callback retains first root failure before cleanup under ${condition}; mocked transport only`, { timeout: 2000 }, async () => {
     const primary = new Error('private-primary'), attachments = [], secondary = [], ordering = [];
-    let cleanup = false, requestListener, bodyReadCount = 0, bodyStartedAfterMatcher = false;
+    let bodyReadCount = 0, bodyStartedAfterMatcher = false, cleanup = false, requestListener;
     const page = new EventEmitter();
     const old = { method: () => 'GET', url: () => `http://127.0.0.1/api/messages/${privateValue}/thread` };
     const request = { ...old };

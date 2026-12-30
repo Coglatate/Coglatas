@@ -1,19 +1,19 @@
 import { injectMessagingI18n } from '../../../core/i18n/providers/messaging-i18n';
-import { ChangeDetectionStrategy, Component, ElementRef, EventEmitter, Input, OnDestroy, Output, ViewChild, computed, inject, signal } from '@angular/core';
-import { ActivatedRoute, ParamMap, Router, RouterLink } from '@angular/router';
-import { Subscription } from 'rxjs';
+import { ChangeDetectionStrategy, Component, type ElementRef, EventEmitter, Input, type OnDestroy, Output, ViewChild, computed, inject, signal } from '@angular/core';
+import { ActivatedRoute, type ParamMap, Router, RouterLink } from '@angular/router';
+import type { Subscription } from 'rxjs';
 
 import { CoglatasFilterChipComponent } from '../../../shared/ui/coglatas-filter-chip/coglatas-filter-chip.component';
 import { ConversationListComponent } from '../conversation-list/conversation-list.component';
 import {
-  MessageAttachmentFilterDto,
-  MessageAuthorOptionsResponseDto,
-  MessageReadFilterDto,
-  MessageSearchRequestDto,
-  MessageSearchResponseDto,
+  type MessageAttachmentFilterDto,
+  type MessageAuthorOptionsResponseDto,
+  type MessageReadFilterDto,
+  type MessageSearchRequestDto,
+  type MessageSearchResponseDto,
   MessagingApi
 } from '../messaging.api';
-import {
+import type {
   MessagingConversationListItem,
   MessagingInboxView,
   MessagingInboxViewModel,
@@ -78,13 +78,13 @@ const EMPTY_INBOX: MessagingInboxViewModel = {
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-message-search-filters',
-  standalone: true,
   imports: [CoglatasFilterChipComponent, ConversationListComponent, RouterLink],
+  standalone: true,
   template: `
     <section
       class="message-discovery"
-      [attr.aria-label]="i18n.translate('messaging.search.aria')"
       data-testid="message-search-filters"
+      [attr.aria-label]="i18n.translate('messaging.search.aria')"
     >
       <button
         #mobileToggle
@@ -101,8 +101,8 @@ const EMPTY_INBOX: MessagingInboxViewModel = {
       <div
         id="message-search-filter-controls"
         class="message-discovery__controls"
-        [class.message-discovery__controls--open]="mobilePanelOpen()"
         tabindex="-1"
+        [class.message-discovery__controls--open]="mobilePanelOpen()"
         (keydown.escape)="closeMobilePanel($event)"
       >
         <form
@@ -120,8 +120,8 @@ const EMPTY_INBOX: MessagingInboxViewModel = {
               data-testid="message-search-input"
               autocomplete="off"
               maxlength="120"
-              [placeholder]="i18n.translate('messaging.search.placeholder')"
               aria-describedby="message-search-scope message-search-status"
+              [placeholder]="i18n.translate('messaging.search.placeholder')"
               [value]="query()"
               (input)="updateQuery($event)"
             />
@@ -302,8 +302,8 @@ const EMPTY_INBOX: MessagingInboxViewModel = {
                   <span>{{ i18n.translate('messaging.search.fromDate') }}</span>
                   <input
                     type="date"
-                    [lang]="i18n.localeTag()"
                     data-testid="message-advanced-from-date"
+                    [lang]="i18n.localeTag()"
                     [value]="draftFromDate()"
                     (input)="updateDraftFromDate($event)"
                   />
@@ -312,8 +312,8 @@ const EMPTY_INBOX: MessagingInboxViewModel = {
                   <span>{{ i18n.translate('messaging.search.toDate') }}</span>
                   <input
                     type="date"
-                    [lang]="i18n.localeTag()"
                     data-testid="message-advanced-to-date"
+                    [lang]="i18n.localeTag()"
                     [value]="draftToDate()"
                     (input)="updateDraftToDate($event)"
                   />
@@ -517,7 +517,7 @@ const EMPTY_INBOX: MessagingInboxViewModel = {
       </section>
     </section>
   `,
-  styleUrl: './message-search-filters.component.scss',
+  styleUrl: './message-search-filters.component.scss'
 })
 export class MessageSearchFiltersComponent implements OnDestroy {
   @Input() directoryScope = false;
@@ -547,7 +547,7 @@ export class MessageSearchFiltersComponent implements OnDestroy {
     this.presentationFocusTimer = setTimeout(() => {
       this.presentationFocusTimer = null;
       // A fresh child may restore local chrome after HTTP authorization. A newer
-      // user focus choice elsewhere takes precedence over this old local intent.
+      // User focus choice elsewhere takes precedence over this old local intent.
       if (!this.destroyed && this.presentationFocusCurrent() && document.activeElement === document.body) {
         if (this.advancedDrawerOpen()) { this.authorInput?.nativeElement.focus(); }
         else if (this.mobilePanelOpen()) { this.searchInput?.nativeElement.focus(); }
@@ -556,15 +556,15 @@ export class MessageSearchFiltersComponent implements OnDestroy {
   }
   @Output() readonly presentationChanged = new EventEmitter<MessageSearchPresentation>();
 
-  @ViewChild('searchInput') private searchInput?: ElementRef<HTMLInputElement>;
-  @ViewChild('mobileToggle') private mobileToggle?: ElementRef<HTMLButtonElement>;
-  @ViewChild('allFilter') private allFilter?: ElementRef<HTMLButtonElement>;
-  @ViewChild('unreadFilter') private unreadFilter?: ElementRef<HTMLButtonElement>;
-  @ViewChild('mentionsFilter') private mentionsFilter?: ElementRef<HTMLButtonElement>;
-  @ViewChild('laterFilter') private laterFilter?: ElementRef<HTMLButtonElement>;
-  @ViewChild('advancedTrigger') private advancedTrigger?: ElementRef<HTMLButtonElement>;
-  @ViewChild('advancedDrawer') private advancedDrawer?: ElementRef<HTMLElement>;
-  @ViewChild('authorInput') private authorInput?: ElementRef<HTMLInputElement>;
+  @ViewChild('searchInput') private readonly searchInput?: ElementRef<HTMLInputElement>;
+  @ViewChild('mobileToggle') private readonly mobileToggle?: ElementRef<HTMLButtonElement>;
+  @ViewChild('allFilter') private readonly allFilter?: ElementRef<HTMLButtonElement>;
+  @ViewChild('unreadFilter') private readonly unreadFilter?: ElementRef<HTMLButtonElement>;
+  @ViewChild('mentionsFilter') private readonly mentionsFilter?: ElementRef<HTMLButtonElement>;
+  @ViewChild('laterFilter') private readonly laterFilter?: ElementRef<HTMLButtonElement>;
+  @ViewChild('advancedTrigger') private readonly advancedTrigger?: ElementRef<HTMLButtonElement>;
+  @ViewChild('advancedDrawer') private readonly advancedDrawer?: ElementRef<HTMLElement>;
+  @ViewChild('authorInput') private readonly authorInput?: ElementRef<HTMLInputElement>;
 
   readonly conversationState = signal<readonly MessagingConversationListItem[]>([]);
   readonly inboxState = signal<MessagingInboxViewModel>(EMPTY_INBOX);
@@ -908,7 +908,7 @@ export class MessageSearchFiltersComponent implements OnDestroy {
     this.authorSearchStatus.set('ready');
     this.advancedFilterErrorKey.set(null);
     // The selected option is removed from the DOM. Keep keyboard focus inside
-    // the modal by returning it to the surviving From control.
+    // The modal by returning it to the surviving From control.
     setTimeout(() => this.authorInput?.nativeElement.focus());
   }
 
@@ -1085,8 +1085,8 @@ export class MessageSearchFiltersComponent implements OnDestroy {
 
   private beginLocalAdvancedMutation(): boolean {
     // Invalidate synchronously before changing local state. Router navigation
-    // emits later, so a held deep-link author response must not be able to
-    // restore the route snapshot between the local commit and that emission.
+    // Emits later, so a held deep-link author response must not be able to
+    // Restore the route snapshot between the local commit and that emission.
     const cancelledRouteHydration = this.routeAuthorRequest !== null;
     this.routeHydrationGeneration++;
     this.routeAuthorRequest?.unsubscribe();
@@ -1257,7 +1257,7 @@ function stringValue(value: unknown): string | null {
 }
 
 function inputValue(event: Event): string {
-  const target = event.target;
+  const {target} = event;
   return target instanceof HTMLInputElement || target instanceof HTMLSelectElement ? target.value : '';
 }
 

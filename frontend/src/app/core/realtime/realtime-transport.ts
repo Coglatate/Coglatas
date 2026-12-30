@@ -1,7 +1,7 @@
 import { InjectionToken } from '@angular/core';
-import { Observable } from 'rxjs';
+import type { Observable } from 'rxjs';
 
-import { RealtimeSubscriptionRequest, RealtimeSubscriptionResult } from './realtime.models';
+import type { RealtimeSubscriptionRequest, RealtimeSubscriptionResult } from './realtime.models';
 
 export type RealtimeTransportStatus = 'connecting' | 'reconnecting' | 'reconnected' | 'closed';
 

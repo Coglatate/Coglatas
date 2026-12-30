@@ -49,7 +49,7 @@ export function validateSearchDrawerObservation(value) {
 }
 
 export async function withSearchDrawerObservation(body, finalize) {
-  let primary, failed = false, result;
+  let failed = false, primary, result;
   try { result = await body(); } catch (error) { primary = error; failed = true; }
   try { await finalize(failed ? 'FAILED' : 'COMPLETED'); }
   catch (error) { if (!failed) { throw error; } }
@@ -60,7 +60,7 @@ export async function withSearchDrawerObservation(body, finalize) {
 async function install(page) {
   await page.addInitScript(() => {
     const events = [], identities = new WeakMap();
-    let truncated = false, nextIdentity = 1, trackedHost = null, previousLifecycle = '';
+    let nextIdentity = 1, previousLifecycle = '', trackedHost = null, truncated = false;
     const select = (id) => document.querySelector(`[data-testid="${id}"]`);
     const identify = (node) => {
       if (!node || node.nodeType !== 1) { return 0; }
@@ -79,18 +79,18 @@ async function install(page) {
       if (host) { trackedHost = host; }
       const drawer = select('message-advanced-filters-drawer');
       return { hostNode: identify(host), trackedHostNode: identify(trackedHost),
-        trackedHostConnected: !!trackedHost?.isConnected,
+        trackedHostConnected: Boolean(trackedHost?.isConnected),
         openerNode: identify(select('message-advanced-filters-open')), drawerNode: identify(drawer),
         panelExpanded: select('message-filter-drawer-toggle')?.getAttribute('aria-expanded') === 'true',
-        drawerOpen: !!drawer, parentLoading: !!select('messages-list-loading'),
-        parentDenied: !!select('messages-permission-denied') };
+        drawerOpen: Boolean(drawer), parentLoading: Boolean(select('messages-list-loading')),
+        parentDenied: Boolean(select('messages-permission-denied')) };
     };
     const record = (kind, event = null, state = structural()) => {
       if (events.length === 128) { truncated = true; return; }
       const key = event?.key === 'Enter' ? 'ENTER' : event?.key === 'Escape' ? 'ESCAPE'
         : event?.key === 'Tab' ? (event.shiftKey ? 'SHIFT_TAB' : 'TAB') : null;
       events.push({ kind, key, target: position(event?.target), targetNode: identify(event?.target),
-        targetConnected: !!event?.target?.isConnected, active: position(document.activeElement),
+        targetConnected: Boolean(event?.target?.isConnected), active: position(document.activeElement),
         activeNode: identify(document.activeElement), documentFocused: document.hasFocus(),
         defaultPrevented: event ? event.defaultPrevented : null,
         milliseconds: Math.round(performance.now()), ...state });
@@ -142,6 +142,6 @@ export async function observeSearchDrawerCase(page, testInfo, body) {
 function compareCodeUnits(left, right) {
   const leftString = `${left}`;
   const rightString = `${right}`;
-  if (leftString === rightString) return 0;
+  if (leftString === rightString) {return 0;}
   return leftString < rightString ? -1 : 1;
 }

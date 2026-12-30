@@ -1,20 +1,20 @@
-import { CdkDrag, CdkDragDrop, CdkDragHandle, CdkDropList } from '@angular/cdk/drag-drop';
-import { Component, DestroyRef, Injector, OnInit, WritableSignal, computed, inject, input, output, signal } from '@angular/core';
+import { CdkDrag, type CdkDragDrop, CdkDragHandle, CdkDropList } from '@angular/cdk/drag-drop';
+import { Component, DestroyRef, Injector, type OnInit, type WritableSignal, computed, inject, input, output, signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { LucideGripVertical } from '@lucide/angular';
-import { I18nService, type AppLocale } from '../../core/i18n/i18n.service';
+import { type AppLocale, I18nService } from '../../core/i18n/i18n.service';
 import { createLocalOpaqueId } from '../../core/security/client-id';
 import { AqBranchReviewHistory } from './aq-branch-review-history';
 import { AqCommonQuestionRow } from './aq-common-question-row';
 import { AqDesignPreview } from './aq-design-preview';
 import { updateLabelTranslation, updateQuestionLabelTranslation } from './aq-label-translations';
-import { AqApi, Page, SurveyField, SurveySection, aqSegment } from './aq-api';
+import { AqApi, type Page, type SurveyField, type SurveySection, aqSegment } from './aq-api';
 import { duplicateSurveyQuestion } from './aq-question-duplication';
-import { AqQuestionSettingChange, applyQuestionSetting, validQuestionSettings } from './aq-question-settings';
+import { type AqQuestionSettingChange, applyQuestionSetting, validQuestionSettings } from './aq-question-settings';
 import { reordered, restoreReorderFocus } from './aq-reorder';
 import { surveyPages } from './aq-survey-pages';
-import { AqDraftBranchRule, AqWorkspaceBranchPreview } from './aq-workspace-branch-preview';
+import { type AqDraftBranchRule, AqWorkspaceBranchPreview } from './aq-workspace-branch-preview';
 
 interface DraftQuestion { field: SurveyField; versionNo: number }
 interface QuestionDraft {
@@ -111,7 +111,6 @@ const labels = {
 @Component({
   selector: 'app-aq-workspace-draft-editor',
   imports: [AqBranchReviewHistory, AqCommonQuestionRow, AqDesignPreview, AqWorkspaceBranchPreview, CdkDrag, CdkDragHandle, CdkDropList, LucideGripVertical],
-  styleUrl: './aq-page.css',
   template: `
     <section class="aq-page" [attr.lang]="i18n.localeTag()">
       <button type="button" [disabled]="busy()" (click)="closed.emit()">{{ changed() ? copy().discard : copy().close }}</button>
@@ -317,7 +316,7 @@ const labels = {
                     <summary>{{ copy().translations }}</summary>
                     @for (language of translationLanguages; track language) {
                       <label>{{ copy().question }} {{ index + 1 }} ({{ copy().languages[language] }})
-                        <input type="text" [attr.lang]="language" maxlength="1000"
+                        <input type="text" maxlength="1000" [attr.lang]="language"
                           [attr.data-question-translation]="language" [value]="field.constraints?.labelTranslations?.[language] ?? ''"
                           (input)="translateQuestion(field.fieldKey, language, $any($event.target).value)">
                       </label>
@@ -325,7 +324,7 @@ const labels = {
                     @for (option of field.options; track option.optionKey; let optionIndex = $index) {
                       @for (language of translationLanguages; track language) {
                         <label>{{ copy().option }} {{ optionIndex + 1 }} ({{ copy().languages[language] }})
-                          <input type="text" [attr.lang]="language" maxlength="1000"
+                          <input type="text" maxlength="1000" [attr.lang]="language"
                             [attr.data-option-translation]="language" [value]="option.labelTranslations?.[language] ?? ''"
                             (input)="translateOption(field.fieldKey, option.optionKey, language, $any($event.target).value)">
                         </label>
@@ -394,6 +393,7 @@ const labels = {
       }
     </section>
   `,
+  styleUrl: './aq-page.css'
 })
 export class AqWorkspaceDraftEditor implements OnInit {
   readonly formId = input.required<string>();
@@ -805,7 +805,7 @@ export class AqWorkspaceDraftEditor implements OnInit {
 
   protected canMoveQuestion(from: number, destination: number): boolean {
     const fields = this.fields();
-    return !!fields[destination] &&
+    return Boolean(fields[destination]) &&
       fields[from]?.constraints?.section?.sectionKey === fields[destination].constraints?.section?.sectionKey;
   }
 
@@ -956,7 +956,7 @@ export class AqWorkspaceDraftEditor implements OnInit {
             this.branchRules.set(draft.branch?.rules ?? []);
             this.savedContent = submitted;
             this.savedQuestions = draft.questions;
-            this.hasSavedSections = !!draft.sections?.length;
+            this.hasSavedSections = Boolean(draft.sections?.length);
             this.archiveEnabled.set(draft.archiveEnabled === true);
             this.revision.set(draft.revision);
             this.status.set('ready');
@@ -978,7 +978,7 @@ export class AqWorkspaceDraftEditor implements OnInit {
     this.archiveRevision.set(null);
     this.branchRules.set(draft.branch?.rules ?? []);
     this.revision.set(draft.revision);
-    this.hasSavedSections = !!draft.sections?.length;
+    this.hasSavedSections = Boolean(draft.sections?.length);
     this.savedContent = { fields: draft.questions.map(question => question.field), sections: draft.sections ?? [] };
     this.savedQuestions = draft.questions;
     this.draftContent.set(this.savedContent);

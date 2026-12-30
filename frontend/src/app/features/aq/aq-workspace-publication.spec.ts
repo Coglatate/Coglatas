@@ -9,12 +9,12 @@ describe('Workspace Survey public lifecycle', () => {
 
   it('uses the reviewed version and current publication revision through sharing and closure', async () => {
     const read = vi.fn((path: string) => {
-      if (path === root) return of({ versionNo: 0, receptionOpen: false });
-      if (path === 'forms/form/versions') return of(versions);
-      if (path === root + '/qr-share') return of({
+      if (path === root) {return of({ versionNo: 0, receptionOpen: false });}
+      if (path === 'forms/form/versions') {return of(versions);}
+      if (path === root + '/qr-share') {return of({
         title: 'Synthetic Survey', surveyUrl: 'https://example.test/app/aq/surveys/' + 'a'.repeat(64),
         pngBase64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aW5kAAAAASUVORK5CYII=',
-      });
+      });}
       return throwError(() => new Error(path));
     });
     const command = vi.fn()

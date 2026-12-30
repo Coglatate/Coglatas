@@ -13,7 +13,7 @@ async function fixture(run) {
   const root = mkdtempSync(join(tempParent, 'coglatas-output-control-'));
   const saved = new Map(variables.map(key => [key, process.env[key]]));
   try {
-    for (const key of ['TMPDIR', 'TMP', 'TEMP']) process.env[key] = root;
+    for (const key of ['TMPDIR', 'TMP', 'TEMP']) {process.env[key] = root;}
     delete process.env.TEST_WORKER_INDEX;
     delete process.env.COGLATAS_MOBILE_PRIVATE_OUTPUT_ROOT;
     delete process.env.COGLATAS_THREAD_PRIVATE_OUTPUT_ROOT;
@@ -26,7 +26,7 @@ async function fixture(run) {
     process.env.XDG_CACHE_HOME = join(root, 'cache');
     return await run(root);
   } finally {
-    for (const [key, value] of saved) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
+    for (const [key, value] of saved) { if (value === undefined) {delete process.env[key];} else {process.env[key] = value;} }
     assert.equal(lstatSync(root).isSymbolicLink(), false);
     assert.equal(dirname(realpathSync(root)), tempParent);
     rmSync(root, { recursive: true, force: true });
@@ -146,7 +146,7 @@ await test('private cache initialization is shared across concurrent processes a
   const source = url => `import {privatePlaywrightOutput} from ${JSON.stringify(url)};const output=privatePlaywrightOutput('mobile');console.log(JSON.stringify({output,history:process.env.PLAYWRIGHT_LAST_RUN_OUTPUT_FILE}));`;
   const child = url => new Promise((resolveChild, reject) => {
     const processChild = spawn(process.execPath, ['--input-type=module', '-e', source(url)], { cwd: root, env: process.env, stdio: ['ignore','pipe','pipe'] });
-    let stdout='',stderr=''; processChild.stdout.on('data', value => { stdout+=value; }); processChild.stderr.on('data', value => { stderr+=value; });
+    let stderr='',stdout=''; processChild.stdout.on('data', value => { stdout+=value; }); processChild.stderr.on('data', value => { stderr+=value; });
     processChild.on('error', reject); processChild.on('close', code => { try { assert.equal(code,0,stderr); resolveChild(JSON.parse(stdout)); } catch(error) { reject(error); } });
   });
   const pair = await Promise.all([child(helper),child(helper)]);
@@ -229,10 +229,10 @@ await test('pinned out-of-process loader preserves serialized explicit output wi
   writeFileSync(spec,`import{test}from ${JSON.stringify(playwright)};test('FUNC-MSG-001 loader probe',()=>{});`);
   const child=fork(join(repository,'node_modules/playwright/lib/loader/loaderProcessEntry.js'),[],{cwd:directory,env:{...process.env,XDG_CACHE_HOME:bad},stdio:['ignore','pipe','pipe','ipc']});
   let errors='';child.stderr.on('data',value=>{errors+=value;});
-  const ready=new Promise((resolveReady,reject)=>{child.once('error',reject);child.on('message',message=>{if(message.method==='ready')resolveReady();});});
+  const ready=new Promise((resolveReady,reject)=>{child.once('error',reject);child.on('message',message=>{if(message.method==='ready'){resolveReady();}});});
   await ready;
   child.send({method:'__init__',params:{processParams:{timeOrigin:{wallTime:Date.now(),monotonicTime:performance.now()}},runnerParams:{location:{configDir:directory,resolvedConfigFile:config},configCLIOverrides:{outputDir:join(directory,'chosen-output')}}}});
-  const result=new Promise((resolveResult,reject)=>{child.on('message',message=>{if(message.method==='__dispatch__'&&message.params.id===1)resolveResult(message.params);});child.once('error',reject);});
+  const result=new Promise((resolveResult,reject)=>{child.on('message',message=>{if(message.method==='__dispatch__'&&message.params.id===1){resolveResult(message.params);}});child.once('error',reject);});
   child.send({method:'__dispatch__',params:{id:1,method:'loadTestFile',params:{file:spec}}});
   try {const loaded=await result;assert.equal(loaded.error,undefined,JSON.stringify(loaded.error));assert.deepEqual(loaded.result.testErrors,[]);assert.equal(readFileSync(bad,'utf8'),'preserve');}
   finally {const exited=new Promise(resolveExit=>child.once('exit',resolveExit));child.send({method:'__stop__'});assert.equal(await exited,0,errors);}

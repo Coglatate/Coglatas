@@ -1,16 +1,16 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { expect, test, type Page, type Response } from '@playwright/test';
+import { type Page, type Response, expect, test } from '@playwright/test';
 import { isUuid } from './public-https-golden-path-helpers.mjs';
-import { readPilotConfiguration, validateCheckpoint, validateRestartRecord, validateExerciseReceipt, isRedactedDenial, sanitizedReceipt, assertBoundOrigin, scopeReadPaths } from './student-council-pilot-helpers.mjs';
+import { assertBoundOrigin, isRedactedDenial, readPilotConfiguration, sanitizedReceipt, scopeReadPaths, validateCheckpoint, validateExerciseReceipt, validateRestartRecord } from './student-council-pilot-helpers.mjs';
 import { installChromiumOriginGuard } from './student-council-pilot-origin-guard.mjs';
 import { assertGroupFixtures, exercisePilotGroup, selectPilotWorkspace, verifyPilotGroup } from './student-council-pilot-group';
 
 const fixture = JSON.parse(await readFile(process.env.COGLATAS_STUDENT_PILOT_FIXTURE!, 'utf8'));
 const configuration = readPilotConfiguration(process.env, fixture);
 const evidence = process.env.COGLATAS_STUDENT_PILOT_EVIDENCE_DIR!;
-const allowed = configuration.fixture.allowed;
+const {allowed} = configuration.fixture;
 const guardedPages = new WeakSet<Page>();
 
 // This suffix intentionally excludes the gate from the default *.spec.ts suite.
@@ -25,8 +25,8 @@ test('Student Council selected pilot scope uses real HTTPS, persisted messaging 
       const httpURL = new URL(configuration.baseURL);
       httpURL.protocol = 'http:';
       const redirect = await context.request.get(httpURL.toString(), { maxRedirects: 0 });
-      const location = redirect.headers().location;
-      check([301, 302, 307, 308].includes(redirect.status()) && !!location && new URL(location, httpURL).origin === configuration.baseURL, 'public HTTPS redirect');
+      const {location} = redirect.headers();
+      check([301, 302, 307, 308].includes(redirect.status()) && Boolean(location) && new URL(location, httpURL).origin === configuration.baseURL, 'public HTTPS redirect');
       const ready = await context.request.get('/health/ready', { maxRedirects: 0 });
       check(ready.status() === 200, 'public readiness');
       await login(page, 'member', configuration.fixture.memberUserId);
@@ -48,7 +48,7 @@ test('Student Council selected pilot scope uses real HTTPS, persisted messaging 
       await navigate(page, '/app/teams');
       await expect(page.getByTestId('workspace-channel-directory')).toBeVisible();
       // The historical joined-Conversation activity now lives behind the
-      // explicit Teams activity route, separate from channel discovery.
+      // Explicit Teams activity route, separate from channel discovery.
       await navigate(page, '/app/teams/activity');
       await expect(page.getByTestId('messages-page')).toBeVisible();
       const channelRow = page.locator(`[data-testid="conversation-list-item"][data-conversation-id="${allowed.channelId}"]`);
@@ -280,7 +280,7 @@ async function revocationBoundary(operator: Page, revokee: Page) {
   const membership = unwrapped(json(await api(operator, `${memberPath}/management`)));
   check(membership.role === 3 && membership.status === 1, 'revokee is an ordinary active Member');
   // DELETE suspends the existing membership. PATCH reactivates that same row;
-  // no raw SQL, bootstrap reset, account deletion or new grant is used.
+  // No raw SQL, bootstrap reset, account deletion or new grant is used.
   try {
     check((await api(operator, memberPath, 'DELETE')).status === 200, 'synthetic membership revocation');
     const ids = [scope.workspaceId, scope.channelId, scope.directId, scope.directMessageId, scope.rootMessageId, scope.fileId];
@@ -342,7 +342,7 @@ function matchesResponse(response: Response, path: string): boolean {
 }
 async function bindPageOrigin(page: Page, onViolation: () => void) {
   // Pause actual Chromium requests at every redirect hop; no responses are
-  // fabricated, mocked or rewritten. Guard failure is a qualification failure.
+  // Fabricated, mocked or rewritten. Guard failure is a qualification failure.
   await installChromiumOriginGuard(page, configuration.baseURL, onViolation);
   guardedPages.add(page);
 }

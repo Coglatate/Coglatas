@@ -1,16 +1,16 @@
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 
 import { CoglatasDialogComponent } from '../../../shared/ui/coglatas-dialog/coglatas-dialog.component';
 import {
-  ProjectCreateOptions,
   PROJECT_VISIBILITY_MEMBERS_ONLY,
   PROJECT_VISIBILITY_RESTRICTED,
+  type ProjectCreateOptions,
 } from '../project-create.api';
 import {
   EMPTY_PROJECT_CREATE_STATE,
-  ProjectCreateOptionsViewModel,
-  ProjectCreateViewModel,
+  type ProjectCreateOptionsViewModel,
+  type ProjectCreateViewModel,
 } from '../project-create.facade';
 import { ProjectCreateDialogComponent } from './project-create-dialog.component';
 

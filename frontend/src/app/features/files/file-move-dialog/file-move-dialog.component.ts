@@ -1,9 +1,9 @@
-import { ChangeDetectionStrategy, Component, EventEmitter, computed, Input, OnChanges, Output, SimpleChanges, inject, signal } from '@angular/core';
-import { Subscription } from 'rxjs';
+import { ChangeDetectionStrategy, Component, EventEmitter, Input, type OnChanges, Output, type SimpleChanges, computed, inject, signal } from '@angular/core';
+import type { Subscription } from 'rxjs';
 
 import { injectFilesI18n } from '../../../core/i18n/providers/files-i18n';
 import { CoglatasDialogComponent } from '../../../shared/ui/coglatas-dialog/coglatas-dialog.component';
-import { FileFolderStore, FileFolderViewModel } from '../file-folders.service';
+import { FileFolderStore, type FileFolderViewModel } from '../file-folders.service';
 
 interface DestinationOption {
   readonly id: string;
@@ -14,24 +14,24 @@ interface DestinationOption {
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-file-move-dialog',
-  standalone: true,
   imports: [CoglatasDialogComponent],
+  standalone: true,
   template: `
     <app-coglatas-dialog
+      focusReturnFallbackId="files-contextual-toolbar"
       [open]="open"
       [title]="i18n.translate('files.actions.move')"
       [confirmLabel]="i18n.translate('files.actions.move')"
       [cancelLabel]="i18n.translate('common.cancel')"
       [busy]="busy()"
       [confirmDisabled]="busy() || !hasMoveTarget()"
-      focusReturnFallbackId="files-contextual-toolbar"
       (confirm)="confirmMove()"
       (closed)="cancelMove()"
     >
       <div class="move-dialog" [attr.aria-busy]="busy()">
         <label>
           <span>{{ i18n.translate('files.browser.folders') }}</span>
-          <select [value]="destinationFolderId() ?? ''" (change)="selectDestination($event)" data-testid="files-move-destination">
+          <select data-testid="files-move-destination" [value]="destinationFolderId() ?? ''" (change)="selectDestination($event)">
             <option value="">{{ i18n.translate('files.currentWorkspace') }}</option>
             @for (option of destinationOptions(); track option.id) {
               <option [value]="option.id" [disabled]="option.disabled">{{ option.label }}</option>
@@ -53,12 +53,12 @@ interface DestinationOption {
       </div>
     </app-coglatas-dialog>
   `,
-  styles: [`
+  styles: `
     .move-dialog { display: grid; gap: 12px; min-width: min(420px, 75vw); }
     .move-dialog label { display: grid; gap: 6px; font-weight: 600; }
     .move-dialog select { width: 100%; min-height: 40px; padding: 7px 10px; }
     .move-dialog p { margin: 0; }
-  `],
+  `
 })
 export class FileMoveDialogComponent implements OnChanges {
   @Input() open = false;

@@ -6,8 +6,8 @@ import { provideRouter } from '@angular/router';
 
 import { authSessionInterceptor } from '../auth/auth-session.interceptor';
 import {
-  COGLATAS_AUTH_SESSION_MOCK,
   AuthSessionFacade,
+  COGLATAS_AUTH_SESSION_MOCK,
   DEFAULT_AUTH_SESSION,
 } from '../auth/auth-session.facade';
 import type { AuthCurrentTenant } from '../auth/auth-session.facade';

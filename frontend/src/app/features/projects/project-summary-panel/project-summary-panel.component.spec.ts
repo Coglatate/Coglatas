@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
-import { ProjectSummaryViewModel } from '../projects.types';
+import type { ProjectSummaryViewModel } from '../projects.types';
 import { ProjectSummaryPanelComponent } from './project-summary-panel.component';
 
 const project = (status: ProjectSummaryViewModel['status']): ProjectSummaryViewModel => ({

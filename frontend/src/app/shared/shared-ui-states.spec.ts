@@ -2,11 +2,11 @@ import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 
-import { FrontendApiError } from '../core/api/api-error.model';
+import type { FrontendApiError } from '../core/api/api-error.model';
 import { AppConfirmDialogComponent } from './dialog/app-confirm-dialog/app-confirm-dialog.component';
 import { AppEmptyStateComponent } from './empty-state/app-empty-state/app-empty-state.component';
 import { AppErrorBannerComponent } from './error/app-error-banner/app-error-banner.component';
-import { AppPageLocalSearchComponent, PageLocalSearchRow } from './navigation/app-page-local-search/app-page-local-search.component';
+import { AppPageLocalSearchComponent, type PageLocalSearchRow } from './navigation/app-page-local-search/app-page-local-search.component';
 import { AppPermissionDeniedComponent } from './permission/app-permission-denied/app-permission-denied.component';
 import { AppSafeNotFoundComponent } from './permission/app-safe-not-found/app-safe-not-found.component';
 
@@ -22,8 +22,8 @@ const normalizedError = (overrides: Partial<FrontendApiError> = {}): FrontendApi
 });
 
 @Component({
-  standalone: true,
   imports: [AppConfirmDialogComponent],
+  standalone: true,
   template: `
     <button #trigger type="button" (click)="open = true">開く</button>
     <app-confirm-dialog
@@ -117,7 +117,7 @@ describe('shared safe state components', () => {
       { id: 'visible-1', searchText: 'サンプル申請 下書き' },
       { id: 'visible-2', searchText: 'サンプル通知 確認済み' }
     ];
-    const emitted: Array<readonly PageLocalSearchRow[]> = [];
+    const emitted: (readonly PageLocalSearchRow[])[] = [];
     fixture.componentRef.setInput('rows', rows);
     fixture.componentInstance.filteredRowsChange.subscribe((value) => emitted.push(value));
     fixture.detectChanges();

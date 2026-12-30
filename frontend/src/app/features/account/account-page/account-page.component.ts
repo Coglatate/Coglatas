@@ -9,7 +9,7 @@ import { AppEmptyStateComponent } from '../../../shared/empty-state/app-empty-st
 import { AppInlineLoadingComponent } from '../../../shared/loading/app-inline-loading/app-inline-loading.component';
 import { AppPermissionDeniedComponent } from '../../../shared/permission/app-permission-denied/app-permission-denied.component';
 import { AccountFacade } from '../account.facade';
-import { PasswordChangeResult, PasswordChangeSubmit } from '../account.types';
+import type { PasswordChangeResult, PasswordChangeSubmit } from '../account.types';
 import { AccountProfilePanelComponent } from '../account-profile-panel/account-profile-panel.component';
 import { AccountStatusPanelComponent } from '../account-status-panel/account-status-panel.component';
 import { LanguagePreferencesComponent } from '../language-preferences/language-preferences.component';
@@ -20,7 +20,6 @@ import { TaskNotificationPreferencesComponent } from '../task-notification-prefe
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-account-page',
-  standalone: true,
   imports: [
     RouterLink,
     AccountProfilePanelComponent,
@@ -33,8 +32,9 @@ import { TaskNotificationPreferencesComponent } from '../task-notification-prefe
     SessionListComponent,
     TaskNotificationPreferencesComponent
   ],
+  standalone: true,
   templateUrl: './account-page.component.html',
-  styleUrl: './account-page.component.scss',
+  styleUrl: './account-page.component.scss'
 })
 export class AccountPageComponent {
   private readonly facade = inject(AccountFacade);

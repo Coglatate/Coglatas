@@ -71,7 +71,7 @@
 .coglatas-syncfusion-grid__action--danger { color: var(--coglatas-color-danger); }
 .coglatas-syncfusion-grid__pagination { margin: var(--coglatas-space-2) 0 0; color: var(--coglatas-color-text-muted); font-size: var(--coglatas-font-size-xs); }
 
-@media (max-width: 860px) {
+@media (width <= 860px) {
   .coglatas-syncfusion-grid__action { min-height: var(--coglatas-touch-target); }
 }
 
@@ -82,6 +82,8 @@
 
 :host ::ng-deep .coglatas-syncfusion-grid__grid .e-headercell { background: var(--coglatas-color-bg-shell); font-size: 12px; font-weight: 500; }
 :host ::ng-deep .coglatas-syncfusion-grid__grid .e-altrow .e-rowcell { background: var(--coglatas-color-bg-canvas); }
+
 :host ::ng-deep .coglatas-syncfusion-grid__grid .e-altrow:hover .e-rowcell,
 :host ::ng-deep .coglatas-syncfusion-grid__grid .e-altrow .e-selectionbackground { background: var(--coglatas-color-bg-selected); }
+
 @media (pointer: coarse) { .coglatas-syncfusion-grid__action { min-height: var(--coglatas-touch-target); } }

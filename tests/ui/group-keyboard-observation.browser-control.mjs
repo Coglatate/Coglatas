@@ -38,7 +38,7 @@ try {
                 name === "missing-list" ? "<p>No list</p>" : html,
               ),
           );
-          if (name === "missing-list") return;
+          if (name === "missing-list") {return;}
           const list = page.locator(".group-members__list");
           await list.focus();
           if (name === "native-scrollend") {
@@ -83,7 +83,7 @@ try {
             await page.keyboard.press("Home");
           }
           if (name === "finite-cap")
-            for (let i = 0; i < 60; i++) await page.keyboard.press("Tab");
+            {for (let i = 0; i < 60; i++) {await page.keyboard.press("Tab");}}
         },
       );
       const text = readFileSync(
@@ -141,7 +141,7 @@ try {
         assert.equal(value.classification, "INCOMPLETE");
       }
       if (name === "missing-list")
-        assert.equal(value.classification, "INCOMPLETE");
+        {assert.equal(value.classification, "INCOMPLETE");}
       results.push({
         name,
         events: value.events.length,

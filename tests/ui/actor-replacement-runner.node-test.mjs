@@ -77,7 +77,7 @@ await test('raw diagnostics, URLs and arbitrary runtime fields never enter finit
   const report = journey();
   const finite = validateJourney(report, source, started, now);
   assert.deepEqual(Object.keys(finite).sort((left, right) => {
-    if (left === right) return 0;
+    if (left === right) {return 0;}
     return left < right ? -1 : 1;
   }), ['criteria', 'historyDeltaToLogin', 'passiveObservationMilliseconds', 'runtime']);
   assert.equal(JSON.stringify(finite).includes('proofDigests'), false);

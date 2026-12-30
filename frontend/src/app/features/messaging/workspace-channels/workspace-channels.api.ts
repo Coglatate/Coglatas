@@ -1,6 +1,6 @@
 import { HttpClient } from '@angular/common/http';
-import { inject, Injectable } from '@angular/core';
-import { map, Observable } from 'rxjs';
+import { Injectable, inject } from '@angular/core';
+import { type Observable, map } from 'rxjs';
 
 export type WorkspaceChannelVisibility = 'PublicWithinScope' | 'Private';
 
@@ -39,7 +39,7 @@ export function validChannelName(value: string): boolean {
 }
 
 function object(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid channel response.');
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {throw new Error('Invalid channel response.');}
   return value as Record<string, unknown>;
 }
 
@@ -79,13 +79,13 @@ export function readChannelDirectory(value: unknown, workspaceId: string, expect
     throw new Error('Invalid channel directory.');
   }
   const items = body['items'].map((item: unknown) => readChannelItem(item, workspaceId));
-  if (new Set(items.map((item) => item.id)).size !== items.length) throw new Error('Duplicate channel identity.');
+  if (new Set(items.map((item) => item.id)).size !== items.length) {throw new Error('Duplicate channel identity.');}
   return { workspaceId: channelScopeId(workspaceId)!, canCreate: body['canCreate'], items,
     page: expectedPage, pageSize: PAGE_SIZE, totalCount };
 }
 
 export function channelHttpStatus(error: unknown): number {
-  if (!error || typeof error !== 'object') return 0;
+  if (!error || typeof error !== 'object') {return 0;}
   const candidate = error as { httpStatus?: unknown; status?: unknown };
   return typeof candidate.httpStatus === 'number' ? candidate.httpStatus
     : typeof candidate.status === 'number' ? candidate.status : 0;
@@ -130,13 +130,13 @@ export class WorkspaceChannelsApi {
     const userId = this.requireId(recipientUserId);
     return this.http.post<unknown>(`${this.endpoint(workspaceId)}/${id}/members`, { userId }, { withCredentials: true })
       .pipe(map((response) => {
-        if (object(response)['status'] !== 'OK') throw new Error('Channel membership was not confirmed.');
+        if (object(response)['status'] !== 'OK') {throw new Error('Channel membership was not confirmed.');}
       }));
   }
 
   private requireId(value: string): string {
     const id = channelScopeId(value);
-    if (!id) throw new Error('Invalid channel scope identity.');
+    if (!id) {throw new Error('Invalid channel scope identity.');}
     return id;
   }
 

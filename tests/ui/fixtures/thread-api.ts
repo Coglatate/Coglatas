@@ -35,8 +35,8 @@ export async function installThreadApi(page: Page, scopedConversationId = conver
   await page.route('**/api/messages/**', async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
-    const threadMatch = path.match(/^\/api\/messages\/([^/]+)\/thread$/);
-    const postMatch = path.match(/^\/api\/messages\/([^/]+)\/thread\/messages$/);
+    const threadMatch = /^\/api\/messages\/([^/]+)\/thread$/.exec(path);
+    const postMatch = /^\/api\/messages\/([^/]+)\/thread\/messages$/.exec(path);
 
     if (threadMatch && request.method() === 'GET') {
       control.reads.push(threadMatch[1]);
@@ -107,8 +107,8 @@ export async function installThreadApi(page: Page, scopedConversationId = conver
   await page.route('**/api/conversations**', async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
-    const detailMatch = path.match(/^\/api\/conversations\/([^/]+)$/);
-    const messagesMatch = path.match(/^\/api\/conversations\/([^/]+)\/messages$/);
+    const detailMatch = /^\/api\/conversations\/([^/]+)$/.exec(path);
+    const messagesMatch = /^\/api\/conversations\/([^/]+)\/messages$/.exec(path);
 
     if (path === '/api/conversations' && request.method() === 'GET') {
       await route.fulfill({

@@ -1,12 +1,12 @@
 import {
-  AfterViewChecked,
+  type AfterViewChecked,
   ChangeDetectionStrategy,
   Component,
-  ElementRef,
+  type ElementRef,
   EventEmitter,
   Input,
   Output,
-  QueryList,
+  type QueryList,
   ViewChild,
   ViewChildren,
 } from '@angular/core';
@@ -15,20 +15,20 @@ import { AnnouncementAudiencePreviewComponent } from '../announcement-audience-p
 import { AnnouncementPriorityBadgeComponent } from '../announcement-priority-badge/announcement-priority-badge.component';
 import { AnnouncementPublicationStatusComponent } from '../announcement-publication-status/announcement-publication-status.component';
 import { AnnouncementReadStateComponent } from '../announcement-read-state/announcement-read-state.component';
-import { AnnouncementViewModel } from '../announcements.types';
+import type { AnnouncementViewModel } from '../announcements.types';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-announcement-list',
-  standalone: true,
   imports: [
     AnnouncementAudiencePreviewComponent,
     AnnouncementPriorityBadgeComponent,
     AnnouncementPublicationStatusComponent,
     AnnouncementReadStateComponent
   ],
+  standalone: true,
   templateUrl: './announcement-list.component.html',
-  styleUrl: './announcement-list.component.scss',
+  styleUrl: './announcement-list.component.scss'
 })
 export class AnnouncementListComponent implements AfterViewChecked {
   @Input({ required: true }) announcements: readonly AnnouncementViewModel[] = [];
@@ -38,8 +38,8 @@ export class AnnouncementListComponent implements AfterViewChecked {
   @Input() focusAnnouncementId: string | null = null;
   @Output() readonly announcementSelected = new EventEmitter<string>();
 
-  @ViewChild('listHeading') private listHeading?: ElementRef<HTMLElement>;
-  @ViewChildren('announcementAction') private announcementActions?: QueryList<ElementRef<HTMLButtonElement>>;
+  @ViewChild('listHeading') private readonly listHeading?: ElementRef<HTMLElement>;
+  @ViewChildren('announcementAction') private readonly announcementActions?: QueryList<ElementRef<HTMLButtonElement>>;
 
   private handledFocusRequest = 0;
 

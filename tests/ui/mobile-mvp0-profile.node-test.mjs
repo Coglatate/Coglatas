@@ -1,7 +1,7 @@
 import MobileMvp0Reporter from './mobile-mvp0-reporter.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { assertMobileMvp0Profile, mobileMvp0Device, mobileMvp0Project, validateMobileMvp0Actors, mobileMvp0FailureLocation } from './mobile-mvp0-profile.mjs';
+import { assertMobileMvp0Profile, mobileMvp0Device, mobileMvp0FailureLocation, mobileMvp0Project, validateMobileMvp0Actors } from './mobile-mvp0-profile.mjs';
 const project = () => ({ name: mobileMvp0Project, use: { browserName: 'chromium', ...structuredClone(mobileMvp0Device) } });
 await test('explicit first-attempt isolated Mobile profile is accepted', () => assert.doesNotThrow(() => assertMobileMvp0Profile(project(), 0, '1')));
 await test('ordinary Desktop or canonical owner project cannot claim MVP0 Mobile', () => {

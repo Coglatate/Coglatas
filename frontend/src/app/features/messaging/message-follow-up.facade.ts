@@ -1,10 +1,10 @@
 import { injectMessagingI18n } from '../../core/i18n/providers/messaging-i18n';
-import { MessagingTextKey } from './messaging.types';
-import { computed, inject, Injectable, signal } from '@angular/core';
-import { Subscription } from 'rxjs';
+import type { MessagingTextKey } from './messaging.types';
+import { Injectable, computed, inject, signal } from '@angular/core';
+import type { Subscription } from 'rxjs';
 
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
-import { MessageFollowUpListItemDto, MessagingApi } from './messaging.api';
+import { type MessageFollowUpListItemDto, MessagingApi } from './messaging.api';
 
 export type MessageFollowUpStatus = 'loading' | 'ready' | 'empty' | 'error';
 
@@ -58,7 +58,7 @@ export class MessageFollowUpFacade {
   load(page = 1): void {
     const generation = ++this.requestGeneration;
     this.cancelProtectedRequests();
-    const pageSize = this.state().pageSize;
+    const {pageSize} = this.state();
     this.state.set({ ...INITIAL_STATE, page, pageSize });
     const request = this.api.listMessageFollowUps(page, pageSize).subscribe({
       next: (response) => {

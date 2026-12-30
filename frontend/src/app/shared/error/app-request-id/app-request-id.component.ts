@@ -16,8 +16,7 @@ import { ChangeDetectionStrategy, Component, Input, inject } from '@angular/core
       </p>
     }
   `,
-  styles: [
-    `
+  styles: `
       .request-id {
         display: flex;
         flex-wrap: wrap;
@@ -44,8 +43,7 @@ import { ChangeDetectionStrategy, Component, Input, inject } from '@angular/core
         flex-basis: 100%;
         color: #64748b;
       }
-    `
-  ],
+    `,
 })
 export class AppRequestIdComponent {
   readonly i18n = inject(I18nService);

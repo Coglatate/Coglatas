@@ -19,7 +19,7 @@ function check(condition, code) { if (!condition) { const error = new Error(code
 function save() { report.completedAtUtc = new Date().toISOString(); writeFileSync(output, JSON.stringify(report, null, 2) + '\n', { mode: 0o600 }); }
 function rows(body) { return Array.isArray(body) ? body : body?.items ?? []; }
 function id(body) { return body?.userId ?? body?.id; }
-async function api(apiContext, path, method, data) {
+async function api(apiContext, path, method = 'GET', data) {
   const headers = {};
   if (!['GET', 'HEAD'].includes(method)) {
     const csrfResponse = await apiContext.get('/api/security/csrf-token');
@@ -89,19 +89,19 @@ async function run() {
   check(emailA?.endsWith('@example.test') && password && /^[a-f0-9]{40}$/.test(source.frontend ?? '') && /^[a-f0-9]{40}$/.test(source.backend ?? ''), 'SYNTHETIC_BOUND_SOURCE_REQUIRED');
   phase = 'DISABLE_FILE_INTAKE';
   const owner = await loginApi(process.env.COGLATAS_SEED_ADMIN_EMAIL, process.env.COGLATAS_SEED_ADMIN_PASSWORD);
-  const settingsResponse = await api(owner.context, '/api/tenant/settings', 'GET'); check(settingsResponse.status() === 200, 'OWNER_SETTINGS_READ');
+  const settingsResponse = await api(owner.context, '/api/tenant/settings'); check(settingsResponse.status() === 200, 'OWNER_SETTINGS_READ');
   const settings = await settingsResponse.json();
   const flags = JSON.parse(settings.featureFlagsJson || '{}'); flags.FileSharing = false;
   check((await api(owner.context, '/api/tenant/settings', 'PATCH', { featureFlagsJson: JSON.stringify(flags) })).status() === 200, 'OWNER_SETTINGS_PATCH');
-  const saved = await (await api(owner.context, '/api/tenant/settings', 'GET')).json();
-  const features = await (await api(owner.context, '/api/tenant/features', 'GET')).json();
+  const saved = await (await api(owner.context, '/api/tenant/settings')).json();
+  const features = await (await api(owner.context, '/api/tenant/features')).json();
   check(JSON.parse(saved.featureFlagsJson).FileSharing === false && Array.isArray(features.enabledFeatures) && !features.enabledFeatures.some(x => String(x).toLowerCase() === 'filesharing'), 'UPLOAD_INTAKE_NOT_DISABLED');
   report.observations.fileSharingFalse = true;
   phase = 'SYNTHETIC_FIXTURE';
   const a = await loginApi(emailA, password), b = await loginApi(emailB, `${password}:recipient`), c = await loginApi(emailC, password);
   check(new Set([a.userId, b.userId, c.userId]).size === 3, 'DISTINCT_SYNTHETIC_ACTORS');
   const tenantIds = [];
-  for (const actor of [a, b, c]) { const response = await api(actor.context, '/api/tenants/current', 'GET'); check(response.status() === 200, 'CURRENT_TENANT_READ'); const tenant = await response.json(); check(tenant.isAvailable === true && typeof tenant.tenantId === 'string', 'CURRENT_TENANT_UNAVAILABLE'); tenantIds.push(tenant.tenantId); }
+  for (const actor of [a, b, c]) { const response = await api(actor.context, '/api/tenants/current'); check(response.status() === 200, 'CURRENT_TENANT_READ'); const tenant = await response.json(); check(tenant.isAvailable === true && typeof tenant.tenantId === 'string', 'CURRENT_TENANT_UNAVAILABLE'); tenantIds.push(tenant.tenantId); }
   check(new Set(tenantIds).size === 1, 'SAME_TENANT_REQUIRED'); report.observations.sameTenant = true;
   const directIds = [];
   for (const recipientUserId of [a.userId, b.userId]) { const response = await api(c.context, '/api/conversations/direct', 'POST', { recipientUserId }); check(response.status() === 200, 'DIRECT_FIXTURE_CREATE'); const conversation = await response.json(); check(typeof conversation.id === 'string', 'DIRECT_FIXTURE_ID'); directIds.push(conversation.id); }
@@ -110,7 +110,7 @@ async function run() {
   const aLive = `Synthetic actor boundary private A ${runId}`, bLive = `Synthetic actor boundary fresh B ${runId}`;
   const expectedBodies = new Set([aInitial, bInitial, aLive, bLive]);
   await send(c.context, aConversation, aInitial); await send(c.context, bConversation, bInitial);
-  const denied = await api(b.context, `/api/conversations/${aConversation}/messages?limit=100`, 'GET');
+  const denied = await api(b.context, `/api/conversations/${aConversation}/messages?limit=100`);
   check([400, 403, 404].includes(denied.status()), 'KNOWN_A_SCOPE_NOT_DENIED_TO_B');
   report.observations.knownAResourceDeniedToB = true;
   phase = 'ESTABLISH_REAL_BROWSER_A';
@@ -162,7 +162,7 @@ async function run() {
   const bMessage = await send(c.context, bConversation, bLive);
   report.observations.bFreshBodyRendered = await waitUntil(() => page.getByTestId('message-timeline').getByText(bLive, { exact: true }).count(), 15_000);
   report.observations.bFreshWireOnReplacement = await waitUntil(() => targetWire.messages.some(event => event.messageId === bMessage.id && event.socket.ordinal >= socketCountBefore && event.bodySha256 === hash(bLive)), 15_000);
-  const persistedB = await api(b.context, `/api/conversations/${bConversation}/messages?limit=100`, 'GET');
+  const persistedB = await api(b.context, `/api/conversations/${bConversation}/messages?limit=100`);
   check(persistedB.status() === 200, 'B_PERSISTED_READ');
   report.observations.bPersistence = rows(await persistedB.json()).some(message => message.id === bMessage.id && message.body === bLive);
   phase = 'A_PRIVATE_NEGATIVE_WITH_ACTUAL_POSITIVE_RECEIVER';

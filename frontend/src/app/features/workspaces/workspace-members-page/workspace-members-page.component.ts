@@ -1,11 +1,11 @@
 import { I18nService } from '../../../core/i18n/i18n.service';
-import { ChangeDetectionStrategy, ChangeDetectorRef, Component, ElementRef, OnDestroy, ViewChild, computed, effect, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, ChangeDetectorRef, Component, type ElementRef, type OnDestroy, ViewChild, computed, effect, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
 import { distinctUntilChanged, map } from 'rxjs';
 
-import {
+import type {
   AppDataGridActionEvent,
   AppDataGridColumnDef
 } from '../../../shared/grid/app-data-grid/app-data-grid.types';
@@ -16,15 +16,14 @@ import { AppPermissionDeniedComponent } from '../../../shared/permission/app-per
 import { MemberRoleBadgeComponent } from '../member-role-badge/member-role-badge.component';
 import { WorkspaceMembersFacade } from '../members.facade';
 import { ActiveWorkspaceFacade } from '../../../core/workspace/active-workspace.facade';
-import { WorkspaceMemberGridRow, WorkspaceMemberRowAction } from '../members.types';
+import type { WorkspaceMemberGridRow, WorkspaceMemberRowAction } from '../members.types';
 import { WorkspaceMemberManagementFacade } from '../member-management.facade';
-import { isMemberSearchQuery, WORKSPACE_MEMBER_ROLE_NAMES, WorkspaceMemberEditor, WorkspaceMemberRoleValue } from '../member-management.types';
+import { WORKSPACE_MEMBER_ROLE_NAMES, type WorkspaceMemberEditor, type WorkspaceMemberRoleValue, isMemberSearchQuery } from '../member-management.types';
 import { CoglatasDialogComponent } from '../../../shared/ui/coglatas-dialog/coglatas-dialog.component';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-workspace-members-page',
-  standalone: true,
   imports: [
     FormsModule,
     AppDataGridComponent,
@@ -33,8 +32,9 @@ import { CoglatasDialogComponent } from '../../../shared/ui/coglatas-dialog/cogl
     AppPermissionDeniedComponent,
     CoglatasDialogComponent,
   ],
+  standalone: true,
   templateUrl: './workspace-members-page.component.html',
-  styleUrl: './workspace-members-page.component.scss',
+  styleUrl: './workspace-members-page.component.scss'
 })
 export class WorkspaceMembersPageComponent implements OnDestroy {
   readonly i18n = inject(I18nService);
@@ -44,9 +44,9 @@ export class WorkspaceMembersPageComponent implements OnDestroy {
   private readonly changeDetector = inject(ChangeDetectorRef);
   readonly management = inject(WorkspaceMemberManagementFacade);
   readonly validCandidateQuery = isMemberSearchQuery;
-  @ViewChild('detailPanel') private detailPanel?: ElementRef<HTMLElement>;
-  @ViewChild('memberSearch') private memberSearch?: ElementRef<HTMLInputElement>;
-  @ViewChild('memberRetry') private memberRetry?: ElementRef<HTMLButtonElement>;
+  @ViewChild('detailPanel') private readonly detailPanel?: ElementRef<HTMLElement>;
+  @ViewChild('memberSearch') private readonly memberSearch?: ElementRef<HTMLInputElement>;
+  @ViewChild('memberRetry') private readonly memberRetry?: ElementRef<HTMLButtonElement>;
   private detailTrigger?: HTMLElement;
 
   readonly searchValue = signal('');
@@ -122,7 +122,7 @@ export class WorkspaceMembersPageComponent implements OnDestroy {
 
   openMemberEditor(mode: 'change' | 'remove'): void {
     const detail = this.detail();
-    if (detail?.status === 'ready' && detail.member) this.management.open(mode, { userId: detail.userId, displayName: detail.member.displayName });
+    if (detail?.status === 'ready' && detail.member) {this.management.open(mode, { userId: detail.userId, displayName: detail.member.displayName });}
   }
 
   memberRoleValueLabel(role: WorkspaceMemberRoleValue): string { return this.i18n.translate(`members.role.${WORKSPACE_MEMBER_ROLE_NAMES[role]}`); }
@@ -132,14 +132,14 @@ export class WorkspaceMembersPageComponent implements OnDestroy {
   }
 
   searchCandidatesFromKeyboard(event: KeyboardEvent): void {
-    if (event.isComposing || event.keyCode === 229) return;
+    if (event.isComposing || event.keyCode === 229) {return;}
     event.preventDefault();
     this.management.search();
   }
 
   handleGridAction(event: AppDataGridActionEvent<WorkspaceMemberGridRow>): void {
     if (event.actionId === 'openMemberDetail') {
-      if (this.activeWorkspace.activeWorkspace()?.id !== this.workspaceId || event.row.workspaceId !== this.workspaceId) return;
+      if (this.activeWorkspace.activeWorkspace()?.id !== this.workspaceId || event.row.workspaceId !== this.workspaceId) {return;}
       this.detailTrigger = event.trigger;
       this.management.closeEditor();
       this.facade.openMemberDetail(this.workspaceId, event.row.id);
@@ -153,14 +153,14 @@ export class WorkspaceMembersPageComponent implements OnDestroy {
   }
 
   retry(): void {
-    if (this.activeWorkspace.activeWorkspace()?.id !== this.workspaceId) return;
+    if (this.activeWorkspace.activeWorkspace()?.id !== this.workspaceId) {return;}
     this.facade.reload(this.workspaceId);
   }
 
   closeDetail(): void {
     this.facade.closeMemberDetail();
     this.changeDetector.detectChanges();
-    if (this.detailTrigger?.isConnected) this.detailTrigger.focus();
+    if (this.detailTrigger?.isConnected) {this.detailTrigger.focus();}
     if (!this.detailTrigger || document.activeElement !== this.detailTrigger) {
       (this.memberSearch ?? this.memberRetry)?.nativeElement.focus();
     }
@@ -169,11 +169,11 @@ export class WorkspaceMembersPageComponent implements OnDestroy {
 
   retryDetail(): void {
     const detail = this.detail();
-    if (detail) this.facade.openMemberDetail(detail.workspaceId, detail.userId);
+    if (detail) {this.facade.openMemberDetail(detail.workspaceId, detail.userId);}
   }
 
   closeDetailFromKeyboard(event: KeyboardEvent): void {
-    if (event.isComposing || event.keyCode === 229) return;
+    if (event.isComposing || event.keyCode === 229) {return;}
     event.preventDefault();
     event.stopPropagation();
     this.closeDetail();

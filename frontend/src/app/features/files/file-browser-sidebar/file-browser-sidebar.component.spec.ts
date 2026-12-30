@@ -1,6 +1,6 @@
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { FileBrowserFolderNode, FileBrowserSidebarComponent } from './file-browser-sidebar.component';
+import { type FileBrowserFolderNode, FileBrowserSidebarComponent } from './file-browser-sidebar.component';
 
 describe('FileBrowserSidebarComponent', () => {
   let fixture: ComponentFixture<FileBrowserSidebarComponent>;

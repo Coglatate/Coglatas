@@ -27,7 +27,7 @@ await test('complete list swaps only FK slots using original numeric OIDs, not n
   assert.deepEqual(source, original);
   const before = source.toString().split('\n'), after = planned.bytes.toString().split('\n');
   assert.equal(after[4], before[6]); assert.equal(after[6], before[4]);
-  before.forEach((line, index) => { if (![4, 6].includes(index)) assert.equal(after[index], line); });
+  before.forEach((line, index) => { if (![4, 6].includes(index)) {assert.equal(after[index], line);} });
   assert.deepEqual([...after].sort(compareCodeUnits), [...before].sort(compareCodeUnits));
   assert.deepEqual(planRestoreList(planned.bytes).bytes, planned.bytes);
 });
@@ -45,7 +45,7 @@ await test('malformed UTF8, byte limits, missing final newline and nonnative lin
     Buffer.from('1; 0 0 TABLE public sample postgres'), Buffer.from('; only comments\n'),
     Buffer.from('1; 0 0 TABLE public\0sample postgres\n'), Buffer.from('unexpected line\n'),
     Buffer.from('1; 0 0 TABLE public\rsample postgres\n'), Buffer.from('\n'.repeat(400_001))])
-    assert.throws(() => planRestoreList(value), { code: 'RESTORE_LIST' });
+    {assert.throws(() => planRestoreList(value), { code: 'RESTORE_LIST' });}
 });
 
 await test('duplicate IDs, FK OIDs and malformed/out-of-range numeric identities are rejected', () => {
@@ -58,7 +58,7 @@ await test('duplicate IDs, FK OIDs and malformed/out-of-range numeric identities
     source.toString().replace('2606 100', '2606 0100'),
     source.toString().replace('2606 100', '1259 100'),
     source.toString().replace('FK CONSTRAINT public later z_constraint postgres', 'FK CONSTRAINT')])
-    assert.throws(() => planRestoreList(Buffer.from(value)), { code: 'RESTORE_LIST' });
+    {assert.throws(() => planRestoreList(Buffer.from(value)), { code: 'RESTORE_LIST' });}
 });
 
 await test('entry inventory count is bounded independently from native header metadata', () => {
@@ -73,7 +73,7 @@ await test('independent verifier rejects dropped/altered entries, comments, non-
   for (const value of [planned.replace(lines[4] + '\n', ''), planned.replace('TABLE public earlier', 'TABLE public changed'),
     planned.replace('preserve this comment', 'changed comment'), moved.join('\n'),
     planned.replace(lines[6], lines[4]), source.toString(), planned + '; injected comment\n'])
-    assert.throws(() => verifyRestoreList(source, Buffer.from(value)), { code: 'RESTORE_LIST' });
+    {assert.throws(() => verifyRestoreList(source, Buffer.from(value)), { code: 'RESTORE_LIST' });}
 });
 
 await test('installer sends exact same complete private bytes to each owned target without interpolation', () => {
@@ -97,7 +97,7 @@ await test('installer sends exact same complete private bytes to each owned targ
 await test('write failures and mismatched byte verification reject before restore; malformed input never writes', () => {
   const { bytes } = planRestoreList(source);
   for (const result of [{ status: 1, stdout: Buffer.alloc(0) }, { status: 0, stdout: Buffer.from('incorrect hash') }])
-    assert.throws(() => installRestoreList(() => result, 'owned-target', bytes), { code: 'RESTORE_LIST' });
+    {assert.throws(() => installRestoreList(() => result, 'owned-target', bytes), { code: 'RESTORE_LIST' });}
   let calls = 0;
   assert.throws(() => installRestoreList(() => { calls++; }, 'owned-target', Buffer.from('bad\n')), { code: 'RESTORE_LIST' });
   assert.equal(calls, 0);

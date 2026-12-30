@@ -18,7 +18,7 @@
     <label>{{ program ? labels.programUrl : labels.targetUrl }}
       <input #urlField type="url" readonly [value]="current.surveyUrl" (focus)="$any($event.target).select()">
     </label>
-    <a [href]="current.surveyUrl" target="_blank" rel="noopener noreferrer">{{ program ? labels.openProgram : labels.openTarget }}</a>
+    <a target="_blank" rel="noopener noreferrer" [href]="current.surveyUrl">{{ program ? labels.openProgram : labels.openTarget }}</a>
     <div class="qr-actions">
       <button type="button" (click)="copyUrl()">{{ program ? labels.copyProgram : labels.copyTarget }}</button>
       <button type="button" [disabled]="sharing() || suspended()" (click)="shareUrl(urlField)">{{ labels.shareOnDevice }}</button>

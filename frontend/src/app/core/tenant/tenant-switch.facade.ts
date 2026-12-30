@@ -1,8 +1,8 @@
 import { HttpClient } from '@angular/common/http';
-import { inject, Injectable } from '@angular/core';
-import { catchError, forkJoin, map, Observable, of, switchMap } from 'rxjs';
+import { Injectable, inject } from '@angular/core';
+import { type Observable, catchError, forkJoin, map, of, switchMap } from 'rxjs';
 
-import { AuthCurrentTenant, AuthSessionFacade } from '../auth/auth-session.facade';
+import { type AuthCurrentTenant, AuthSessionFacade } from '../auth/auth-session.facade';
 import { CsrfTokenService } from '../auth/csrf-token.service';
 import { ActiveWorkspaceFacade } from '../workspace/active-workspace.facade';
 import { RightPanelFacade } from '../../shared/right-panel/right-panel.facade';

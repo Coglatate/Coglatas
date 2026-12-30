@@ -96,7 +96,7 @@ export const AQ_PUBLIC_COPY: Readonly<Record<AppLocale, AudienceCopy>> = {
 /** Translate the two legacy platform notices and retain any other published notice text. */
 export function localizePublicNotice(notice: string, locale: AppLocale): string {
   const copy = AQ_PUBLIC_COPY[locale];
-  if (notice === AQ_PUBLIC_COPY.ja.anonymousNotice) return copy.anonymousNotice;
-  if (notice === AQ_PUBLIC_COPY.ja.namedNotice) return copy.namedNotice;
+  if (notice === AQ_PUBLIC_COPY.ja.anonymousNotice) {return copy.anonymousNotice;}
+  if (notice === AQ_PUBLIC_COPY.ja.namedNotice) {return copy.namedNotice;}
   return notice;
 }

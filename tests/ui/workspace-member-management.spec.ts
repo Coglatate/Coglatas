@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { type Page, expect, test } from '@playwright/test';
 import { expectNoAccessibilityViolations } from './a11y';
 
 const WORKSPACE = '00000000-0000-0000-0000-000000000101';
@@ -8,7 +8,7 @@ const OTHER_CANDIDATE = '00000000-0000-0000-0000-000000000203';
 const BASE = `/api/workspaces/${WORKSPACE}/members`;
 
 // Static frontend diagnostics only. Real HTTP/PostgreSQL correspondence has a
-// separate owner and is not established by these response fixtures.
+// Separate owner and is not established by these response fixtures.
 async function installManagementApi(page: Page) {
   const workspace = { id: WORKSPACE, name: 'Student Council', status: 0, currentUserRole: 0,
     accessSource: 'WorkspaceMembership', canOpenWorkspace: true, canOpenMembers: true, canOpenProjects: true };
@@ -22,13 +22,13 @@ async function installManagementApi(page: Page) {
   await page.route('**/api/**', (route) => {
     const request = route.request(), url = new URL(request.url()), path = url.pathname;
     const json = (body: unknown, status = 200) => route.fulfill({ status, json: body });
-    if (path === '/api/auth/me') return json(user);
-    if (path === '/api/auth/status') return json({ isAuthenticated: true, user });
-    if (path === '/api/workspaces') return json([workspace]);
-    if (path === `/api/workspaces/${WORKSPACE}`) return json(workspace);
-    if (path === '/api/security/csrf-token') return json({ token: 'synthetic-ui-csrf', headerName: 'X-CSRF-Token' });
+    if (path === '/api/auth/me') {return json(user);}
+    if (path === '/api/auth/status') {return json({ isAuthenticated: true, user });}
+    if (path === '/api/workspaces') {return json([workspace]);}
+    if (path === `/api/workspaces/${WORKSPACE}`) {return json(workspace);}
+    if (path === '/api/security/csrf-token') {return json({ token: 'synthetic-ui-csrf', headerName: 'X-CSRF-Token' });}
     if (path === BASE + '/management/options') {
-      if (!state.canManage) return json({ error: 'Unavailable', displayName: 'Denied response name' }, 403);
+      if (!state.canManage) {return json({ error: 'Unavailable', displayName: 'Denied response name' }, 403);}
       return json({ workspaceId: WORKSPACE, canAddMember: true, target: url.searchParams.has('userId') ? {
         userId: MEMBER, currentRole: state.role, membershipStatus: state.status,
         canChangeRole: true, allowedRoles: [0, 1, 2, 3, 4], canRemove: true,
@@ -41,15 +41,15 @@ async function installManagementApi(page: Page) {
         { userId: OTHER_CANDIDATE, displayName: 'Same name', allowedRoles: [4] },
       ], hasMore: false, nextAfterUserId: null });
     }
-    if (path === BASE && request.method() === 'GET') return json([
+    if (path === BASE && request.method() === 'GET') {return json([
       { userId: MEMBER, displayName: 'Council member', role: state.role, status: state.status },
       ...(state.added ? [{ userId: CANDIDATE, displayName: 'Same name', role: 3, status: 1 }] : []),
-    ]);
-    if (path === BASE + '/' + MEMBER && request.method() === 'GET') return json({ userId: MEMBER, displayName: 'Council member', role: state.role, status: state.status });
+    ]);}
+    if (path === BASE + '/' + MEMBER && request.method() === 'GET') {return json({ userId: MEMBER, displayName: 'Council member', role: state.role, status: state.status });}
     if ((path === BASE || path === BASE + '/' + MEMBER) && request.method() !== 'GET') {
       const body = request.method() === 'DELETE' ? null : request.postDataJSON();
       state.writes.push({ method: request.method(), path, body });
-      if (state.writeError) return json({ error: 'Unconfirmed synthetic response' }, state.writeError);
+      if (state.writeError) {return json({ error: 'Unconfirmed synthetic response' }, state.writeError);}
       if (request.method() === 'POST') { state.added = true; return json({ userId: CANDIDATE, displayName: 'Same name', role: 3, status: 1 }); }
       if (request.method() === 'PATCH') { state.role = body.role; return json({ userId: MEMBER, displayName: 'Council member', role: state.role, status: state.status }); }
       state.status = 2; return json({ status: 'OK' });

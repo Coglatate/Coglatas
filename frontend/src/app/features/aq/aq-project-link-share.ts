@@ -1,10 +1,10 @@
 import { Component, DestroyRef, computed, effect, inject, input, output, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { Observable, switchMap } from 'rxjs';
+import { type Observable, switchMap } from 'rxjs';
 import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { ActiveWorkspaceFacade } from '../../core/workspace/active-workspace.facade';
-import { ConversationDto, MessagingApi } from '../messaging/messaging.api';
+import { type ConversationDto, MessagingApi } from '../messaging/messaging.api';
 
 interface ProjectChannel {
   id: string;
@@ -64,7 +64,6 @@ type ShareError = 'scopeRequired' | 'loadFailed' | 'unconfirmed' | 'sendFailed';
 
 @Component({
   selector: 'app-aq-project-link-share',
-  host: { '[attr.lang]': 'i18n.localeTag()' },
   template: `
     @let labels = copy();
     <fieldset class="qr-poster">
@@ -104,6 +103,7 @@ type ShareError = 'scopeRequired' | 'loadFailed' | 'unconfirmed' | 'sendFailed';
     select { display: block; max-inline-size: 100%; }
     .qr-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
   `,
+  host: { '[attr.lang]': 'i18n.localeTag()' }
 })
 export class AqProjectLinkShare {
   readonly projectId = input.required<string>();
@@ -143,14 +143,14 @@ export class AqProjectLinkShare {
       this.hasMore.set(false);
       this.error.set(null);
       this.sent.set(false);
-      this.loading.set(!!scope);
+      this.loading.set(Boolean(scope));
       if (!scope) {
         this.error.set('scopeRequired');
         return;
       }
       const request = this.messaging.listConversations('All', page).subscribe({
         next: result => {
-          if (this.scope() !== scope) return;
+          if (this.scope() !== scope) {return;}
           this.channels.set((result.items ?? []).filter(row => this.matchesProject(row, scope)));
           this.hasMore.set(typeof result.totalCount === 'number' && typeof result.pageSize === 'number' &&
             result.pageSize > 0 && page * result.pageSize < result.totalCount);
@@ -175,7 +175,7 @@ export class AqProjectLinkShare {
   protected send(): void {
     const scope = this.scope();
     const selection = this.selection();
-    if (!scope || !selection || this.sending() || this.sent()) return;
+    if (!scope || !selection || this.sending() || this.sent()) {return;}
     this.error.set(null);
     this.sending.set(true);
     const channelId = selection.channel.id;
@@ -191,14 +191,14 @@ export class AqProjectLinkShare {
         return this.refreshUrl()();
       }),
       switchMap(url => {
-        if (cancelled() || url !== scope.url) throw new Error('The public link changed');
+        if (cancelled() || url !== scope.url) {throw new Error('The public link changed');}
         return this.messaging.sendMessage(channelId, url, selection.requestId);
       }),
       takeUntilDestroyed(this.destroyRef),
     ).subscribe({
       next: message => {
         this.sending.set(false);
-        if (cancelled()) return;
+        if (cancelled()) {return;}
         if (typeof message.id === 'string' && message.id && message.conversationId === channelId &&
             message.workspaceId === scope.workspaceId && message.body === scope.url) {
           this.sent.set(true);
@@ -208,7 +208,7 @@ export class AqProjectLinkShare {
       },
       error: () => {
         this.sending.set(false);
-        if (!cancelled()) this.error.set('sendFailed');
+        if (!cancelled()) {this.error.set('sendFailed');}
       },
     });
   }

@@ -1,4 +1,4 @@
-import { isAbsolute, relative, resolve, dirname, basename } from 'node:path';
+import { basename, dirname, isAbsolute, relative, resolve } from 'node:path';
 import { mkdir, realpath } from 'node:fs/promises';
 import { fixtureArguments } from './sec-arch-kafka-acls.mjs';
 

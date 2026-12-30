@@ -1,8 +1,8 @@
 import { DeferBlockState, TestBed } from '@angular/core/testing';
-import { provideRouter, Router } from '@angular/router';
+import { Router, provideRouter } from '@angular/router';
 
 import { I18nService } from '../../core/i18n/i18n.service';
-import { NavigationItem } from '../../shared/navigation/navigation.models';
+import type { NavigationItem } from '../../shared/navigation/navigation.models';
 import { FeatureMenuComponent } from './feature-menu.component';
 
 const navigationItems: readonly NavigationItem[] = [

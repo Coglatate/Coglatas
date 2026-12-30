@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { expect, test, type Page, type Response } from '@playwright/test';
+import { type Page, type Response, expect, test } from '@playwright/test';
 
 const forms = '/api/v1/core/forms';
 
@@ -16,7 +16,7 @@ async function read<T>(response: Response, status: number): Promise<T> {
 test('publishes and runs a Workspace Survey through the public response and CSV lifecycle', async ({ page, browser }) => {
   const email = process.env.COGLATAS_SEED_ADMIN_EMAIL;
   const password = process.env.COGLATAS_SEED_ADMIN_PASSWORD;
-  if (!email?.endsWith('@example.test') || !password) throw new Error('Missing synthetic bootstrap owner credentials.');
+  if (!email?.endsWith('@example.test') || !password) {throw new Error('Missing synthetic bootstrap owner credentials.');}
 
   await page.goto('/app/login', { waitUntil: 'domcontentloaded' });
   await page.getByTestId('login-email').fill(email);
@@ -35,7 +35,7 @@ test('publishes and runs a Workspace Survey through the public response and CSV 
   await page.getByTestId('workspace-create-name').fill(workspaceName);
   const workspaceCreate = responseFor(page, 'POST', '/api/workspaces');
   // Creating a Workspace also grants membership to its creator. Wait for that
-  // authorization change on this document before reviewing a capability grant.
+  // Authorization change on this document before reviewing a capability grant.
   const workspaceAuthority = responseFor(page, 'POST', '/hubs/app/negotiate');
   await page.getByRole('dialog').locator('button[type=submit]').click();
   const workspace = await read<{ id: string; name: string }>(await workspaceCreate, 201);

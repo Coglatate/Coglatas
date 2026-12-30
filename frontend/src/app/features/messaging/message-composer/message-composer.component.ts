@@ -1,7 +1,7 @@
-import { ChangeDetectionStrategy, Component, EventEmitter, Input, OnChanges, Output, SimpleChanges } from '@angular/core';
+import { ChangeDetectionStrategy, Component, EventEmitter, Input, type OnChanges, Output, type SimpleChanges } from '@angular/core';
 
 import { injectMessagingI18n } from '../../../core/i18n/providers/messaging-i18n';
-import { MessagingMentionCandidate, MessageSendState } from '../messaging.types';
+import type { MessageSendState, MessagingMentionCandidate } from '../messaging.types';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
@@ -15,14 +15,14 @@ import { MessagingMentionCandidate, MessageSendState } from '../messaging.types'
           id="message-draft"
           rows="1"
           data-testid="message-draft"
+          aria-describedby="composer-keyboard-hint"
           [disabled]="disabled || isSending"
           [value]="draft"
+          [placeholder]="i18n.translate('messaging.composer.placeholder')"
           (input)="onDraftInput($event)"
           (keydown)="onDraftKeydown($event)"
           (compositionstart)="onCompositionStart()"
           (compositionend)="onCompositionEnd()"
-          aria-describedby="composer-keyboard-hint"
-          [placeholder]="i18n.translate('messaging.composer.placeholder')"
         ></textarea>
       </label>
 
@@ -50,7 +50,7 @@ import { MessagingMentionCandidate, MessageSendState } from '../messaging.types'
           </p>
 
           @if (mentionCandidates.length > 0) {
-            <div class="composer__mention-tools" role="group" [attr.aria-label]="i18n.translate('messaging.composer.addMention')" data-testid="mention-candidates">
+            <div class="composer__mention-tools" role="group" data-testid="mention-candidates" [attr.aria-label]="i18n.translate('messaging.composer.addMention')">
               <span class="composer__mention-label">{{ i18n.translate('messaging.composer.mentions') }}</span>
               <div class="composer__mention-candidates">
                 @for (candidate of mentionCandidates; track candidate.userId) {
@@ -107,7 +107,7 @@ export class MessageComposerComponent implements OnChanges {
 
   ngOnChanges(changes: SimpleChanges): void {
     // Candidate lists can change when membership/authorization changes without
-    // a draft edit. Never submit mention identities from a previous eligible set.
+    // A draft edit. Never submit mention identities from a previous eligible set.
     if (changes['draft'] || changes['mentionCandidates']) {
       this.reconcileSelectedMentions(this.draft);
     }

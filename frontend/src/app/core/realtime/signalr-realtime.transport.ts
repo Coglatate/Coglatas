@@ -1,10 +1,10 @@
 import { Injectable } from '@angular/core';
-import { HubConnection, HubConnectionBuilder, LogLevel } from '@microsoft/signalr';
-import { firstValueFrom, Subject } from 'rxjs';
+import { type HubConnection, HubConnectionBuilder, LogLevel } from '@microsoft/signalr';
+import { Subject, firstValueFrom } from 'rxjs';
 
 import { CsrfTokenService } from '../auth/csrf-token.service';
-import { RealtimeSubscriptionRequest, RealtimeSubscriptionResult } from './realtime.models';
-import { RealtimeTransport, RealtimeTransportStatus } from './realtime-transport';
+import type { RealtimeSubscriptionRequest, RealtimeSubscriptionResult } from './realtime.models';
+import type { RealtimeTransport, RealtimeTransportStatus } from './realtime-transport';
 
 const RECONNECT_DELAYS_MS = [0, 1_000, 3_000, 7_000];
 
@@ -33,7 +33,7 @@ export class SignalrRealtimeTransport implements RealtimeTransport {
   }
 
   async stop(): Promise<void> {
-    const connection = this.connection;
+    const {connection} = this;
     if (!connection) {
       return;
     }
@@ -49,10 +49,10 @@ export class SignalrRealtimeTransport implements RealtimeTransport {
   unsubscribe(request: RealtimeSubscriptionRequest): Promise<RealtimeSubscriptionResult> {
     if (request.subscriptionType === 'user' || request.subscriptionType === 'tenant') {
       // These targets are derived exclusively from the authenticated
-      // connection and AppHub intentionally exposes no UnsubscribeUser or
+      // Connection and AppHub intentionally exposes no UnsubscribeUser or
       // UnsubscribeTenant method. Calling the subscribe method here would turn
-      // a cleanup request into a grant; callers must stop the transport to
-      // discard either server-derived group.
+      // A cleanup request into a grant; callers must stop the transport to
+      // Discard either server-derived group.
       return Promise.resolve({ allowed: false, code: 'TransportStopRequired' });
     }
     return this.invokeSubscription('unsubscribe', request);
@@ -60,7 +60,7 @@ export class SignalrRealtimeTransport implements RealtimeTransport {
 
   private async createConnection(): Promise<HubConnection> {
     // SignalR negotiate is a POST. It must use the same antiforgery contract as
-    // every other unsafe same-origin request; cookies alone are insufficient.
+    // Every other unsafe same-origin request; cookies alone are insufficient.
     const csrfToken = await firstValueFrom(this.csrfTokens.ensureToken());
     const connection = new HubConnectionBuilder()
       .withUrl('/hubs/app', {
@@ -73,8 +73,8 @@ export class SignalrRealtimeTransport implements RealtimeTransport {
 
     // Hub callbacks are deliberately registered before start.
     // A stopped connection can still drain callbacks while its close Promise
-    // settles. Scope every callback to the currently owned connection so an
-    // obsolete frame/status cannot contaminate its replacement epoch.
+    // Settles. Scope every callback to the currently owned connection so an
+    // Obsolete frame/status cannot contaminate its replacement epoch.
     connection.on('DurableEvent', (event) => {
       if (this.connection === connection) {this.durableEvents.next(event);}
     });
@@ -98,7 +98,7 @@ export class SignalrRealtimeTransport implements RealtimeTransport {
     operation: 'subscribe' | 'unsubscribe',
     request: RealtimeSubscriptionRequest
   ): Promise<RealtimeSubscriptionResult> {
-    const connection = this.connection;
+    const {connection} = this;
     if (connection?.state !== 'Connected') {
       return { allowed: false, code: 'ConnectionUnavailable' };
     }

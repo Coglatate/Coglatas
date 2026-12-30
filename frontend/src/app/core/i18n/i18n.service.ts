@@ -1,5 +1,5 @@
 import { DOCUMENT } from '@angular/common';
-import { computed, effect, inject, Injectable, signal } from '@angular/core';
+import { Injectable, computed, effect, inject, signal } from '@angular/core';
 
 import { SHELL_ENGLISH_MESSAGES, SHELL_JAPANESE_MESSAGES } from './messages/shell.messages';
 import type { PROJECTS_ENGLISH_MESSAGES } from './messages/projects.messages';
@@ -1010,7 +1010,7 @@ const AG_GRID_JAPANESE_LOCALE_TEXT: Readonly<Record<string, string>> = {
 @Injectable({ providedIn: 'root' })
 export class I18nService {
   private readonly document = inject(DOCUMENT);
-  private readonly registeredMessageCatalogs = new WeakSet<object>();
+  private readonly registeredMessageCatalogs = new WeakSet();
   private readonly featureMessages: Record<AppLocale, Partial<Record<TranslationKey, string>>> = { en: {}, ja: {} };
   private readonly localeState = signal<AppLocale>(readStoredLocale());
 

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
-import { createReadStream, closeSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, writeFileSync } from 'node:fs';
+import { closeSync, createReadStream, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -60,7 +60,7 @@ export function validateJourney(report, source, started, now = Date.now()) {
   assert.ok(Number.isFinite(begin) && begin >= started - 2000 && end >= begin && end <= now + 2000);
   assert.ok(end - begin < 240000, 'Frozen watchdog budget exceeded');
   keys(report.observations, [...criteria, 'historyLengthBefore', 'historyDeltaToLogin', 'passiveObservationMilliseconds']);
-  for (const key of criteria) assert.equal(report.observations[key], true, key);
+  for (const key of criteria) {assert.equal(report.observations[key], true, key);}
   assert.equal(report.observations.passiveObservationMilliseconds, 15000);
   assert.ok(Number.isInteger(report.observations.historyLengthBefore) && report.observations.historyLengthBefore > 1);
   assert.ok(Number.isInteger(report.observations.historyDeltaToLogin) && report.observations.historyDeltaToLogin < 0);
@@ -69,7 +69,7 @@ export function validateJourney(report, source, started, now = Date.now()) {
   assert.match(report.runtime.playwright, /^[0-9]+\.[0-9]+\.[0-9]+$/);
   assert.match(report.runtime.browser, /^[0-9]+(?:\.[0-9]+){1,3}$/);
   keys(report.proofDigests, ['aBody', 'bBody', 'tenant', 'aUser', 'bUser']);
-  for (const key of ['aBody', 'bBody', 'tenant', 'aUser', 'bUser']) assert.match(report.proofDigests[key], digest);
+  for (const key of ['aBody', 'bBody', 'tenant', 'aUser', 'bUser']) {assert.match(report.proofDigests[key], digest);}
   // Publish fresh finite facts only. Private diagnostics, identifiers and body hashes never leave control.
   return { criteria: Object.fromEntries(criteria.map(key => [key, true])), passiveObservationMilliseconds: 15000,
     historyDeltaToLogin: report.observations.historyDeltaToLogin, runtime: report.runtime };
@@ -89,9 +89,9 @@ export function validateCompletion({ exitCode, signal, journey, image, admission
   assert.equal(image.beforeProbeVerified, true);
   assert.equal(image.afterProbeVerified, true);
   assert.equal(image.suiteExitCode, 0);
-  for (const key of ['harnessSha256', 'helperSha256', 'verifierSha256']) assert.equal(image[key], expectedHashes[key]);
+  for (const key of ['harnessSha256', 'helperSha256', 'verifierSha256']) {assert.equal(image[key], expectedHashes[key]);}
   assert.ok(image.bindingSha256 === '' || digest.test(image.bindingSha256));
-  if (admission.producerImage !== admission.engineImage) assert.match(image.bindingSha256, digest);
+  if (admission.producerImage !== admission.engineImage) {assert.match(image.bindingSha256, digest);}
   return validateJourney(journey, admission.source, started, now);
 }
 function command(program, args) {
@@ -117,7 +117,7 @@ function stamp(file) {
 }
 async function fileHash(file) {
   const result = createHash('sha256');
-  for await (const chunk of createReadStream(file)) result.update(chunk);
+  for await (const chunk of createReadStream(file)) {result.update(chunk);}
   return result.digest('hex');
 }
 async function run() {
@@ -157,17 +157,17 @@ async function run() {
     validateAdmission(admission);
     assert.equal(command('/usr/bin/git', ['status', '--porcelain', '--untracked-files=no']), '');
     const control = mkdtempSync(join(resolve(process.env.RUNNER_TEMP), 'actor-control-'));
-    for (const name of ['home', 'tmp', 'diagnostics']) mkdirSync(join(control, name), { mode: 0o700 });
+    for (const name of ['home', 'tmp', 'diagnostics']) {mkdirSync(join(control, name), { mode: 0o700 });}
     const password = `Actor!${randomBytes(24).toString('hex')}`;
     const ownerPassword = `Owner!${randomBytes(24).toString('hex')}`;
-    for (const value of [password, `${password}:recipient`, `${password}:operator`, ownerPassword]) console.log(`::add-mask::${value}`);
+    for (const value of [password, `${password}:recipient`, `${password}:operator`, ownerPassword]) {console.log(`::add-mask::${value}`);}
     const childEnv = { ...process.env, ACTOR_UID: String(process.getuid()), ACTOR_GID: String(process.getgid()),
       ACTOR_CONTROL_DIR: control, TARGET_SHA: source, COGLATAS_BROWSER_SMOKE_EMAIL: 'e2e-user@example.test',
       COGLATAS_BROWSER_SMOKE_PASSWORD: password, COGLATAS_SEED_ADMIN_PASSWORD: ownerPassword,
       FUNCTIONAL_COMPOSE_PROJECT_NAME: `coglatas-actor-${admission.runId}-${admission.attempt}`,
       FUNCTIONAL_COMPOSE_FILES: 'infra/compose/test/real-backend-smoke.yml,infra/compose/test/actor-replacement.yml',
       COGLATAS_FUNCTIONAL_TOOL_SHA: source, FUNCTIONAL_DIAGNOSTIC_DIR: join(control, 'diagnostics'), SYNCFUSION_LICENSE: 'artifact-reuse-no-build' };
-    for (const key of ['COGLATAS_REAL_BACKEND_MOBILE', 'COGLATAS_FUNCTIONAL_DOMAIN', 'COGLATAS_REAL_BACKEND_P0_SETUP']) delete childEnv[key];
+    for (const key of ['COGLATAS_REAL_BACKEND_MOBILE', 'COGLATAS_FUNCTIONAL_DOMAIN', 'COGLATAS_REAL_BACKEND_P0_SETUP']) {delete childEnv[key];}
     const hashes = Object.fromEntries([['harnessSha256', 'functional-compose-harness.sh'], ['helperSha256', 'acceptance-image-reuse.sh'],
       ['verifierSha256', 'runtime_image_identity.py']].map(([key, file]) => [key, hash(readFileSync(`scripts/ci/${file}`))]));
     phase = 'HARNESS';
@@ -208,9 +208,9 @@ async function run() {
     receipt = { schemaVersion: 1, qualification: 'INCOMPLETE', phase, release: 'RELEASE_NO_GO' };
     process.exitCode = 1;
   } finally {
-    if (fd !== undefined) closeSync(fd);
+    if (fd !== undefined) {closeSync(fd);}
     writeFileSync(publicFile, JSON.stringify(receipt, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
   }
   console.log(`Actor replacement: ${receipt.qualification}; release remains RELEASE_NO_GO.`);
 }
-if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) await run();
+if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {await run();}

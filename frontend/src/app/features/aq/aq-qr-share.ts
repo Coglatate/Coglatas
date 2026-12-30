@@ -39,9 +39,9 @@ export function validAqQrShare(value: AqQrShareData, program = false): boolean {
 @Component({
   selector: 'app-aq-qr-share',
   imports: [AqProjectLinkShare],
-  host: { '[attr.lang]': 'i18n.localeTag()' },
   templateUrl: './aq-qr-share.html',
   styleUrl: './aq-qr-share.css',
+  host: { '[attr.lang]': 'i18n.localeTag()' }
 })
 export class AqQrShare {
   readonly campaignId = input('');
@@ -71,13 +71,13 @@ export class AqQrShare {
     const campaign = this.campaignId();
     const target = this.targetId();
     const revision = this.programRevision();
-    const generation = this.generation;
+    const {generation} = this;
     const workspaceSurvey = this.workspaceSurveyId();
     return this.readSnapshot(event, campaign, target, workspaceSurvey).pipe(map(value => {
       if (this.suspended() || this.generation !== generation ||
           this.eventId() !== event || this.campaignId() !== campaign || this.targetId() !== target ||
           this.workspaceSurveyId() !== workspaceSurvey ||
-          this.programRevision() !== revision || !validAqQrShare(value, !!event)) {
+          this.programRevision() !== revision || !validAqQrShare(value, Boolean(event))) {
         throw new Error('The public link is unavailable');
       }
       return value.surveyUrl;
@@ -118,14 +118,14 @@ export class AqQrShare {
       this.notice.set(null);
       this.error.set(null);
       this.unavailable.set(false);
-      const canRead = !suspended && (!!event || !!workspaceSurvey || (!!campaign && !!target));
+      const canRead = !suspended && (Boolean(event) || Boolean(workspaceSurvey) || (Boolean(campaign) && Boolean(target)));
       this.loading.set(canRead);
       if (!canRead) return;
       const subscription = this.readSnapshot(event, campaign, target, workspaceSurvey).subscribe({
         next: value => {
           if (generation !== this.generation) return;
           this.loading.set(false);
-          if (validAqQrShare(value, !!event)) this.share.set(value);
+          if (validAqQrShare(value, Boolean(event))) this.share.set(value);
           else this.unavailable.set(true);
         },
         error: () => {
@@ -161,7 +161,7 @@ export class AqQrShare {
   protected async copyUrl(): Promise<void> {
     const share = this.share();
     if (!share || this.suspended()) return;
-    const generation = this.generation;
+    const {generation} = this;
     const event = this.eventId();
     const campaign = this.campaignId();
     const target = this.targetId();
@@ -191,7 +191,7 @@ export class AqQrShare {
   protected async shareUrl(urlField: HTMLInputElement): Promise<void> {
     const share = this.share();
     if (!share || this.suspended() || this.sharing()) return;
-    const generation = this.generation;
+    const {generation} = this;
     this.clearMessages();
     this.sharing.set(true);
     try {
@@ -230,7 +230,7 @@ export class AqQrShare {
   protected async copyQr(): Promise<void> {
     const share = this.share();
     if (!share || this.suspended()) return;
-    const generation = this.generation;
+    const {generation} = this;
     this.clearMessages();
     try {
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': aqPngBlob(share.pngBase64) })]);
@@ -260,7 +260,7 @@ export class AqQrShare {
   }
 
   protected closeProjection(dialog: HTMLDialogElement): void {
-    const projection = this.projection;
+    const {projection} = this;
     if (projection?.dialog !== dialog) return;
     this.projection = null;
     if (document.fullscreenElement === projection.surface) void document.exitFullscreen().catch(() => undefined);
@@ -296,8 +296,8 @@ export class AqQrShare {
   protected async downloadPoster(): Promise<void> {
     const share = this.share();
     if (!share || this.suspended() || this.printing() || this.logoLoading()) return;
-    const generation = this.generation;
-    const logoGeneration = this.logoGeneration;
+    const {generation} = this;
+    const {logoGeneration} = this;
     this.clearMessages();
     this.printing.set(true);
     try {

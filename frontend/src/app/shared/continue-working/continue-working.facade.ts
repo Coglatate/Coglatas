@@ -1,17 +1,17 @@
-import { I18nService, TranslationKey } from '../../core/i18n/i18n.service';
-import { HttpClient, HttpErrorResponse, HttpResponse } from '@angular/common/http';
-import { computed, effect, inject, Injectable, signal, untracked } from '@angular/core';
-import { catchError, from, map, mergeMap, Observable, of, Subscription, toArray } from 'rxjs';
+import { I18nService, type TranslationKey } from '../../core/i18n/i18n.service';
+import { HttpClient, HttpErrorResponse, type HttpResponse } from '@angular/common/http';
+import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
+import { type Observable, Subscription, catchError, from, map, mergeMap, of, toArray } from 'rxjs';
 
 import { normalizeApiError } from '../../core/api/api-error.adapter';
 import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
-import { ProtectedStateClearReason, RealtimeFacade } from '../../core/realtime/realtime.facade';
+import { type ProtectedStateClearReason, RealtimeFacade } from '../../core/realtime/realtime.facade';
 import { ActiveWorkspaceFacade } from '../../core/workspace/active-workspace.facade';
-import { WorkStatus } from '../ui/work-status/work-status';
+import type { WorkStatus } from '../ui/work-status/work-status';
 import {
-  ContinueWorkingHistoryEntry,
+  type ContinueWorkingHistoryEntry,
   ContinueWorkingHistoryService,
-  ContinueWorkingScope,
+  type ContinueWorkingScope,
 } from './continue-working-history.service';
 
 export interface ContinueWorkingItemViewModel {
@@ -161,7 +161,7 @@ export class ContinueWorkingFacade {
       return;
     }
 
-    const generation = this.generation;
+    const {generation} = this;
     this.state.update((current) => ({
       ...current,
       downloadingFileId: resourceId,
@@ -412,7 +412,7 @@ export class ContinueWorkingFacade {
     }
 
     // File grant routes use 400 for both policy/scan denial and revoked
-    // resources. Re-read exact metadata before deciding whether to prune.
+    // Resources. Re-read exact metadata before deciding whether to prune.
     const entry: ContinueWorkingHistoryEntry = {
       kind: 'file',
       resourceId: item.resourceId,

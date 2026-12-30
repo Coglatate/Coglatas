@@ -1,18 +1,18 @@
-import { afterNextRender, afterRenderEffect, ChangeDetectionStrategy, Component, computed, ElementRef, inject, Injector, Input, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, type ElementRef, Injector, Input, afterNextRender, afterRenderEffect, computed, inject, viewChild } from '@angular/core';
 import { LucideX } from '@lucide/angular';
 
 import { injectMessagingI18n } from '../../../core/i18n/providers/messaging-i18n';
 import { MessagingFacade } from '../messaging.facade';
-import { MessagingMentionCandidate } from '../messaging.types';
+import type { MessagingMentionCandidate } from '../messaging.types';
 import { ThreadPreviewComponent } from '../thread-preview/thread-preview.component';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-thread-workspace',
-  standalone: true,
   imports: [LucideX, ThreadPreviewComponent],
+  standalone: true,
   templateUrl: './thread-workspace.component.html',
-  styleUrl: './thread-workspace.component.scss',
+  styleUrl: './thread-workspace.component.scss'
 })
 export class ThreadWorkspaceComponent {
   readonly facade = inject(MessagingFacade);

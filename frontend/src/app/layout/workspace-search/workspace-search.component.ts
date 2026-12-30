@@ -3,20 +3,20 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
-  ElementRef,
+  type ElementRef,
   EventEmitter,
   HostListener,
   Input,
-  OnChanges,
-  OnDestroy,
+  type OnChanges,
+  type OnDestroy,
   Output,
-  SimpleChanges,
+  type SimpleChanges,
   ViewChild,
   inject,
   signal,
 } from '@angular/core';
 import { Router } from '@angular/router';
-import { Observable, Subscription, forkJoin } from 'rxjs';
+import { type Observable, type Subscription, forkJoin } from 'rxjs';
 
 interface WorkspaceSearchApiResponse {
   readonly items?: unknown;
@@ -69,9 +69,9 @@ const TYPE_PAGE_SIZE = 8;
             type="search"
             autocomplete="off"
             maxlength="120"
-            [placeholder]="i18n.translate('search.placeholder')"
             aria-keyshortcuts="Control+K Meta+K"
             aria-describedby="workspace-search-scope workspace-search-status"
+            [placeholder]="i18n.translate('search.placeholder')"
             [attr.aria-controls]="status() === 'ready' ? 'workspace-search-results' : null"
             [disabled]="!workspaceId"
             [value]="query()"
@@ -312,8 +312,8 @@ export class WorkspaceSearchComponent implements OnChanges, OnDestroy {
   @Input() workspaceId: string | null = null;
   @Input() workspaceLabel = '';
   @Output() readonly shortcutFocusRequested = new EventEmitter<void>();
-  @ViewChild('searchInput') private searchInput?: ElementRef<HTMLInputElement>;
-  @ViewChild('searchForm') private searchForm?: ElementRef<HTMLFormElement>;
+  @ViewChild('searchInput') private readonly searchInput?: ElementRef<HTMLInputElement>;
+  @ViewChild('searchForm') private readonly searchForm?: ElementRef<HTMLFormElement>;
 
   private readonly http = inject(HttpClient);
   private readonly router = inject(Router);
@@ -375,7 +375,7 @@ export class WorkspaceSearchComponent implements OnChanges, OnDestroy {
 
   submitSearch(event: Event): void {
     event.preventDefault();
-    const workspaceId = this.workspaceId;
+    const {workspaceId} = this;
     const query = this.query().trim();
     if (!workspaceId) {
       this.resetForWorkspaceBoundary();

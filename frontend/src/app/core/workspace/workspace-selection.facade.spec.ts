@@ -1,18 +1,18 @@
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter, Router } from '@angular/router';
+import { Router, provideRouter } from '@angular/router';
 
 import { RealtimeFacade } from '../realtime/realtime.facade';
-import { ActiveWorkspaceFacade, WorkspaceSummary } from './active-workspace.facade';
+import { ActiveWorkspaceFacade, type WorkspaceSummary } from './active-workspace.facade';
 import {
   COGLATAS_WORKSPACE_PREFERENCE_STORAGE,
   WorkspacePreferenceService,
-  WorkspacePreferenceStorage,
+  type WorkspacePreferenceStorage,
 } from './workspace-preference.service';
 import {
-  isWorkspaceSpecificRoute,
   WorkspaceSelectionFacade,
-  WorkspaceSelectionIdentity,
+  type WorkspaceSelectionIdentity,
+  isWorkspaceSpecificRoute,
   workspaceIdFromRoute,
 } from './workspace-selection.facade';
 

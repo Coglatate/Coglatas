@@ -3,17 +3,17 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
-import { of, Subject } from 'rxjs';
+import { Subject, of } from 'rxjs';
 import { COGLATAS_AUTH_SESSION_MOCK, DEFAULT_AUTH_SESSION } from '../../core/auth/auth-session.facade';
 import { FrontendFeatureFlagsService } from '../../core/feature-flags/frontend-feature-flags.service';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
-import { DurableRealtimeEvent } from '../../core/realtime/realtime.models';
+import type { DurableRealtimeEvent } from '../../core/realtime/realtime.models';
 import { ChannelMessagingPageComponent } from './channel-messaging-page/channel-messaging-page.component';
 import { DmPageComponent } from './dm-page/dm-page.component';
 import { MessagingFacade } from './messaging.facade';
 
 const conversationId = 'conversation-a';
-const userId = DEFAULT_AUTH_SESSION.currentUser!.userId;
+const {userId} = (DEFAULT_AUTH_SESSION.currentUser!);
 type Boundary = 'session' | 'tenant' | 'authorization' | 'workspace';
 
 async function openEmpty(kind: 'Group' | 'DirectMessage' | 'WorkspaceChannel' = 'Group') {

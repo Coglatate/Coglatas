@@ -1,22 +1,22 @@
-import { Component, EventEmitter, Input, Output, Provider, signal, WritableSignal } from '@angular/core';
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { Component, EventEmitter, Input, Output, type Provider, type WritableSignal, signal } from '@angular/core';
+import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { HttpClient } from '@angular/common/http';
-import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
+import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angular/router';
 import { BehaviorSubject, EMPTY, of } from 'rxjs';
 
 import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
-import { FrontendApiError } from '../../core/api/api-error.model';
+import type { FrontendApiError } from '../../core/api/api-error.model';
 import { NotificationOpenContextService } from '../../core/notifications/notification-open-context.service';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
 import { ActiveWorkspaceFacade } from '../../core/workspace/active-workspace.facade';
-import { AppDataGridActionEvent } from '../../shared/grid/app-data-grid/app-data-grid.types';
+import type { AppDataGridActionEvent } from '../../shared/grid/app-data-grid/app-data-grid.types';
 import { COGLATAS_MY_TASKS_MOCK, MyTasksFacade } from './my-tasks.facade';
 import {
   EMPTY_PROJECT_CREATE_OPTIONS,
   EMPTY_PROJECT_CREATE_STATE,
   ProjectCreateFacade,
-  ProjectCreateOptionsViewModel,
-  ProjectCreateViewModel,
+  type ProjectCreateOptionsViewModel,
+  type ProjectCreateViewModel,
 } from './project-create.facade';
 import { COGLATAS_PROJECTS_MOCK, ProjectsFacade } from './projects.facade';
 import {
@@ -28,15 +28,15 @@ import {
 } from './projects.mock';
 import {
   PROJECTS_MAXIMUM_PAGE_SIZE,
-  ProjectsScenario,
+  type ProjectsScenario,
   TASK_STATUS_BACKEND_AUTHORITATIVE_NOTE,
-  TaskGridRow,
+  type TaskGridRow,
 } from './projects.types';
 import { MyTasksPageComponent } from './my-tasks-page/my-tasks-page.component';
 import { COGLATAS_WORK_VIEW_PREFERENCE_STORAGE } from './work-view-preference.service';
 import { ProjectsOverviewPageComponent } from './projects-overview-page/projects-overview-page.component';
 import { WorkspacesFacade } from '../workspaces/workspaces.facade';
-import { WorkspaceDashboardViewModel } from '../workspaces/workspaces.types';
+import type { WorkspaceDashboardViewModel } from '../workspaces/workspaces.types';
 import { TaskDependenciesReadonlyComponent } from './task-dependencies-readonly/task-dependencies-readonly.component';
 import { TaskDetailPageComponent } from './task-detail-page/task-detail-page.component';
 import { TaskEditorComponent } from './task-editor/task-editor.component';
@@ -78,10 +78,10 @@ const angularCmpKey = '\u0275cmp';
 
 const dependencyNames = (component: unknown): string[] => {
   const cmp = (component as Record<string, { dependencies?: unknown[] }>)[angularCmpKey];
-  const dependencies = (cmp?.dependencies ?? []) as Array<{
+  const dependencies = (cmp?.dependencies ?? []) as {
     name?: string;
     type?: { name?: string };
-  }>;
+  }[];
   return dependencies.map((dependency) => dependency.type?.name ?? dependency.name ?? '');
 };
 
@@ -118,7 +118,7 @@ const queryAll = <T extends HTMLElement, C = unknown>(
 ): T[] => Array.from((fixture.nativeElement as HTMLElement).querySelectorAll<T>(selector));
 
 // These static UI cases exercise the scenario adapters, not the root session
-// graph. Keep the real scenario-aware facades while replacing the unrelated
+// Graph. Keep the real scenario-aware facades while replacing the unrelated
 // HTTP/realtime/session dependencies so each TestBed is self-contained.
 const PROJECT_CREATE_WORKSPACE_ID = '11111111-1111-4111-8111-111111111111';
 const PROJECT_CREATE_SECOND_WORKSPACE_ID = '99999999-9999-4999-8999-999999999999';

@@ -5,18 +5,18 @@ const reject = () => {
   const error = new Error('Synthetic restore list rejected.');
   error.code = 'RESTORE_LIST'; throw error;
 };
-const require = condition => { if (!condition) reject(); };
+const require = condition => { if (!condition) {reject();} };
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const unsigned = value => /^(?:0|[1-9]\d*)$/.test(value) && Number(value) <= 4_294_967_295;
 
 function parseEntry(line, index) {
   const body = line.replace(/\r?\n$/, '');
   require(!body.includes('\r') && !body.includes('\0'));
-  if (/^\s*$/.test(body) || body.startsWith(';')) return null;
+  if (/^\s*$/.test(body) || body.startsWith(';')) {return null;}
   const match = /^([1-9]\d*); (\d+) (\d+) (.+)$/.exec(body);
   require(match && Number(match[1]) <= 2_147_483_647 && unsigned(match[2]) && unsigned(match[3]));
   const foreignKey = match[4].startsWith('FK CONSTRAINT');
-  if (foreignKey) require(match[2] === '2606' && match[3] !== '0' && /^FK CONSTRAINT .+/.test(match[4]));
+  if (foreignKey) {require(match[2] === '2606' && match[3] !== '0' && /^FK CONSTRAINT .+/.test(match[4]));}
   return { id: match[1], oid: Number(match[3]), foreignKey, index, line };
 }
 
@@ -26,7 +26,7 @@ function parseList(bytes) {
   try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { reject(); }
   require(Buffer.from(text).equals(bytes));
   let lineCount = 0;
-  for (const character of text) if (character === '\n') require(++lineCount <= MAX_ENTRIES * 4);
+  for (const character of text) {if (character === '\n') {require(++lineCount <= MAX_ENTRIES * 4);}}
   const lines = text.split(/(?<=\n)/), entries = lines.map((line, index) => parseEntry(line, index)).filter(Boolean);
   require(entries.length > 0 && entries.length <= MAX_ENTRIES);
   require(new Set(entries.map(entry => entry.id)).size === entries.length);

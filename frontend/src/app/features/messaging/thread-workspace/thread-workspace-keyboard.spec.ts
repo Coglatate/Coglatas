@@ -1,11 +1,11 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { Subject } from 'rxjs';
 import { COGLATAS_AUTH_SESSION_MOCK, DEFAULT_AUTH_SESSION } from '../../../core/auth/auth-session.facade';
 import { FrontendFeatureFlagsService } from '../../../core/feature-flags/frontend-feature-flags.service';
-import { ProtectedStateClearReason, RealtimeFacade } from '../../../core/realtime/realtime.facade';
-import { DurableRealtimeEvent } from '../../../core/realtime/realtime.models';
+import { type ProtectedStateClearReason, RealtimeFacade } from '../../../core/realtime/realtime.facade';
+import type { DurableRealtimeEvent } from '../../../core/realtime/realtime.models';
 import { MessagingFacade } from '../messaging.facade';
 import { ThreadWorkspaceComponent } from './thread-workspace.component';
 

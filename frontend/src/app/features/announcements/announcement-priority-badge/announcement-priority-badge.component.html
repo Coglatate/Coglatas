@@ -1,9 +1,9 @@
 <span
   class="announcement-priority"
+  data-testid="announcement-priority-badge"
   [class.announcement-priority--important]="priority === 'important'"
   [class.announcement-priority--critical]="priority === 'critical'"
   [attr.aria-label]="'優先度: ' + definitions[priority].label + '。' + definitions[priority].description"
-  data-testid="announcement-priority-badge"
 >
   @switch (priority) {
     @case ('critical') {

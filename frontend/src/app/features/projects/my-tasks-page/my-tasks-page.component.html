@@ -82,7 +82,7 @@
     </fieldset>
     <section class="my-tasks-page__filters" [attr.aria-label]="t('My Tasks filters')">
       <label>{{ t('Search') }}<input type="search" data-testid="my-tasks-search" [value]="vm.filters.search" (input)="setSearchFilter($any($event.target).value)" /></label>
-      <label>{{ t('Project ID') }}<input type="text" data-testid="my-tasks-project-filter" [value]="vm.projectFilterInputValue" [attr.placeholder]="vm.filters.projectId && !vm.projectFilterInputValue ? t('Saved Project condition is active') : null" aria-describedby="my-tasks-project-filter-help" (change)="setProjectFilter($any($event.target).value)" /><span id="my-tasks-project-filter-help" class="my-tasks-page__sr-only">{{ t('A saved Project condition is shown generically until you replace or clear it. The server authorizes every query.') }}</span></label>
+      <label>{{ t('Project ID') }}<input type="text" data-testid="my-tasks-project-filter" aria-describedby="my-tasks-project-filter-help" [value]="vm.projectFilterInputValue" [attr.placeholder]="vm.filters.projectId && !vm.projectFilterInputValue ? t('Saved Project condition is active') : null" (change)="setProjectFilter($any($event.target).value)" /><span id="my-tasks-project-filter-help" class="my-tasks-page__sr-only">{{ t('A saved Project condition is shown generically until you replace or clear it. The server authorizes every query.') }}</span></label>
       <label>{{ t('Stage') }}
         <select data-testid="my-tasks-stage-filter" [value]="vm.filters.stageCategory" (change)="setStageCategoryFilter($any($event.target).value)">
           <option value="">{{ t('All stages') }}</option><option value="backlog">{{ t('Backlog') }}</option><option value="todo">{{ t('Todo') }}</option><option value="inProgress">{{ t('In progress') }}</option><option value="review">{{ t('Review') }}</option><option value="done">{{ t('Done') }}</option><option value="cancelled">{{ t('Cancelled') }}</option>
@@ -112,7 +112,7 @@
       </ul>
     </section>
     <p class="my-tasks-page__canonical-note">{{ t('List is the canonical cross-Project My Tasks projection. Project Kanban is available from Project Detail.') }}</p>
-    <section class="my-tasks-page__results" [attr.aria-label]="t('My Tasks results')" [attr.aria-busy]="vm.status === 'loading'" data-testid="my-tasks-results">
+    <section class="my-tasks-page__results" data-testid="my-tasks-results" [attr.aria-label]="t('My Tasks results')" [attr.aria-busy]="vm.status === 'loading'">
     @if (vm.status === 'loading') {
       <app-inline-loading [label]="t('Loading tasks')" />
     } @else if (vm.status === 'permissionDenied') {

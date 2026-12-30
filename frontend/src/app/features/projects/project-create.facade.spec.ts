@@ -1,4 +1,4 @@
-import { Component, WritableSignal, inject, signal } from '@angular/core';
+import { Component, type WritableSignal, inject, signal } from '@angular/core';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
@@ -8,13 +8,13 @@ import { Observable, of } from 'rxjs';
 
 import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
 import { authSessionInterceptor } from '../../core/auth/auth-session.interceptor';
-import { CsrfToken, CsrfTokenService } from '../../core/auth/csrf-token.service';
+import { type CsrfToken, CsrfTokenService } from '../../core/auth/csrf-token.service';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
 import { ActiveWorkspaceFacade } from '../../core/workspace/active-workspace.facade';
 import {
-  ProjectCreateApi,
-  ProjectCreateInput,
   PROJECT_VISIBILITY_MEMBERS_ONLY,
+  ProjectCreateApi,
+  type ProjectCreateInput,
 } from './project-create.api';
 import { ProjectCreateFacade } from './project-create.facade';
 import { ProjectsFacade } from './projects.facade';
@@ -380,8 +380,8 @@ describe('ProjectCreateFacade', () => {
     const post = http.expectOne(`/api/workspaces/${workspaceId}/projects`);
 
     // An own-command authorization refresh can arrive after browser dispatch
-    // but before the strict 201. Aborting here cannot undo a server commit, so
-    // this exact invocation stays alive while protected options are cleared.
+    // But before the strict 201. Aborting here cannot undo a server commit, so
+    // This exact invocation stays alive while protected options are cleared.
     protectedClearer?.('authorization');
     expect(post.cancelled).toBe(false);
     expect(facade.options()).toMatchObject({ status: 'error', workspaceId });
@@ -429,8 +429,8 @@ describe('ProjectCreateFacade', () => {
     expect(scheduledKey).toMatch(/^project-create-[\x20-\x7e]+$/u);
 
     // This invokes the production registration while the intercepted POST is
-    // still waiting for its cold CSRF preflight. Releasing that preflight
-    // later must not cause a browser POST.
+    // Still waiting for its cold CSRF preflight. Releasing that preflight
+    // Later must not cause a browser POST.
     protectedClearer?.('authorization');
     await expect(scheduled).resolves.toBe(false);
     expect(facade.options()).toMatchObject({ status: 'error', workspaceId });
@@ -447,7 +447,7 @@ describe('ProjectCreateFacade', () => {
     );
 
     // The preserved canonical attempt can only continue after an
-    // authoritative options refresh and an explicit same-details submission.
+    // Authoritative options refresh and an explicit same-details submission.
     const optionsReload = facade.loadOptions(workspaceId);
     http.expectOne(`/api/workspaces/${workspaceId}/projects/create-options`).flush(optionsEnvelope);
     await expect(optionsReload).resolves.toBe(true);
@@ -505,7 +505,7 @@ describe('ProjectCreateFacade', () => {
 
     // The key is historically uncertain, but this retry has not dispatched.
     // Authorization invalidation must therefore cancel this invocation without
-    // downgrading the key's server-commit uncertainty.
+    // Downgrading the key's server-commit uncertainty.
     const stoppedRetry = facade.createProject(workspaceId, input);
     protectedClearer?.('authorization');
     await expect(stoppedRetry).resolves.toBe(false);
@@ -548,7 +548,7 @@ describe('ProjectCreateFacade', () => {
     await Promise.resolve();
 
     // Protected clearers can run in a different registration order. The
-    // authorization callback must not depend on another facade still exposing
+    // Authorization callback must not depend on another facade still exposing
     // ActiveWorkspace, and the already-authorized navigation may finish.
     activeWorkspace.set(null);
     protectedClearer?.('authorization');
@@ -581,7 +581,7 @@ describe('ProjectCreateFacade', () => {
     expect(facade.createState().status).toBe('committedPendingNavigation');
 
     // The own-command invalidation can hide capability/options before the user
-    // closes. Reopening must still expose GET/navigation-only recovery.
+    // Closes. Reopening must still expose GET/navigation-only recovery.
     protectedClearer?.('authorization');
     expect(facade.options().status).toBe('idle');
     facade.resetCreatePresentation();

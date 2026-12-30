@@ -1,5 +1,5 @@
 import { DOCUMENT } from '@angular/common';
-import { inject, Injectable } from '@angular/core';
+import { Injectable, inject } from '@angular/core';
 
 const APP_SCROLL_HOST_ID = 'app-shell-main-content';
 const MOBILE_HIERARCHY_QUERY = '(max-width: 860px)';

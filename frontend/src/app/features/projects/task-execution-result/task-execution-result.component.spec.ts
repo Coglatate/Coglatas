@@ -1,7 +1,7 @@
 import { I18nService } from '../../../core/i18n/i18n.service';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { vi } from 'vitest';
 
 import { TaskExecutionResultComponent } from './task-execution-result.component';

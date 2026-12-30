@@ -1,4 +1,4 @@
-import { AppDataGridColumnDef } from '../../shared/grid/app-data-grid/app-data-grid.types';
+import type { AppDataGridColumnDef } from '../../shared/grid/app-data-grid/app-data-grid.types';
 import type { TranslationKey } from '../../core/i18n/i18n.service';
 import type { WorkspaceMembershipRole } from './workspaces.types';
 

@@ -1,17 +1,17 @@
 import { injectMessagingI18n } from '../../../core/i18n/providers/messaging-i18n';
-import { MessagingTextKey } from '../messaging.types';
+import type { MessagingTextKey } from '../messaging.types';
 import { A11yModule } from '@angular/cdk/a11y';
-import { ChangeDetectionStrategy, Component, computed, DestroyRef, effect, ElementRef, inject, signal, ViewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, type ElementRef, ViewChild, computed, effect, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { Subscription } from 'rxjs';
+import type { Subscription } from 'rxjs';
 
 import { MessageGlobalSettingsService } from '../message-global-settings.service';
 import { MessageNavigationStateService } from '../message-navigation-state.service';
-import { MessageSearchFiltersComponent, MessageSearchPresentation } from '../message-search-filters/message-search-filters.component';
-import { ConversationRecipientDto, MessagingApi } from '../messaging.api';
+import { MessageSearchFiltersComponent, type MessageSearchPresentation } from '../message-search-filters/message-search-filters.component';
+import { type ConversationRecipientDto, MessagingApi } from '../messaging.api';
 import { MessagingFacade } from '../messaging.facade';
-import { WorkspaceRecipientOption, WorkspaceRecipientPickerComponent } from '../workspace-recipient-picker/workspace-recipient-picker.component';
+import { type WorkspaceRecipientOption, WorkspaceRecipientPickerComponent } from '../workspace-recipient-picker/workspace-recipient-picker.component';
 
 type RecipientSearchStatus = 'idle' | 'loading' | 'ready' | 'empty' | 'error';
 
@@ -23,8 +23,8 @@ interface RecipientOption {
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-messages-page',
-  standalone: true,
   imports: [A11yModule, FormsModule, MessageSearchFiltersComponent, RouterLink, WorkspaceRecipientPickerComponent],
+  standalone: true,
   template: `
     <section class="messages-page" data-testid="messages-page">
       <header class="messages-page__header">
@@ -86,12 +86,12 @@ interface RecipientOption {
         <app-message-search-filters
           [presentationFocusCurrent]="scope.isCurrent"
           [presentation]="searchPresentation()?.binding === presentationBinding ? searchPresentation()!.value : null"
-          (presentationChanged)="rememberSearchPresentation($event, presentationBinding, scope.revision)"
           [conversations]="directoryConversations()"
           [directoryScope]="directory !== 'all'"
           [inbox]="facade.inbox()"
           [preserveListScroll]="true"
           [showUnreadBadges]="globalSettings.showUnreadBadges()"
+          (presentationChanged)="rememberSearchPresentation($event, presentationBinding, scope.revision)"
           (inboxViewChanged)="facade.selectInboxView($event)"
           (conversationLaterChanged)="facade.setConversationLater($event.conversationId, $event.isLater)"
         >
@@ -112,7 +112,7 @@ interface RecipientOption {
         </app-message-search-filters>
         }
         @if (facade.listPaging().totalPages > 1) {
-          <nav class="messages-page__pagination" [attr.aria-label]="i18n.translate('messaging.directory.pages')" data-testid="conversation-pagination">
+          <nav class="messages-page__pagination" data-testid="conversation-pagination" [attr.aria-label]="i18n.translate('messaging.directory.pages')">
             <button type="button" [disabled]="facade.listPaging().page <= 1 || facade.inbox().status === 'loading'" (click)="facade.selectConversationPage(facade.listPaging().page - 1)">{{ i18n.translate('messaging.directory.previous') }}</button>
             <span role="status">{{ i18n.translate('messaging.directory.page', { page: facade.listPaging().page, total: facade.listPaging().totalPages }) }}</span>
             <button type="button" [disabled]="facade.listPaging().page >= facade.listPaging().totalPages || facade.inbox().status === 'loading'" (click)="facade.selectConversationPage(facade.listPaging().page + 1)">{{ i18n.translate('messaging.directory.next') }}</button>
@@ -145,11 +145,11 @@ interface RecipientOption {
             <fieldset class="messages-page__mode" [disabled]="creating() || !canCreateConversation()">
               <legend>{{ i18n.translate('messaging.group.conversationType') }}</legend>
               <label><input type="radio" name="conversation-type" value="direct" [ngModel]="createMode()" (ngModelChange)="changeCreateMode($event)" />{{ i18n.translate('messaging.directMessage') }}</label>
-              <label><input type="radio" name="conversation-type" value="group" [ngModel]="createMode()" (ngModelChange)="changeCreateMode($event)" data-testid="group-create-mode" />{{ i18n.translate('messaging.group.title') }}</label>
+              <label><input type="radio" name="conversation-type" value="group" data-testid="group-create-mode" [ngModel]="createMode()" (ngModelChange)="changeCreateMode($event)" />{{ i18n.translate('messaging.group.title') }}</label>
             </fieldset>
             @if (createMode() === 'group') {
               <label class="messages-page__field"><span>{{ i18n.translate('messaging.group.optionalTitle') }}</span>
-                <input type="text" maxlength="200" [ngModel]="groupTitle()" (ngModelChange)="groupTitle.set($event)" [disabled]="creating() || !canCreateConversation()" data-testid="group-title" />
+                <input type="text" maxlength="200" data-testid="group-title" [ngModel]="groupTitle()" [disabled]="creating() || !canCreateConversation()" (ngModelChange)="groupTitle.set($event)" />
               </label>
               @if (canCreateConversation()) {
               <app-workspace-recipient-picker [workspaceId]="facade.activeWorkspaceId() ?? ''" [disabled]="creating()"
@@ -163,12 +163,12 @@ interface RecipientOption {
                 #recipientSearch
                 type="search"
                 data-testid="recipient-search"
-                [ngModel]="recipientQuery()"
-                (ngModelChange)="onRecipientQueryChange($event)"
-                [placeholder]="i18n.translate('messaging.recipient.placeholder')"
                 autocomplete="off"
-                [disabled]="creating() || !canCreateConversation()"
                 cdkFocusInitial
+                [ngModel]="recipientQuery()"
+                [placeholder]="i18n.translate('messaging.recipient.placeholder')"
+                [disabled]="creating() || !canCreateConversation()"
+                (ngModelChange)="onRecipientQueryChange($event)"
               />
             </label>
 
@@ -177,7 +177,7 @@ interface RecipientOption {
                 @for (recipient of selectedRecipients(); track recipient.userId) {
                   <li>
                     <span>{{ recipient.displayName }}</span>
-                    <button type="button" [disabled]="creating()" data-testid="remove-recipient"
+                    <button type="button" data-testid="remove-recipient" [disabled]="creating()"
                       [attr.aria-label]="i18n.translate('messaging.recipient.remove', { name: recipient.displayName })"
                       (click)="removeRecipientAndFocusSearch(recipient.userId)">×</button>
                   </li>
@@ -204,10 +204,10 @@ interface RecipientOption {
                   <button
                     type="button"
                     class="messages-page__recipient"
+                    data-testid="recipient-option"
                     [class.messages-page__recipient--selected]="isRecipientSelected(recipient.userId)"
                     [attr.aria-pressed]="isRecipientSelected(recipient.userId)"
                     [disabled]="creating()"
-                    data-testid="recipient-option"
                     (click)="selectRecipient(recipient.userId)"
                   >
                     {{ recipient.displayName }}
@@ -223,7 +223,7 @@ interface RecipientOption {
             </div>
 
             <footer class="messages-page__dialog-actions">
-              <button type="button" (click)="closeCreateDialog()" [disabled]="creating()">{{ i18n.translate('common.cancel') }}</button>
+              <button type="button" [disabled]="creating()" (click)="closeCreateDialog()">{{ i18n.translate('common.cancel') }}</button>
               <button
                 type="button"
                 class="messages-page__primary"
@@ -239,7 +239,7 @@ interface RecipientOption {
       }
     </section>
   `,
-  styleUrl: './messages-page.component.scss',
+  styleUrl: './messages-page.component.scss'
 })
 export class MessagesPageComponent {
   readonly i18n = injectMessagingI18n();
@@ -255,7 +255,7 @@ export class MessagesPageComponent {
   } as const)[this.directory];
   readonly page = this.facade.page;
   readonly directoryConversations = computed(() => {
-    const conversations = this.page().conversations;
+    const {conversations} = this.page();
     if (this.directory === 'all') {
       return conversations;
     }
@@ -288,7 +288,7 @@ export class MessagesPageComponent {
   readonly canSubmitCreate = computed(() => this.createDialogOpen() &&
     this.activeCreateIdentity(this.createIdentity, this.createGeneration) && !this.creating() &&
     (this.createMode() === 'group'
-      ? !!this.facade.activeWorkspaceId() && this.selectedRecipients().length >= 2 && this.groupTitle().length <= 200
+      ? Boolean(this.facade.activeWorkspaceId()) && this.selectedRecipients().length >= 2 && this.groupTitle().length <= 200
       : this.selectedRecipients().length === 1));
   private createWorkspaceId: string | null = null;
   private createIdentity: string | null = null;
@@ -297,7 +297,7 @@ export class MessagesPageComponent {
   private createGeneration = 0;
   private recipientRequest?: Subscription;
   private createRequest?: Subscription;
-  @ViewChild('recipientSearch') private recipientSearch?: ElementRef<HTMLInputElement>;
+  @ViewChild('recipientSearch') private readonly recipientSearch?: ElementRef<HTMLInputElement>;
 
   constructor() {
     inject(DestroyRef).onDestroy(() => {
@@ -328,7 +328,7 @@ export class MessagesPageComponent {
       }
       if (sameDialogScope && revision !== this.createRefreshRevision) {
         // Retain local intent only; old protected results and pending UI work
-        // cannot cross a routine list revalidation.
+        // Cannot cross a routine list revalidation.
         this.recipientRequest?.unsubscribe();
         this.createRequest?.unsubscribe();
         this.creating.set(false);

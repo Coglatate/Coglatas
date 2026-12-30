@@ -1,24 +1,24 @@
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { provideRouter, Router } from '@angular/router';
+import { Router, provideRouter } from '@angular/router';
 import { Subject } from 'rxjs';
 import { vi } from 'vitest';
 
 import { NotificationOpenContextService } from '../../core/notifications/notification-open-context.service';
 import { WorkspaceSelectionFacade } from '../../core/workspace/workspace-selection.facade';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
-import { DurableRealtimeEvent } from '../../core/realtime/realtime.models';
+import type { DurableRealtimeEvent } from '../../core/realtime/realtime.models';
 import { NotificationItemComponent } from './notification-item/notification-item.component';
 import { RightPanelComponent } from './right-panel/right-panel.component';
-import { COGLATAS_RIGHT_PANEL_MOCK, mapNotificationRoute, RightPanelFacade } from './right-panel.facade';
+import { COGLATAS_RIGHT_PANEL_MOCK, RightPanelFacade, mapNotificationRoute } from './right-panel.facade';
 import {
   DEFAULT_RIGHT_PANEL_SCOPE,
   OTHER_RIGHT_PANEL_SCOPE,
   RIGHT_PANEL_MEMBERS,
   RIGHT_PANEL_NOTIFICATIONS,
 } from './right-panel.mock';
-import { RightPanelMember, RightPanelNotification } from './right-panel.types';
+import type { RightPanelMember, RightPanelNotification } from './right-panel.types';
 
 const storageKey = 'coglatas.rightPanel.mode';
 const rightPanelMockState = {
@@ -576,10 +576,10 @@ describe('RightPanelFacade notifications', () => {
 
 function configureLiveRightPanel(): {
   readonly events: Subject<DurableRealtimeEvent>;
-  readonly clearers: Array<() => void>;
+  readonly clearers: (() => void)[];
 } {
   const events = new Subject<DurableRealtimeEvent>();
-  const clearers: Array<() => void> = [];
+  const clearers: (() => void)[] = [];
   TestBed.configureTestingModule({
     providers: [
       provideHttpClient(),
@@ -671,7 +671,7 @@ function referenceOnlyNotificationEvent(stateVersion: number, eventId = '7000000
 
 async function flushNotificationPromises(): Promise<void> {
   // Resolves the in-flight refresh promise/finalizer without relying on wall
-  // clock scheduling. Debounced paths advance Vitest's fake clock explicitly.
+  // Clock scheduling. Debounced paths advance Vitest's fake clock explicitly.
   await Promise.resolve();
   await Promise.resolve();
 }

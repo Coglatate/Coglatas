@@ -215,7 +215,7 @@
   outline-offset: var(--coglatas-focus-offset);
 }
 
-@media (max-width: 720px) {
+@media (width <= 720px) {
   .task-execution-scope { padding: var(--coglatas-space-3); }
 
   .task-execution-scope__header, .task-execution-scope__summary, .task-execution-scope__snapshot dl, .task-execution-scope__kind-grid, .task-execution-scope__state-field, .task-execution-scope__site-add, .task-execution-scope__rule-row {

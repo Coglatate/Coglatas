@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium, devices, expect } from '@playwright/test';
 
 // Fixed local controls: hold Angular's scheduled render, then compare the
-// historical hidden-opener protocol with semantic readiness after release.
+// Historical hidden-opener protocol with semantic readiness after release.
 const baseURL = process.env.PLAYWRIGHT_BASE_URL ?? 'http://127.0.0.1:4489';
 const target = new URL(baseURL);
 assert.equal(target.hostname, '127.0.0.1');
@@ -57,19 +57,19 @@ try {
         const events = [];
         let truncated = false;
         const record = event => {
-          if (event.type !== 'click' && event.key !== 'Enter') return;
+          if (event.type !== 'click' && event.key !== 'Enter') {return;}
           if (events.length >= 32) { truncated = true; return; }
           events.push({ kind: event.type.toUpperCase(), target: role(event.target),
             active: role(document.activeElement), trusted: event.isTrusted,
             sameHost: host === document.querySelector('[data-testid="message-search-filters"]'),
             connected: host?.isConnected === true });
         };
-        for (const kind of ['keydown', 'keyup', 'click']) document.addEventListener(kind, record, true);
+        for (const kind of ['keydown', 'keyup', 'click']) {document.addEventListener(kind, record, true);}
         window.__searchOpenerControl = { events, isTruncated: () => truncated, snapshot: () => ({
           expanded: document.querySelector('[data-testid="message-filter-drawer-toggle"]')?.getAttribute('aria-expanded') === 'true',
-          openerVisible: !!document.querySelector('[data-testid="message-advanced-filters-open"]')?.getClientRects().length,
+          openerVisible: Boolean(document.querySelector('[data-testid="message-advanced-filters-open"]')?.getClientRects().length),
           active: role(document.activeElement),
-          drawerVisible: !!document.querySelector('[data-testid="message-advanced-filters-drawer"]')?.getClientRects().length,
+          drawerVisible: Boolean(document.querySelector('[data-testid="message-advanced-filters-drawer"]')?.getClientRects().length),
           sameHost: host === document.querySelector('[data-testid="message-search-filters"]'), connected: host?.isConnected === true
         }) };
       });
@@ -111,7 +111,7 @@ try {
       assert.ok(observation.events.every(event => event.sameHost && event.connected && event.trusted));
       results.push({ control, outcome: 'PASS', held, ...observation });
     } catch (error) {
-      if (clockInstalled) await page.clock.resume().catch(() => {});
+      if (clockInstalled) {await page.clock.resume().catch(() => {});}
       results.push({ control, outcome: 'FAIL', errorKind: error.name === 'AssertionError' ? 'ASSERTION' : 'CONTROL_SETUP_OR_BROWSER' });
     } finally { await context.close(); }
   }
@@ -126,5 +126,5 @@ const receipt = { schemaVersion: 1, producerSourceSha, producerScriptSha256,
     'Controlled render gating does not establish the hosted initiating cause.'] };
 assert.ok(Buffer.byteLength(JSON.stringify(receipt)) <= 16 * 1024);
 await writeFile(output, JSON.stringify(receipt, null, 2) + '\n', { flag: 'wx' });
-for (const result of results) process.stdout.write(`${result.control}: ${result.outcome}\n`);
+for (const result of results) {process.stdout.write(`${result.control}: ${result.outcome}\n`);}
 assert.ok(results.every(result => result.outcome === 'PASS'), 'Fixed control failure retained in receipt.');

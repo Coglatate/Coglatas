@@ -8,7 +8,7 @@ import { groupKeyboardFilename, groupKeyboardInputDirectory, observeGroupKeyboar
 import { observeSearchDrawerCase, searchDrawerFilename, searchDrawerInputDirectory } from './helpers/search-drawer-observation.mjs';
 
 // Use the existing locked frontend DOM implementation. These are Node DOM
-// controls, not browser/device acceptance or native keyboard-scroll evidence.
+// Controls, not browser/device acceptance or native keyboard-scroll evidence.
 const requireFrontend = createRequire(new URL('../../frontend/package.json', import.meta.url));
 const { JSDOM } = requireFrontend('jsdom');
 const profile = { project: { name: 'chromium-mobile' }, retry: 0 };
@@ -22,19 +22,19 @@ async function withDom(control) {
   const previous = new Map(names.map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)]));
   try {
     process.chdir(root);
-    for (const name of names) Object.defineProperty(globalThis, name, {
+    for (const name of names) {Object.defineProperty(globalThis, name, {
       value: name === 'window' ? dom.window : dom.window[name], configurable: true, writable: true,
-    });
+    });}
     // Invoke the original callback object in its original module. No source
-    // extraction, eval, generated script, counter rewrite or browser substitute
-    // is used to claim that Node executed a serialized browser callback.
-    const page = { addInitScript: async callback => { callback(); }, evaluate: async callback => callback() };
+    // Extraction, eval, generated script, counter rewrite or browser substitute
+    // Is used to claim that Node executed a serialized browser callback.
+    const page = { addInitScript: async callback => { callback(); }, evaluate: async (callback, argument) => callback(argument) };
     await control({ root, page, window: dom.window, document: dom.window.document });
   } finally {
     for (const name of names) {
       const descriptor = previous.get(name);
-      if (descriptor) Object.defineProperty(globalThis, name, descriptor);
-      else delete globalThis[name];
+      if (descriptor) {Object.defineProperty(globalThis, name, descriptor);}
+      else {delete globalThis[name];}
     }
     dom.window.close();
     process.chdir(previousDirectory);
@@ -119,17 +119,17 @@ void test('Node DOM empty and overflowing roster observations remain explicitly 
   for (const overflow of [false, true]) {
     await withDom(async ({ root, page, window, document }) => {
       await observeGroupKeyboardCase(page, profile, async () => {
-        if (!overflow) return;
+        if (!overflow) {return;}
         const list = roster(document);
         await Promise.resolve();
-        for (let index = 0; index < 150; index++) list.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
+        for (let index = 0; index < 150; index++) {list.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Home', bubbles: true }));}
         await Promise.resolve();
       });
       const value = receipt(root, groupKeyboardInputDirectory, groupKeyboardFilename(profile.project.name, 0));
       assert.equal(value.classification, 'INCOMPLETE');
       assert.equal(value.truncated, overflow);
-      if (overflow) assert.equal(value.events.length, 128);
-      else assert.equal(value.events.some(event => event.listNode > 0), false);
+      if (overflow) {assert.equal(value.events.length, 128);}
+      else {assert.equal(value.events.some(event => event.listNode > 0), false);}
     });
   }
 });
@@ -188,7 +188,7 @@ void test('Node DOM search capture preserves overflow and the original body fail
       document.body.innerHTML = '<app-message-search-filters><button data-testid="message-advanced-filters-open">Open</button></app-message-search-filters>';
       await Promise.resolve();
       const opener = document.querySelector('button');
-      for (let index = 0; index < 150; index++) opener.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      for (let index = 0; index < 150; index++) {opener.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));}
       await Promise.resolve();
       throw primary;
     }), error => error === primary);

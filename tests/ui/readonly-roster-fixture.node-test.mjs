@@ -64,7 +64,7 @@ void test('the bounded plan creates unique unprivileged actors and reconciles an
   const receipt = JSON.stringify(result.receipt);
   for (const [index, actor] of ['OWNER', 'READER'].entries()) {
     const password = result.environment[`COGLATAS_UI07_ROSTER_${actor}_PASSWORD`];
-    const hash = observed.users[index].hash;
+    const {hash} = observed.users[index];
     const [, iterations, salt, key] = hash.split('$');
     assert.equal(pbkdf2Sync(password, Buffer.from(salt, 'base64'), Number(iterations), 32, 'sha256').toString('base64') === key, true, 'generated credential matches the existing hash format');
     assert.equal(sql.includes(password), false);

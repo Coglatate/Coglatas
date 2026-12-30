@@ -1,12 +1,12 @@
-import { I18nService } from '../../core/i18n/i18n.service';
-import {
+import type { I18nService } from '../../core/i18n/i18n.service';
+import type {
   MessagingMessageViewModel,
   MessagingPageViewModel,
   MessagingThreadViewModel,
 } from './messaging.types';
 
 // Only explicit application-authored keys are translated. Bodies, titles,
-// participant names, search text and server strings remain opaque content.
+// Participant names, search text and server strings remain opaque content.
 export function localizeMessage(
   message: MessagingMessageViewModel,
   i18n: I18nService,
@@ -50,7 +50,7 @@ export function localizeMessagingPage(
   page: MessagingPageViewModel,
   i18n: I18nService,
 ): MessagingPageViewModel {
-  const conversation = page.conversation;
+  const {conversation} = page;
   return {
     ...page,
     title: page.titleKey ? i18n.translate(page.titleKey) : page.title,

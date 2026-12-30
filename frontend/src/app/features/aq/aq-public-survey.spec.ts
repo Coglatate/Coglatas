@@ -1,11 +1,11 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { ActivatedRoute, ParamMap, convertToParamMap } from '@angular/router';
+import { ActivatedRoute, type ParamMap, convertToParamMap } from '@angular/router';
 import { BehaviorSubject } from 'rxjs';
 import { FrontendFeatureFlagsService } from '../../core/feature-flags/frontend-feature-flags.service';
 import { I18nService } from '../../core/i18n/i18n.service';
-import { PublicSurvey } from './aq-api';
+import type { PublicSurvey } from './aq-api';
 import { AQ_PUBLIC_COPY } from './aq-public-copy';
 import { AqPublicSurvey } from './aq-public-survey';
 
@@ -75,7 +75,7 @@ describe('AqPublicSurvey', () => {
   });
 
   it('reuses a valid synthetic tab reference until expiry while preserving the accepted marker', async () => {
-    const crypto = globalThis.crypto;
+    const {crypto} = globalThis;
     vi.stubGlobal('crypto', {
       randomUUID: crypto.randomUUID.bind(crypto),
       subtle: { digest: async () => new Uint8Array(32).buffer },
@@ -92,8 +92,8 @@ describe('AqPublicSurvey', () => {
       const root = fixture.nativeElement as HTMLElement;
       await vi.waitFor(() => {
         fixture.detectChanges();
-        if (accepted) expect(root.textContent).toContain(AQ_PUBLIC_COPY.ja.alreadyAccepted);
-        else expect(root.querySelector('form textarea')).not.toBeNull();
+        if (accepted) {expect(root.textContent).toContain(AQ_PUBLIC_COPY.ja.alreadyAccepted);}
+        else {expect(root.querySelector('form textarea')).not.toBeNull();}
       });
       return fixture;
     };
@@ -122,7 +122,7 @@ describe('AqPublicSurvey', () => {
   });
 
   it('refreshes a rejected reference and does not store an older navigated response', async () => {
-    const crypto = globalThis.crypto;
+    const {crypto} = globalThis;
     vi.stubGlobal('crypto', {
       randomUUID: crypto.randomUUID.bind(crypto),
       subtle: { digest: async (_: string, bytes: Uint8Array) => new Uint8Array([bytes[0]]).buffer },

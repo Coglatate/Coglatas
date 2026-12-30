@@ -2,15 +2,15 @@ import { I18nService } from '../../../core/i18n/i18n.service';
 import { ChangeDetectionStrategy, Component, EventEmitter, Input, Output, inject } from '@angular/core';
 
 import { WorkspaceQuickActionsComponent } from '../workspace-quick-actions/workspace-quick-actions.component';
-import { WorkspaceCardViewModel } from '../workspaces.types';
+import type { WorkspaceCardViewModel } from '../workspaces.types';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-workspace-card',
-  standalone: true,
   imports: [WorkspaceQuickActionsComponent],
+  standalone: true,
   templateUrl: './workspace-card.component.html',
-  styleUrl: './workspace-card.component.scss',
+  styleUrl: './workspace-card.component.scss'
 })
 export class WorkspaceCardComponent {
   readonly i18n = inject(I18nService);

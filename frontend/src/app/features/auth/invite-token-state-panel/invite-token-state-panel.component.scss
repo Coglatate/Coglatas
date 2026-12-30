@@ -43,7 +43,7 @@
   overflow-wrap: anywhere;
 }
 
-@media (max-width: 520px) {
+@media (width <= 520px) {
   .invite-token-state__details {
     grid-template-columns: 1fr;
   }

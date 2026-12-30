@@ -1,8 +1,8 @@
 import { Component, EventEmitter, Input, Output } from '@angular/core';
 
 import { injectFilesI18n } from '../../../core/i18n/providers/files-i18n';
-import { FileMessagePresentation, renderFileMessage } from '../files-presentation';
-import { FileUploadViewModel } from '../files.types';
+import { type FileMessagePresentation, renderFileMessage } from '../files-presentation';
+import type { FileUploadViewModel } from '../files.types';
 
 @Component({
   selector: 'app-upload-drop-zone',

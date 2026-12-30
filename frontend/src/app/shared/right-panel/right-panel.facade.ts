@@ -1,17 +1,17 @@
 import { HttpClient } from '@angular/common/http';
-import { computed, Injectable, InjectionToken, inject, signal } from '@angular/core';
+import { Injectable, InjectionToken, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
-import { Subscription } from 'rxjs';
+import type { Subscription } from 'rxjs';
 
-import { DurableRealtimeEvent } from '../../core/realtime/realtime.models';
+import type { DurableRealtimeEvent } from '../../core/realtime/realtime.models';
 import {
-  ProtectedStateClearReason,
+  type ProtectedStateClearReason,
   RealtimeFacade,
 } from '../../core/realtime/realtime.facade';
 import { NotificationOpenContextService } from '../../core/notifications/notification-open-context.service';
 import { WorkspaceSelectionFacade } from '../../core/workspace/workspace-selection.facade';
 
-import {
+import type {
   NotificationTargetType,
   RightPanelMember,
   RightPanelMockState,
@@ -251,7 +251,7 @@ export class RightPanelFacade {
 
     if (this.mockState) {
       // Story/test data intentionally has no server authority. Do not invent
-      // a route or optimistic read state for a protected notification.
+      // A route or optimistic read state for a protected notification.
       return;
     }
 
@@ -381,7 +381,7 @@ export class RightPanelFacade {
   }
 
   private applyNotificationCreated(event: DurableRealtimeEvent): void {
-    const payload = event.payload;
+    const {payload} = event;
     const notification = payload['notification'];
     const stateVersion = numericValue(payload['stateVersion']) ?? numericValue(recordValue(notification)['version']) ?? event.aggregateVersion ?? 0;
     const requiresRefetch = payload['requiresRefetch'] === true;
@@ -390,7 +390,7 @@ export class RightPanelFacade {
     }
 
     // Protected target signals may be reference-only. Never derive display
-    // data, a route, or recipient relationship state from such a signal.
+    // Data, a route, or recipient relationship state from such a signal.
     if (requiresRefetch || !notification) {
       this.queueNotificationRefresh();
       return;
@@ -414,7 +414,7 @@ export class RightPanelFacade {
   }
 
   private applyNotificationReadState(event: DurableRealtimeEvent): void {
-    const payload = event.payload;
+    const {payload} = event;
     const stateVersion = numericValue(payload['stateVersion']) ?? event.aggregateVersion ?? 0;
     if (stateVersion <= this.notificationStateVersion) {
       return;
@@ -443,8 +443,8 @@ export class RightPanelFacade {
 
   private clearProtectedNotificationState(): void {
     // An authorization change may race an existing HTTP list request. Ignore
-    // that request's response so a pre-revocation protected projection cannot
-    // be restored after protected state has been cleared.
+    // That request's response so a pre-revocation protected projection cannot
+    // Be restored after protected state has been cleared.
     this.notificationRefreshGeneration++;
     this.notificationNavigationGeneration++;
     this.clearNotificationNavigationContext();
@@ -472,7 +472,7 @@ export class RightPanelFacade {
   private clearProtectedState(reason: ProtectedStateClearReason): void {
     if (reason === 'workspace') {
       // Notifications are Tenant/user scoped. A Workspace switch must cancel
-      // only the Workspace-local open/context projection, not erase the
+      // Only the Workspace-local open/context projection, not erase the
       // global list or its current-authorized refresh state.
       this.notificationOpenRequest?.unsubscribe();
       this.notificationOpenRequest = null;
@@ -553,8 +553,8 @@ export class RightPanelFacade {
       if (this.notificationRefreshQueued) {
         this.notificationRefreshQueued = false;
         // An event that arrived while this request was active has already
-        // been coalesced by the in-flight request. Start exactly one
-        // follow-up now rather than adding a second wall-clock debounce.
+        // Been coalesced by the in-flight request. Start exactly one
+        // Follow-up now rather than adding a second wall-clock debounce.
         void this.refreshNotifications();
       }
     });
@@ -597,16 +597,16 @@ export class RightPanelFacade {
     switch (notification.target.type) {
       case 'task':
         targetWorkspaceId = contextWorkspaceId;
-        routeIsAuthorized = !!targetWorkspaceId && isTaskDetailRoute(route);
+        routeIsAuthorized = Boolean(targetWorkspaceId) && isTaskDetailRoute(route);
         break;
       case 'taskDeadlineDigest':
         targetWorkspaceId = contextWorkspaceId;
-        routeIsAuthorized = route === '/tasks' && !!targetWorkspaceId;
+        routeIsAuthorized = route === '/tasks' && Boolean(targetWorkspaceId);
         break;
       case 'artifact':
         targetWorkspaceId = contextWorkspaceId;
-        routeIsAuthorized = !!notification.target.id &&
-          !!targetWorkspaceId &&
+        routeIsAuthorized = Boolean(notification.target.id) &&
+          Boolean(targetWorkspaceId) &&
           isArtifactDetailRoute(route, notification.target.id);
         break;
       case 'message':
@@ -614,7 +614,7 @@ export class RightPanelFacade {
         messageConversationId = notification.target.id
           ? conversationIdFromMessageRoute(route, notification.target.id)
           : undefined;
-        routeIsAuthorized = !!targetWorkspaceId && !!messageConversationId;
+        routeIsAuthorized = Boolean(targetWorkspaceId) && Boolean(messageConversationId);
         break;
     }
 
@@ -624,9 +624,9 @@ export class RightPanelFacade {
     }
 
     // Cross-workspace state changes happen only after the backend has both
-    // authorized the current target and returned an exact canonical route.
+    // Authorized the current target and returned an exact canonical route.
     // Neutralize the old scoped route before activating the target Workspace;
-    // a rejected guard leaves the application on that neutral route.
+    // A rejected guard leaves the application on that neutral route.
     const isNavigationCurrent = (): boolean =>
       navigationGeneration === this.notificationNavigationGeneration &&
       openGeneration === this.notificationRefreshGeneration;
@@ -678,7 +678,7 @@ export class RightPanelFacade {
           await this.router.navigateByUrl('/workspaces');
         } catch {
           // The stale protected route cannot regain authority when neutral
-          // route repair itself is unavailable.
+          // Route repair itself is unavailable.
         }
       }
       return;
@@ -693,7 +693,7 @@ export class RightPanelFacade {
           await this.router.navigateByUrl('/workspaces');
         } catch {
           // The current Workspace selection still fails closed even when the
-          // neutral-route repair is itself unavailable.
+          // Neutral-route repair is itself unavailable.
         }
       }
       this.showUnavailable();
@@ -702,8 +702,8 @@ export class RightPanelFacade {
     }
 
     // An open result may update read state only after the server authorized
-    // the target and the final client-side navigation succeeded. Older
-    // versions never overwrite a newer local projection.
+    // The target and the final client-side navigation succeeded. Older
+    // Versions never overwrite a newer local projection.
     if (stateVersion > this.notificationStateVersion) {
       this.notificationState.update((items) =>
         items.map((item) => item.id === notificationId ? { ...item, read: true, stateVersion } : item),
@@ -722,8 +722,8 @@ export class RightPanelFacade {
     }
 
     // Preserve the legacy contract: navigation uses an already safe Angular
-    // route and read state changes only after the existing backend PATCH
-    // confirms it. Protected targets never enter this path.
+    // Route and read state changes only after the existing backend PATCH
+    // Confirms it. Protected targets never enter this path.
     this.markNotificationRead(notification.id);
     void this.router.navigateByUrl(route).catch(() => this.showUnavailable());
   }

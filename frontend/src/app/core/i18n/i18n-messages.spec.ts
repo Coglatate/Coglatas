@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 
 import { injectMessagingI18n } from './providers/messaging-i18n';
-import { I18nService, TranslationKey } from './i18n.service';
+import { I18nService, type TranslationKey } from './i18n.service';
 import { FILES_ENGLISH_MESSAGES, FILES_JAPANESE_MESSAGES } from './messages/files.messages';
 import { MESSAGING_ENGLISH_MESSAGES, MESSAGING_JAPANESE_MESSAGES } from './messages/messaging.messages';
 import { PROJECTS_ENGLISH_MESSAGES, PROJECTS_JAPANESE_MESSAGES } from './messages/projects.messages';

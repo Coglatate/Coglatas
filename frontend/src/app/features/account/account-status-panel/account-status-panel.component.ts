@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, Input, inject } from '@angular/core';
 
 import { I18nService } from '../../../core/i18n/i18n.service';
-import { AccountStatusViewModel } from '../account.types';
+import type { AccountStatusViewModel } from '../account.types';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,

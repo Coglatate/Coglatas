@@ -1,4 +1,4 @@
-import { Routes } from '@angular/router';
+import type { Routes } from '@angular/router';
 
 import { authSessionGuard } from './core/auth/auth-session.guard';
 import { PagePlaceholderComponent } from './core/routing/page-placeholder.component';

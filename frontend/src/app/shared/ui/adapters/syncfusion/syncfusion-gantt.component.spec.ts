@@ -1,4 +1,4 @@
-import {
+import type {
   CoglatasGanttContract,
   CoglatasGanttEditIntent,
   CoglatasGanttItem
@@ -61,7 +61,7 @@ describe('SyncfusionGanttComponent adapter boundary', () => {
     const component = new SyncfusionGanttComponent();
     component.contract = ganttContract();
 
-    const dataSource = component.dataSource;
+    const {dataSource} = component;
     expect(dataSource).toEqual([
       expect.objectContaining({
         taskId: 'task-parent',

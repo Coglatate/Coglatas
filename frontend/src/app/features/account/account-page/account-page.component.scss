@@ -39,7 +39,7 @@
   gap: 20px;
 }
 
-@media (max-width: 900px) {
+@media (width <= 900px) {
   .account-page {
     padding: 16px;
   }

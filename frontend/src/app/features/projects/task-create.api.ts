@@ -1,12 +1,12 @@
 import { HttpClient, HttpContext, HttpHeaders } from '@angular/common/http';
-import { inject, Injectable } from '@angular/core';
-import { map, Observable } from 'rxjs';
+import { Injectable, inject } from '@angular/core';
+import { type Observable, map } from 'rxjs';
 
 import {
-  HttpRequestDispatchSignal,
   HTTP_REQUEST_DISPATCH_SIGNAL,
+  HttpRequestDispatchSignal,
 } from '../../core/api/http-request-dispatch.context';
-import { TaskPriority } from './projects.types';
+import type { TaskPriority } from './projects.types';
 
 export type TaskCreateSourceScopeMode = 'Inherit' | 'TaskOverride';
 
@@ -168,7 +168,7 @@ export class TaskCreateApi {
 }
 
 export function canonicalizeTaskCreateInput(input: TaskCreateInput): TaskCreateRequestDto {
-  const sourceScopeMode = input.sourceScopeMode;
+  const {sourceScopeMode} = input;
   const policy = input.taskOverridePolicy;
   return {
     title: input.title.trim(),
@@ -345,7 +345,7 @@ function mapProjectScope(value: unknown): TaskCreateProjectScope {
   return {
     policy: requiredPolicy(scope['policy'], 'data.projectScope.policy', 200),
     // A Project with no stored default policy is intentionally fail-closed and
-    // reports the synthetic default at version 0.
+    // Reports the synthetic default at version 0.
     version: nonNegativeSafeInteger(scope['version'], 'data.projectScope.version', 200),
     canSetTaskOverride: requiredBoolean(
       scope['canSetTaskOverride'],

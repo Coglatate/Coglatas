@@ -325,8 +325,8 @@
                 type="button"
                 class="provenance-toggle"
                 data-testid="audit-trace-provenance"
-                [attr.aria-expanded]="traceExpanded()"
                 aria-controls="evidence-provenance-trace"
+                [attr.aria-expanded]="traceExpanded()"
                 (click)="toggleTrace()"
               >
                 {{ traceExpanded() ? 'Hide provenance trace' : 'Trace provenance' }}

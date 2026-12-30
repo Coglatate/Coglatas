@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { type Page, expect, test } from '@playwright/test';
 import { expectNoAccessibilityViolations } from './a11y';
 import { installChannelDialogObservation, serializeChannelDialogObservation } from './workspace-channel-directory-real';
 
@@ -11,7 +11,7 @@ const privateId = '16000000-0000-4000-8000-000000000001';
 const recipientId = '17000000-0000-4000-8000-000000000001';
 const apiRoot = `/api/workspaces/${workspaceId}/chat-channels`;
 
-type Channel = {
+interface Channel {
   id: string;
   workspaceId: string;
   name: string;
@@ -20,7 +20,7 @@ type Channel = {
   canJoin: boolean;
   canManage: boolean;
   isDefault: boolean;
-};
+}
 
 async function installAuthorizedDirectory(page: Page) {
   const channels: Channel[] = [
@@ -29,7 +29,7 @@ async function installAuthorizedDirectory(page: Page) {
     { id: publicId, workspaceId, name: 'Council notices', visibility: 'PublicWithinScope',
       isMember: false, canJoin: true, canManage: false, isDefault: false }
   ];
-  const creates: Array<{ name: string; visibility: string; key: string }> = [];
+  const creates: { name: string; visibility: string; key: string }[] = [];
   const invites: string[] = [];
   let denyList = false;
 
@@ -151,7 +151,7 @@ test('records a safe click-to-dialog lifecycle in an actual Angular browser page
   expect(safe).not.toBeNull();
   const snapshot = JSON.parse(safe!) as {
     readonly schemaVersion: number;
-    readonly events: Array<{ readonly kind: string; readonly dialogPresent: boolean }>;
+    readonly events: { readonly kind: string; readonly dialogPresent: boolean }[];
     readonly eventsTruncated: number;
   };
   expect(snapshot.schemaVersion).toBe(1);

@@ -1,14 +1,14 @@
 import { injectProjectsI18n } from '../../../core/i18n/providers/projects-i18n';
-import { projectUiText, ProjectUiCopy } from '../projects.i18n';
-import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, Injector, afterNextRender, computed, effect, inject, signal, viewChild } from '@angular/core';
+import { type ProjectUiCopy, projectUiText } from '../projects.i18n';
+import { ChangeDetectionStrategy, Component, DestroyRef, type ElementRef, Injector, afterNextRender, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import {
-  AbstractControl,
+  type AbstractControl,
   FormControl,
   FormGroup,
   ReactiveFormsModule,
-  ValidationErrors,
+  type ValidationErrors,
   Validators,
 } from '@angular/forms';
 import { distinctUntilChanged, map } from 'rxjs';
@@ -18,21 +18,19 @@ import { AppFieldErrorComponent } from '../../../shared/form/app-field-error/app
 import { AppFormActionsComponent } from '../../../shared/form/app-form-actions/app-form-actions.component';
 import { AppInlineLoadingComponent } from '../../../shared/loading/app-inline-loading/app-inline-loading.component';
 import { AppPermissionDeniedComponent } from '../../../shared/permission/app-permission-denied/app-permission-denied.component';
-import { TASK_BRIEF_FIELD_MAX_LENGTH, TaskPriority } from '../projects.types';
+import { TASK_BRIEF_FIELD_MAX_LENGTH, type TaskPriority } from '../projects.types';
 import { TaskBriefFieldsComponent } from '../task-brief-fields/task-brief-fields.component';
 import {
-  TaskCreateField,
-  TaskCreateFieldError,
   TaskCreateFacade,
-  TaskCreateStatus,
+  type TaskCreateField,
+  type TaskCreateFieldError,
+  type TaskCreateStatus,
 } from '../task-create.facade';
-import { TaskCreateInput, TaskCreateSourceScopeMode } from '../task-create.api';
+import type { TaskCreateInput, TaskCreateSourceScopeMode } from '../task-create.api';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-task-create-page',
-  host: { '(document:focusin)': 'observeDocumentFocus($event)' },
-  standalone: true,
   imports: [
     ReactiveFormsModule,
     AppFieldErrorComponent,
@@ -42,8 +40,10 @@ import { TaskCreateInput, TaskCreateSourceScopeMode } from '../task-create.api';
     AppRequestIdComponent,
     TaskBriefFieldsComponent,
   ],
+  standalone: true,
   templateUrl: './task-create-page.component.html',
   styleUrl: './task-create-page.component.scss',
+  host: { '(document:focusin)': 'observeDocumentFocus($event)' }
 })
 export class TaskCreatePageComponent {
   readonly i18n = injectProjectsI18n();
@@ -208,7 +208,7 @@ export class TaskCreatePageComponent {
   }
 
   get canManageTaskScope(): boolean {
-    const options = this.options;
+    const {options} = this;
     return options?.canManageProject === true && options.projectScope.canSetTaskOverride === true;
   }
 
@@ -242,7 +242,7 @@ export class TaskCreatePageComponent {
    */
   get qualityChecklist(): readonly TaskCreateQualityItem[] {
     this.formRevision();
-    const controls = this.form.controls;
+    const {controls} = this.form;
     const usesTaskOverride =
       controls.sourceScopeMode.value === 'TaskOverride' && this.canManageTaskScope;
     const sourcePolicy = usesTaskOverride
@@ -367,8 +367,8 @@ export class TaskCreatePageComponent {
   returnToProject(): void {
     if (this.navigationPending && this.currentProjectId) {
       // This is an explicit abandonment of navigation recovery. Do not leave
-      // a committed result resident in the root facade: reopening this route
-      // must be able to create a different Task rather than retry the old one.
+      // A committed result resident in the root facade: reopening this route
+      // Must be able to create a different Task rather than retry the old one.
       this.facade.release();
       void this.router.navigate(['/projects', this.currentProjectId]);
       return;
@@ -436,7 +436,7 @@ export class TaskCreatePageComponent {
   }
 
   private synchronizeAuthorizedOptions(projectId: string): void {
-    const options = this.options;
+    const {options} = this;
     if (!options) {
       return;
     }
@@ -519,7 +519,7 @@ export class TaskCreatePageComponent {
   }
 
   private localErrors(): TaskCreateFieldError[] {
-    const controls = this.form.controls;
+    const {controls} = this.form;
     const errors: TaskCreateFieldError[] = [];
     if (controls.title.hasError('required') || controls.title.hasError('whitespace')) {
       errors.push({ field: 'title', message: this.t('Enter a Task title.') });

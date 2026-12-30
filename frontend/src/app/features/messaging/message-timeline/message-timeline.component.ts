@@ -1,9 +1,9 @@
-import { AfterViewChecked, ChangeDetectionStrategy, Component, ElementRef, EventEmitter, Input, Output, ViewChild } from '@angular/core';
+import { type AfterViewChecked, ChangeDetectionStrategy, Component, type ElementRef, EventEmitter, Input, Output, ViewChild } from '@angular/core';
 
 import { injectMessagingI18n } from '../../../core/i18n/providers/messaging-i18n';
 import { FailedMessageItemComponent } from '../failed-message-item/failed-message-item.component';
 import { MessageItemComponent } from '../message-item/message-item.component';
-import {
+import type {
   MessagingMessageActionState,
   MessagingMessageViewModel,
   MessagingPageStatus,
@@ -14,10 +14,10 @@ import { NewMessageBannerComponent } from '../new-message-banner/new-message-ban
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-message-timeline',
-  standalone: true,
   imports: [FailedMessageItemComponent, MessageItemComponent, NewMessageBannerComponent],
+  standalone: true,
   template: `
-    <section #timeline class="timeline" id="message-timeline" [class.timeline--dm]="routeKind === 'dm'" tabindex="-1" data-testid="message-timeline">
+    <section #timeline class="timeline" id="message-timeline" tabindex="-1" data-testid="message-timeline" [class.timeline--dm]="routeKind === 'dm'">
       @if (inlineError) {
         <p class="timeline__error" data-testid="manual-refresh-error">{{ inlineError }}</p>
       }
@@ -82,11 +82,11 @@ import { NewMessageBannerComponent } from '../new-message-banner/new-message-ban
       }
     </section>
   `,
-  styleUrl: './message-timeline.component.scss',
+  styleUrl: './message-timeline.component.scss'
 })
 export class MessageTimelineComponent implements AfterViewChecked {
   readonly i18n = injectMessagingI18n();
-  @ViewChild('timeline') private timeline?: ElementRef<HTMLElement>;
+  @ViewChild('timeline') private readonly timeline?: ElementRef<HTMLElement>;
   @Input() routeKind: MessagingRouteKind = 'channel';
   @Input() messages: readonly MessagingMessageViewModel[] = [];
   @Input() status: MessagingPageStatus = 'ready';
@@ -124,7 +124,7 @@ export class MessageTimelineComponent implements AfterViewChecked {
   private focusedFeedbackId: number | null = null;
 
   ngAfterViewChecked(): void {
-    const feedback = this.messageAction.feedback;
+    const {feedback} = this.messageAction;
     if (!feedback?.focusTimeline || feedback.id === this.focusedFeedbackId) {
       return;
     }

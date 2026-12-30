@@ -17,14 +17,14 @@
         (keydown.enter)="guardEnter($event)">
         <label for="workspace-channel-search">{{ text.search }}</label>
         <input id="workspace-channel-search" name="search" type="search" maxlength="200" autocomplete="off"
-          [ngModel]="facade.search()" (ngModelChange)="facade.search.set($event)"
-          [disabled]="!scope || !!facade.pending()" data-testid="channel-directory-search" />
+          data-testid="channel-directory-search" [ngModel]="facade.search()"
+          [disabled]="!scope || !!facade.pending()" (ngModelChange)="facade.search.set($event)" />
         <button type="submit" [disabled]="!scope || !!facade.pending()">
           <svg lucideSearch aria-hidden="true"></svg>{{ text.searchAction }}
         </button>
       </form>
-      <button type="button" class="channels__primary" [disabled]="!facade.canOpenCreate()"
-        (click)="facade.openCreate()" data-testid="channel-create-open">
+      <button type="button" class="channels__primary" data-testid="channel-create-open"
+        [disabled]="!facade.canOpenCreate()" (click)="facade.openCreate()">
         <svg lucidePlus aria-hidden="true"></svg>{{ text.create }}
       </button>
       @if (directory && !directory.canCreate) { <p class="channels__muted">{{ text.createDenied }}</p> }
@@ -39,8 +39,8 @@
         <p role="status" data-testid="channel-directory-notice">{{ text[facade.notice()!] }}</p>
       }
       @if (facade.confirmedId() && scope) {
-        <a [routerLink]="['/workspaces', scope.workspaceId, 'channels', facade.confirmedId()]"
-          data-testid="channel-confirmed-open">{{ text.open }}</a>
+        <a data-testid="channel-confirmed-open"
+          [routerLink]="['/workspaces', scope.workspaceId, 'channels', facade.confirmedId()]">{{ text.open }}</a>
       }
       @if (!scope) {
         <p role="status">{{ text.noWorkspace }}</p>
@@ -67,11 +67,11 @@
               </div>
               <div class="channels__actions">
                 @if (item.isMember) {
-                  <a [routerLink]="['/workspaces', item.workspaceId, 'channels', item.id]"
-                    data-testid="channel-directory-open">{{ text.open }}</a>
+                  <a data-testid="channel-directory-open"
+                    [routerLink]="['/workspaces', item.workspaceId, 'channels', item.id]">{{ text.open }}</a>
                 } @else if (item.canJoin) {
-                  <button type="button" [disabled]="!!facade.pending()" (click)="facade.join(item.id)"
-                    data-testid="channel-directory-join">{{ facade.pending() === item.id ? text.pending : text.join }}</button>
+                  <button type="button" data-testid="channel-directory-join" [disabled]="!!facade.pending()"
+                    (click)="facade.join(item.id)">{{ facade.pending() === item.id ? text.pending : text.join }}</button>
                 } @else { <span class="channels__muted">{{ text.noJoin }}</span> }
                 @if (item.canManage) { <app-workspace-channel-invite [channel]="item" /> }
               </div>
@@ -92,8 +92,8 @@
   @if (facade.dialogOpen() && scope) {
     <div class="channels__overlay">
       <div class="channels__dialog" role="dialog" aria-modal="true" aria-labelledby="channel-create-title"
-        aria-describedby="channel-create-scope" cdkTrapFocus [cdkTrapFocusAutoCapture]="true"
-        (keydown.escape)="closeCreate($event)" data-testid="channel-create-dialog">
+        aria-describedby="channel-create-scope" cdkTrapFocus data-testid="channel-create-dialog"
+        [cdkTrapFocusAutoCapture]="true" (keydown.escape)="closeCreate($event)">
         <form class="channels__dialog-form" (ngSubmit)="submitCreate()"
           (compositionstart)="setComposing(true)" (compositionend)="setComposing(false)"
           (keydown.enter)="guardEnter($event)">
@@ -102,12 +102,12 @@
           <p id="channel-create-scope">{{ text.createScope }}: {{ scope.label }}</p>
           <label for="channel-create-name">{{ text.name }}</label>
           <input id="channel-create-name" name="name" required maxlength="200" cdkFocusInitial autocomplete="off"
-            [ngModel]="facade.name()" (ngModelChange)="facade.name.set($event)" [disabled]="!!facade.pending()"
-            aria-describedby="channel-name-help" data-testid="channel-create-name" />
+            aria-describedby="channel-name-help" data-testid="channel-create-name" [ngModel]="facade.name()"
+            [disabled]="!!facade.pending()" (ngModelChange)="facade.name.set($event)" />
           <p id="channel-name-help" class="channels__muted">{{ text.nameHelp }}</p>
           <label for="channel-create-visibility">{{ text.visibility }}</label>
-          <select id="channel-create-visibility" name="visibility" [ngModel]="facade.visibility()"
-            (ngModelChange)="facade.visibility.set($event)" [disabled]="!!facade.pending()" data-testid="channel-create-visibility">
+          <select id="channel-create-visibility" name="visibility" data-testid="channel-create-visibility"
+            [ngModel]="facade.visibility()" [disabled]="!!facade.pending()" (ngModelChange)="facade.visibility.set($event)">
             <option value="PublicWithinScope">{{ text.public }}</option>
             <option value="Private">{{ text.private }}</option>
           </select>
@@ -116,8 +116,8 @@
         </div>
         <footer class="channels__actions">
           <button type="button" [disabled]="!!facade.pending()" (click)="closeCreate()">{{ text.cancel }}</button>
-          <button type="submit" class="channels__primary" [disabled]="!facade.canSubmitCreate()"
-            data-testid="channel-create-submit">{{ facade.pending() ? text.creating : text.create }}</button>
+          <button type="submit" class="channels__primary" data-testid="channel-create-submit"
+            [disabled]="!facade.canSubmitCreate()">{{ facade.pending() ? text.creating : text.create }}</button>
         </footer>
         </form>
       </div>

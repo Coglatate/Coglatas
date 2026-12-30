@@ -1,13 +1,13 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { type ComponentFixture, TestBed } from '@angular/core/testing';
 
 import { I18nService } from '../../../core/i18n/i18n.service';
 import { COGLATAS_AUTH_SESSION_MOCK, DEFAULT_AUTH_SESSION } from '../../../core/auth/auth-session.facade';
 import { COGLATAS_ACTIVE_WORKSPACE_MOCK } from '../../../core/workspace/active-workspace.facade';
 import { COGLATAS_FILES_PAGE_MOCK } from '../files.facade';
 import { FILES_PAGE_SCENARIOS } from '../files.mock';
-import { FilesPageViewModel, FileViewModel } from '../files.types';
+import type { FileViewModel, FilesPageViewModel } from '../files.types';
 import { FilesPageComponent } from './files-page.component';
 
 const WORKSPACE_ID = '11111111-1111-4111-8111-111111111111';
@@ -437,8 +437,8 @@ describe('FilesPageComponent issue #352', () => {
       });
       const host = fixture.nativeElement as HTMLElement;
       // JSDOM does not apply the responsive stylesheet media query when
-      // innerWidth changes. Explicitly expose the real mobile-list focus path
-      // instead of trying to focus a CSS-hidden control.
+      // InnerWidth changes. Explicitly expose the real mobile-list focus path
+      // Instead of trying to focus a CSS-hidden control.
       const mobileList = host.querySelector<HTMLElement>('.files-page__mobile-list');
       expect(mobileList).not.toBeNull();
       mobileList!.style.display = 'block';
@@ -449,7 +449,7 @@ describe('FilesPageComponent issue #352', () => {
       expect(fixture.componentInstance.selectedCount()).toBe(1);
 
       // Selecting a row may re-render its child component. Focus the currently
-      // connected trigger, not a stale element captured before selection.
+      // Connected trigger, not a stale element captured before selection.
       const trigger = host.querySelector('[data-testid="preview-action"]') as HTMLButtonElement;
       expect(trigger.isConnected).toBe(true);
       expect(trigger.disabled).toBe(false);
@@ -467,7 +467,7 @@ describe('FilesPageComponent issue #352', () => {
       expect(pane.getAttribute('aria-modal')).toBe('true');
       expect(host.querySelector('[data-testid="files-preview-backdrop"]')).not.toBeNull();
       // CDK's JSDOM visibility checker does not mark the rendered button focusable,
-      // so assert the production initial-focus contract declaratively instead.
+      // So assert the production initial-focus contract declaratively instead.
       expect(close.hasAttribute('cdkfocusinitial')).toBe(true);
       expect(fixture.componentInstance.selectedCount()).toBe(1);
       http.expectNone(`/api/files/${unsupported.canonicalFileId}/download-grants`);

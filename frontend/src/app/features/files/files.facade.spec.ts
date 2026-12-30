@@ -1,11 +1,11 @@
 import { HttpEventType, type HttpRequest, provideHttpClient } from '@angular/common/http';
-import { HttpTestingController, provideHttpClientTesting, type TestRequest } from '@angular/common/http/testing';
+import { HttpTestingController, type TestRequest, provideHttpClientTesting } from '@angular/common/http/testing';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Subject } from 'rxjs';
 
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
-import { DurableRealtimeEvent } from '../../core/realtime/realtime.models';
+import type { DurableRealtimeEvent } from '../../core/realtime/realtime.models';
 import { ActiveWorkspaceFacade } from '../../core/workspace/active-workspace.facade';
 import { ContinueWorkingHistoryService } from '../../shared/continue-working/continue-working-history.service';
 import { FilesFacade } from './files.facade';
@@ -72,7 +72,7 @@ describe('FilesFacade paging query state', () => {
     flushEmptyInventory(http.expectOne(request => request.url === '/api/files'), false);
     const upload = startUpload();
     if (state === 'progress') { upload.event({ type: HttpEventType.UploadProgress, loaded: 1, total: 2 }); }
-    const clientRequestId = facade.page().uploadQueue[0].clientRequestId;
+    const {clientRequestId} = facade.page().uploadQueue[0];
 
     facade.cancelUpload(clientRequestId);
 
@@ -123,7 +123,7 @@ describe('FilesFacade paging query state', () => {
       const upload = startUpload();
       upload.event({ type: HttpEventType.UploadProgress, loaded: 1, total: 2 });
       durableEvents.next(fileChangedEvent());
-      const clientRequestId = facade.page().uploadQueue[0].clientRequestId;
+      const {clientRequestId} = facade.page().uploadQueue[0];
       activeWorkspaceState.set({ id: OTHER_WORKSPACE_ID, label: 'Workspace B' });
 
       facade.cancelUpload(clientRequestId);
@@ -196,7 +196,7 @@ describe('FilesFacade paging query state', () => {
     const selected = new File(['synthetic retry content'], 'retry.txt', { type: 'text/plain' });
     facade.uploadFile(selected);
     const failed = http.expectOne(request => request.method === 'POST' && request.url === '/api/files');
-    const clientRequestId = facade.page().uploadQueue[0].clientRequestId;
+    const {clientRequestId} = facade.page().uploadQueue[0];
     failed.flush({ message: 'offline' }, { status: 500, statusText: 'Server Error' });
     expect(facade.page().uploadQueue).toEqual([expect.objectContaining({ clientRequestId, state: 'failed' })]);
 
@@ -223,7 +223,7 @@ describe('FilesFacade paging query state', () => {
     facade.loadPageFilesForWorkspace(WORKSPACE_ID);
     flushEmptyInventory(http.expectOne(request => request.url === '/api/files'), false);
     startUpload().flush({ message: 'offline' }, { status: 503, statusText: 'Service Unavailable' });
-    const clientRequestId = facade.page().uploadQueue[0].clientRequestId;
+    const {clientRequestId} = facade.page().uploadQueue[0];
     facade.retryUpload(clientRequestId);
     http.expectOne(request => request.method === 'POST').flush({ originalFileName: 'in-flight.txt' });
     flushEmptyInventory(http.expectOne(request => request.method === 'GET' && request.url === '/api/files'), false);
@@ -237,7 +237,7 @@ describe('FilesFacade paging query state', () => {
       facade.loadPageFilesForWorkspace(WORKSPACE_ID);
       flushEmptyInventory(http.expectOne(request => request.url === '/api/files'), false);
       startUpload().flush({ message: 'offline' }, { status: 500, statusText: 'Server Error' });
-      const clientRequestId = facade.page().uploadQueue[0].clientRequestId;
+      const {clientRequestId} = facade.page().uploadQueue[0];
       if (change === 'protected-state-clear') {
         clearProtectedState?.();
       } else if (change === 'active-workspace-signal') {
@@ -261,7 +261,7 @@ describe('FilesFacade paging query state', () => {
     facade.loadPageFilesForWorkspace(WORKSPACE_ID);
     flushEmptyInventory(http.expectOne(request => request.url === '/api/files'), false);
     startUpload().flush({ message: 'denied' }, { status, statusText: 'Denied' });
-    const clientRequestId = facade.page().uploadQueue[0].clientRequestId;
+    const {clientRequestId} = facade.page().uploadQueue[0];
     expect(facade.page().uploadQueue[0].state).toBe('failed');
     facade.retryUpload(clientRequestId);
     http.expectNone(request => request.method === 'POST');

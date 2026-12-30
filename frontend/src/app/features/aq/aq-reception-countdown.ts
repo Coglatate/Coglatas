@@ -32,10 +32,10 @@ export class AqReceptionCountdown {
   protected readonly countdown = computed(() => {
     const start = this.start();
     const end = this.end();
-    if (start === null || end === null || end <= start) return null;
+    if (start === null || end === null || end <= start) {return null;}
 
     const now = BigInt(this.now()) * 10_000n;
-    if (now >= end) return { phase: 'ended' };
+    if (now >= end) {return { phase: 'ended' };}
     const upcoming = now < start;
     const remaining = (upcoming ? start : end) - now;
     return { phase: upcoming ? 'upcoming' : 'active', seconds: (remaining + 9_999_999n) / 10_000_000n };

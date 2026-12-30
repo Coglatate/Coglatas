@@ -29,7 +29,7 @@ const cookieMap = text => Object.fromEntries((text ?? '').split(';').map(pair =>
 function fixture(fault, { leakAt } = {}) {
   const spec = input(), files = new Map([['/private/probe-input.json', JSON.stringify(spec)]]);
   const sessions = new Map(), deniedSessions = new Set(), calls = [], writes = [];
-  let sequence = 0, deniedMeReads = 0;
+  let deniedMeReads = 0, sequence = 0;
   const response = (status, body, cookies = []) => {
     const headers = new Headers();
     for (const cookie of cookies) headers.append('Set-Cookie', cookie);

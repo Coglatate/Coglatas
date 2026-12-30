@@ -67,7 +67,7 @@ export class SourceInventory {
   }
   static lazyComponentBinding(loader) {
     assert.ok(ts.isArrowFunction(loader), 'Unsupported dynamic route component binding');
-    const body = loader.body;
+    const {body} = loader;
     if (ts.isPropertyAccessExpression(body) && ts.isParenthesizedExpression(body.expression)
       && ts.isAwaitExpression(body.expression.expression)) {
       return { component: body.name.text, componentModule: SourceInventory.lazyImportModule(body.expression.expression.expression) };

@@ -8,11 +8,11 @@ import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { EMPTY } from 'rxjs';
 
-import { ProtectedStateClearer, RealtimeFacade } from '../../core/realtime/realtime.facade';
+import { type ProtectedStateClearer, RealtimeFacade } from '../../core/realtime/realtime.facade';
 import { ActiveWorkspaceFacade } from '../../core/workspace/active-workspace.facade';
 import { ContinueWorkingHistoryService } from '../../shared/continue-working/continue-working-history.service';
 import { ProjectsFacade } from './projects.facade';
-import { TaskDto } from './projects.api';
+import type { TaskDto } from './projects.api';
 
 const projectDto = {
   id: 'project-1',
@@ -100,7 +100,7 @@ describe('ProjectsFacade live API mutations', () => {
   it('scopes the Project inventory to the active Workspace and cancels the old scope before switching', () => {
     // Realtime's anonymous-session test boundary may clear the root
     // ActiveWorkspace while the facade graph is being constructed. Reassert
-    // the authorized test scope so this regression observes the production
+    // The authorized test scope so this regression observes the production
     // Workspace transition instead of relying on effect scheduling order.
     activeWorkspace.setActiveWorkspace({ id: 'workspace-1', label: 'Workspace 1' });
     TestBed.flushEffects();
@@ -276,7 +276,7 @@ describe('ProjectsFacade live API mutations', () => {
       page: 1, pageSize: 2, totalCount: 3, hasMore: true
     });
 
-    let activity = facade.getTaskDetail('project-1', 'task-1').detail!.activity;
+    let {activity} = (facade.getTaskDetail('project-1', 'task-1').detail!);
     expect(activity.items).toEqual([
       expect.objectContaining({ id: 'activity-2', activityType: 'statusUpdate', authorUserId: 'user-2', authorDisplayName: 'Status author' }),
       expect.objectContaining({ id: 'activity-1', activityType: 'issue', authorUserId: 'user-1', authorDisplayName: 'Issue author' })
@@ -402,7 +402,7 @@ describe('ProjectsFacade live API mutations', () => {
     expect(facade.getTaskDetail('project-1', 'task-1').detail).toBeUndefined();
     expectProjectList().flush({ items: [] });
     // A successful overview read with no authorized Projects does not grant
-    // the previously mounted Task access. Keep the safe denial visible.
+    // The previously mounted Task access. Keep the safe denial visible.
     expect(facade.getTaskDetail('project-1', 'task-1').status).toBe('permissionDenied');
     expect(facade.getTaskDetail('project-1', 'task-1').task).toBeUndefined();
     expect(facade.getTaskDetail('project-1', 'task-1').detail).toBeUndefined();
@@ -689,8 +689,8 @@ describe('ProjectsFacade live API mutations', () => {
     expect(facade.getTaskMutationState().status).toBe('idle');
 
     // The current realtime contract has no reliable self-event identity, so the
-    // conservative realtime refresh and the mutation-authoritative refresh may
-    // both be in flight. Account for both without treating either as a conflict.
+    // Conservative realtime refresh and the mutation-authoritative refresh may
+    // Both be in flight. Account for both without treating either as a conflict.
     const realtimeRefresh = httpMock.expectOne('/api/tasks/task-1');
     httpMock.expectOne('/api/tasks/task-1/watch').flush({});
     const mutationRefresh = httpMock.expectOne('/api/tasks/task-1');
@@ -1030,7 +1030,7 @@ describe('ProjectsFacade direct Task route parent context', () => {
     httpMock.expectOne('/api/tasks/task-1').flush({}, { status: 404, statusText: 'Not Found' });
 
     // Complete the response if it survives the denial. The unfixed race restores
-    // a compact stale Task row and loses the permission-denied page state.
+    // A compact stale Task row and loses the permission-denied page state.
     if (!olderTasks.cancelled) {olderTasks.flush({ items: [editableTaskDto] });}
 
     const page = facade.getTaskDetail('project-1', 'task-1');
@@ -1094,7 +1094,7 @@ describe('ProjectsFacade direct Task route parent context', () => {
       expectNoProjectList();
     } finally {
       // Keep a deliberately failing reproduction isolated: drain only the
-      // unexpected overview request after its denial assertion has failed.
+      // Unexpected overview request after its denial assertion has failed.
       for (const request of httpMock.match((request) => request.url === '/api/projects')) {
         if (!request.cancelled) {request.flush({ items: [] });}
       }

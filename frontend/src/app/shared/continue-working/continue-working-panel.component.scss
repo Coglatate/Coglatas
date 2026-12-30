@@ -185,13 +185,13 @@
   color: var(--coglatas-color-text-secondary, #475569);
 }
 
-@media (max-width: 52rem) {
+@media (width <= 52rem) {
   .continue-working__list {
     grid-template-columns: 1fr;
   }
 }
 
-@media (max-width: 32rem) {
+@media (width <= 32rem) {
   .continue-working {
     padding: 0.8rem;
   }

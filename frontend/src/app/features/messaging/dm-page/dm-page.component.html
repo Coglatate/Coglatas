@@ -9,8 +9,8 @@
     id="messages-mobile-back-link"
     class="dm-page__back"
     routerLink="/messages"
-    [replaceUrl]="true"
     data-testid="messages-back-link"
+    [replaceUrl]="true"
     [attr.aria-label]="i18n.translate('messaging.backAria')"
   >
     {{ i18n.translate('messaging.backList') }}
@@ -34,11 +34,11 @@
   </header>
 
   <div class="dm-page__workspace" [class.dm-page__workspace--group]="vm.conversation.isGroup && canReadBody()" [class.dm-page__workspace--thread-open]="threadOpen()" [class.dm-page__workspace--expanded]="facade.threadWorkspaceExpanded()">
-    <aside class="dm-page__navigator" [attr.aria-label]="i18n.translate('messaging.dm.navigator')" data-testid="dm-conversation-navigator">
+    <aside class="dm-page__navigator" data-testid="dm-conversation-navigator" [attr.aria-label]="i18n.translate('messaging.dm.navigator')">
       <a class="dm-page__directory-link" routerLink="/dm">{{ i18n.translate('messaging.dm.navigator') }}</a>
       <label class="dm-page__filter">
         <span>{{ i18n.translate('messaging.dm.filter') }}</span>
-        <input type="search" [ngModel]="navigatorQuery()" (ngModelChange)="navigatorQuery.set($event)" autocomplete="off" />
+        <input type="search" autocomplete="off" [ngModel]="navigatorQuery()" (ngModelChange)="navigatorQuery.set($event)" />
       </label>
       <p class="dm-page__navigator-help">{{ i18n.translate('messaging.dm.loadedPage') }}</p>
       <h2>{{ i18n.translate('messaging.dm.personal') }}</h2>
@@ -48,9 +48,9 @@
     </aside>
     <div
       class="dm-page__main"
+      data-testid="dm-route-surface"
       [class.dm-page__main--thread-open]="threadOpen()"
       [class.dm-page__main--thread-workspace]="facade.threadWorkspaceExpanded()"
-      data-testid="dm-route-surface"
     >
     <section class="dm-page__conversation" data-testid="dm-conversation-surface">
       <app-message-timeline

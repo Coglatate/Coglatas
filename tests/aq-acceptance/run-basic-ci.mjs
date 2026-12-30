@@ -4,7 +4,7 @@ import { closeSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { request } from '@playwright/test';
-import { browserFailureSummary, suites, selectSyntheticProject, suitesForProfile, scopeForProfile, verifyPlaywrightReport, verifyBrowserReceipt } from './basic-ci-evidence.mjs';
+import { browserFailureSummary, scopeForProfile, selectSyntheticProject, suites, suitesForProfile, verifyBrowserReceipt, verifyPlaywrightReport } from './basic-ci-evidence.mjs';
 
 const origin = 'http://127.0.0.1:8080';
 const control = '/control';
@@ -43,7 +43,7 @@ async function api(client, method, path, expected, data, idempotencyKey) {
     assert.ok(typeof csrf.token === 'string' && typeof csrf.headerName === 'string');
     headers[csrf.headerName] = csrf.token;
   }
-  if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey;
+  if (idempotencyKey) {headers['Idempotency-Key'] = idempotencyKey;}
   const response = await client.fetch(path, { method, data, headers });
   if (response.status() !== expected) {
     receipt.httpStatus = { expected, observed: response.status() };
@@ -240,7 +240,7 @@ async function seedCrossTenant() {
   assert.notEqual(alpha.projectId, beta.projectId);
   phase = 'FIXTURE_POSITIVE_CONTROL';
   // Establish actual equivalent authority in Beta, rather than accepting a denial
-  // from an actor who cannot author or publish even within their own Tenant.
+  // From an actor who cannot author or publish even within their own Tenant.
   const form = await api(beta.client, 'POST', '/api/v1/core/forms', 201, {
     owner: { scopeType: 'workspace', scopeId: beta.workspaceId },
     purpose: 'survey', title: 'Synthetic Beta positive control',
@@ -266,7 +266,7 @@ async function seedCrossTenant() {
     while (!settled && Date.now() < deadline) {
       const snapshot = await api(actor.client, 'GET', '/internal/browser-smoke/authorization-outbox', 200);
       settled = snapshot.isSettled === true;
-      if (!settled) await delay(200);
+      if (!settled) {await delay(200);}
     }
     assert.ok(settled, 'Synthetic authorization changes did not settle');
   }
@@ -314,16 +314,16 @@ function runSuite(suite, fixture) {
 try {
   assert.equal(process.env.COGLATAS_AQ_SYNTHETIC_ORIGIN, origin);
   let fixture = {};
-  if (profile === 'cross-tenant') fixture = await seedCrossTenant();
-  if (profile === 'basic') fixture = await seed();
-  for (const suite of suitesForProfile(profile)) runSuite(suite, fixture);
+  if (profile === 'cross-tenant') {fixture = await seedCrossTenant();}
+  if (profile === 'basic') {fixture = await seed();}
+  for (const suite of suitesForProfile(profile)) {runSuite(suite, fixture);}
   receipt.qualification = 'BOUNDED_PASS';
   verifyBrowserReceipt(receipt, profile);
 } catch {
   receipt.qualification = 'INCOMPLETE';
   process.exitCode = 1;
 } finally {
-  for (const client of contexts) await client.dispose();
+  for (const client of contexts) {await client.dispose();}
   receipt.phase = phase;
   writeFileSync(control + '/result.json', JSON.stringify(receipt, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
   console.log('AQ basic browser qualification: ' + receipt.qualification + '; phase: ' + phase);

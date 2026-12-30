@@ -1,4 +1,4 @@
-import {
+import type {
   RightPanelMember,
   RightPanelNotification,
   RightPanelScope

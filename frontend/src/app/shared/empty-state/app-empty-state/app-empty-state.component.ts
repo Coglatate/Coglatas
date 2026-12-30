@@ -14,8 +14,7 @@ import { ChangeDetectionStrategy, Component, EventEmitter, Input, Output, inject
       }
     </section>
   `,
-  styles: [
-    `
+  styles: `
       .empty-state {
         display: grid;
         justify-items: start;
@@ -45,8 +44,7 @@ import { ChangeDetectionStrategy, Component, EventEmitter, Input, Output, inject
         color: var(--coglatas-color-action-primary-text);
         font-weight: 700;
       }
-    `
-  ],
+    `,
 })
 export class AppEmptyStateComponent {
   readonly i18n = inject(I18nService);

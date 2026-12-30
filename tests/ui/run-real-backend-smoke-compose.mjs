@@ -43,27 +43,27 @@ export async function runRealBackendSmokeCompose(control = null) {
     exitCode = config.exitCode;
     observeRosterComposeFailure('CONFIG', config);
     if (exitCode === 0) {
-      if (rosterControl) await rosterControl.admit(rosterIo());
+      if (rosterControl) {await rosterControl.admit(rosterIo());}
       const upArgs = ['-p', projectName, '-f', composeFile, 'up', '--detach'];
       upArgs.push(reusePrebuiltApp || rosterControl ? '--no-build' : '--build', 'postgres', 'app');
       const up = await runCompose(upArgs);
       exitCode = up.exitCode;
       observeRosterComposeFailure('UP', up);
-      if (rosterControl) await rosterControl.capture(rosterIo());
+      if (rosterControl) {await rosterControl.capture(rosterIo());}
     }
 
     if (exitCode === 0) {
-      if (rosterControl) rosterControl.waiting();
+      if (rosterControl) {rosterControl.waiting();}
       await waitForHealthy('postgres');
       await waitForMigration();
       await waitForHealthy('app');
 
-      if (rosterControl) await rosterControl.prepare(rosterIo());
+      if (rosterControl) {await rosterControl.prepare(rosterIo());}
       exitCode = (await runCompose(realBackendPlaywrightRunArgs())).exitCode;
-      if (rosterControl) await rosterControl.browserFinished(rosterIo());
+      if (rosterControl) {await rosterControl.browserFinished(rosterIo());}
     }
   } catch (error) {
-    if (rosterControl) rosterControl.failed();
+    if (rosterControl) {rosterControl.failed();}
     console.error(rosterControl ? 'ReadOnly roster setup or execution failed; inspect its structural receipt.' :
       error instanceof Error ? error.message : error);
     exitCode = 1;
@@ -73,7 +73,7 @@ export async function runRealBackendSmokeCompose(control = null) {
     }
 
     const cleanup = await cleanupOnce(exitCode === 0);
-    if ((rosterControl || exitCode === 0) && cleanup?.exitCode !== 0) exitCode = 1;
+    if ((rosterControl || exitCode === 0) && cleanup?.exitCode !== 0) {exitCode = 1;}
   }
 
   return exitCode;
@@ -81,7 +81,7 @@ export async function runRealBackendSmokeCompose(control = null) {
 
 function realBackendPlaywrightRunArgs() {
   const args = ['-p', projectName, '-f', composeFile, 'run'];
-  if (rosterControl) return rosterControl.playwrightArgs(args, composeEnv);
+  if (rosterControl) {return rosterControl.playwrightArgs(args, composeEnv);}
   if (composeEnv.COGLATAS_REAL_BACKEND_P0_SETUP === '1') {
     args.push('--env', 'COGLATAS_REAL_BACKEND_P0_SETUP=1');
   }
@@ -211,12 +211,12 @@ function rosterIo() {
 }
 
 function observeRosterComposeFailure(operation, result) {
-  if (!rosterControl || result.exitCode === 0) return;
+  if (!rosterControl || result.exitCode === 0) {return;}
   // Preserve the original failure before later capture/cleanup advances phase.
   rosterControl.failed();
   try {
     const observation = composeFailureObservation(operation, result);
-    if (observation) console.error(`UI07_ROSTER_COMPOSE_OBSERVATION ${JSON.stringify(observation)}`);
+    if (observation) {console.error(`UI07_ROSTER_COMPOSE_OBSERVATION ${JSON.stringify(observation)}`);}
   } catch { /* Diagnostics must never replace the command failure or cleanup verdict. */ }
 }
 
@@ -256,13 +256,13 @@ function runCommand(command, args, options = {}) {
         if (rosterControl && stdout.length + stderr.length + chunk.length > 2 * 1024 * 1024) {
           outputOverflow = true;
           child.kill();
-        } else stdout += chunk;
+        } else {stdout += chunk;}
       });
       child.stderr?.on('data', (chunk) => {
         if (rosterControl && stdout.length + stderr.length + chunk.length > 2 * 1024 * 1024) {
           outputOverflow = true;
           child.kill();
-        } else stderr += chunk;
+        } else {stderr += chunk;}
       });
     }
 
@@ -275,7 +275,7 @@ function runCommand(command, args, options = {}) {
 }
 
 async function collectFailureEvidence() {
-  if (rosterControl) return;
+  if (rosterControl) {return;}
   if (!composeInvocation) {
     return;
   }

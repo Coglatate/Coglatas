@@ -3,19 +3,19 @@ import { injectFilesI18n } from '../../../core/i18n/providers/files-i18n';
 import {
   ChangeDetectionStrategy,
   Component,
-  computed,
   Input,
-  OnChanges,
-  OnDestroy,
-  SimpleChanges,
+  type OnChanges,
+  type OnDestroy,
+  type SimpleChanges,
+  computed,
   inject,
   signal,
 } from '@angular/core';
-import { Subscription } from 'rxjs';
+import type { Subscription } from 'rxjs';
 
 import { normalizeApiError } from '../../../core/api/api-error.adapter';
-import { TranslationKey } from '../../../core/i18n/i18n.service';
-import { FileViewModel } from '../files.types';
+import type { TranslationKey } from '../../../core/i18n/i18n.service';
+import type { FileViewModel } from '../files.types';
 
 type FileActivityKind = 'uploaded' | 'versionCreated' | 'sharingChanged';
 type ActivityState = 'idle' | 'loading' | 'ready' | 'empty' | 'error';
@@ -68,9 +68,9 @@ interface FileActivityEntry {
 }
 
 @Component({
+  changeDetection: ChangeDetectionStrategy.OnPush,
   selector: 'app-file-activity-panel',
   standalone: true,
-  changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="activity" data-testid="files-activity-view">
       <div class="activity__heading">
@@ -79,7 +79,7 @@ interface FileActivityEntry {
           <p>{{ i18n.translate('files.activity.description') }}</p>
         </div>
         @if (state() === 'ready' || state() === 'empty') {
-          <button type="button" class="activity__refresh" (click)="load()" data-testid="files-activity-refresh">
+          <button type="button" class="activity__refresh" data-testid="files-activity-refresh" (click)="load()">
             {{ i18n.translate('files.activity.refresh') }}
           </button>
         }
@@ -124,9 +124,9 @@ interface FileActivityEntry {
                     </div>
                     <button
                       type="button"
-                      (click)="viewVersion(version)"
-                      [disabled]="versionPreviewState() === 'loading' && viewingVersionId() === version.versionId"
                       data-testid="files-activity-view-version"
+                      [disabled]="versionPreviewState() === 'loading' && viewingVersionId() === version.versionId"
+                      (click)="viewVersion(version)"
                     >
                       {{ versionPreviewState() === 'loading' && viewingVersionId() === version.versionId
                         ? i18n.translate('files.activity.opening')
@@ -176,16 +176,16 @@ interface FileActivityEntry {
               }
               @case ('pdf') {
                 <a
-                  [href]="versionObjectUrl()"
                   target="_blank"
                   rel="noopener"
                   data-testid="files-version-preview-pdf-link"
+                  [href]="versionObjectUrl()"
                 >
                   {{ i18n.translate('files.activity.openPdf') }}
                 </a>
               }
               @case ('video') {
-                <video [src]="versionObjectUrl()" controls preload="metadata"></video>
+                <video controls preload="metadata" [src]="versionObjectUrl()"></video>
               }
               @case ('text') {
                 <pre>{{ versionText() }}</pre>
@@ -196,7 +196,7 @@ interface FileActivityEntry {
       }
     </div>
   `,
-  styles: [`
+  styles: `
     :host { display: block; min-width: 0; }
     .activity { display: grid; gap: 0.9rem; }
     .activity__heading, .activity__event-header, .version-preview header {
@@ -228,7 +228,7 @@ interface FileActivityEntry {
       .activity__event-header, .activity__version { align-items: stretch; flex-direction: column; }
       .activity__version button { align-self: flex-start; }
     }
-  `],
+  `
 })
 export class FileActivityPanelComponent implements OnChanges, OnDestroy {
   @Input({ required: true }) file!: FileViewModel;

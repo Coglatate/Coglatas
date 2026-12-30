@@ -16,7 +16,7 @@ async function main() {
   } catch (error) {
     // Configuration failures are deliberately descriptive but contain no values.
     // The gate never writes its credentials, cookies, CSRF token, fixture IDs,
-    // or response bodies to CI output.
+    // Or response bodies to CI output.
     console.error(error instanceof Error ? error.message : 'Public HTTPS Golden Path setup failed.');
     return 1;
   }

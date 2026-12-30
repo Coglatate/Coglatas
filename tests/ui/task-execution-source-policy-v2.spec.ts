@@ -1,4 +1,4 @@
-import { expect, type Page, test } from '@playwright/test';
+import { type Page, expect, test } from '@playwright/test';
 import { expectNoAccessibilityViolations } from './a11y';
 
 const PROJECT_ID = 'static-project-source-policy-v2';
@@ -6,14 +6,14 @@ const TASK_ID = 'static-task-source-policy-v2';
 
 type SourceState = 'Allow' | 'Prioritize' | 'Exclude';
 
-type SourcePolicyV2 = {
+interface SourcePolicyV2 {
   schemaVersion: 2;
   web: SourceState;
   webSite: SourceState;
   projectFile: SourceState;
   connectedApp: SourceState;
   items: readonly { kind: 'Web' | 'WebSite' | 'ProjectFile' | 'ConnectedApp'; sourceId: string; state: SourceState }[];
-};
+}
 
 test.describe('Issue #361 Source Policy V2 Angular smoke', () => {
   test('keeps the four-kind tri-state policy responsive without starting a runtime', async ({ page }) => {
@@ -267,8 +267,8 @@ async function installSourcePolicyV2Api(page: Page) {
       if (method === 'PUT') {
         const body = request.postDataJSON() as Record<string, unknown>;
         updates.push(body);
-        const candidate = body['policyV2'] as SourcePolicyV2 | undefined;
-        if (candidate?.schemaVersion !== 2 || body['expectedVersion'] !== projectVersion) {
+        const candidate = body.policyV2 as SourcePolicyV2 | undefined;
+        if (candidate?.schemaVersion !== 2 || body.expectedVersion !== projectVersion) {
           throw new Error('Unexpected Source Policy V2 Project update.');
         }
         projectPolicy = candidate;

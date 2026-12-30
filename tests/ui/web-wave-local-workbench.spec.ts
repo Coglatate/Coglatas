@@ -1,4 +1,4 @@
-import { expect, test, type Page, type TestInfo } from '@playwright/test';
+import { type Page, type TestInfo, expect, test } from '@playwright/test';
 
 import { expectNoAccessibilityViolations } from './a11y';
 

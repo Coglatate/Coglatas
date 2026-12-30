@@ -1,40 +1,40 @@
 import {
   ChangeDetectionStrategy,
   Component,
-  ElementRef,
+  type ElementRef,
   EventEmitter,
   Input,
-  OnChanges,
-  OnDestroy,
-  OnInit,
+  type OnChanges,
+  type OnDestroy,
+  type OnInit,
   Output,
-  SimpleChanges,
+  type SimpleChanges,
   ViewChild,
   computed,
   signal,
 } from '@angular/core';
 import {
-  AbstractControl,
+  type AbstractControl,
   FormBuilder,
   ReactiveFormsModule,
-  ValidationErrors,
-  ValidatorFn,
+  type ValidationErrors,
+  type ValidatorFn,
   Validators,
 } from '@angular/forms';
-import { Subscription } from 'rxjs';
+import type { Subscription } from 'rxjs';
 
 import { AnnouncementLocalPreviewComponent } from '../announcement-local-preview/announcement-local-preview.component';
 import { AnnouncementPublicationStatusComponent } from '../announcement-publication-status/announcement-publication-status.component';
 import {
   ANNOUNCEMENT_PRIORITY_LABELS,
-  AnnouncementActionLink,
-  AnnouncementAudienceOption,
-  AnnouncementEditorDraft,
-  AnnouncementEditorSubmission,
-  AnnouncementDeliveryMode,
-  AnnouncementLocalPreview,
-  AnnouncementPriority,
-  AnnouncementPublicationState,
+  type AnnouncementActionLink,
+  type AnnouncementAudienceOption,
+  type AnnouncementDeliveryMode,
+  type AnnouncementEditorDraft,
+  type AnnouncementEditorSubmission,
+  type AnnouncementLocalPreview,
+  type AnnouncementPriority,
+  type AnnouncementPublicationState,
 } from '../announcements.types';
 import { isSafeAnnouncementUrl } from '../announcements.api';
 import { CoglatasDialogComponent } from '../../../shared/ui/coglatas-dialog/coglatas-dialog.component';
@@ -42,29 +42,29 @@ import { CoglatasDialogComponent } from '../../../shared/ui/coglatas-dialog/cogl
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-announcement-editor',
-  standalone: true,
   imports: [
     ReactiveFormsModule,
     AnnouncementPublicationStatusComponent,
     AnnouncementLocalPreviewComponent,
     CoglatasDialogComponent,
   ],
+  standalone: true,
   templateUrl: './announcement-editor.component.html',
-  styleUrl: './announcement-editor.component.scss',
+  styleUrl: './announcement-editor.component.scss'
 })
 export class AnnouncementEditorComponent implements OnChanges, OnInit, OnDestroy {
-  @ViewChild('titleInput') private titleInput?: ElementRef<HTMLInputElement>;
-  @ViewChild('bodyInput') private bodyInput?: ElementRef<HTMLTextAreaElement>;
-  @ViewChild('priorityInput') private priorityInput?: ElementRef<HTMLSelectElement>;
-  @ViewChild('audienceInput') private audienceInput?: ElementRef<HTMLSelectElement>;
-  @ViewChild('scheduleInput') private scheduleInput?: ElementRef<HTMLInputElement>;
-  @ViewChild('ctaLabelInput') private ctaLabelInput?: ElementRef<HTMLInputElement>;
-  @ViewChild('ctaUrlInput') private ctaUrlInput?: ElementRef<HTMLInputElement>;
-  @ViewChild('attachmentLabelInput') private attachmentLabelInput?: ElementRef<HTMLInputElement>;
-  @ViewChild('attachmentUrlInput') private attachmentUrlInput?: ElementRef<HTMLInputElement>;
+  @ViewChild('titleInput') private readonly titleInput?: ElementRef<HTMLInputElement>;
+  @ViewChild('bodyInput') private readonly bodyInput?: ElementRef<HTMLTextAreaElement>;
+  @ViewChild('priorityInput') private readonly priorityInput?: ElementRef<HTMLSelectElement>;
+  @ViewChild('audienceInput') private readonly audienceInput?: ElementRef<HTMLSelectElement>;
+  @ViewChild('scheduleInput') private readonly scheduleInput?: ElementRef<HTMLInputElement>;
+  @ViewChild('ctaLabelInput') private readonly ctaLabelInput?: ElementRef<HTMLInputElement>;
+  @ViewChild('ctaUrlInput') private readonly ctaUrlInput?: ElementRef<HTMLInputElement>;
+  @ViewChild('attachmentLabelInput') private readonly attachmentLabelInput?: ElementRef<HTMLInputElement>;
+  @ViewChild('attachmentUrlInput') private readonly attachmentUrlInput?: ElementRef<HTMLInputElement>;
   @ViewChild(AnnouncementLocalPreviewComponent)
-  private previewComponent?: AnnouncementLocalPreviewComponent;
-  @ViewChild('reviewStepHeading') private reviewStepHeading?: ElementRef<HTMLElement>;
+  private readonly previewComponent?: AnnouncementLocalPreviewComponent;
+  @ViewChild('reviewStepHeading') private readonly reviewStepHeading?: ElementRef<HTMLElement>;
 
   @Input({ required: true }) draft!: AnnouncementEditorDraft;
   @Input() submissionError: string | undefined;
@@ -210,7 +210,7 @@ export class AnnouncementEditorComponent implements OnChanges, OnInit, OnDestroy
       (publishingChange?.previousValue === true && publishingChange.currentValue === false)
     ) {
       // A failed authoritative request leaves the draft editable. Return from the
-      // busy confirmation state before the inline, preserved-draft error renders.
+      // Busy confirmation state before the inline, preserved-draft error renders.
       this.publicationConfirming.set(false);
       this.publicationReviewOpen.set(false);
       this.publicationReview.set(null);
@@ -221,9 +221,9 @@ export class AnnouncementEditorComponent implements OnChanges, OnInit, OnDestroy
     }
 
     // A durable schedule or publication is no longer an editable creation
-    // flow. Start its retained read-only editor on the same review summary,
-    // preserving the prior disabled-action behavior without exposing a
-    // misleading editable Content step.
+    // Flow. Start its retained read-only editor on the same review summary,
+    // Preserving the prior disabled-action behavior without exposing a
+    // Misleading editable Content step.
     if (this.publicationState !== 'draft') {
       this.currentStep.set('review');
     }
@@ -243,8 +243,8 @@ export class AnnouncementEditorComponent implements OnChanges, OnInit, OnDestroy
         this.applyAudienceTimeZone();
         this.previewRevision.update((revision) => revision + 1);
         // The editor received a new authoritative audience projection. Do not
-        // keep an already-open view that might have displayed the revoked
-        // audience's name or recipient estimate.
+        // Keep an already-open view that might have displayed the revoked
+        // Audience's name or recipient estimate.
         if (this.previewOpen()) {
           this.closePreview();
         }
@@ -443,7 +443,7 @@ export class AnnouncementEditorComponent implements OnChanges, OnInit, OnDestroy
   }
 
   updateContentLink(field: AnnouncementEditorLinkField, event: Event): void {
-    const value = (event.target as HTMLInputElement).value;
+    const {value} = (event.target as HTMLInputElement);
     switch (field) {
       case 'ctaLabel':
         this.ctaLabel.set(value);
@@ -470,7 +470,7 @@ export class AnnouncementEditorComponent implements OnChanges, OnInit, OnDestroy
 
     this.previewOpen.set(true);
     // The preview child is created by this state change. Wait for Angular to
-    // attach that view before asking its heading to receive keyboard focus.
+    // Attach that view before asking its heading to receive keyboard focus.
     setTimeout(() => {
       if (this.previewOpen()) {
         this.previewComponent?.focusHeading();
@@ -754,7 +754,7 @@ export class AnnouncementEditorComponent implements OnChanges, OnInit, OnDestroy
       return null;
     }
 
-    const deliveryMode = value.deliveryMode;
+    const {deliveryMode} = value;
     const scheduledLocalDateTime = value.scheduledLocalDateTime.trim();
     const timeZoneId = value.timeZoneId.trim();
     if (requireSchedule && deliveryMode === 'scheduled' && (!scheduledLocalDateTime || !timeZoneId)) {

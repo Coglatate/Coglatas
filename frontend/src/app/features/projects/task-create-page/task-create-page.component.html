@@ -29,7 +29,7 @@
         <app-request-id [requestId]="optionsState().requestId" />
       }
       <app-form-actions align="start">
-        <button #optionsRetry type="button" (click)="retryOptions()" data-testid="task-create-options-retry">{{ t('Retry') }}</button>
+        <button #optionsRetry type="button" data-testid="task-create-options-retry" (click)="retryOptions()">{{ t('Retry') }}</button>
         <button type="button" (click)="returnToProject()">{{ t('Back to Project') }}</button>
       </app-form-actions>
     </section>
@@ -45,10 +45,10 @@
 
     <form
       class="task-create-page__form"
-      [formGroup]="form"
       novalidate
-      (ngSubmit)="submit()"
       data-testid="task-create-form"
+      [formGroup]="form"
+      (ngSubmit)="submit()"
     >
       @if (summaryErrors.length > 0 || createState().message) {
         <section
@@ -120,9 +120,9 @@
           autocomplete="off"
           maxlength="240"
           required
+          data-testid="task-create-title"
           [attr.aria-invalid]="fieldInvalid('title') ? 'true' : null"
           [attr.aria-describedby]="fieldInvalid('title') ? 'task-create-title-help task-create-title-errors' : 'task-create-title-help'"
-          data-testid="task-create-title"
         />
         <app-field-error id="task-create-title-errors" [messages]="fieldErrors('title')" />
 
@@ -133,9 +133,9 @@
           formControlName="description"
           maxlength="8000"
           rows="4"
+          data-testid="task-create-description"
           [attr.aria-invalid]="fieldInvalid('description') ? 'true' : null"
           [attr.aria-describedby]="fieldInvalid('description') ? 'task-create-description-help task-create-description-errors' : 'task-create-description-help'"
-          data-testid="task-create-description"
         ></textarea>
         <app-field-error id="task-create-description-errors" [messages]="fieldErrors('description')" />
 
@@ -145,9 +145,9 @@
             <select
               id="task-create-priority"
               formControlName="priority"
+              data-testid="task-create-priority"
               [attr.aria-invalid]="fieldInvalid('priority') ? 'true' : null"
               [attr.aria-describedby]="fieldInvalid('priority') ? 'task-create-priority-errors' : null"
-              data-testid="task-create-priority"
             >
               @for (priority of priorities; track priority.value) {
                 <option [value]="priority.value">{{ t(priority.label) }}</option>
@@ -162,9 +162,9 @@
             <select
               id="task-create-milestone"
               formControlName="milestoneId"
+              data-testid="task-create-milestone"
               [attr.aria-invalid]="fieldInvalid('milestoneId') ? 'true' : null"
               [attr.aria-describedby]="fieldInvalid('milestoneId') ? 'task-create-milestone-help task-create-milestoneId-errors' : 'task-create-milestone-help'"
-              data-testid="task-create-milestone"
             >
               <option value="">{{ t('No Milestone') }}</option>
               @for (milestone of options.milestones; track milestone.id) {
@@ -181,9 +181,9 @@
               <select
                 id="task-create-primaryAssigneeUserId"
                 formControlName="primaryAssigneeUserId"
+                data-testid="task-create-primary-assignee"
                 [attr.aria-invalid]="fieldInvalid('primaryAssigneeUserId') ? 'true' : null"
                 [attr.aria-describedby]="fieldInvalid('primaryAssigneeUserId') ? 'task-create-primaryAssigneeUserId-help task-create-primaryAssigneeUserId-errors' : 'task-create-primaryAssigneeUserId-help'"
-                data-testid="task-create-primary-assignee"
               >
                 <option value="">{{ t('No primary assignee') }}</option>
                 @for (assignee of options.assignees; track assignee.userId) {
@@ -204,9 +204,9 @@
               id="task-create-startDate"
               type="date"
               formControlName="startDate"
+              data-testid="task-create-start-date"
               [attr.aria-invalid]="fieldInvalid('startDate') ? 'true' : null"
               [attr.aria-describedby]="fieldInvalid('startDate') ? 'task-create-startDate-errors' : null"
-              data-testid="task-create-start-date"
             />
             <app-field-error id="task-create-startDate-errors" [messages]="fieldErrors('startDate')" />
           </div>
@@ -216,9 +216,9 @@
               id="task-create-dueDate"
               type="date"
               formControlName="dueDate"
+              data-testid="task-create-due-date"
               [attr.aria-invalid]="fieldInvalid('dueDate') ? 'true' : null"
               [attr.aria-describedby]="fieldInvalid('dueDate') ? 'task-create-dueDate-errors' : null"
-              data-testid="task-create-due-date"
             />
             <app-field-error id="task-create-dueDate-errors" [messages]="fieldErrors('dueDate')" />
           </div>
@@ -270,9 +270,9 @@
                 type="radio"
                 id="task-create-sourceScopeMode-override"
                 name="sourceScopeMode"
+                data-testid="task-create-source-override"
                 [checked]="sourceScopeMode === 'TaskOverride'"
                 (change)="setSourceScopeMode('TaskOverride')"
-                data-testid="task-create-source-override"
               />
               {{ t('Task-specific policy') }}
             </label>
@@ -346,7 +346,7 @@
 
       <app-form-actions align="end">
         <button type="button" [disabled]="busy" (click)="requestCancel()">{{ t('Cancel') }}</button>
-        <button type="submit" [disabled]="busy" data-testid="task-create-submit">
+        <button type="submit" data-testid="task-create-submit" [disabled]="busy">
           {{ busy ? t('Creating Task…') : t('Create Task') }}
         </button>
       </app-form-actions>

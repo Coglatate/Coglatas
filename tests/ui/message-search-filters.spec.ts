@@ -1,4 +1,4 @@
-import { expect, test, type Page, type TestInfo } from '@playwright/test';
+import { type Page, type TestInfo, expect, test } from '@playwright/test';
 
 import { expectNoAccessibilityViolations } from './a11y';
 import { observeSearchDrawerCase } from './helpers/search-drawer-observation.mjs';
@@ -423,7 +423,7 @@ async function installMessagingDiscoveryApi(page: Page): Promise<void> {
       return;
     }
 
-    const stateMatch = url.pathname.match(/^\/api\/conversations\/([^/]+)\/state$/);
+    const stateMatch = /^\/api\/conversations\/([^/]+)\/state$/.exec(url.pathname);
     if (request.method() === 'PATCH' && stateMatch) {
       const body = request.postDataJSON() as { isLater?: unknown };
       if (body.isLater === true) {laterConversationIds.add(stateMatch[1]);}

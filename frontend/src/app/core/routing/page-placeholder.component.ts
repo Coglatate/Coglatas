@@ -12,15 +12,15 @@ interface PagePlaceholderViewModel {
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-page-placeholder',
-  standalone: true,
   imports: [AsyncPipe],
+  standalone: true,
   template: `
     @if (page$ | async; as page) {
       <section
         class="page-placeholder"
         data-testid="page-placeholder"
-        [attr.data-tone]="page.tone"
         aria-labelledby="page-placeholder-title"
+        [attr.data-tone]="page.tone"
       >
         <p class="page-placeholder__eyebrow">MVP-A P0</p>
         <h1 id="page-placeholder-title">{{ page.title }}</h1>
@@ -65,7 +65,7 @@ interface PagePlaceholderViewModel {
         color: #52616f;
         line-height: 1.7;
       }
-    `,
+    `
 })
 export class PagePlaceholderComponent {
   private readonly route = inject(ActivatedRoute);

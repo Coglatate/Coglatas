@@ -126,7 +126,7 @@
   opacity: 0.72;
 }
 
-@media (max-width: 480px) {
+@media (width <= 480px) {
   .research-start {
     padding: 16px;
   }

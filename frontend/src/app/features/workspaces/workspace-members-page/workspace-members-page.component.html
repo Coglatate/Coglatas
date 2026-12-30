@@ -18,7 +18,7 @@
 
   <div class="workspace-members__body" [class.workspace-members__body--detail]="detail() !== null">
   @if (detail(); as selected) {
-    <aside class="workspace-members__detail" data-testid="workspace-member-detail" aria-labelledby="workspace-member-detail-title" tabindex="-1" (keydown.escape)="closeDetailFromKeyboard($event)" #detailPanel>
+    <aside #detailPanel class="workspace-members__detail" data-testid="workspace-member-detail" aria-labelledby="workspace-member-detail-title" tabindex="-1" (keydown.escape)="closeDetailFromKeyboard($event)">
       <header>
         <h2 id="workspace-member-detail-title">{{ i18n.translate('members.action.openMemberDetail') }}</h2>
         <button type="button" data-testid="workspace-member-detail-close" (click)="closeDetail()">{{ i18n.translate('common.close') }}</button>
@@ -47,10 +47,10 @@
     <app-inline-loading [label]="i18n.translate('members.loading')" />
   } @else if (page.status === 'error') {
     <app-empty-state [title]="i18n.translate('members.loadError')" [message]="page.message ?? i18n.translate('members.loadErrorMessage')" />
-    <button type="button" class="workspace-members__retry" data-testid="workspace-members-retry" #memberRetry (click)="retry()">{{ i18n.translate('common.retry') }}</button>
+    <button #memberRetry type="button" class="workspace-members__retry" data-testid="workspace-members-retry" (click)="retry()">{{ i18n.translate('common.retry') }}</button>
   } @else if (page.status === 'permissionDenied') {
     <app-permission-denied [title]="i18n.translate('members.dataUnavailable')" />
-    <button type="button" class="workspace-members__retry" data-testid="workspace-members-recheck" #memberRetry (click)="retry()">{{ i18n.translate('common.retry') }}</button>
+    <button #memberRetry type="button" class="workspace-members__retry" data-testid="workspace-members-recheck" (click)="retry()">{{ i18n.translate('common.retry') }}</button>
   } @else {
     @if (page.rows.length > 0) {
       <label class="workspace-members__search">
@@ -58,11 +58,11 @@
         <input
           #memberSearch
           type="search"
-          [ngModel]="searchValue()"
-          (ngModelChange)="updateSearch($event)"
-          [placeholder]="i18n.translate('members.searchPlaceholder')"
           autocomplete="off"
           data-testid="workspace-members-local-search"
+          [ngModel]="searchValue()"
+          [placeholder]="i18n.translate('members.searchPlaceholder')"
+          (ngModelChange)="updateSearch($event)"
         />
       </label>
     }
@@ -70,9 +70,9 @@
     @if (filteredRows().length > 0) {
       <div class="workspace-members__desktop-grid">
         <app-data-grid
-        [ariaLabel]="i18n.translate('members.title')"
         rowIdField="id"
         migrationTarget="workspace-members"
+        [ariaLabel]="i18n.translate('members.title')"
         [rows]="filteredRows()"
         [columns]="page.columns"
         [defaultPageSize]="page.pageSize.defaultPageSize"
@@ -81,7 +81,7 @@
         />
       </div>
 
-      <ul class="workspace-members__mobile-list" [attr.aria-label]="i18n.translate('members.title')" data-testid="workspace-members-mobile-list">
+      <ul class="workspace-members__mobile-list" data-testid="workspace-members-mobile-list" [attr.aria-label]="i18n.translate('members.title')">
         @for (row of filteredRows(); track row.id) {
           <li class="workspace-members__mobile-card" data-testid="workspace-member-mobile-card">
             <h2>{{ row.displayName }}</h2>
@@ -112,6 +112,7 @@
 
   @let editor = management.editor();
   <app-coglatas-dialog
+    focusReturnFallbackId="workspace-members-title"
     [open]="editor !== null"
     [title]="editor ? editorTitle(editor.mode) : ''"
     [description]="i18n.translate('members.management.description')"
@@ -119,7 +120,6 @@
     [confirmDisabled]="!management.canSubmit()"
     [destructive]="editor?.mode === 'remove'"
     [busy]="editor?.status === 'submitting'"
-    focusReturnFallbackId="workspace-members-title"
     (confirm)="management.submit()"
     (cancel)="management.closeEditor()"
   >
@@ -139,9 +139,9 @@
             <label for="workspace-member-candidate-query">{{ i18n.translate('members.management.search') }}</label>
             <div class="workspace-members__candidate-search">
               <input id="workspace-member-candidate-query" type="search" autocomplete="off" maxlength="200"
-                [ngModel]="editor.query" (ngModelChange)="management.updateQuery($event)"
-                (keydown.enter)="searchCandidatesFromKeyboard($event)" [disabled]="editor.status === 'submitting'"
-                aria-describedby="workspace-member-candidate-help" data-testid="workspace-member-candidate-query" />
+                aria-describedby="workspace-member-candidate-help" data-testid="workspace-member-candidate-query"
+                [ngModel]="editor.query" [disabled]="editor.status === 'submitting'"
+                (ngModelChange)="management.updateQuery($event)" (keydown.enter)="searchCandidatesFromKeyboard($event)" />
               <button type="button" data-testid="workspace-member-candidate-search"
                 [disabled]="editor.status === 'submitting' || editor.searchStatus === 'loading' || !validCandidateQuery(editor.query)"
                 (click)="management.search()">{{ i18n.translate('members.management.searchButton') }}</button>
@@ -171,15 +171,15 @@
               <h3>{{ identity.displayName }}</h3><code>{{ identity.userId }}</code>
               @if (editor.mode !== 'remove') {
                 <label for="workspace-member-selected-role">{{ i18n.translate('account.role') }}</label>
-                <select id="workspace-member-selected-role" data-testid="workspace-member-selected-role" [ngModel]="editor.role" (ngModelChange)="management.selectRole($event)" [disabled]="editor.status === 'submitting'">
-                  <option [ngValue]="null" disabled>{{ i18n.translate('members.management.chooseRole') }}</option>
+                <select id="workspace-member-selected-role" data-testid="workspace-member-selected-role" [ngModel]="editor.role" [disabled]="editor.status === 'submitting'" (ngModelChange)="management.selectRole($event)">
+                  <option disabled [ngValue]="null">{{ i18n.translate('members.management.chooseRole') }}</option>
                   @for (role of editor.allowedRoles; track role) { <option [ngValue]="role">{{ memberRoleValueLabel(role) }}</option> }
                 </select>
               } @else {
                 <p>{{ i18n.translate('members.management.removeNotice') }}</p>
               }
               <label class="workspace-members__identity-confirm">
-                <input type="checkbox" data-testid="workspace-member-confirm-identity" [ngModel]="editor.identityConfirmed" (ngModelChange)="management.confirmIdentity($event)" [disabled]="editor.status === 'submitting'" />
+                <input type="checkbox" data-testid="workspace-member-confirm-identity" [ngModel]="editor.identityConfirmed" [disabled]="editor.status === 'submitting'" (ngModelChange)="management.confirmIdentity($event)" />
                 <span>{{ i18n.translate('members.management.confirmIdentity') }}</span>
               </label>
             </section>

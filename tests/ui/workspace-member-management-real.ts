@@ -1,6 +1,6 @@
-import { expect, type Page, type Request, type Response } from '@playwright/test';
+import { type Page, type Request, type Response, expect } from '@playwright/test';
 
-type Member = { userId: string; displayName: string; role: number; status: number };
+interface Member { userId: string; displayName: string; role: number; status: number }
 
 /** Existing synthetic seed and real Angular commands only; no intercepted responses. */
 export async function exerciseWorkspaceMemberManagement(
@@ -19,7 +19,7 @@ export async function exerciseWorkspaceMemberManagement(
   const observe = (request: Request) => {
     const path = new URL(request.url()).pathname;
     if (['POST', 'PATCH', 'DELETE'].includes(request.method()) && (path === api || path.startsWith(api + '/')))
-      commands.push(`${request.method()} ${path}`);
+      {commands.push(`${request.method()} ${path}`);}
   };
   manager.on('request', observe);
   try {
@@ -186,7 +186,7 @@ async function assertPersistedMember(page: Page, api: string, userId: string, ro
 }
 
 function responseFor(page: Page, method: string, path: string) {
-  const origin = new URL(page.url()).origin;
+  const {origin} = new URL(page.url());
   return page.waitForResponse((response) => response.request().method() === method &&
     new URL(response.url()).origin === origin && new URL(response.url()).pathname === path);
 }

@@ -1,24 +1,24 @@
 import { injectProjectsI18n } from '../../core/i18n/providers/projects-i18n';
-import { projectFeedbackField, projectFeedbackText, projectFeedbackValue, projectFeedbackView, ProjectFeedbackString, normalizeProjectFeedbackError } from './project-feedback';
-import { DestroyRef, computed, effect, inject, Injectable, signal } from '@angular/core';
+import { type ProjectFeedbackString, normalizeProjectFeedbackError, projectFeedbackField, projectFeedbackText, projectFeedbackValue, projectFeedbackView } from './project-feedback';
+import { DestroyRef, Injectable, computed, effect, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
-import { firstValueFrom, Subject, takeUntil } from 'rxjs';
+import { Subject, firstValueFrom, takeUntil } from 'rxjs';
 
-import { FrontendApiError } from '../../core/api/api-error.model';
+import type { FrontendApiError } from '../../core/api/api-error.model';
 import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
-import { ProtectedStateClearReason, RealtimeFacade } from '../../core/realtime/realtime.facade';
-import { DurableRealtimeEvent } from '../../core/realtime/realtime.models';
+import { type ProtectedStateClearReason, RealtimeFacade } from '../../core/realtime/realtime.facade';
+import type { DurableRealtimeEvent } from '../../core/realtime/realtime.models';
 import { createCryptographicUuid } from '../../core/security/client-id';
 import { ActiveWorkspaceFacade } from '../../core/workspace/active-workspace.facade';
 import { TASK_BRIEF_FIELD_MAX_LENGTH } from './projects.types';
 import {
-  canonicalizeTaskCreateInput,
   TaskCreateApi,
-  TaskCreateInput,
-  TaskCreateOptions,
-  TaskCreateRequestDto,
+  type TaskCreateInput,
+  type TaskCreateOptions,
+  type TaskCreateRequestDto,
   TaskCreateResponseError,
-  TaskCreateSuccess,
+  type TaskCreateSuccess,
+  canonicalizeTaskCreateInput,
 } from './task-create.api';
 
 export type TaskCreateField =
@@ -108,7 +108,7 @@ export class TaskCreateFacade {
   private createAttempt: TaskCreateAttempt | null = null;
   private activeCreateAttempt: TaskCreateAttempt | null = null;
   private committedCreate: CommittedTaskCreate | null = null;
-  private realtimeCleanups: (() => void)[] = [];
+  private readonly realtimeCleanups: (() => void)[] = [];
   private refreshInFlight = false;
   private refreshQueued = false;
 
@@ -249,7 +249,7 @@ export class TaskCreateFacade {
     }
 
     // A strict 201 is recorded before any router/realtime work. A later
-    // navigation failure can only offer navigation recovery, never a second POST.
+    // Navigation failure can only offer navigation recovery, never a second POST.
     this.createAttempt = null;
     this.committedCreate = { identityKey, projectId, workspaceId, success };
     return this.continueCommittedNavigation(generation, identityKey, success);
@@ -275,7 +275,7 @@ export class TaskCreateFacade {
   }
 
   resetCreatePresentation(): void {
-    const status = this.mutationState().status;
+    const {status} = this.mutationState();
     if (status === 'submitting' || status === 'committedPendingNavigation') {
       return;
     }
@@ -507,12 +507,12 @@ export class TaskCreateFacade {
       this.activeCreateAttempt === attempt;
 
     // An authorization invalidation can race a canonical idempotent create after
-    // the browser has dispatched the POST but before its strict 201 arrives. At
-    // that point aborting the XHR cannot undo a server commit; it only destroys
-    // the result and leaves the client in an unnecessarily uncertain state.
+    // The browser has dispatched the POST but before its strict 201 arrives. At
+    // That point aborting the XHR cannot undo a server commit; it only destroys
+    // The result and leaves the client in an unnecessarily uncertain state.
     // Keep the create request/generation alive only for that same authenticated
     // Project/Workspace scope. Session, Tenant, and Workspace boundaries still
-    // cancel it below, and every follow-up Task route reauthorizes over HTTP.
+    // Cancel it below, and every follow-up Task route reauthorizes over HTTP.
     if (!preserveDispatchedMutation) {
       this.scopeGeneration += 1;
     }
@@ -551,8 +551,8 @@ export class TaskCreateFacade {
       });
       if (preserveDispatchedMutation) {
         // Keep the mutation presentation pending until this exact dispatched
-        // request returns. The response is still accepted only if its strict
-        // canonical 201 maps back to the same Project/Workspace identifiers.
+        // Request returns. The response is still accepted only if its strict
+        // Canonical 201 maps back to the same Project/Workspace identifiers.
         this.mutationState.set({ status: 'submitting', fieldErrors: [] });
         return;
       }
@@ -566,10 +566,10 @@ export class TaskCreateFacade {
 
     if (routeIntent) {
       // A route identifier is not a protected projection. Keep only that
-      // opaque intent so the existing realtime subscription can perform a
-      // fresh, server-authorized catch-up after a global authorization reset.
+      // Opaque intent so the existing realtime subscription can perform a
+      // Fresh, server-authorized catch-up after a global authorization reset.
       // No prior options, named choices, policy, permission, request id, or
-      // create attempt survives this boundary.
+      // Create attempt survives this boundary.
       this.scopeIdentityKey = routeIntent.identityKey;
       this.scopeProjectId = routeIntent.projectId;
       this.scopeWorkspaceId = null;

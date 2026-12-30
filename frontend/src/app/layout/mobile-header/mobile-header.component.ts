@@ -12,8 +12,8 @@ import { I18nService } from '../../core/i18n/i18n.service';
         type="button"
         class="mobile-header__menu"
         data-testid="mobile-nav-toggle"
-        [attr.aria-expanded]="drawerOpen"
         aria-controls="mobile-navigation"
+        [attr.aria-expanded]="drawerOpen"
         [attr.aria-label]="drawerOpen ? i18n.translate('shell.closeNavigation') : i18n.translate('shell.openNavigation')"
         (click)="drawerToggle.emit()"
       >

@@ -1,4 +1,4 @@
-import { ProjectKanbanSnapshotDto } from './projects.api';
+import type { ProjectKanbanSnapshotDto } from './projects.api';
 
 export function snapshotDto(overrides: Partial<ProjectKanbanSnapshotDto> = {}): ProjectKanbanSnapshotDto {
   return {

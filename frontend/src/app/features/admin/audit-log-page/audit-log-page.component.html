@@ -134,7 +134,7 @@
   >
   @if (page.status === 'loading') {
     <div class="admin-page__skeleton" data-testid="audit-log-skeleton" aria-hidden="true">
-      <app-skeleton [lines]="5" label="Loading audit log" />
+      <app-skeleton label="Loading audit log" [lines]="5" />
     </div>
   } @else if (page.status === 'permissionDenied') {
     <app-permission-denied title="Audit log access is unavailable." />

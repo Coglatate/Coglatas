@@ -4,7 +4,7 @@
     <p>{{ copy.only }}</p>
     <label>
       {{ copy.description }}
-      <textarea [maxLength]="descriptionLimit" rows="3" aria-describedby="aq-preview-description-hint"
+      <textarea rows="3" aria-describedby="aq-preview-description-hint" [maxLength]="descriptionLimit"
         [value]="description()" (input)="description.set($any($event.target).value)"></textarea>
     </label>
     <p id="aq-preview-description-hint">{{ copy.descriptionHint }}</p>
@@ -75,7 +75,7 @@
             }
             @if (page.section; as section) { <h5>{{ sectionLabel(section) }}</h5> }
             @for (field of page.fields; track field.fieldKey; let i = $index) {
-              <app-aq-survey-question [field]="field" [index]="page.start + i" identifierPrefix="aq-preview"
+              <app-aq-survey-question identifierPrefix="aq-preview" [field]="field" [index]="page.start + i"
                 [answer]="previewAnswers().get(field.fieldKey)" [invalid]="invalidFields().has(field.fieldKey)"
                 (answerChanged)="answer(field.fieldKey, $event)" />
             }
@@ -91,7 +91,7 @@
         }
       } @else {
         @for (field of fields(); track field.fieldKey; let i = $index) {
-          <app-aq-survey-question [field]="field" [index]="i" identifierPrefix="aq-preview" [disabled]="true" />
+          <app-aq-survey-question identifierPrefix="aq-preview" [field]="field" [index]="i" [disabled]="true" />
         } @empty {
           <p>{{ copy.empty }}</p>
         }

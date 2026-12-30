@@ -5,7 +5,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { throwError } from 'rxjs';
 
 import { AuthSessionFacade, COGLATAS_AUTH_SESSION_MOCK, DEFAULT_AUTH_SESSION } from '../../core/auth/auth-session.facade';
-import { ProtectedStateClearReason, RealtimeFacade } from '../../core/realtime/realtime.facade';
+import { type ProtectedStateClearReason, RealtimeFacade } from '../../core/realtime/realtime.facade';
 import { WorkspaceMembersFacade } from './members.facade';
 
 describe('WorkspaceMembersFacade', () => {
@@ -305,7 +305,7 @@ describe('WorkspaceMembersFacade', () => {
     const completion = catchUp?.();
     const list = http.expectOne('/api/workspaces/workspace-alpha/members');
     const rows = [{ userId: 'user-a', displayName: 'Fresh listed A', role: 'Member' }];
-    if (stage === 'detail') list.flush(rows);
+    if (stage === 'detail') {list.flush(rows);}
     const detail = stage === 'detail' ? http.expectOne('/api/workspaces/workspace-alpha/members/user-a') : null;
     const auth = TestBed.inject(AuthSessionFacade);
     if (boundary === 'actor') {
@@ -316,11 +316,11 @@ describe('WorkspaceMembersFacade', () => {
       http.expectOne('/api/tenants/current').flush({ ...DEFAULT_AUTH_SESSION.currentTenant!, tenantId: 'replacement-tenant' });
     }
     expect(facade.detail()).toBeNull();
-    if (detail) detail.flush({ userId: 'user-a', displayName: 'Must not render for replacement identity', role: 'Owner' });
-    else list.flush(rows);
+    if (detail) {detail.flush({ userId: 'user-a', displayName: 'Must not render for replacement identity', role: 'Owner' });}
+    else {list.flush(rows);}
     await completion;
     expect(facade.detail()).toBeNull();
-    if (stage === 'list') expect(facade.getPage('workspace-alpha').rows).toEqual([]);
+    if (stage === 'list') {expect(facade.getPage('workspace-alpha').rows).toEqual([]);}
     http.expectNone((request) => request.method !== 'GET');
     http.expectNone('/api/workspaces/workspace-alpha/members/user-a');
   });

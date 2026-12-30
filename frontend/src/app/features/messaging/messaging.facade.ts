@@ -1,19 +1,19 @@
 import { injectMessagingI18n } from '../../core/i18n/providers/messaging-i18n';
 import { MESSAGING_ENGLISH_MESSAGES } from '../../core/i18n/messages/messaging.messages';
 import { localizeMessagingPage, localizeThread } from './messaging.i18n';
-import { computed, effect, inject, Injectable, InjectionToken, signal, untracked } from '@angular/core';
-import { Subject, Subscription } from 'rxjs';
+import { Injectable, InjectionToken, computed, effect, inject, signal, untracked } from '@angular/core';
+import { Subject, type Subscription } from 'rxjs';
 
 import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
 import { FrontendFeatureFlagsService } from '../../core/feature-flags/frontend-feature-flags.service';
 import { ActiveWorkspaceFacade } from '../../core/workspace/active-workspace.facade';
 import {
-  ProtectedStateClearReason,
+  type ProtectedStateClearReason,
   RealtimeFacade,
 } from '../../core/realtime/realtime.facade';
-import { DurableRealtimeEvent } from '../../core/realtime/realtime.models';
+import type { DurableRealtimeEvent } from '../../core/realtime/realtime.models';
 import { DraftStorageService } from './draft-storage.service';
-import { ConversationInboxResponseDto, MessagingApi, ParticipantStateDto } from './messaging.api';
+import { type ConversationInboxResponseDto, MessagingApi, type ParticipantStateDto } from './messaging.api';
 import {
   mapConversationListItem,
   mapConversationPage,
@@ -21,21 +21,21 @@ import {
   mapMessageThread,
   mapThreadSummary
 } from './messaging.mapper';
-import {
+import type {
+  MessageFailureCode,
   MessagingDraftScope,
   MessagingGroupActionState,
-  MessagingTextKey,
   MessagingInboxCounts,
   MessagingInboxView,
   MessagingInboxViewModel,
-  MessageFailureCode,
   MessagingMessageActionState,
   MessagingMessageViewModel,
   MessagingPageStatus,
   MessagingPageViewModel,
   MessagingRouteKind,
-  MessagingThreadViewModel,
-  MessagingThreadTabViewModel
+  MessagingTextKey,
+  MessagingThreadTabViewModel,
+  MessagingThreadViewModel
 } from './messaging.types';
 import { MessageNavigationStateService } from './message-navigation-state.service';
 
@@ -232,7 +232,7 @@ export class MessagingFacade {
       return;
     }
 
-    const view = this.inboxState().view;
+    const {view} = this.inboxState();
     const generation = this.beginRequestGeneration();
     this.releaseConversationRealtime();
     this.loadedConversationId.set(null);
@@ -252,7 +252,7 @@ export class MessagingFacade {
       page < 1 || page > this.listPagingState().totalPages || page === this.listPagingState().page) {
       return;
     }
-    const view = this.inboxState().view;
+    const {view} = this.inboxState();
     const generation = this.beginRequestGeneration();
     this.pageState.update((current) => ({ ...current, conversations: [], status: 'loading' }));
     this.inboxState.update((current) => ({ ...current, status: 'loading', requestedView: view }));
@@ -553,7 +553,7 @@ export class MessagingFacade {
   private mutateGroupMembership(operation: 'add' | 'remove' | 'leave', targetUserId?: string): void {
     if (!this.ensureCurrentActorIdentity() || this.mockPage || this.groupActionState().pending) { return; }
     const page = this.pageState();
-    const conversation = page.conversation;
+    const {conversation} = page;
     const capability = operation === 'leave' ? 'leaveGroup' : 'manageGroupMembers';
     if (!conversation.isGroup || !conversation.id || !conversation.capabilities.includes(capability) ||
         !conversation.capabilities.includes('readBody') || !conversation.viewerIsParticipant || conversation.viewerWasRemoved ||
@@ -577,7 +577,7 @@ export class MessagingFacade {
       error: () => {
         if (!this.isCurrentRequest(generation, conversation.id)) { return; }
         // Legacy 400 can mask revocation. Discard the aggregate and reauthorize;
-        // never optimistically change a participant or replay this mutation.
+        // Never optimistically change a participant or replay this mutation.
         this.draftStorage.clearDraft(this.scopeFor(page));
         this.manualRefresh();
         this.groupActionState.set({ pending: null, errorKey: 'messaging.group.members.failed', focusRequest: ++this.groupFocusRequestId });
@@ -655,7 +655,7 @@ export class MessagingFacade {
       return false;
     }
     // A still-mounted, previously readable button may receive its native click
-    // before Angular removes it. Keep only navigation until fresh admission.
+    // Before Angular removes it. Keep only navigation until fresh admission.
     navigation.intent = { rootMessageId, triggerElementId, anchorReplyMessageId,
       revision: ++this.threadIntentRevision };
     return true;
@@ -667,7 +667,7 @@ export class MessagingFacade {
     }
     if (this.catchUpThreadNavigation?.intent) {
       // A newer tab action must not replay an older queued message-button click,
-      // even when the tab itself is unavailable during the empty projection.
+      // Even when the tab itself is unavailable during the empty projection.
       this.catchUpThreadNavigation.intent = undefined;
       this.threadIntentRevision++;
     }
@@ -676,7 +676,7 @@ export class MessagingFacade {
       return;
     }
     // Only draft/navigation metadata is kept between tabs. Every activation
-    // obtains a fresh authorized body projection before restoring its draft.
+    // Obtains a fresh authorized body projection before restoring its draft.
     this.threadIntentRevision++;
     this.loadThread(rootMessageId, entry.triggerElementId, entry.anchorReplyMessageId);
   }
@@ -703,7 +703,7 @@ export class MessagingFacade {
   private isCurrentThreadIdentity(entry: MessagingThreadTabViewModel): boolean {
     const page = this.pageState();
     const scope = this.scopeFor(page);
-    return this.hasCurrentActorIdentity() && scope.tenantId === this.currentTenantId() && !!scope.userId &&
+    return this.hasCurrentActorIdentity() && scope.tenantId === this.currentTenantId() && Boolean(scope.userId) &&
       entry.identity.tenantId === scope.tenantId &&
       entry.identity.userId === scope.userId &&
       entry.identity.workspaceId === scope.workspaceId &&
@@ -740,10 +740,10 @@ export class MessagingFacade {
     this.threadState.set(EMPTY_THREAD);
     if (returnFocus) {
       // On the dedicated mobile pane the conversation remains display:none
-      // until Angular renders the closed state. The correct trigger therefore
-      // exists during this microtask but cannot accept focus yet. Verify the
-      // focus result and retry after at most two render frames, re-querying the
-      // current DOM each time so a replaced trigger is never captured stale.
+      // Until Angular renders the closed state. The correct trigger therefore
+      // Exists during this microtask but cannot accept focus yet. Verify the
+      // Focus result and retry after at most two render frames, re-querying the
+      // Current DOM each time so a replaced trigger is never captured stale.
       queueMicrotask(() => this.restoreClosedThreadFocus(triggerElementId, closeGeneration, 2));
     }
   }
@@ -780,7 +780,7 @@ export class MessagingFacade {
     }
 
     const generation = this.requestGeneration;
-    const rootMessageId = thread.rootMessageId;
+    const {rootMessageId} = thread;
     const clientRequestId = thread.pendingClientRequestId ?? createClientRequestId();
     const normalizedMentionedUserIds = [...new Set(mentionedUserIds.filter((userId) => userId.length > 0))];
     this.threadState.set({
@@ -822,8 +822,8 @@ export class MessagingFacade {
           return;
         }
         // A validation-400 revalidation may still be in flight when a same-key
-        // retry succeeds. Invalidate that older projection without preventing
-        // a subsequent ThreadChanged event from starting a newer refresh.
+        // Retry succeeds. Invalidate that older projection without preventing
+        // A subsequent ThreadChanged event from starting a newer refresh.
         this.threadRefreshGenerations.set(
           rootMessageId,
           (this.threadRefreshGenerations.get(rootMessageId) ?? 0) + 1
@@ -879,9 +879,9 @@ export class MessagingFacade {
         };
         this.threadState.set(rejectedState);
         // The controller intentionally represents validation, safety, and
-        // idempotency-target failures as 400. A POST 400 is therefore not an
-        // authorization signal: retain the draft/retry identity and revalidate
-        // the protected projection through its authoritative GET boundary.
+        // Idempotency-target failures as 400. A POST 400 is therefore not an
+        // Authorization signal: retain the draft/retry identity and revalidate
+        // The protected projection through its authoritative GET boundary.
         if (status === 400) {
           this.refreshThreadProjection(rootMessageId, true);
         }
@@ -892,7 +892,7 @@ export class MessagingFacade {
 
   private isPendingThreadSend(rootMessageId: string, clientRequestId: string): boolean {
     const entry = this.threadEntries().find((candidate) => candidate.identity.rootMessageId === rootMessageId);
-    return !!entry && this.isCurrentThreadIdentity(entry) && entry.pendingClientRequestId === clientRequestId;
+    return Boolean(entry) && this.isCurrentThreadIdentity(entry) && entry.pendingClientRequestId === clientRequestId;
   }
 
   markLoadedMessagesRead(): void {
@@ -907,7 +907,7 @@ export class MessagingFacade {
       next: () => {
         if (!this.isCurrentRequest(generation, conversationId)) { return; }
         // Refresh the actor's server projection. Never fabricate unread zero:
-        // newer or unloaded messages may remain unread after this cursor.
+        // Newer or unloaded messages may remain unread after this cursor.
         void this.loadConversationList(page.routeKind, false, generation, this.inboxState().view, true, this.listPagingState().page).then(() => {
           if (this.isCurrentRequest(generation, conversationId)) {
             this.readActionState.set({ pending: false, feedbackKey: 'messaging.read.loaded' });
@@ -933,7 +933,7 @@ export class MessagingFacade {
         !['ready', 'empty'].includes(page.status) || !page.conversation.capabilities.includes('readBody') ||
         !page.conversation.viewerIsParticipant || page.conversation.viewerWasRemoved) { return null; }
     // The server cursor advances by CreatedAt ticks, not UUID order. Preserve
-    // fractional ticks which Date.parse alone collapses into milliseconds.
+    // Fractional ticks which Date.parse alone collapses into milliseconds.
     return page.messages.reduce<MessagingMessageViewModel | null>((latest, message) => {
       if (message.deliveryState !== 'confirmed' || message.isDeleted || message.threadRootMessageId ||
           !/^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(message.id) || readCursorTicks(message.createdAt) === null) { return latest; }
@@ -1504,9 +1504,9 @@ export class MessagingFacade {
     }
 
     // Participant-state failures can represent access revocation through the
-    // legacy 400 boundary. Clear every protected row before revalidating the
-    // selected inbox projection instead of retaining stale metadata.
-    const routeKind = this.pageState().routeKind;
+    // Legacy 400 boundary. Clear every protected row before revalidating the
+    // Selected inbox projection instead of retaining stale metadata.
+    const {routeKind} = this.pageState();
     const generation = this.beginRequestGeneration();
     this.pageState.set(emptyMessagingPage(routeKind, 'loading'));
     this.inboxState.set({
@@ -1520,7 +1520,7 @@ export class MessagingFacade {
   }
 
   private matchesThreadWorkspace(response: { rootMessage?: { workspaceId?: unknown }; replies?: readonly { workspaceId?: unknown }[] }): boolean {
-    const workspaceId = this.pageState().conversation.workspaceId;
+    const {workspaceId} = this.pageState().conversation;
     return !workspaceId || (nonEmptyString(response.rootMessage?.workspaceId) === workspaceId &&
       (response.replies ?? []).every((reply) => nonEmptyString(reply.workspaceId) === workspaceId));
   }
@@ -1697,7 +1697,7 @@ export class MessagingFacade {
     const denied = isProtectedLoadFailure(status);
     if (denied) {
       this.discardPendingDraftSend();
-      const routeKind = this.pageState().routeKind;
+      const {routeKind} = this.pageState();
       this.draftStorage.clearDraft(this.scopeFor(this.pageState()));
       this.beginRequestGeneration();
       this.pageState.set(emptyMessagingPage(routeKind, 'permissionDenied',
@@ -1739,7 +1739,7 @@ export class MessagingFacade {
     const page = this.pageState();
     const target = page.messages.find((message) => message.id === messageId);
     const activeThread = this.threadState();
-    const hasPinnedActiveRoot = activeThread.rootMessageId === messageId && !!activeThread.rootMessage;
+    const hasPinnedActiveRoot = activeThread.rootMessageId === messageId && Boolean(activeThread.rootMessage);
     if (target?.threadRootMessageId || (!target && !hasPinnedActiveRoot)) {
       return;
     }
@@ -1850,7 +1850,7 @@ export class MessagingFacade {
           return;
         }
         // A transient failure cannot prove that the deleted root has no durable
-        // replies. Retain only the neutral tombstone until catch-up or reload.
+        // Replies. Retain only the neutral tombstone until catch-up or reload.
         this.pageState.update((current) => ({ ...current, realtimeDegraded: true }));
       }
     });
@@ -1967,7 +1967,7 @@ export class MessagingFacade {
     // Routine transport catch-up must not abort an already-dispatched command.
     // Security and route boundaries still cancel requests synchronously.
     // Recheck after each await: a new command may have entered while the
-    // previous empty snapshot's continuation was still queued.
+    // Previous empty snapshot's continuation was still queued.
     while (this.isCurrentRequest(currentGeneration, conversationId) && this.protectedRequests.size > 0) {
       await this.waitForProtectedRequests(currentGeneration, conversationId);
     }
@@ -2002,7 +2002,7 @@ export class MessagingFacade {
       group.viewerIsParticipant && !group.viewerWasRemoved && group.capabilities.includes('readBody') &&
       group.groupMembers?.some(member => member.isCurrentUser && member.userId === this.currentUserId() && member.membership === 'active');
     const generation = this.beginRequestGeneration(binding || groupInteraction ? 'routine' : 'boundary'),
-      routeKind = this.pageState().routeKind;
+      {routeKind} = this.pageState();
     const navigation: CatchUpThreadNavigation | undefined = binding ? {
       scope: this.scopeFor(pageBeforeCatchUp), routeKind: pageBeforeCatchUp.routeKind,
       workspaceSelectionId: this.activeWorkspaceId(), binding, generation,
@@ -2055,7 +2055,7 @@ export class MessagingFacade {
         (this.pageState().status === 'ready' || this.pageState().status === 'empty') &&
         this.threadNavigationBinding() === navigation.binding) {
       // Re-find the root and recheck current read/participation in openThread;
-      // the body still comes only from its distinct authorized Thread HTTP GET.
+      // The body still comes only from its distinct authorized Thread HTTP GET.
       this.openThread(intent.rootMessageId, intent.triggerElementId, intent.anchorReplyMessageId, navigation.binding);
     }
   }
@@ -2078,7 +2078,7 @@ export class MessagingFacade {
     }
     if (action.feedback) {
       // Keep a settled command's safe acknowledgement only within the same
-      // freshly authorized conversation. Boundaries advance the generation.
+      // Freshly authorized conversation. Boundaries advance the generation.
       this.messageActionState.set({ ...EMPTY_MESSAGE_ACTION, feedback: action.feedback });
       return;
     }
@@ -2107,14 +2107,14 @@ export class MessagingFacade {
       return;
     }
     const scope = this.createDialogScopeIdentity();
-    const status = this.pageState().status;
+    const {status} = this.pageState();
     const preservePresentation = scope !== null && (status === 'ready' || status === 'empty' ||
       (status === 'loading' && this.listCatchUpPresentationScope === scope));
     const generation = this.beginRequestGeneration(preservePresentation ? 'listPresentation' : 'boundary');
     this.listCatchUpPresentationScope = preservePresentation ? scope : null;
     this.listRefreshRevisionState.update((revision) => revision + 1);
     this.pageState.set(emptyMessagingPage(routeKind, 'loading'));
-    const view = this.inboxState().view;
+    const {view} = this.inboxState();
     this.inboxState.update((inbox) => ({ ...inbox, status: 'loading', requestedView: view, error: undefined }));
     return this.loadConversationList(routeKind, true, generation, view).finally(() => {
       if (generation === this.requestGeneration) { this.listCatchUpPresentationScope = null; }
@@ -2154,8 +2154,8 @@ export class MessagingFacade {
       const rootMessageId = nonEmptyString(payload.threadRootMessageId);
       if (rootMessageId) {
         // The event is intentionally metadata-only and carries no participant
-        // names. Always reconcile from the authorized bounded HTTP projection;
-        // per-root generations prevent late responses from replacing newer data.
+        // Names. Always reconcile from the authorized bounded HTTP projection;
+        // Per-root generations prevent late responses from replacing newer data.
         this.refreshThreadProjection(rootMessageId);
       }
       return;
@@ -2168,18 +2168,18 @@ export class MessagingFacade {
       const message = mapRealtimeMessage(payload.message as Record<string, unknown>, this.currentUserId());
       if (this.hasDeletedMessageIdentity(message)) {
         // Deletion is terminal even when an older create event arrives late or
-        // reconciles through the same client-request identity.
+        // Reconciles through the same client-request identity.
         return;
       }
       if (message.threadRootMessageId) {
         // A reply belongs only to the thread timeline. HTTP reconciliation also
-        // updates the root count and participant summary for out-of-order events.
+        // Updates the root count and participant summary for out-of-order events.
         this.refreshThreadProjection(message.threadRootMessageId);
         return;
       }
       this.pageState.update((current) => ({ ...current, status: current.status === 'empty' ? 'ready' : current.status, messages: reconcileMessage(current.messages, message), hasNewMessagesWhileReading: !message.isOwnMessage, realtimeDegraded: false }));
       // Keep an in-flight POST tracked until it settles. A later own confirmation
-      // may settle an uncertain failure, but cannot acknowledge another command.
+      // May settle an uncertain failure, but cannot acknowledge another command.
       if (!this.pageState().sending && message.clientRequestId &&
           message.authorUserId === this.currentUserId()) {
         this.acknowledgeConfirmedSend(message.clientRequestId);
@@ -2198,7 +2198,7 @@ export class MessagingFacade {
           thread.replies.some((reply) => reply.id === messageId && reply.isDeleted);
         if (alreadyDeleted) {
           // Deletion is terminal. Late or corrupt update events must never
-          // restore a body after an authoritative tombstone was observed.
+          // Restore a body after an authoritative tombstone was observed.
           return;
         }
       }
@@ -2266,7 +2266,7 @@ export class MessagingFacade {
 
   private tryFocusElement(element: HTMLElement | null): boolean {
     element?.focus();
-    return !!element && document.activeElement === element;
+    return Boolean(element) && document.activeElement === element;
   }
 
   private hasDeletedMessageIdentity(incoming: MessagingMessageViewModel): boolean {
@@ -2291,7 +2291,7 @@ export class MessagingFacade {
   }
 
   private hasCurrentActorIdentity(): boolean {
-    return !!this.mockPage || this.actorIdentity() === this.currentActorIdentity();
+    return Boolean(this.mockPage) || this.actorIdentity() === this.currentActorIdentity();
   }
 
   private ensureCurrentActorIdentity(): boolean {
@@ -2384,9 +2384,9 @@ export class MessagingFacade {
     }
 
     // Conversation detail alone is not a safe projection: access can be
-    // revoked between the detail and message reads (the backend may surface
-    // that denial as 400). Discard every protected field unless the complete
-    // aggregate loaded successfully.
+    // Revoked between the detail and message reads (the backend may surface
+    // That denial as 400). Discard every protected field unless the complete
+    // Aggregate loaded successfully.
     const accessDenied = status === 400 || status === 401 || status === 403 || status === 404;
     if (accessDenied) {
       this.clearCatchUpDraftScope();
@@ -2414,7 +2414,7 @@ export class MessagingFacade {
       this.pendingDraftSend = undefined;
     }
     const preserveRouteIntent = reason === 'authorization';
-    const routeKind = this.pageState().routeKind;
+    const {routeKind} = this.pageState();
     if (reason === 'authorization') {
       this.draftStorage.clearDraft(this.scopeFor(this.pageState()));
     }
@@ -2692,9 +2692,9 @@ function sameMessageIdentity(
   incoming: MessagingMessageViewModel
 ): boolean {
   return existing.id === incoming.id ||
-    (!!incoming.clientRequestId &&
+    (Boolean(incoming.clientRequestId) &&
       existing.clientRequestId === incoming.clientRequestId &&
-      !!incoming.authorUserId &&
+      Boolean(incoming.authorUserId) &&
       existing.authorUserId === incoming.authorUserId);
 }
 

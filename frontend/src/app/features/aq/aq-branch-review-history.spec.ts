@@ -1,9 +1,9 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { of, Subject, throwError } from 'rxjs';
+import { Subject, of, throwError } from 'rxjs';
 import { I18nService } from '../../core/i18n/i18n.service';
-import { AqApi, SurveyField } from './aq-api';
+import { AqApi, type SurveyField } from './aq-api';
 import { AqBranchReviewHistory } from './aq-branch-review-history';
 
 const path = 'forms/form-a/branch-review-snapshots';
@@ -22,7 +22,7 @@ function setup(read = vi.fn(), command = vi.fn(), revision: number | null = null
   const fixture = TestBed.createComponent(AqBranchReviewHistory);
   fixture.componentRef.setInput('formId', 'form-a');
   fixture.componentRef.setInput('freezeRevision', revision);
-  if (target) fixture.componentRef.setInput('targetId', target);
+  if (target) {fixture.componentRef.setInput('targetId', target);}
   fixture.detectChanges();
   const root = fixture.nativeElement as HTMLElement;
   const button = (label: string) => [...root.querySelectorAll('button')].find(node => node.textContent?.trim().startsWith(label));
@@ -284,9 +284,9 @@ it('clears sampled answers and requires a new binding when a target publication 
   const route = target + '/branch-review-composition';
   const binding = { targetVersionNo: 11, publicationId: 'schema', commonVersionId: 'common', supplementalVersionId: 'pinned' };
   const read = vi.fn((request: string) => {
-    if (request === path) return of({ items: [frozen], canFreeze: true });
-    if (request === route) return of(binding);
-    if (request === path + '/frozen') return of({ snapshot: frozen, fields });
+    if (request === path) {return of({ items: [frozen], canFreeze: true });}
+    if (request === route) {return of(binding);}
+    if (request === path + '/frozen') {return of({ snapshot: frozen, fields });}
     return of({ id: 'pinned', fields: [] });
   });
   const command = vi.fn().mockReturnValueOnce(throwError(() =>
@@ -357,10 +357,10 @@ it('previews only the explicitly selected bound graph and discards a reply for a
   const secondGraph = { ...firstGraph, id: 'g2', snapshotId: other.id, snapshotDigest: other.digest };
   const graphPath = 'forms/form-a/versions/common/branch-graphs';
   const read = vi.fn((request: string) => {
-    if (request === path) return of({ items: [frozen], canFreeze: true });
-    if (request === route) return of(binding);
-    if (request === graphPath) return of({ items: [firstGraph, secondGraph] });
-    if (request === path + '/other') return of({ snapshot: other, fields });
+    if (request === path) {return of({ items: [frozen], canFreeze: true });}
+    if (request === route) {return of(binding);}
+    if (request === graphPath) {return of({ items: [firstGraph, secondGraph] });}
+    if (request === path + '/other') {return of({ snapshot: other, fields });}
     return of({ id: 'pinned', fields: [] });
   });
   const preview = {
@@ -413,10 +413,10 @@ it('clears the pinned graph and its preview when a catalog refresh is denied', (
     .mockReturnValueOnce(of({ items: [graph] }))
     .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 404 })));
   const read = vi.fn((request: string) => {
-    if (request === path) return of({ items: [frozen], canFreeze: false });
-    if (request === route) return of(binding);
-    if (request === graphPath) return catalog();
-    if (request === path + '/frozen') return of({ snapshot: frozen, fields });
+    if (request === path) {return of({ items: [frozen], canFreeze: false });}
+    if (request === route) {return of(binding);}
+    if (request === graphPath) {return catalog();}
+    if (request === path + '/frozen') {return of({ snapshot: frozen, fields });}
     return of({ id: 'pinned', fields: [] });
   });
   const command = vi.fn().mockReturnValue(of({

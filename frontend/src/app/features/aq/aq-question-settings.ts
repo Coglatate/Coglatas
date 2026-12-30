@@ -1,6 +1,6 @@
 import { Component, computed, input, output } from '@angular/core';
 import type { AppLocale } from '../../core/i18n/i18n.service';
-import { SurveyField } from './aq-api';
+import type { SurveyField } from './aq-api';
 import { AQ_WORKSPACE_COPY } from './aq-workspace-copy';
 
 type Constraints = NonNullable<SurveyField['constraints']>;
@@ -13,7 +13,7 @@ export type AqQuestionSettingChange =
   | { key: DateKey; value: string | undefined };
 
 export function applyQuestionSetting(field: SurveyField, change: AqQuestionSettingChange): SurveyField {
-  if (change.key === 'required') return { ...field, required: change.value };
+  if (change.key === 'required') {return { ...field, required: change.value };}
   const constraints = { ...field.constraints, [change.key]: change.value };
   return { ...field, constraints: Object.values(constraints).some(value => value !== undefined) ? constraints : undefined };
 }
@@ -68,8 +68,8 @@ function validDecimal(value: number | undefined, positive = false): boolean {
 }
 
 function dateValueValid(value: string | undefined): boolean {
-  if (value == null) return true;
-  if (!/^\d{4}-\d{2}-\d{2}$/u.test(value) || value.startsWith('0000-')) return false;
+  if (value == null) {return true;}
+  if (!/^\d{4}-\d{2}-\d{2}$/u.test(value) || value.startsWith('0000-')) {return false;}
   const date = new Date(value + 'T00:00:00Z');
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }

@@ -310,7 +310,7 @@
   padding: 14px;
 }
 
-@media (max-width: 640px) {
+@media (width <= 640px) {
   .message-discovery__mobile-toggle {
     display: inline-flex;
     width: 100%;

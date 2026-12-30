@@ -155,7 +155,7 @@
   grid-column: 1 / -1;
 }
 
-@media (max-width: 980px) {
+@media (width <= 980px) {
   .admin-invites {
     padding: 0.75rem;
   }

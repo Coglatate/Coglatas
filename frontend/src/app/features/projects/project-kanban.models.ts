@@ -1,4 +1,4 @@
-import {
+import type {
   ProjectKanbanCardDto,
   ProjectKanbanColumnDto,
   ProjectKanbanCommandResponseDto,
@@ -81,7 +81,7 @@ export interface ProjectKanbanCommandResponse {
 }
 
 export function mapProjectKanbanSnapshot(dto: ProjectKanbanSnapshotDto): ProjectKanbanSnapshot {
-  const board = dto.board;
+  const {board} = dto;
   if (!board) {throw new Error('Kanban board metadata is missing.');}
   const projectId = requiredText(board.projectId, 'projectId');
   const columns = (dto.columns ?? []).map(mapColumn);

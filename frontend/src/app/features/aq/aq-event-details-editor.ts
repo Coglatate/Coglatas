@@ -1,9 +1,9 @@
-import { Component, computed, DestroyRef, inject, input, linkedSignal, output, signal } from '@angular/core';
+import { Component, DestroyRef, computed, inject, input, linkedSignal, output, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { finalize } from 'rxjs';
 
 import { I18nService } from '../../core/i18n/i18n.service';
-import { AqApi, AqEventDetailsPatch, AqEventScope } from './aq-api';
+import { AqApi, type AqEventDetailsPatch, type AqEventScope } from './aq-api';
 
 const copy = {
   en: {
@@ -27,7 +27,6 @@ function utcInput(value: string | undefined): string {
 
 @Component({
   selector: 'app-aq-event-details-editor',
-  styleUrl: './aq-page.css',
   template: `
     <section class="aq-panel" [attr.lang]="i18n.localeTag()">
       @if (!open()) {
@@ -49,6 +48,7 @@ function utcInput(value: string | undefined): string {
       @if (failed()) { <p role="alert">{{ labels().failed }}</p> }
     </section>
   `,
+  styleUrl: './aq-page.css'
 })
 export class AqEventDetailsEditor {
   readonly event = input.required<AqEventScope>();
@@ -67,18 +67,18 @@ export class AqEventDetailsEditor {
   protected save(submit: Event, title: string, description: string, location: string, start: string, end: string): void {
     submit.preventDefault();
     const event = this.event();
-    if (!event.id || event.canManage !== true || this.pending() || this.failed()) return;
+    if (!event.id || event.canManage !== true || this.pending() || this.failed()) {return;}
     const startsAt = Date.parse(start + 'Z');
     const endsAt = Date.parse(end + 'Z');
     this.invalid.set(!title.trim() || !Number.isFinite(startsAt) || !Number.isFinite(endsAt) || startsAt >= endsAt);
-    if (this.invalid()) return;
+    if (this.invalid()) {return;}
 
     const patch: AqEventDetailsPatch = {};
-    if (title.trim() !== event.title) patch.title = title.trim();
-    if (description.trim() !== (event.description ?? '')) patch.description = description.trim();
-    if (location.trim() !== (event.location ?? '')) patch.location = location.trim();
-    if (startsAt !== Date.parse(event.startsAt ?? '')) patch.startsAt = new Date(startsAt).toISOString();
-    if (endsAt !== Date.parse(event.endsAt ?? '')) patch.endsAt = new Date(endsAt).toISOString();
+    if (title.trim() !== event.title) {patch.title = title.trim();}
+    if (description.trim() !== (event.description ?? '')) {patch.description = description.trim();}
+    if (location.trim() !== (event.location ?? '')) {patch.location = location.trim();}
+    if (startsAt !== Date.parse(event.startsAt ?? '')) {patch.startsAt = new Date(startsAt).toISOString();}
+    if (endsAt !== Date.parse(event.endsAt ?? '')) {patch.endsAt = new Date(endsAt).toISOString();}
     if (!Object.keys(patch).length) {
       this.open.set(false);
       return;
@@ -90,10 +90,10 @@ export class AqEventDetailsEditor {
       finalize(() => this.pending.set(false)),
     ).subscribe({
       next: () => {
-        if (this.event() === event) this.saved.emit();
+        if (this.event() === event) {this.saved.emit();}
       },
       error: () => {
-        if (this.event() === event) this.failed.set(true);
+        if (this.event() === event) {this.failed.set(true);}
       },
     });
   }

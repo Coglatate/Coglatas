@@ -35,12 +35,12 @@ const NAVIGATION_ICONS: Record<string, LucideIconData> = {
 };
 
 @Component({
+  changeDetection: ChangeDetectionStrategy.OnPush,
   selector: 'app-feature-menu-icon',
-  standalone: true,
   imports: [LucideDynamicIcon],
-  template: '<svg [lucideIcon]="icon" [size]="18" aria-hidden="true"></svg>',
-  styles: [':host { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; flex: 0 0 auto; }'],
-  changeDetection: ChangeDetectionStrategy.OnPush
+  standalone: true,
+  template: '<svg aria-hidden="true" [lucideIcon]="icon" [size]="18"></svg>',
+  styles: ':host { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; flex: 0 0 auto; }'
 })
 export class FeatureMenuIconComponent {
   @Input({ required: true }) destination!: string;

@@ -34,8 +34,8 @@
         <button
           class="announcement-detail__edit"
           type="button"
-          (click)="editRequested.emit(announcement.id)"
           data-testid="edit-announcement-action"
+          (click)="editRequested.emit(announcement.id)"
         >
           編集
         </button>
@@ -139,10 +139,10 @@
         <section class="announcement-detail__attachment" data-testid="announcement-attachment-link">
           <span>添付</span>
           <a
-            [href]="attachment.url"
             target="_blank"
             rel="noopener noreferrer"
             data-testid="announcement-attachment-action"
+            [href]="attachment.url"
           >
             {{ attachment.label }}
           </a>
@@ -152,10 +152,10 @@
       @if (announcement.cta; as cta) {
         <a
           class="announcement-detail__cta"
-          [href]="cta.url"
           target="_blank"
           rel="noopener noreferrer"
           data-testid="announcement-cta-action"
+          [href]="cta.url"
           (click)="recordCtaClick()"
         >
           {{ cta.label }}

@@ -5,7 +5,7 @@ import { distinctUntilChanged, map } from 'rxjs';
 
 import { CoglatasFilterChipComponent } from '../../../shared/ui/coglatas-filter-chip/coglatas-filter-chip.component';
 import { AuditClaimsEvidenceFacade } from './audit-claims-evidence.facade';
-import {
+import type {
   AuditClaimSupportFilter,
   AuditClaimViewModel,
   AuditEvidenceSourceClassification,
@@ -16,10 +16,10 @@ import {
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-audit-claims-evidence-page',
-  standalone: true,
   imports: [CoglatasFilterChipComponent],
+  standalone: true,
   templateUrl: './audit-claims-evidence-page.component.html',
-  styleUrl: './audit-claims-evidence-page.component.scss',
+  styleUrl: './audit-claims-evidence-page.component.scss'
 })
 export class AuditClaimsEvidencePageComponent {
   private readonly facade = inject(AuditClaimsEvidenceFacade);
@@ -66,7 +66,7 @@ export class AuditClaimsEvidencePageComponent {
   );
 
   readonly visibleClaims = computed(() => {
-    const claims = this.vm().claims;
+    const {claims} = this.vm();
     return this.claimSupportFilter() === 'Unverified'
       ? claims.filter((claim) => claim.supportStatus === 'Unverified')
       : claims;
@@ -96,13 +96,13 @@ export class AuditClaimsEvidencePageComponent {
       return [];
     }
 
-    const references: Array<{
+    const references: {
       claimId: string;
       claimOrdinal: number;
       evidenceId: string;
       evidenceOrdinal: number;
       location: string | null;
-    }> = [];
+    }[] = [];
 
     for (const claim of this.vm().claims) {
       for (const candidate of claim.evidence) {

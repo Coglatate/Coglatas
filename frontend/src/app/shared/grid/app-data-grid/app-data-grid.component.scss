@@ -3,13 +3,13 @@
   gap: 0.5rem;
   min-width: 0;
   max-width: 100%;
-  overflow-x: auto;
-  overflow-y: visible;
+  overflow: auto visible;
 }
 
 .app-data-grid__grid {
   width: max(100%, 42rem);
   min-height: 18rem;
+
   --ag-font-family: inherit;
   --ag-font-size: 13px;
   --ag-border-radius: var(--coglatas-radius-panel);
@@ -109,6 +109,6 @@
   font-size: 0.8125rem;
 }
 
-@media (max-width: 860px), (pointer: coarse) {
+@media (width <= 860px), (pointer: coarse) {
   :host ::ng-deep .app-grid-actions__button { min-height: var(--coglatas-touch-target); }
 }

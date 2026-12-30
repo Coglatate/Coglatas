@@ -1,13 +1,13 @@
-import {
+import type {
   WorkspaceActionCapability,
   WorkspaceCardViewModel,
+  WorkspaceCreateInput,
   WorkspaceDashboardAccessSource,
   WorkspaceMembershipRole,
   WorkspaceNeedsAttentionItemViewModel,
   WorkspaceNeedsAttentionKind,
   WorkspacePageCapability,
   WorkspaceRoleLabel,
-  WorkspaceCreateInput,
 } from './workspaces.types';
 
 export interface WorkspaceDashboardListItemDto {

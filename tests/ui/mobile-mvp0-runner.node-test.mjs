@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, mkdir, writeFile, realpath, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -23,11 +23,11 @@ function fixture() {
     cwdMatchesSource: () => true,
     existsSync: path => files.has(path), mkdirSync: () => calls.push('mkdir'),
     writeFileSync: (path, text, options) => { assert.equal(options.flag, 'wx'); assert.equal(files.has(path), false); files.set(path, text); },
-    readFileSync: path => { if (!files.has(path)) throw new Error('missing'); return files.get(path); },
+    readFileSync: path => { if (!files.has(path)) {throw new Error('missing');} return files.get(path); },
     execFileSync: (command, args) => {
       calls.push(command);
-      if (command === 'docker') return image;
-      if (args[0] === 'status') return '';
+      if (command === 'docker') {return image;}
+      if (args[0] === 'status') {return '';}
       return args[1] === 'HEAD' ? sha : tree;
     },
     buildPlaywrightGrep: async () => 'closed exact title',
@@ -132,9 +132,9 @@ await test('real Git rejects an untracked application build input and still admi
 await test('custom Git installations require explicit absolute configuration without PATH fallback', () => {
   const alternate = process.platform === 'win32' ? 'D:/ApprovedTools/Git/cmd/git.exe' : '/opt/approved-git/bin/git';
   assert.equal(fixtureGitExecutable(alternate), alternate);
-  for (const value of ['', 'git', '../git', './git']) assert.throws(() => fixtureGitExecutable(value), /absolute path/);
+  for (const value of ['', 'git', '../git', './git']) {assert.throws(() => fixtureGitExecutable(value), /absolute path/);}
   if (process.platform === 'win32') {
-    for (const value of ['/ApprovedTools/git.exe', String.raw`\ApprovedTools\git.exe`]) assert.throws(() => fixtureGitExecutable(value), /absolute path/);
+    for (const value of ['/ApprovedTools/git.exe', String.raw`\ApprovedTools\git.exe`]) {assert.throws(() => fixtureGitExecutable(value), /absolute path/);}
     const unc = String.raw`\\server\share\git.exe`; assert.equal(fixtureGitExecutable(unc), unc);
   }
 });

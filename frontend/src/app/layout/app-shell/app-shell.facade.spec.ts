@@ -5,7 +5,7 @@ import { AuthSessionFacade, DEFAULT_AUTH_SESSION } from '../../core/auth/auth-se
 import { ActiveWorkspaceFacade } from '../../core/workspace/active-workspace.facade';
 import { WorkspaceSelectionFacade } from '../../core/workspace/workspace-selection.facade';
 import { WorkspacesFacade } from '../../features/workspaces/workspaces.facade';
-import { WorkspaceDashboardViewModel } from '../../features/workspaces/workspaces.types';
+import type { WorkspaceDashboardViewModel } from '../../features/workspaces/workspaces.types';
 import { RightPanelFacade } from '../../shared/right-panel/right-panel.facade';
 import { AppShellFacade } from './app-shell.facade';
 

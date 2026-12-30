@@ -4,17 +4,17 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { take } from 'rxjs';
 
 import { InviteRegistrationFacade } from '../invite-registration.facade';
-import { InviteRegistrationFormSubmit, InviteRegistrationViewModel } from '../invite-registration.types';
+import type { InviteRegistrationFormSubmit, InviteRegistrationViewModel } from '../invite-registration.types';
 import { InviteRegistrationFormComponent } from '../invite-registration-form/invite-registration-form.component';
 import { InviteTokenStatePanelComponent } from '../invite-token-state-panel/invite-token-state-panel.component';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-invite-registration-page',
-  standalone: true,
   imports: [InviteRegistrationFormComponent, InviteTokenStatePanelComponent],
+  standalone: true,
   templateUrl: './invite-registration-page.component.html',
-  styleUrl: './invite-registration-page.component.scss',
+  styleUrl: './invite-registration-page.component.scss'
 })
 export class InviteRegistrationPageComponent {
   readonly i18n = inject(I18nService);
@@ -36,7 +36,7 @@ export class InviteRegistrationPageComponent {
   }
 
   // The token is held in memory only. Replacing the current history entry prevents the bearer
-  // from persisting in browser history, the address bar, or later URL-based sharing.
+  // From persisting in browser history, the address bar, or later URL-based sharing.
   private removeTokenFromUrl(): void {
     const urlTree = this.router.parseUrl(this.router.url);
     if (!('token' in urlTree.queryParams)) {

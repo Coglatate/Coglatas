@@ -13,12 +13,12 @@
   } @else if (status() === 'empty') {
     <app-empty-state title="No workspace available" message="Create or seed a workspace before issuing invites." />
   } @else {
-    <button type="button" class="admin-invites__refresh" (click)="createDialogOpen.set(true)" data-testid="invite-admin-open-create">Create invite</button>
-    <app-coglatas-dialog [open]="createDialogOpen()" size="wide" title="Create invite" description="The link is shown only on the authorized creation response." confirmLabel="Create invite" [busy]="submitting()" (confirm)="createInvite()" (cancel)="createDialogOpen.set(false)" (closed)="createDialogOpen.set(false)">
+    <button type="button" class="admin-invites__refresh" data-testid="invite-admin-open-create" (click)="createDialogOpen.set(true)">Create invite</button>
+    <app-coglatas-dialog size="wide" title="Create invite" description="The link is shown only on the authorized creation response." confirmLabel="Create invite" [open]="createDialogOpen()" [busy]="submitting()" (confirm)="createInvite()" (cancel)="createDialogOpen.set(false)" (closed)="createDialogOpen.set(false)">
     <form class="admin-invites__form" aria-label="Create invite">
       <label>
         Workspace
-        <select name="workspaceId" [ngModel]="selectedWorkspaceId()" (ngModelChange)="selectedWorkspaceId.set($event)" required>
+        <select name="workspaceId" required [ngModel]="selectedWorkspaceId()" (ngModelChange)="selectedWorkspaceId.set($event)">
           @for (workspace of workspaces(); track workspace.id) {
             <option [value]="workspace.id">{{ workspace.name }}</option>
           }
@@ -31,16 +31,16 @@
           type="email"
           name="email"
           autocomplete="email"
-          [ngModel]="email()"
-          (ngModelChange)="email.set($event)"
           required
           data-testid="invite-admin-email"
+          [ngModel]="email()"
+          (ngModelChange)="email.set($event)"
         />
       </label>
 
       <label>
         Role
-        <select name="role" [ngModel]="role()" (ngModelChange)="role.set($event)" required>
+        <select name="role" required [ngModel]="role()" (ngModelChange)="role.set($event)">
           @for (roleOption of roleOptions; track roleOption) {
             <option [ngValue]="roleOption.value">{{ roleOption.label }}</option>
           }
@@ -49,11 +49,11 @@
 
       <div class="admin-form-field">
         <span>Expires at</span>
-        <app-coglatas-date-time-picker [value]="expiresAt() || null" ariaLabel="Expires at" (valueChanged)="expiresAt.set($event ?? '')" />
+        <app-coglatas-date-time-picker ariaLabel="Expires at" [value]="expiresAt() || null" (valueChanged)="expiresAt.set($event ?? '')" />
       </div>
     </form>
-    <label class="admin-invites__bulk-label">Bulk email addresses (one per line)<textarea [ngModel]="bulkEmails()" (ngModelChange)="bulkEmails.set($event)" name="bulkEmails"></textarea></label>
-    <button type="button" (click)="createBulkInvites()" [disabled]="!canSubmit() || !bulkEmails().trim()">Create bulk invites</button>
+    <label class="admin-invites__bulk-label">Bulk email addresses (one per line)<textarea name="bulkEmails" [ngModel]="bulkEmails()" (ngModelChange)="bulkEmails.set($event)"></textarea></label>
+    <button type="button" [disabled]="!canSubmit() || !bulkEmails().trim()" (click)="createBulkInvites()">Create bulk invites</button>
     </app-coglatas-dialog>
 
     @if (createdNotice()) {
@@ -66,7 +66,7 @@
           <p class="admin-invites__created-label">Invite URL</p>
           <p class="admin-invites__created-url" data-testid="invite-admin-url">{{ invite.inviteUrl }}</p>
         </div>
-        <button type="button" class="admin-invites__copy" (click)="copyInviteUrl()" data-testid="invite-admin-copy">
+        <button type="button" class="admin-invites__copy" data-testid="invite-admin-copy" (click)="copyInviteUrl()">
           Copy
         </button>
         <dl>
@@ -99,4 +99,4 @@
     }
   }
 </section>
-@if (revokeTarget(); as invite) { <app-coglatas-dialog [open]="revokeDialogOpen()" title="Revoke invite" [description]="'Revoke the pending invite for ' + invite.email + '?'" confirmLabel="Revoke invite" [destructive]="true" [busy]="revoking()" (confirm)="revokeInvite()" (cancel)="revokeDialogOpen.set(false)" (closed)="revokeDialogOpen.set(false)"><p>This action cannot be undone.</p></app-coglatas-dialog> }
+@if (revokeTarget(); as invite) { <app-coglatas-dialog title="Revoke invite" confirmLabel="Revoke invite" [open]="revokeDialogOpen()" [description]="'Revoke the pending invite for ' + invite.email + '?'" [destructive]="true" [busy]="revoking()" (confirm)="revokeInvite()" (cancel)="revokeDialogOpen.set(false)" (closed)="revokeDialogOpen.set(false)"><p>This action cannot be undone.</p></app-coglatas-dialog> }

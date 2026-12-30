@@ -1,11 +1,11 @@
 import { I18nService } from '../../../core/i18n/i18n.service';
 import { provideHttpClient } from '@angular/common/http';
-import { HttpTestingController, TestRequest, provideHttpClientTesting } from '@angular/common/http/testing';
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { HttpTestingController, type TestRequest, provideHttpClientTesting } from '@angular/common/http/testing';
+import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { Subject } from 'rxjs';
 
 import { RealtimeFacade } from '../../../core/realtime/realtime.facade';
-import { DurableRealtimeEvent } from '../../../core/realtime/realtime.models';
+import type { DurableRealtimeEvent } from '../../../core/realtime/realtime.models';
 import { TaskExecutionScopeComponent } from './task-execution-scope.component';
 
 const PROJECT_ID = 'project-357';

@@ -1,11 +1,11 @@
-import { computed, DestroyRef, effect, inject, Injectable, signal, untracked } from '@angular/core';
-import { finalize, Subscription } from 'rxjs';
+import { DestroyRef, Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
+import { type Subscription, finalize } from 'rxjs';
 import { AuthSessionFacade } from '../../../core/auth/auth-session.facade';
 import { RealtimeFacade } from '../../../core/realtime/realtime.facade';
 import { ActiveWorkspaceFacade } from '../../../core/workspace/active-workspace.facade';
 import {
-  channelHttpStatus, channelScopeId, validChannelName, WorkspaceChannelDirectory,
-  WorkspaceChannelItem, WorkspaceChannelsApi, WorkspaceChannelVisibility
+  type WorkspaceChannelDirectory, type WorkspaceChannelItem, type WorkspaceChannelVisibility, WorkspaceChannelsApi,
+  channelHttpStatus, channelScopeId, validChannelName
 } from './workspace-channels.api';
 
 type DirectoryStatus = 'idle' | 'loading' | 'ready' | 'unavailable' | 'error';
@@ -25,7 +25,7 @@ export class WorkspaceChannelsFacade {
   private listRequest?: Subscription;
   private commandRequest?: Subscription;
   // An already displayed, server-granted button can receive its native click
-  // while a routine same-scope list refresh temporarily disables commands.
+  // While a routine same-scope list refresh temporarily disables commands.
   private mayOpenLocallyDuringRefresh = false;
   private createIdentity: { readonly fingerprint: string; readonly key: string } | null = null;
   private destroyed = false;
@@ -50,12 +50,12 @@ export class WorkspaceChannelsFacade {
   readonly confirmedId = signal<string | null>(null);
   readonly totalPages = computed(() => Math.max(1, Math.ceil((this.directory()?.totalCount ?? 0) / 50)));
   readonly canCreate = computed(() => this.status() === 'ready' && this.directory()?.canCreate === true &&
-    !!this.scope() && this.scope()!.key === this.boundScope && !this.pending());
+    Boolean(this.scope()) && this.scope()!.key === this.boundScope && !this.pending());
   // Opening an empty local dialog is not permission to create a channel.
   // Submission always requires a fresh current-directory server capability.
   readonly canOpenCreate = computed(() => this.canCreate() ||
     (this.status() === 'loading' && this.mayOpenLocallyDuringRefresh && !this.destroyed &&
-      !!this.scope() && this.scope()!.key === this.boundScope && !this.pending()));
+      Boolean(this.scope()) && this.scope()!.key === this.boundScope && !this.pending()));
   readonly canSubmitCreate = computed(() => this.dialogOpen() && this.canCreate() && validChannelName(this.name()) &&
     ['PublicWithinScope', 'Private'].includes(this.visibility()));
 
@@ -68,10 +68,10 @@ export class WorkspaceChannelsFacade {
     effect(() => {
       const scope = this.scope();
       untracked(() => {
-        if (scope?.key === this.boundScope || (!scope && !this.boundScope)) return;
+        if (scope?.key === this.boundScope || (!scope && !this.boundScope)) {return;}
         this.reset();
         this.boundScope = scope?.key ?? null;
-        if (scope) void this.refresh();
+        if (scope) {void this.refresh();}
       });
     });
     inject(DestroyRef).onDestroy(() => {
@@ -82,15 +82,15 @@ export class WorkspaceChannelsFacade {
 
   refresh(page = 1): Promise<void> {
     const scope = this.scope();
-    if (this.destroyed || !scope || scope.key !== this.boundScope || this.pending()) return Promise.resolve();
+    if (this.destroyed || !scope || scope.key !== this.boundScope || this.pending()) {return Promise.resolve();}
     // Do not drop an already-authorized button's click in the brief window
-    // between starting a routine read and Angular updating the DOM. This is
+    // Between starting a routine read and Angular updating the DOM. This is
     // UI-only intent; create() still fails closed until the next allowed read.
     this.mayOpenLocallyDuringRefresh = this.canCreate() ||
       (this.status() === 'loading' && this.mayOpenLocallyDuringRefresh);
     this.listRequest?.unsubscribe();
     const generation = ++this.listGeneration;
-    const boundary = this.boundary;
+    const {boundary} = this;
     this.directory.set(null);
     this.status.set('loading');
     const search = this.search().trim();
@@ -102,14 +102,14 @@ export class WorkspaceChannelsFacade {
     return new Promise<void>((resolve) => {
       this.listRequest = this.api.list(scope.workspaceId, page, search).pipe(finalize(resolve)).subscribe({
         next: (directory) => {
-          if (!this.current(scope.key, boundary) || generation !== this.listGeneration) return;
+          if (!this.current(scope.key, boundary) || generation !== this.listGeneration) {return;}
           this.mayOpenLocallyDuringRefresh = false;
           this.directory.set(directory);
           this.status.set('ready');
           if (!directory.canCreate) { this.clearCreate(); this.dialogOpen.set(false); }
         },
         error: (error: unknown) => {
-          if (!this.current(scope.key, boundary) || generation !== this.listGeneration) return;
+          if (!this.current(scope.key, boundary) || generation !== this.listGeneration) {return;}
           this.mayOpenLocallyDuringRefresh = false;
           if (this.isDenial(error)) {
             this.reset(); this.status.set('unavailable'); this.notice.set('denied');
@@ -122,18 +122,18 @@ export class WorkspaceChannelsFacade {
   }
 
   openCreate(): void {
-    if (!this.canOpenCreate()) return;
+    if (!this.canOpenCreate()) {return;}
     this.notice.set(null);
     this.dialogOpen.set(true);
   }
 
   closeCreate(): void {
-    if (!this.pending()) this.dialogOpen.set(false);
+    if (!this.pending()) {this.dialogOpen.set(false);}
   }
 
   create(): void {
     const scope = this.scope();
-    if (!scope || !this.canSubmitCreate()) return;
+    if (!scope || !this.canSubmitCreate()) {return;}
     const name = this.name().trim();
     const visibility = this.visibility();
     const fingerprint = JSON.stringify([scope.key, name, visibility]);
@@ -145,12 +145,12 @@ export class WorkspaceChannelsFacade {
       this.notice.set('invalid');
       return;
     }
-    const boundary = this.boundary;
+    const {boundary} = this;
     this.notice.set(null);
     this.pending.set('create');
     this.commandRequest = this.api.create(scope.workspaceId, name, visibility, this.createIdentity.key).subscribe({
       next: (item) => {
-        if (!this.current(scope.key, boundary)) return;
+        if (!this.current(scope.key, boundary)) {return;}
         if (!item.isMember) { this.pending.set(null); this.notice.set('uncertain'); return; }
         this.confirmedId.set(item.id);
         this.pending.set(null);
@@ -167,13 +167,13 @@ export class WorkspaceChannelsFacade {
   join(id: string): void {
     const scope = this.scope();
     const item = this.directory()?.items.find((candidate) => candidate.id === id);
-    if (!scope || scope.key !== this.boundScope || this.status() !== 'ready' || this.pending() || !item?.canJoin) return;
-    const boundary = this.boundary;
+    if (!scope || scope.key !== this.boundScope || this.status() !== 'ready' || this.pending() || !item?.canJoin) {return;}
+    const {boundary} = this;
     this.pending.set(id);
     this.notice.set(null);
     this.commandRequest = this.api.join(scope.workspaceId, item.id).subscribe({
       next: (joined) => {
-        if (!this.current(scope.key, boundary)) return;
+        if (!this.current(scope.key, boundary)) {return;}
         this.pending.set(null);
         this.confirmedId.set(joined.id);
         this.notice.set('committed');
@@ -188,7 +188,7 @@ export class WorkspaceChannelsFacade {
   }
 
   private commandFailed(error: unknown, scope: string, boundary: number): void {
-    if (!this.current(scope, boundary)) return;
+    if (!this.current(scope, boundary)) {return;}
     if (this.isDenial(error)) {
       this.reset(); this.status.set('unavailable'); this.notice.set('denied');
     } else {

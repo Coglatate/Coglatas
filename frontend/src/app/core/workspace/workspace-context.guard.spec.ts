@@ -1,10 +1,10 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { convertToParamMap, provideRouter, Router, UrlTree } from '@angular/router';
-import { firstValueFrom, Observable } from 'rxjs';
+import { Router, UrlTree, convertToParamMap, provideRouter } from '@angular/router';
+import { Observable, firstValueFrom } from 'rxjs';
 
 import { WorkspacesFacade } from '../../features/workspaces/workspaces.facade';
-import { WorkspaceContextGuardResult, workspaceContextGuard } from './workspace-context.guard';
+import { type WorkspaceContextGuardResult, workspaceContextGuard } from './workspace-context.guard';
 import { WorkspaceSelectionFacade } from './workspace-selection.facade';
 
 describe('workspaceContextGuard', () => {

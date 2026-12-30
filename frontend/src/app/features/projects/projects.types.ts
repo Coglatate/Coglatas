@@ -1,5 +1,5 @@
-import { AppDataGridColumnDef } from '../../shared/grid/app-data-grid/app-data-grid.types';
-import { FrontendApiError } from '../../core/api/api-error.model';
+import type { AppDataGridColumnDef } from '../../shared/grid/app-data-grid/app-data-grid.types';
+import type { FrontendApiError } from '../../core/api/api-error.model';
 
 export const PROJECTS_DEFAULT_PAGE_SIZE = 50;
 export const PROJECTS_MAXIMUM_PAGE_SIZE = 100;
@@ -331,7 +331,7 @@ export interface TaskLabelViewModel { readonly id: string; readonly name: string
 export interface TaskSubtaskViewModel { readonly id: string; readonly parentTaskId: string; readonly title: string; readonly workflowStageId: string | null; readonly stage: string; readonly stageCategory: string; readonly priority: string; readonly progressPercent: number; readonly primaryAssignee: string | null; readonly plannedEndDate: string | null; readonly deadlineAt: string | null; readonly isOverdue: boolean; readonly version: string; }
 export interface TaskCommentMentionViewModel { readonly userId: string; readonly displayName: string; }
 export interface TaskCommentViewModel { readonly id: string; readonly taskId: string; readonly author: string | null; readonly body: string | null; readonly isImportant: boolean; readonly mentions: readonly TaskCommentMentionViewModel[]; readonly createdAt: string | null; readonly updatedAt: string | null; readonly deletedAt: string | null; readonly version: string; readonly canEdit: boolean; readonly canDelete: boolean; readonly canMarkImportant: boolean; }
-/** id is the canonical Attachment ID for the Task association. */
+/** Id is the canonical Attachment ID for the Task association. */
 export interface TaskFileAssociationViewModel { readonly id: string; readonly fileObjectId: string; readonly fileName: string; readonly contentType: string; readonly sizeBytes: number; readonly scanStatus: string; readonly createdAt: string | null; readonly accessState: string; readonly canOpen: boolean; readonly canRequestDownloadGrant: boolean; readonly downloadGrantRequired: boolean; readonly restrictionCode: string | null; }
 export type TaskActivityLogType = 'note' | 'statusUpdate' | 'decision' | 'issue' | 'unknown';
 export interface TaskActivityLogViewModel { readonly id: string; readonly activityType: TaskActivityLogType; readonly body: string; readonly occurredAt: string | null; readonly authorUserId: string | null; readonly authorDisplayName: string; }

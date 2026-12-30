@@ -1,16 +1,16 @@
 import { I18nService } from '../../../core/i18n/i18n.service';
-import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { ActivatedRoute, convertToParamMap, Router } from '@angular/router';
+import { type ComponentFixture, TestBed } from '@angular/core/testing';
+import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
 import { signal } from '@angular/core';
 import { BehaviorSubject } from 'rxjs';
 import { vi } from 'vitest';
 
-import { TaskCreateOptions } from '../task-create.api';
+import type { TaskCreateOptions } from '../task-create.api';
 import {
   EMPTY_TASK_CREATE_STATE,
   TaskCreateFacade,
-  TaskCreateOptionsViewModel,
-  TaskCreateViewModel,
+  type TaskCreateOptionsViewModel,
+  type TaskCreateViewModel,
 } from '../task-create.facade';
 import { TaskCreatePageComponent } from './task-create-page.component';
 
@@ -341,7 +341,7 @@ describe('TaskCreatePageComponent', () => {
   it('keeps a tab-local unsent draft until explicit discard and never submits on Cancel', () => {
     component.form.controls.title.setValue('Local evidence task');
     // Programmatic FormControl writes are not user edits, so model the dirty
-    // state that an actual keyboard entry produces before checking the draft UI.
+    // State that an actual keyboard entry produces before checking the draft UI.
     component.form.controls.title.markAsDirty();
     component.form.markAsDirty();
     fixture.detectChanges();

@@ -121,7 +121,7 @@ function validateRow(row) {
 }
 
 function generatedRiSide(row) {
-  const fn = row.function, constraint = row.constraint;
+  const fn = row.function, {constraint} = row;
   if (!row.internal || !constraint || constraint.type !== 'f' || !fn.builtin || fn.schema !== 'pg_catalog' ||
       fn.language !== 'internal' || fn.arguments !== '' || !same(fn.result, ['pg_catalog', 'trigger']) ||
       fn.source !== fn.name || row.argumentCount !== 0 || row.argumentsHex !== '' || row.columns.length !== 0 ||

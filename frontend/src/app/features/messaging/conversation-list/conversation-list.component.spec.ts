@@ -3,7 +3,7 @@ import { provideRouter } from '@angular/router';
 
 import { ConversationListComponent } from './conversation-list.component';
 import { mapConversationListItem } from '../messaging.mapper';
-import { MessagingConversationListItem } from '../messaging.types';
+import type { MessagingConversationListItem } from '../messaging.types';
 
 beforeEach(() => { localStorage.setItem('coglatas.locale', 'ja'); });
 afterEach(() => { localStorage.removeItem('coglatas.locale'); });

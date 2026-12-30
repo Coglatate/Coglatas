@@ -1,4 +1,4 @@
-import { applicationConfig, type Meta, type StoryObj } from '@storybook/angular';
+import { type Meta, type StoryObj, applicationConfig } from '@storybook/angular';
 
 import { COGLATAS_ADMIN_AUDIT_MOCK } from '../admin.facade';
 import { AUDIT_LOG_SCENARIOS } from '../admin.mock';

@@ -60,7 +60,7 @@ describe('ProjectsFacade follow-up request scope', () => {
       // Deliver the old response before deferred Workspace/Realtime teardown.
       pendingProjects.flush({ items: [project] });
       const staleTaskReads = http.match('/api/projects/project-1/tasks');
-      for (const request of staleTaskReads) request.flush({ items: [] });
+      for (const request of staleTaskReads) {request.flush({ items: [] });}
 
       expect(staleTaskReads).toHaveLength(0);
       expect(facade.getProjectsOverview().rows).toEqual([]);

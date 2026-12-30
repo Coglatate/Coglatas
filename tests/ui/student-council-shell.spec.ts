@@ -8,7 +8,7 @@ test.describe('Student council pilot Home', () => {
       await page.setViewportSize({ width, height: 1024 });
       let conversationRequests = 0;
       page.on('request', (request) => {
-        if (new URL(request.url()).pathname.startsWith('/api/conversations')) conversationRequests++;
+        if (new URL(request.url()).pathname.startsWith('/api/conversations')) {conversationRequests++;}
       });
       if (width >= 861) {
         await page.goto('/app/workspaces');
@@ -51,7 +51,7 @@ test.describe('Student council pilot Home', () => {
         const box = element.getBoundingClientRect();
         return box.y >= 0 && box.bottom <= innerHeight && element.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
       })).toBe(true);
-      if (width < 400) await page.screenshot({ path: testInfo.outputPath(`home-context-scrolled-${width}.png`), fullPage: true });
+      if (width < 400) {await page.screenshot({ path: testInfo.outputPath(`home-context-scrolled-${width}.png`), fullPage: true });}
       await page.getByTestId('home-open-teams').press('Enter');
       await expect(page).toHaveURL(/\/app\/teams$/);
     });
@@ -84,7 +84,7 @@ test.describe('Student council pilot Home', () => {
 });
 
 // Diagnostic frontend evidence uses the existing synthetic static API. It is
-// deliberately separate from PostgreSQL and public HTTPS pilot acceptance.
+// Deliberately separate from PostgreSQL and public HTTPS pilot acceptance.
 test.describe('Student council Approved Dark shell', () => {
   for (const shortcut of ['Control+k', 'Meta+k']) {
     test(`reveals and focuses existing Workspace search using ${shortcut}`, async ({ page }, testInfo) => {
@@ -107,9 +107,9 @@ test.describe('Student council Approved Dark shell', () => {
       }
       await page.keyboard.press(shortcut);
       await expect(search).toBeFocused();
-      if (mobile) await expect(utilities).toHaveAttribute('aria-expanded', 'true');
+      if (mobile) {await expect(utilities).toHaveAttribute('aria-expanded', 'true');}
       await search.fill('Council documents');
-      if (mobile) await utilities.click();
+      if (mobile) {await utilities.click();}
       await workspace.focus();
       await page.keyboard.press(shortcut);
       await expect(search).toBeFocused();
@@ -214,7 +214,7 @@ test.describe('Student council Approved Dark shell', () => {
         expect(card?.height).toBeLessThan(120);
       }
 
-      if (width <= 860) await page.getByTestId('mobile-utilities-toggle').click();
+      if (width <= 860) {await page.getByTestId('mobile-utilities-toggle').click();}
       await page.getByTestId('right-panel-toggle').click();
       await expect(page.getByTestId('right-panel')).toBeVisible();
       await expectNoAccessibilityViolations(page);
@@ -259,7 +259,7 @@ test.describe('Student council Approved Dark shell', () => {
 });
 
 // The implemented entry redirects to Workspace selection. These captures do
-// not represent the separate G04 Home design, which has no implemented route.
+// Not represent the separate G04 Home design, which has no implemented route.
 test.describe('Student council implemented entry diagnostics', () => {
   for (const width of [1536, 1366, 768, 390, 320]) {
     test(`keeps the actual Workspace entry and keyboard navigation usable at ${width}px`, async ({ page }, testInfo) => {
@@ -302,15 +302,15 @@ test.describe('Student council implemented entry diagnostics', () => {
         const bounds = element.getBoundingClientRect();
         return element.contains(document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2));
       })).toBe(true);
-      if (mobile) await page.screenshot({ path: testInfo.outputPath(`implemented-entry-navigation-${width}.png`), animations: 'disabled' });
+      if (mobile) {await page.screenshot({ path: testInfo.outputPath(`implemented-entry-navigation-${width}.png`), animations: 'disabled' });}
       await entry.press('Enter');
-      if (mobile) await expect(page.getByTestId('mobile-nav-toggle')).toHaveAttribute('aria-expanded', 'false');
+      if (mobile) {await expect(page.getByTestId('mobile-nav-toggle')).toHaveAttribute('aria-expanded', 'false');}
       await expect(page.getByTestId('workspace-dashboard')).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       expect(errors).toEqual([]);
       await testInfo.attach('implemented-entry-layout.json', {
         body: JSON.stringify(await page.evaluate(() => ({ width: innerWidth, height: innerHeight,
-          theme: document.documentElement.dataset['coglatasTheme'], route: location.pathname,
+          theme: document.documentElement.dataset.coglatasTheme, route: location.pathname,
           documentOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth }))),
         contentType: 'application/json',
       });

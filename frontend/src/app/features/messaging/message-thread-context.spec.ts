@@ -1,14 +1,14 @@
 import { I18nService } from '../../core/i18n/i18n.service';
 import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { Component, inject, signal, Type } from '@angular/core';
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { Component, type Type, inject, signal } from '@angular/core';
+import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
-import { of, Subject } from 'rxjs';
+import { Subject, of } from 'rxjs';
 
 import {
-  COGLATAS_AUTH_SESSION_MOCK,
   AuthSessionFacade,
+  COGLATAS_AUTH_SESSION_MOCK,
   DEFAULT_AUTH_SESSION
 } from '../../core/auth/auth-session.facade';
 import { authSessionInterceptor } from '../../core/auth/auth-session.interceptor';
@@ -17,14 +17,14 @@ import { WorkspaceSelectionFacade } from '../../core/workspace/workspace-selecti
 import { WorkspacePreferenceService } from '../../core/workspace/workspace-preference.service';
 import { WorkspacesFacade } from '../workspaces/workspaces.facade';
 import { FrontendFeatureFlagsService } from '../../core/feature-flags/frontend-feature-flags.service';
-import { ProtectedStateClearReason, RealtimeFacade } from '../../core/realtime/realtime.facade';
-import { DurableRealtimeEvent } from '../../core/realtime/realtime.models';
+import { type ProtectedStateClearReason, RealtimeFacade } from '../../core/realtime/realtime.facade';
+import type { DurableRealtimeEvent } from '../../core/realtime/realtime.models';
 import { ChannelMessagingPageComponent } from './channel-messaging-page/channel-messaging-page.component';
 import { DmPageComponent } from './dm-page/dm-page.component';
-import { MessageThreadDto } from './messaging.api';
+import type { MessageThreadDto } from './messaging.api';
 import { MessageTimelineComponent } from './message-timeline/message-timeline.component';
 import { COGLATAS_MESSAGING_PAGE_MOCK, MessagingFacade } from './messaging.facade';
-import {
+import type {
   MessagingMessageViewModel,
   MessagingPageViewModel,
   MessagingThreadViewModel
@@ -35,10 +35,10 @@ import { ThreadWorkspaceComponent } from './thread-workspace/thread-workspace.co
 const currentUserId = DEFAULT_AUTH_SESSION.currentUser?.userId ?? 'mock-user-a';
 
 // A live-binding host keeps the production Timeline -> MessageItem native event
-// chain and real Thread workspace, without routing or a second synthetic click.
+// Chain and real Thread workspace, without routing or a second synthetic click.
 @Component({
-  standalone: true,
   imports: [MessageTimelineComponent, ThreadWorkspaceComponent],
+  standalone: true,
   template: `
     @let binding = facade.threadNavigationBinding();
     <app-message-timeline routeKind="dm" [messages]="facade.page().messages"
@@ -53,7 +53,7 @@ const currentUserId = DEFAULT_AUTH_SESSION.currentUser?.userId ?? 'mock-user-a';
 class NativeThreadNavigationHost {
   readonly facade = inject(MessagingFacade);
   canRead(): boolean {
-    const conversation = this.facade.page().conversation;
+    const {conversation} = this.facade.page();
     return conversation.kind === 'dm' && conversation.viewerIsParticipant &&
       !conversation.viewerWasRemoved && conversation.capabilities.includes('readBody');
   }
@@ -67,11 +67,11 @@ class NativeThreadNavigationHost {
 
 
 // This host exercises the candidate's actual last-rendered @let binding. The
-// original baseline RED remains archived; the final native host also captures
-// the render binding. The original 99 contract tests remain unchanged.
+// Original baseline RED remains archived; the final native host also captures
+// The render binding. The original 99 contract tests remain unchanged.
 @Component({
-  standalone: true,
   imports: [MessageTimelineComponent, ThreadWorkspaceComponent],
+  standalone: true,
   template: `
     @let vm = facade.page();
     @let binding = facade.threadNavigationBinding();
@@ -739,7 +739,7 @@ describe('ThreadPreviewComponent', () => {
     const send = vi.spyOn(fixture.componentInstance.send, 'emit');
     const draftChange = vi.spyOn(fixture.componentInstance.draftChange, 'emit');
     const close = vi.spyOn(fixture.componentInstance.close, 'emit');
-    const thread = fixture.componentInstance.thread;
+    const {thread} = fixture.componentInstance;
     textarea.focus();
     textarea.setSelectionRange(2, 5);
 
@@ -1187,8 +1187,8 @@ describe('Session-only dedicated thread workspace', () => {
       facade.setThreadWorkspaceExpanded(true);
 
       // A normal server-derived Thread event can start a second GET before
-      // the user activates a previously selected tab. It must not supply
-      // authority to a new request and may independently revoke the view.
+      // The user activates a previously selected tab. It must not supply
+      // Authority to a new request and may independently revoke the view.
       events.next(realtimeEvent('Messaging.ThreadChanged.v1', {
         conversationId: 'conversation-a', threadRootMessageId: 'root-a',
         replyCount: 1, requiresRefetch: true
@@ -1199,7 +1199,7 @@ describe('Session-only dedicated thread workspace', () => {
 
       if (order === 'before-action') {
         // An earlier 400 is itself authoritative denial; there is no longer
-        // any eligible private tab to click, so no "fresh" GET may be credited.
+        // Any eligible private tab to click, so no "fresh" GET may be credited.
         older.flush({}, { status: 400, statusText: 'Bad Request' });
         expect(facade.threadTabs()).toHaveLength(0);
         expect(facade.thread()).toMatchObject({ status: 'permissionDenied', rootMessageId: null });
@@ -1207,8 +1207,8 @@ describe('Session-only dedicated thread workspace', () => {
         httpMock.expectNone('/api/messages/root-a/thread');
       } else {
         // A selected-tab activation makes a *distinct* fresh Request while
-        // the old GET remains pending. Its generation supersedes the old
-        // denial, but fresh authority must still be obtained independently.
+        // The old GET remains pending. Its generation supersedes the old
+        // Denial, but fresh authority must still be obtained independently.
         facade.selectThread('root-a');
         const fresh = httpMock.expectOne('/api/messages/root-a/thread');
         expect(fresh.request.method).toBe('GET');
@@ -1222,7 +1222,7 @@ describe('Session-only dedicated thread workspace', () => {
         expect(facade.page().messages.map((message) => message.id)).toContain('root-a');
         expect(facade.threadWorkspaceExpanded()).toBe(true);
         // Clearing the current authority here would make the later fresh 400
-        // vacuous; only the distinct newly denied GET may revoke this scope.
+        // Vacuous; only the distinct newly denied GET may revoke this scope.
         fresh.flush({}, { status: 400, statusText: 'Bad Request' });
         expect(facade.thread()).toMatchObject({ status: 'permissionDenied', rootMessageId: null });
       }
@@ -1247,7 +1247,7 @@ describe('Session-only dedicated thread workspace', () => {
     facade.setThreadWorkspaceExpanded(true);
 
     // A background GET already exists before a user explicitly reselects
-    // this tab. Its 400 must never become authorization for the new request.
+    // This tab. Its 400 must never become authorization for the new request.
     events.next(realtimeEvent('Messaging.ThreadChanged.v1', {
       conversationId: 'conversation-a', threadRootMessageId: 'root-a',
       replyCount: 1, requiresRefetch: true
@@ -1269,7 +1269,7 @@ describe('Session-only dedicated thread workspace', () => {
     expect(facade.thread().rootMessage).toBeUndefined();
 
     // A distinct verified response, not the earlier 400, restores the current
-    // authorized projection and the same-scope in-memory input identity.
+    // Authorized projection and the same-scope in-memory input identity.
     current.flush(threadDto());
     if (order === 'after-current') {
       stale.flush({}, { status: 400, statusText: 'Bad Request' });
@@ -1306,7 +1306,7 @@ describe('Session-only dedicated thread workspace', () => {
         expect(tab.isConnected).toBe(false);
         expect(fixture.nativeElement.querySelector('[data-testid="thread-tab-root-a"]')).toBeNull();
         // A captured node loses Angular's listener when denial destroys its
-        // view. A click on that node cannot manufacture fresh authorization.
+        // View. A click on that node cannot manufacture fresh authorization.
         tab.click();
         httpMock.expectNone('/api/messages/root-a/thread');
       } else {
@@ -1453,8 +1453,8 @@ describe('Session-only dedicated thread workspace', () => {
     expect(facade.thread().status).toBe('loading');
 
     // Model the observed authorized 200 / missing-panel boundary while an
-    // independent, normal realtime catch-up is queued. Do not grant authority
-    // from the original response or complete the revalidation with mocks alone.
+    // Independent, normal realtime catch-up is queued. Do not grant authority
+    // From the original response or complete the revalidation with mocks alone.
     const completion = catchUp!();
     httpMock.expectNone('/api/conversations/conversation-a');
     expect(first.cancelled).toBe(false);
@@ -1475,11 +1475,11 @@ describe('Session-only dedicated thread workspace', () => {
 
     // An HTTP 200 for the original request is not a UI acceptance result.
     // A separate, current-generation authorized GET must actually drive the
-    // visible root; the stale response cannot restore it by itself.
+    // Visible root; the stale response cannot restore it by itself.
     expect(facade.thread()).toMatchObject({ status: 'loading', rootMessageId: 'root-a' });
     expect(facade.threadTabs()).toHaveLength(1);
     // The tab may remain discoverable as navigation intent, but a pending
-    // current-authority read may not render any previously authorized body.
+    // Current-authority read may not render any previously authorized body.
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('[data-testid="thread-root-message"]')).toBeNull();
     const current = httpMock.expectOne('/api/messages/root-a/thread');
@@ -1514,7 +1514,7 @@ describe('Session-only dedicated thread workspace', () => {
     }));
     const second = httpMock.expectOne('/api/messages/root-a/thread');
     // Catch-up waits for the two already-dispatched protected requests. It must
-    // neither reuse their old body as current authority nor lose root intent.
+    // Neither reuse their old body as current authority nor lose root intent.
     const completion = catchUp!();
     expect(first.cancelled).toBe(false);
     expect(second.cancelled).toBe(false);
@@ -1607,13 +1607,13 @@ describe('Session-only dedicated thread workspace', () => {
     const first = catchUp();
     flushCaughtUpConversation(httpMock);
     // HTTP subscriptions have completed, but the first async continuation has
-    // not restored its locally captured tabs yet. Exercise that exact gap.
+    // Not restored its locally captured tabs yet. Exercise that exact gap.
     const overlap = catchUp();
     await first;
     const firstAuthorizedThread = httpMock.match('/api/messages/root-a/thread');
     // An uncoordinated implementation has already replaced the aggregate and
-    // issues no first restoration GET. Still settle that aggregate so a failed
-    // control cannot hide outstanding HTTP requests behind teardown errors.
+    // Issues no first restoration GET. Still settle that aggregate so a failed
+    // Control cannot hide outstanding HTTP requests behind teardown errors.
     if (firstAuthorizedThread.length > 0) {
       for (const request of firstAuthorizedThread) { request.flush(threadDto()); }
       await vi.waitFor(() => expect(facade.page().status).toBe('loading'));
@@ -1623,7 +1623,7 @@ describe('Session-only dedicated thread workspace', () => {
     const observed = { tabs: facade.threadTabs().map((tab) => tab.identity.rootMessageId),
       thread: facade.thread(), expanded: facade.threadWorkspaceExpanded() };
     // Consume the current authoritative request only if the implementation
-    // retained the intent. The assertion below still fails on an empty result.
+    // Retained the intent. The assertion below still fails on an empty result.
     const pending = httpMock.match('/api/messages/root-a/thread');
     for (const request of pending) { request.flush(threadDto()); }
     expect(firstAuthorizedThread).toHaveLength(1);
@@ -2167,7 +2167,7 @@ describe('Native Thread navigation during a registered routine catch-up', () => 
     await completion;
     const activation = context.httpMock.match('/api/messages/root-a/thread');
     // Drain actual requests before the desired-behavior assertion, preserving
-    // its primary failure instead of an afterEach outstanding-request error.
+    // Its primary failure instead of an afterEach outstanding-request error.
     for (const request of activation) { request.flush(threadDto()); }
     context.fixture.detectChanges();
     const result = {
@@ -2479,7 +2479,7 @@ describe('Last-rendered native Thread navigation binding', () => {
     context.fixture.detectChanges();
     expect(context.fixture.nativeElement.querySelector('[data-testid="thread-root-message"]')).toBeNull();
     // The unavailable old tab is not replayed. A new current navigation and a
-    // subsequent live tab activation each retain their distinct fresh GET.
+    // Subsequent live tab activation each retain their distinct fresh GET.
     (context.fixture.nativeElement.querySelector('[data-testid="open-message-thread-root-b"]') as HTMLButtonElement).click();
     assertRoot(context, 'root-b');
     (context.fixture.nativeElement.querySelector('[data-testid="thread-tab-root-b"]') as HTMLButtonElement).click();
@@ -2730,7 +2730,7 @@ async function configureFacade(events = new Subject<DurableRealtimeEvent>(), opt
       {
         provide: FrontendFeatureFlagsService,
         useValue: {
-          realtimeSignalREnabled: () => !!options.catchUp,
+          realtimeSignalREnabled: () => Boolean(options.catchUp),
           optimisticMessagingEnabled: () => true
         }
       },

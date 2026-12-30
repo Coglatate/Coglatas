@@ -1,11 +1,11 @@
-import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { of, Subject, throwError } from 'rxjs';
+import { type ComponentFixture, TestBed } from '@angular/core/testing';
+import { Subject, of, throwError } from 'rxjs';
 import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { ActiveWorkspaceFacade } from '../../core/workspace/active-workspace.facade';
 import { MessagingApi } from '../messaging/messaging.api';
 import { AqApi } from './aq-api';
-import { AQ_QR_ARTIFACTS, AqQrShare, AqQrShareData, validAqQrShare } from './aq-qr-share';
+import { AQ_QR_ARTIFACTS, AqQrShare, type AqQrShareData, validAqQrShare } from './aq-qr-share';
 
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aW5kAAAAASUVORK5CYII=';
 const share = (code: string, title = '発表 A'): AqQrShareData => ({
@@ -38,10 +38,10 @@ describe('AqQrShare', () => {
 
   afterEach(() => {
     localStorage.removeItem('coglatas.locale');
-    if (clipboardDescriptor) Object.defineProperty(navigator, 'clipboard', clipboardDescriptor);
-    else Reflect.deleteProperty(navigator, 'clipboard');
-    if (shareDescriptor) Object.defineProperty(navigator, 'share', shareDescriptor);
-    else Reflect.deleteProperty(navigator, 'share');
+    if (clipboardDescriptor) {Object.defineProperty(navigator, 'clipboard', clipboardDescriptor);}
+    else {Reflect.deleteProperty(navigator, 'clipboard');}
+    if (shareDescriptor) {Object.defineProperty(navigator, 'share', shareDescriptor);}
+    else {Reflect.deleteProperty(navigator, 'share');}
     vi.restoreAllMocks();
     vi.useRealTimers();
     vi.unstubAllGlobals();
@@ -234,7 +234,7 @@ describe('AqQrShare', () => {
         ['events/event-a/program-code/qr-share'],
       ]);
 
-      if (outcome === 'stale revision') fixture.componentRef.setInput('programRevision', 2);
+      if (outcome === 'stale revision') {fixture.componentRef.setInput('programRevision', 2);}
       response.next(outcome === 'rotated' ? program('b') : program('a'));
 
       if (outcome === 'unchanged') {
@@ -623,10 +623,10 @@ describe('AqQrShare', () => {
       expect(exitFullscreen).toHaveBeenCalledTimes(2);
       expect(dialog.open).toBe(false);
     } finally {
-      if (originalFullscreen) Object.defineProperty(document, 'fullscreenElement', originalFullscreen);
-      else Reflect.deleteProperty(document, 'fullscreenElement');
-      if (originalExit) Object.defineProperty(document, 'exitFullscreen', originalExit);
-      else Reflect.deleteProperty(document, 'exitFullscreen');
+      if (originalFullscreen) {Object.defineProperty(document, 'fullscreenElement', originalFullscreen);}
+      else {Reflect.deleteProperty(document, 'fullscreenElement');}
+      if (originalExit) {Object.defineProperty(document, 'exitFullscreen', originalExit);}
+      else {Reflect.deleteProperty(document, 'exitFullscreen');}
     }
   });
 

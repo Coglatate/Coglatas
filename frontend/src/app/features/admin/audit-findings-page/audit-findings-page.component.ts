@@ -5,7 +5,7 @@ import { distinctUntilChanged, map } from 'rxjs';
 
 import { AuditFindingDecisionPanelComponent } from './audit-finding-decision-panel.component';
 import { AuditFindingsFacade } from './audit-findings.facade';
-import {
+import type {
   AuditFindingFilters,
   AuditFindingSeverity,
   AuditFindingStatus,
@@ -16,10 +16,10 @@ import {
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-audit-findings-page',
-  standalone: true,
   imports: [RouterLink, AuditFindingDecisionPanelComponent],
+  standalone: true,
   templateUrl: './audit-findings-page.component.html',
-  styleUrl: './audit-findings-page.component.scss',
+  styleUrl: './audit-findings-page.component.scss'
 })
 export class AuditFindingsPageComponent {
   private readonly facade = inject(AuditFindingsFacade);

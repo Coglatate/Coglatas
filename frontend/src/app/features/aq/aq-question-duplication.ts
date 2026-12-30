@@ -3,7 +3,7 @@ import type { SurveyField } from './aq-api';
 
 export function duplicateSurveyQuestion(fields: SurveyField[], key: string): SurveyField[] {
   const index = fields.findIndex(field => field.fieldKey === key);
-  if (index < 0) return fields;
+  if (index < 0) {return fields;}
   const field = fields[index];
   const duplicate: SurveyField = {
     ...field,

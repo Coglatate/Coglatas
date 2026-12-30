@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 
-import {
+import type {
   CoglatasGanttContract,
   CoglatasGanttItem
 } from '../../contracts/coglatas-complex-adapter.contracts';

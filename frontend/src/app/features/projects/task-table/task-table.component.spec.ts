@@ -1,7 +1,7 @@
 import { I18nService } from '../../../core/i18n/i18n.service';
 import { TestBed } from '@angular/core/testing';
 
-import { TaskGridRow } from '../projects.types';
+import type { TaskGridRow } from '../projects.types';
 import { TaskStageCategoryCellComponent, TaskTableComponent } from './task-table.component';
 import { taskStageWorkStatus } from '../projects.mapper';
 

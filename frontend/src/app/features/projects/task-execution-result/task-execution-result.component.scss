@@ -19,7 +19,8 @@
 .task-execution-result button:disabled { cursor: not-allowed; opacity: .6; }
 .task-execution-result__danger-button { border-color: var(--coglatas-color-danger) !important; background: var(--coglatas-color-danger-subtle) !important; color: var(--coglatas-color-danger); }
 .task-execution-result button:focus-visible { outline: var(--coglatas-focus-outline); outline-offset: var(--coglatas-focus-offset); }
-@media (max-width: 420px) {
+
+@media (width <= 420px) {
   .task-execution-result, .task-execution-result__interventions, .task-execution-result__correction, .task-execution-result__stop, .task-execution-result__stop-confirmation { padding: var(--coglatas-space-2); }
   .task-execution-result__actions { display: grid; }
   .task-execution-result button { width: 100%; }

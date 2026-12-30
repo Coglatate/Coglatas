@@ -15,7 +15,7 @@ import {
   signal,
   untracked,
 } from '@angular/core';
-import { Observable, Subscription } from 'rxjs';
+import type { Observable, Subscription } from 'rxjs';
 import { LucideFile, LucideMaximize, LucideMinimize, LucideUpload } from '@lucide/angular';
 
 import { AuthSessionFacade } from '../../../core/auth/auth-session.facade';
@@ -23,7 +23,7 @@ import { RealtimeFacade } from '../../../core/realtime/realtime.facade';
 import { ActiveWorkspaceFacade } from '../../../core/workspace/active-workspace.facade';
 import { AppEmptyStateComponent } from '../../../shared/empty-state/app-empty-state/app-empty-state.component';
 import { AppDataGridComponent } from '../../../shared/grid/app-data-grid/app-data-grid.component';
-import { AppDataGridColumnDef } from '../../../shared/grid/app-data-grid/app-data-grid.types';
+import type { AppDataGridColumnDef } from '../../../shared/grid/app-data-grid/app-data-grid.types';
 import { CoglatasDialogComponent } from '../../../shared/ui/coglatas-dialog/coglatas-dialog.component';
 import { CoglatasFilterChipComponent } from '../../../shared/ui/coglatas-filter-chip/coglatas-filter-chip.component';
 import { CoglatasFileUploaderComponent } from '../../../shared/ui/adapters/syncfusion/coglatas-file-uploader.component';
@@ -32,15 +32,15 @@ import { FileActivityPanelComponent } from '../file-activity-panel/file-activity
 import { FileFolderStore } from '../file-folders.service';
 import { LocalFileStarsService } from '../file-stars.service';
 import { FileMoveDialogComponent } from '../file-move-dialog/file-move-dialog.component';
-import { displayFileName, displayFileOwner, fileMessage, FileMessagePresentation, renderFileMessage } from '../files-presentation';
+import { type FileMessagePresentation, displayFileName, displayFileOwner, fileMessage, renderFileMessage } from '../files-presentation';
 import { FilePreviewService } from '../file-preview.service';
 import { FileImageViewportComponent } from '../file-image-viewport/file-image-viewport.component';
-import { FileBrowserShortcut, FileBrowserSidebarComponent } from '../file-browser-sidebar/file-browser-sidebar.component';
+import { type FileBrowserShortcut, FileBrowserSidebarComponent } from '../file-browser-sidebar/file-browser-sidebar.component';
 import { FileQuotaStateComponent } from '../file-quota-state/file-quota-state.component';
 import { FilesFacade } from '../files.facade';
-import { FileSharingDetailViewModel } from '../files.api';
+import type { FileSharingDetailViewModel } from '../files.api';
 import { RecentFilesListComponent } from '../recent-files-list/recent-files-list.component';
-import {
+import type {
   FileSearchFilters,
   FileSearchKindFilter,
   FileSearchModifiedFilter,
@@ -61,7 +61,6 @@ const PREVIEW_OVERLAY_MAX_WIDTH = 860;
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-files-page',
-  standalone: true,
   imports: [
     A11yModule,
     CoglatasDialogComponent,
@@ -81,14 +80,15 @@ const PREVIEW_OVERLAY_MAX_WIDTH = 860;
     RecentFilesListComponent,
     CoglatasFileUploaderComponent,
   ],
+  standalone: true,
   templateUrl: './files-page.component.html',
-  styleUrl: './files-page.component.scss',
+  styleUrl: './files-page.component.scss'
 })
 export class FilesPageComponent {
-  @ViewChild(AppDataGridComponent) private dataGrid?: AppDataGridComponent<FileViewModel>;
-  @ViewChild('previewPane') private previewPane?: ElementRef<HTMLElement>;
-  @ViewChild('previewExpand') private previewExpand?: ElementRef<HTMLButtonElement>;
-  @ViewChild('starsReturn') private starsReturn?: ElementRef<HTMLButtonElement>;
+  @ViewChild(AppDataGridComponent) private readonly dataGrid?: AppDataGridComponent<FileViewModel>;
+  @ViewChild('previewPane') private readonly previewPane?: ElementRef<HTMLElement>;
+  @ViewChild('previewExpand') private readonly previewExpand?: ElementRef<HTMLButtonElement>;
+  @ViewChild('starsReturn') private readonly starsReturn?: ElementRef<HTMLButtonElement>;
 
   private readonly facade = inject(FilesFacade);
   private readonly fileFolders = inject(FileFolderStore);
@@ -211,11 +211,11 @@ export class FilesPageComponent {
   readonly canDeleteSelection = computed(() => {
     if (this.hasSearchResultsSelection()) {
       // The selection snapshot grants no delete authority. The server
-      // reauthorizes each item at batch execution.
+      // Reauthorizes each item at batch execution.
       return true;
     }
     const selected = this.selectedFiles();
-    return selected.length > 0 && selected.every((file) => file.canDelete === true && !!file.canonicalFileId);
+    return selected.length > 0 && selected.every((file) => file.canDelete === true && Boolean(file.canonicalFileId));
   });
   readonly downloadableSelection = computed(() => {
     if (this.hasSearchResultsSelection()) {
@@ -248,11 +248,11 @@ export class FilesPageComponent {
     this.activeWorkspace.activeWorkspace()?.label ?? this.i18n.translate('files.currentWorkspace'));
   readonly previewCanDownload = computed(() => {
     const file = this.previewFile();
-    return !!file?.canonicalFileId && file.downloadPolicy === 'available' &&
+    return Boolean(file?.canonicalFileId) && file.downloadPolicy === 'available' &&
       file.scanStatus === 'allowed' && file.capabilities.includes('download') &&
       file.downloadState !== 'pending';
   });
-  readonly previewCanOpen = computed(() => this.previewState() === 'ready' && !!this.previewUrl());
+  readonly previewCanOpen = computed(() => this.previewState() === 'ready' && Boolean(this.previewUrl()));
   readonly previewCanExpand = computed(() => this.previewCanOpen() && this.previewRenderer() === 'image' && this.inspectorTab() === 'preview');
   readonly researchHandoffHref = computed(() => {
     const file = this.previewFile();
@@ -268,7 +268,7 @@ export class FilesPageComponent {
   });
   readonly previewCanManageSharing = computed(() => {
     const file = this.previewFile();
-    return !!file?.canonicalFileId && file.sharing.canManageSharing === true && !!file.sharing.sharingVersion;
+    return Boolean(file?.canonicalFileId) && file.sharing.canManageSharing === true && Boolean(file.sharing.sharingVersion);
   });
 
   readonly sharingDialogOpen = signal(false);
@@ -417,7 +417,7 @@ export class FilesPageComponent {
     });
     effect(() => {
       // Search responses are server-authorized snapshots. Never keep a
-      // selection or preview from the snapshot they replace.
+      // Selection or preview from the snapshot they replace.
       this.facade.searchRevision();
       // Cleanup may read presentation state; only a replaced authorized snapshot
       // Must trigger it, never an unrelated download-progress update.
@@ -544,7 +544,7 @@ export class FilesPageComponent {
   removeSearchFilter(filter: 'kind' | 'modified' | 'owner'): void {
     const applied = this.search().filters;
     // Chips describe the last server request, so removal starts from that
-    // request rather than combining it with unrelated, unsubmitted drafts.
+    // Request rather than combining it with unrelated, unsubmitted drafts.
     this.searchQuery.set(applied.query);
     this.searchKind.set(filter === 'kind' ? 'all' : applied.kind);
     this.searchModified.set(filter === 'modified' ? 'any' : applied.modified);
@@ -615,7 +615,7 @@ export class FilesPageComponent {
   handleMobileSelection(event: { file: FileViewModel; selected: boolean; range?: boolean }): void {
     this.facade.clearSearchSelectionSnapshot();
     const selectedIds = new Set(this.selectedFiles().map((file) => file.id));
-    const files = this.displayedList().files;
+    const {files} = this.displayedList();
     const anchorIndex = this.mobileSelectionAnchorId
       ? files.findIndex((file) => file.id === this.mobileSelectionAnchorId)
       : -1;
@@ -758,7 +758,7 @@ export class FilesPageComponent {
 
     if (target) {
       // CDK releases the preview focus trap during change detection. Returning
-      // focus in a microtask before that render can leave focus on <body>.
+      // Focus in a microtask before that render can leave focus on <body>.
       afterNextRender(
         {
           write: () => {
@@ -844,7 +844,7 @@ export class FilesPageComponent {
   }
 
   fileSharingLabel(file: FileViewModel): string {
-    const accessState = file.sharing.accessState;
+    const {accessState} = file.sharing;
     if (accessState === 'external' && typeof file.sharing.externalRecipientCount === 'number') {
       return this.i18n.translate('files.sharing.externalCount', { count: this.i18n.formatNumber(file.sharing.externalRecipientCount) });
     }

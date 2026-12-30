@@ -1,4 +1,4 @@
-import { MessageThreadDto } from './messaging.api';
+import type { MessageThreadDto } from './messaging.api';
 import { mapMessageThread } from './messaging.mapper';
 
 describe('Issue 362 authoritative thread mapper', () => {

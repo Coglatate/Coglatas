@@ -16,7 +16,7 @@ test('FUNC-MOBILE-001 persists a mobile Workspace channel Message and canonical 
   test.setTimeout(120_000);
   assertMobileProfile(browserName, testInfo.project);
   const api = page.context().request;
-  let workspaceId = '', conversationId = '', rootId = '', replyId = '';
+  let conversationId = '', replyId = '', rootId = '', workspaceId = '';
   let cleaned = false;
   const rootBody = `Synthetic mobile channel ${randomUUID()}`;
   const replyBody = `Synthetic mobile reply ${randomUUID()}`;
@@ -46,7 +46,7 @@ test('FUNC-MOBILE-001 persists a mobile Workspace channel Message and canonical 
         dialog.getByRole('button', { name: 'Create Workspace', exact: true }).click(),
       ]);
       expect(created.status()).toBe(201);
-      const data = (await created.json()).data;
+      const {data} = await created.json();
       workspaceId = data.id;
       expect(workspaceId).toMatch(/^[0-9a-f-]{36}$/i);
       expect(data.createdByUserId === actor.userId).toBe(true);

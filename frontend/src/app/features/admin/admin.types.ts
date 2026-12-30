@@ -1,4 +1,4 @@
-import { AppDataGridColumnDef } from '../../shared/grid/app-data-grid/app-data-grid.types';
+import type { AppDataGridColumnDef } from '../../shared/grid/app-data-grid/app-data-grid.types';
 
 export const ADMIN_DEFAULT_PAGE_SIZE = 50;
 export const ADMIN_MAXIMUM_PAGE_SIZE = 100;

@@ -8,12 +8,11 @@ import { WorkspaceCreateDialogComponent } from '../workspace-create-dialog/works
 import { WorkspaceEmptyStateComponent } from '../workspace-empty-state/workspace-empty-state.component';
 import { WorkspaceSummaryListComponent } from '../workspace-summary-list/workspace-summary-list.component';
 import { WorkspacesFacade } from '../workspaces.facade';
-import { WorkspaceCardViewModel, WorkspaceCreateInput } from '../workspaces.types';
+import type { WorkspaceCardViewModel, WorkspaceCreateInput } from '../workspaces.types';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-workspace-dashboard-page',
-  standalone: true,
   imports: [
     FormsModule,
     RouterLink,
@@ -21,8 +20,9 @@ import { WorkspaceCardViewModel, WorkspaceCreateInput } from '../workspaces.type
     WorkspaceEmptyStateComponent,
     WorkspaceSummaryListComponent,
   ],
+  standalone: true,
   templateUrl: './workspace-dashboard-page.component.html',
-  styleUrl: './workspace-dashboard-page.component.scss',
+  styleUrl: './workspace-dashboard-page.component.scss'
 })
 export class WorkspaceDashboardPageComponent {
   readonly i18n = inject(I18nService);

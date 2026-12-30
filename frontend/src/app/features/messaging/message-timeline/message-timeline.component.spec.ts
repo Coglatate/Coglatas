@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 
 import { mapMessage } from '../messaging.mapper';
-import { MessagingPageStatus } from '../messaging.types';
+import type { MessagingPageStatus } from '../messaging.types';
 import { MessageTimelineComponent } from './message-timeline.component';
 
 describe('Message timeline protected states', () => {

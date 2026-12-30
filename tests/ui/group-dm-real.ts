@@ -1,9 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { mobileMvp0Device } from './mobile-mvp0-profile.mjs';
-import { expect, type Page, type Request, type Response, type WebSocket } from '@playwright/test';
+import { type Page, type Request, type Response, type WebSocket, expect } from '@playwright/test';
 
-type CommandResult = { status: number; text: string; csrfHeaderPresent: boolean };
-type Fixture = {
+interface CommandResult { status: number; text: string; csrfHeaderPresent: boolean }
+interface Fixture {
   baseURL: string;
   mobileMvp0?: boolean;
   authenticate(page: Page, account: 'recipient' | 'third' | 'newcomer'): Promise<string>;
@@ -11,11 +11,11 @@ type Fixture = {
     headers?: Readonly<Record<string, string>>): Promise<CommandResult>;
   settleAuthorization(page: Page): Promise<void>;
   archiveWorkspace(page: Page, workspaceId: string): Promise<CommandResult>;
-};
-type Member = { userId: string; displayName: string; role: number; canRead: boolean;
-  canPost: boolean; canManageMembers: boolean; canCreateThread: boolean; joinedAt: string; leftAt: string | null; removedAt: string | null };
-type OwnState = { participantId: string; userId: string; conversationId: string;
-  unreadCount: number; lastReadMessageId: string | null };
+}
+interface Member { userId: string; displayName: string; role: number; canRead: boolean;
+  canPost: boolean; canManageMembers: boolean; canCreateThread: boolean; joinedAt: string; leftAt: string | null; removedAt: string | null }
+interface OwnState { participantId: string; userId: string; conversationId: string;
+  unreadCount: number; lastReadMessageId: string | null }
 
 /** Require a real selected scope before the helper can save restoration intent. */
 export async function readGroupRestorationWorkspace(manager: Page): Promise<string> {
@@ -30,7 +30,7 @@ export async function readGroupRestorationWorkspace(manager: Page): Promise<stri
 
 /** Real Angular Group commands in an isolated Workspace; no intercepted responses. */
 export async function exerciseGroupDm(manager: Page, fixture: Fixture) {
-  const origin = new URL(fixture.baseURL).origin;
+  const {origin} = new URL(fixture.baseURL);
   expect(new URL(manager.url()).origin).toBe(origin);
   const originalUrl = manager.url();
   const originalWorkspaceId = await readGroupRestorationWorkspace(manager);
@@ -47,7 +47,7 @@ export async function exerciseGroupDm(manager: Page, fixture: Fixture) {
   const authenticated: Page[] = [manager];
   const pageErrors: string[] = [], consoleErrors: string[] = [];
   const failedResponses: { path: string; method: string; status: number; expectedRemovalDenial: boolean }[] = [];
-  let removed = false, workspaceId: string | undefined, groupId: string | undefined;
+  let groupId: string | undefined, removed = false, workspaceId: string | undefined;
   const expectedBodies = new Set<string>();
   const managerWire = observeGroupWire(manager, origin, () => groupId, expectedBodies);
   const recipientWire = observeGroupWire(recipient, origin, () => groupId, expectedBodies);
@@ -72,10 +72,10 @@ export async function exerciseGroupDm(manager: Page, fixture: Fixture) {
   manager.on('request', managerObserver); recipient.on('request', recipientObserver);
   for (const actor of [recipient, third]) {
     actor.on('pageerror', error => pageErrors.push(error.message));
-    actor.on('console', message => { if (message.type() === 'error') consoleErrors.push(message.text()); });
+    actor.on('console', message => { if (message.type() === 'error') {consoleErrors.push(message.text());} });
     actor.on('response', response => {
       const url = new URL(response.url());
-      if (url.origin !== origin || !url.pathname.startsWith('/api/') || response.status() < 400) return;
+      if (url.origin !== origin || !url.pathname.startsWith('/api/') || response.status() < 400) {return;}
       const expectedRemovalDenial = actor === recipient && removed && response.status() === 400 &&
         response.request().method() === 'GET' && groupId !== undefined &&
         [groupPath(groupId), `${groupPath(groupId)}/messages`, `${groupPath(groupId)}/members`].includes(url.pathname);
@@ -299,7 +299,7 @@ export async function exerciseGroupDm(manager: Page, fixture: Fixture) {
       groupId, workspaceId, actorId, recipientId, thirdId, messages: [managerMessage, recipientMessage],
     });
     const newcomerId = await fixture.authenticate(newcomer, 'newcomer'); authenticated.push(newcomer);
-    if (fixture.mobileMvp0) mobileProfiles.newcomer = await verifyMobileGeometry(newcomer);
+    if (fixture.mobileMvp0) {mobileProfiles.newcomer = await verifyMobileGeometry(newcomer);}
     expect(await currentUserId(newcomer)).toBe(newcomerId);
     expect(new Set([actorId, recipientId, thirdId, newcomerId]).size, 'four distinct ordinary synthetic accounts').toBe(4);
     const firstAddition = await exerciseFirstAddition(manager, newcomer, fixture, {
@@ -365,7 +365,7 @@ async function exerciseFirstAddition(manager: Page, newcomer: Page, fixture: Fix
   messages: readonly { id: string; body: string; authorUserId: string; createdAt: string }[];
 }) {
   const { groupId, workspaceId, newcomerId, originalParticipantIds, messages } = scenario;
-  const path = groupPath(groupId), origin = new URL(fixture.baseURL).origin;
+  const path = groupPath(groupId), {origin} = new URL(fixture.baseURL);
   const commands: string[] = [], pageErrors: string[] = [], consoleErrors: string[] = [];
   const failures: { method: string; path: string; status: number }[] = [];
   const request = (request: Request) => {
@@ -382,7 +382,7 @@ async function exerciseFirstAddition(manager: Page, newcomer: Page, fixture: Fix
   };
   const error = (error: Error) => pageErrors.push(error.message);
   const console = (message: import('@playwright/test').ConsoleMessage) => {
-    if (message.type() === 'error') consoleErrors.push(message.text());
+    if (message.type() === 'error') {consoleErrors.push(message.text());}
   };
   newcomer.on('response', response); newcomer.on('pageerror', error); newcomer.on('console', console);
   manager.on('request', request);
@@ -437,7 +437,7 @@ async function exerciseFirstAddition(manager: Page, newcomer: Page, fixture: Fix
     await expect(newcomer.getByTestId('workspace-switcher')).toHaveValue(workspaceId);
     await newcomer.goto(`/app/dm/${groupId}`);
     await inSequence([false, true], async reload => {
-      if (reload) await newcomer.reload();
+      if (reload) {await newcomer.reload();}
       await expect(newcomer.getByTestId('group-member-row')).toHaveCount(4);
       await expect(newcomer.getByTestId('group-add-member-open')).toHaveCount(0);
       await expect(newcomer.getByTestId('group-remove-member')).toHaveCount(0);
@@ -470,7 +470,7 @@ async function exerciseFirstAddition(manager: Page, newcomer: Page, fixture: Fix
     const rows = await persisted.json() as Member[];
     expect(rows).toHaveLength(4);
     expectPersistedFirstAdmission(rows.filter(member => member.userId === newcomerId), addedMember);
-    for (const historical of historicalMembers) expect(rows.filter(member => member.userId === historical.userId)).toEqual([historical]);
+    for (const historical of historicalMembers) {expect(rows.filter(member => member.userId === historical.userId)).toEqual([historical]);}
     expect(commands, 'one explicit UI first addition without command replay').toEqual([path + '/members']);
     expect(pageErrors).toEqual([]);
     expect(failures.every(failure => failure.status === 400 && (
@@ -531,7 +531,7 @@ async function exerciseWorkspaceRevocation(manager: Page, recipient: Page, fixtu
 }) {
   const { groupId, workspaceId, newcomerId, initializationConversationId, messages } = scenario;
   expect(new Set([groupId, workspaceId, initializationConversationId]).size).toBe(3);
-  const origin = new URL(fixture.baseURL).origin;
+  const {origin} = new URL(fixture.baseURL);
   const path = groupPath(groupId), members = `/api/workspaces/${workspaceId}/members`;
   const wire = observeGroupWire(recipient, origin, () => groupId, new Set(messages.map(message => message.body)));
   wire.observeWorkspaceRevocationFor(newcomerId, workspaceId, initializationConversationId);
@@ -541,21 +541,21 @@ async function exerciseWorkspaceRevocation(manager: Page, recipient: Page, fixtu
   const request = (request: Request) => {
     const url = new URL(request.url());
     if (url.origin === origin && request.method() === 'DELETE' && url.pathname === `${members}/${newcomerId}`)
-      commands.push(`${request.method()} ${url.pathname}`);
+      {commands.push(`${request.method()} ${url.pathname}`);}
   };
   const observeDraftSend = (request: Request) => {
     const url = new URL(request.url());
     if (url.origin === origin && request.method() === 'POST' && url.pathname === path + '/messages')
-      draftSends.push(url.pathname);
+      {draftSends.push(url.pathname);}
   };
   const response = (response: Response) => {
     const url = new URL(response.url());
     if (url.origin === origin && url.pathname.startsWith('/api/') && response.status() >= 400)
-      failures.push({ method: response.request().method(), path: url.pathname, status: response.status() });
+      {failures.push({ method: response.request().method(), path: url.pathname, status: response.status() });}
   };
   const error = (error: Error) => pageErrors.push(error.message);
   const console = (message: import('@playwright/test').ConsoleMessage) => {
-    if (message.type() === 'error') consoleErrors.push(message.text());
+    if (message.type() === 'error') {consoleErrors.push(message.text());}
   };
   manager.on('request', request); recipient.on('response', response);
   recipient.on('request', observeDraftSend);
@@ -585,8 +585,8 @@ async function exerciseWorkspaceRevocation(manager: Page, recipient: Page, fixtu
       });
     await expect(row).toHaveCount(1);
     const detail = responseFor(manager, 'GET', `${members}/${newcomerId}`);
-    if (fixture.mobileMvp0) await row.getByTestId('member-mobile-action-openMemberDetail').click();
-    else await row.locator('[data-grid-action="openMemberDetail"]').click();
+    if (fixture.mobileMvp0) {await row.getByTestId('member-mobile-action-openMemberDetail').click();}
+    else {await row.locator('[data-grid-action="openMemberDetail"]').click();}
     expect((await detail).status()).toBe(200);
     await expect(manager.getByTestId('workspace-member-detail-name')).toHaveText('Browser Smoke Group Newcomer');
     await manager.getByTestId('workspace-member-remove').click();
@@ -634,13 +634,13 @@ async function exerciseWorkspaceRevocation(manager: Page, recipient: Page, fixtu
       const body = await denial.json();
       expect(body).toEqual({ error: 'Conversation not found.' });
       for (const protectedValue of [groupId, workspaceId, newcomerId, ...messages.map(message => message.body)])
-        expect(JSON.stringify(body)).not.toContain(protectedValue);
+        {expect(JSON.stringify(body)).not.toContain(protectedValue);}
     });
     const retained = await manager.request.get(path + '/messages');
     expect(retained.status(), 'remaining authorized participant retains the original history').toBe(200);
     const retainedPage = await retained.json() as { items: { id: string; body: string }[] };
     for (const message of messages)
-      expect(retainedPage.items.filter(item => item.id === message.id && item.body === message.body)).toHaveLength(1);
+      {expect(retainedPage.items.filter(item => item.id === message.id && item.body === message.body)).toHaveLength(1);}
     expect(draftSends, 'revoking the Workspace never submits the unsent draft').toEqual([]);
     expect(commands, 'one explicit Angular Workspace removal without replay').toEqual([`DELETE ${members}/${newcomerId}`]);
     expect(pageErrors).toEqual([]);
@@ -666,7 +666,7 @@ async function exerciseReentryAndLeave(manager: Page, recipient: Page, third: Pa
   messages: readonly { id: string; body: string; authorUserId: string }[];
 }) {
   const { groupId, workspaceId, actorId, recipientId, thirdId, messages } = fixture;
-  const path = groupPath(groupId), origin = new URL(manager.url()).origin;
+  const path = groupPath(groupId), {origin} = new URL(manager.url());
   const commands: string[] = [], pageErrors: string[] = [], consoleErrors: string[] = [];
   const failures: { actor: string; method: string; path: string; status: number; beforeReentrySubmit: boolean }[] = [];
   let reentrySubmitted = false;
@@ -675,7 +675,7 @@ async function exerciseReentryAndLeave(manager: Page, recipient: Page, third: Pa
     const request = (request: Request) => {
       const url = new URL(request.url());
       if (url.origin === origin && request.method() === 'POST' &&
-          [path + '/members', path + '/leave'].includes(url.pathname)) commands.push(`${actor} ${url.pathname}`);
+          [path + '/members', path + '/leave'].includes(url.pathname)) {commands.push(`${actor} ${url.pathname}`);}
     };
     const response = (response: Response) => {
       const url = new URL(response.url());
@@ -686,7 +686,7 @@ async function exerciseReentryAndLeave(manager: Page, recipient: Page, third: Pa
     };
     const error = (error: Error) => pageErrors.push(error.message);
     const console = (message: import('@playwright/test').ConsoleMessage) => {
-      if (message.type() === 'error') consoleErrors.push(message.text());
+      if (message.type() === 'error') {consoleErrors.push(message.text());}
     };
     page.on('request', request); page.on('response', response); page.on('pageerror', error); page.on('console', console);
     return () => {
@@ -775,7 +775,7 @@ async function exerciseReentryAndLeave(manager: Page, recipient: Page, third: Pa
       currentSelfLeaveReadDenial: 400, leaveClearedBodyAndDirectory: true, creatorStillAuthorized: true,
       neverParticipantFirstAddVerified: false, soleAdminLeaveVerified: false };
   } finally {
-    for (const dispose of observers) dispose();
+    for (const dispose of observers) {dispose();}
   }
 }
 
@@ -833,7 +833,7 @@ function observeGroupWire(page: Page, origin: string, groupId: () => string | un
     for (const record of payload.toString().split('\u001e').filter(Boolean)) {
       try {
         const value: unknown = JSON.parse(record);
-        if (value && typeof value === 'object' && !Array.isArray(value)) parsed.push(value as Record<string, any>);
+        if (value && typeof value === 'object' && !Array.isArray(value)) {parsed.push(value as Record<string, any>);}
       } catch { /* Non-JSON/binary protocol frames are not selected evidence. */ }
     }
     return parsed;
@@ -841,13 +841,13 @@ function observeGroupWire(page: Page, origin: string, groupId: () => string | un
   const observe = (socket: WebSocket) => {
     const url = new URL(socket.url()), expected = new URL(origin);
     if (url.pathname !== '/hubs/app' || url.host !== expected.host ||
-      url.protocol !== (expected.protocol === 'https:' ? 'wss:' : 'ws:')) return;
+      url.protocol !== (expected.protocol === 'https:' ? 'wss:' : 'ws:')) {return;}
     const state = { pending: new Map<string, string>(), subscribed: new Set<string>() };
     latestSocket = socket;
     sockets.set(socket, state);
     socket.on('close', () => sockets.delete(socket));
     socket.on('framesent', frame => {
-      if (!active) return;
+      if (!active) {return;}
       for (const record of records(frame.payload)) {
         if (record.type === 1 && record.target === 'SubscribeConversation' && typeof record.invocationId === 'string' &&
           Array.isArray(record.arguments) && record.arguments.length === 1 && typeof record.arguments[0] === 'string') {
@@ -856,7 +856,7 @@ function observeGroupWire(page: Page, origin: string, groupId: () => string | un
       }
     });
     socket.on('framereceived', frame => {
-      if (!active) return;
+      if (!active) {return;}
       for (const record of records(frame.payload)) {
         if (record.type === 3 && typeof record.invocationId === 'string') {
           const resourceId = state.pending.get(record.invocationId);
@@ -865,7 +865,7 @@ function observeGroupWire(page: Page, origin: string, groupId: () => string | un
           }
           state.pending.delete(record.invocationId);
         }
-        if (record.type !== 1 || record.target !== 'DurableEvent' || !Array.isArray(record.arguments)) continue;
+        if (record.type !== 1 || record.target !== 'DurableEvent' || !Array.isArray(record.arguments)) {continue;}
         const event = record.arguments[0], message = event?.payload?.message;
         if (!removalControl && record.arguments.length === 1 && socket === latestSocket &&
           !socket.isClosed() && sockets.has(socket) && removalUserId && groupId() &&
@@ -889,9 +889,9 @@ function observeGroupWire(page: Page, origin: string, groupId: () => string | un
           typeof event.eventId !== 'string' || !/^[0-9a-f-]{36}$/i.test(event.eventId) ||
           !groupId() || message?.conversationId !== groupId() ||
           typeof message.id !== 'string' || typeof message.sender?.userId !== 'string' ||
-          typeof message.body !== 'string' || !expectedBodies.has(message.body)) continue;
+          typeof message.body !== 'string' || !expectedBodies.has(message.body)) {continue;}
         // Retain only the two known synthetic bodies in memory, never raw frames,
-        // handshake/query tokens, headers, or unrelated event payloads.
+        // Handshake/query tokens, headers, or unrelated event payloads.
         messages.set(message.id, { eventId: event.eventId, messageId: message.id,
           senderUserId: message.sender.userId, body: message.body,
           bodySha256: createHash('sha256').update(message.body).digest('hex') });
@@ -926,7 +926,7 @@ function observeGroupWire(page: Page, origin: string, groupId: () => string | un
 async function settleAll(actors: readonly Page[], fixture: Fixture) {
   const results = await Promise.allSettled(actors.map(actor => fixture.settleAuthorization(actor)));
   const failures = results.filter((result): result is PromiseRejectedResult => result.status === 'rejected');
-  if (failures.length) throw new AggregateError(failures.map(result => result.reason), 'Synthetic actor queue handoff failed');
+  if (failures.length) {throw new AggregateError(failures.map(result => result.reason), 'Synthetic actor queue handoff failed');}
 }
 
 async function currentUserId(page: Page) {
@@ -939,7 +939,7 @@ async function currentUserId(page: Page) {
 }
 
 function responseFor(page: Page, method: string, path: string) {
-  const origin = new URL(page.url()).origin;
+  const {origin} = new URL(page.url());
   return page.waitForResponse(response => response.request().method() === method &&
     new URL(response.url()).origin === origin && new URL(response.url()).pathname === path);
 }

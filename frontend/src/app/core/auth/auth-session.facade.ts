@@ -1,16 +1,16 @@
 import { HttpBackend, HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { computed, inject, Injectable, InjectionToken, signal } from '@angular/core';
+import { Injectable, InjectionToken, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
-import { catchError, defer, finalize, map, Observable, of, switchMap, tap, throwError } from 'rxjs';
+import { type Observable, catchError, defer, finalize, map, of, switchMap, tap, throwError } from 'rxjs';
 
-import { AppCapability } from '../../shared/navigation/navigation.models';
+import type { AppCapability } from '../../shared/navigation/navigation.models';
 import { TenantScopedStateFacade } from '../tenant/tenant-scoped-state.facade';
-import { ActiveWorkspaceFacade, WorkspaceSummary } from '../workspace/active-workspace.facade';
+import { ActiveWorkspaceFacade, type WorkspaceSummary } from '../workspace/active-workspace.facade';
 import {
-  AuthStatusResponseDto,
-  CurrentTenantResponseDto,
-  CurrentUserResponseDto,
-  LoginResponseDto,
+  type AuthStatusResponseDto,
+  type CurrentTenantResponseDto,
+  type CurrentUserResponseDto,
+  type LoginResponseDto,
   mapAuthStatusResponse,
   mapCurrentTenantResponse,
   mapCurrentUserResponse
@@ -175,11 +175,11 @@ export class AuthSessionFacade {
       const bootstrapRequest = http
         ? http.get<CurrentUserResponseDto>('/api/auth/me', { withCredentials: true }).pipe(
             map((response) => mapCurrentUserResponse(response)),
-            tap((user) => { if (boundary === this.sessionBoundary) this.patchUser(user); }),
+            tap((user) => { if (boundary === this.sessionBoundary) {this.patchUser(user);} }),
             switchMap(() => boundary === this.sessionBoundary ? this.refreshCurrentTenant() : of(null)),
             map(() => this.sessionState()),
             catchError((error: unknown) => {
-              if (boundary !== this.sessionBoundary) return of(this.sessionState());
+              if (boundary !== this.sessionBoundary) {return of(this.sessionState());}
               if (!isExpectedUnauthenticatedError(error)) {
                 console.error('Auth bootstrap failed', error);
               }
@@ -191,7 +191,7 @@ export class AuthSessionFacade {
         : of(this.sessionState());
 
       return bootstrapRequest.pipe(finalize(() => {
-        if (requestId === this.bootstrapRequestId) this.loadingState.set(false);
+        if (requestId === this.bootstrapRequestId) {this.loadingState.set(false);}
       }));
     });
   }
@@ -219,13 +219,13 @@ export class AuthSessionFacade {
           : of(null)),
         map((response) => response ? mapCurrentUserResponse(response) : null),
         tap((user) => {
-          if (!user || boundary !== this.sessionBoundary) return;
+          if (!user || boundary !== this.sessionBoundary) {return;}
           // Successful login establishes a new session even when reads began
-          // during its POST. Retain only this login's new hydration boundary.
+          // During its POST. Retain only this login's new hydration boundary.
           this.invalidateSessionReads();
           boundary = this.sessionBoundary;
           // Antiforgery tokens issued before login are bound to the anonymous
-          // principal. Discard that cache before any authenticated unsafe call
+          // Principal. Discard that cache before any authenticated unsafe call
           // (including SignalR negotiate) obtains its token.
           this.csrfTokens.clearToken();
           this.patchUser(user);
@@ -245,10 +245,10 @@ export class AuthSessionFacade {
       const boundary = this.sessionBoundary;
       return http.get<CurrentUserResponseDto>('/api/auth/me', { withCredentials: true }).pipe(
         map((response) => mapCurrentUserResponse(response)),
-        tap((user) => { if (boundary === this.sessionBoundary) this.patchUser(user); }),
+        tap((user) => { if (boundary === this.sessionBoundary) {this.patchUser(user);} }),
         map(() => this.sessionState()),
         catchError((error: unknown) => {
-          if (boundary !== this.sessionBoundary) return of(this.sessionState());
+          if (boundary !== this.sessionBoundary) {return of(this.sessionState());}
           if (isExpectedUnauthenticatedError(error)) {
             this.clearSessionState('anonymous');
             return of(this.sessionState());
@@ -274,7 +274,7 @@ export class AuthSessionFacade {
       return http.get<AuthStatusResponseDto>('/api/auth/status', { withCredentials: true }).pipe(
         map((response) => mapAuthStatusResponse(response)),
         tap((status) => {
-          if (boundary !== this.sessionBoundary) return;
+          if (boundary !== this.sessionBoundary) {return;}
           if (status.isAuthenticated && status.user) {
             this.patchUser(status.user);
             return;
@@ -284,7 +284,7 @@ export class AuthSessionFacade {
         }),
         map(() => this.sessionState()),
         catchError((error: unknown) => {
-          if (boundary !== this.sessionBoundary) return of(this.sessionState());
+          if (boundary !== this.sessionBoundary) {return of(this.sessionState());}
           if (isExpectedUnauthenticatedError(error)) {
             this.clearSessionState('anonymous');
             return of(this.sessionState());
@@ -305,10 +305,10 @@ export class AuthSessionFacade {
       const boundary = this.sessionBoundary;
       return http.get<CurrentTenantResponseDto>('/api/tenants/current', { withCredentials: true }).pipe(
         map((response) => mapCurrentTenantResponse(response)),
-        tap((tenant) => { if (boundary === this.sessionBoundary) this.patchTenant(tenant); }),
+        tap((tenant) => { if (boundary === this.sessionBoundary) {this.patchTenant(tenant);} }),
         map((tenant) => boundary === this.sessionBoundary ? tenant : null),
         catchError((error: unknown) => {
-          if (boundary !== this.sessionBoundary) return of(null);
+          if (boundary !== this.sessionBoundary) {return of(null);}
           // This client uses HttpBackend and owns its terminal-auth boundary.
           // Transient failures preserve the current tenant-hydration behavior.
           if (isExpectedUnauthenticatedError(error)) {
@@ -331,7 +331,7 @@ export class AuthSessionFacade {
 
   private invalidateSessionReads(): void {
     // Responses may already be in transit; ignoring an obsolete epoch keeps
-    // cold observables and firstValueFrom callers settled without empty errors.
+    // Cold observables and firstValueFrom callers settled without empty errors.
     this.sessionBoundary++;
     this.bootstrapRequestId++;
     this.loadingState.set(false);

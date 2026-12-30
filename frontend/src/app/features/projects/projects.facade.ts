@@ -1,49 +1,49 @@
 import { injectProjectsI18n } from '../../core/i18n/providers/projects-i18n';
-import { projectFeedbackField, projectFeedbackText, projectFeedbackValue, projectFeedbackView, trimProjectFeedback, ProjectFeedbackString, projectFeedbackError, normalizeProjectFeedbackError, projectPriorityFeedback, projectSectionFeedback } from './project-feedback';
+import { type ProjectFeedbackString, normalizeProjectFeedbackError, projectFeedbackError, projectFeedbackField, projectFeedbackText, projectFeedbackValue, projectFeedbackView, projectPriorityFeedback, projectSectionFeedback, trimProjectFeedback } from './project-feedback';
 import { HttpClient, HttpParams } from '@angular/common/http';
-import { effect, inject, Injectable, InjectionToken, signal } from '@angular/core';
+import { Injectable, InjectionToken, effect, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
-import { EMPTY, forkJoin, Observable, of, Subscription, throwError } from 'rxjs';
+import { EMPTY, type Observable, type Subscription, forkJoin, of, throwError } from 'rxjs';
 import { catchError, finalize, map, switchMap } from 'rxjs/operators';
 
-import { FrontendApiError } from '../../core/api/api-error.model';
+import type { FrontendApiError } from '../../core/api/api-error.model';
 import { ContinueWorkingHistoryService } from '../../shared/continue-working/continue-working-history.service';
 import { MyTasksFacade } from './my-tasks.facade';
 import {
-  ProtectedStateClearReason,
+  type ProtectedStateClearReason,
   RealtimeFacade,
 } from '../../core/realtime/realtime.facade';
-import { DurableRealtimeEvent } from '../../core/realtime/realtime.models';
+import type { DurableRealtimeEvent } from '../../core/realtime/realtime.models';
 import { ActiveWorkspaceFacade } from '../../core/workspace/active-workspace.facade';
-import { CanonicalTaskDetailDto, PagedResponseDto, ProjectDto, TaskDto, TaskLabelDto, toCreateTaskRequestDto, toUpdateTaskRequestDto } from './projects.api';
+import { type CanonicalTaskDetailDto, type PagedResponseDto, type ProjectDto, type TaskDto, type TaskLabelDto, toCreateTaskRequestDto, toUpdateTaskRequestDto } from './projects.api';
 import {
   mapProjectDtoToRecord,
   mapTaskDtoToRecord,
   taskStatusLabel
 } from './projects.mapper';
 import {
-  CreateTaskFormRequest,
+  type CreateTaskFormRequest,
+  type MyTasksViewModel,
   PROJECTS_DEFAULT_PAGE_SIZE,
   PROJECTS_MAXIMUM_PAGE_SIZE,
-  ProjectMockRecord,
-  ProjectSummaryViewModel,
-  ProjectsOverviewViewModel,
-  ProjectsPageStatus,
-  ProjectsScenario,
-  MyTasksViewModel,
-  TASK_STATUS_BACKEND_AUTHORITATIVE_NOTE,
-  TaskDetailAggregateViewModel,
-  TaskDetailViewModel,
+  type ProjectMockRecord,
+  type ProjectSummaryViewModel,
+  type ProjectsOverviewViewModel,
+  type ProjectsPageStatus,
+  type ProjectsScenario,
   TASK_LABEL_DESCRIPTION_MAX_LENGTH,
   TASK_LABEL_NAME_MAX_LENGTH,
-  TaskEditorSaveRequest,
-  TaskGridRow,
-  TaskDetailSection,
-  TaskDetailSectionState,
-  TaskConflictReloadState,
-  TaskMockRecord,
-  TaskMutationState,
-  TaskRowAction
+  TASK_STATUS_BACKEND_AUTHORITATIVE_NOTE,
+  type TaskConflictReloadState,
+  type TaskDetailAggregateViewModel,
+  type TaskDetailSection,
+  type TaskDetailSectionState,
+  type TaskDetailViewModel,
+  type TaskEditorSaveRequest,
+  type TaskGridRow,
+  type TaskMockRecord,
+  type TaskMutationState,
+  type TaskRowAction
 } from './projects.types';
 
 export const COGLATAS_PROJECTS_MOCK = new InjectionToken<ProjectsScenario>('COGLATAS_PROJECTS_MOCK');
@@ -109,8 +109,8 @@ export class ProjectsFacade {
       (reason) => this.clearProtectedState(reason),
     );
     // The Task route fetches one protected aggregate itself. Starting the broad
-    // overview inventory during that route can race a post-revocation safe 404
-    // and probe stale project/File resources.
+    // Overview inventory during that route can race a post-revocation safe 404
+    // And probe stale project/File resources.
     if (!this.scenario && this.activeWorkspace.activeWorkspace()?.id && !this.router?.url.includes('/tasks/')) {
       this.loadProjects();
     }
@@ -124,8 +124,8 @@ export class ProjectsFacade {
       this.observedWorkspaceId = workspaceId;
       if (!this.scenario && workspaceId) {
         // Initial shell selection may race the constructor's already-active
-        // request. Actual Workspace changes and authorization restoration have
-        // no surviving request and must rehydrate the mounted Project route.
+        // Request. Actual Workspace changes and authorization restoration have
+        // No surviving request and must rehydrate the mounted Project route.
         if (previousWorkspaceId !== null || !this.projectsRequest) {
           if (this.activeTaskId && this.activeProjectId) {
             this.reauthorizeActiveTaskDetail();
@@ -226,9 +226,9 @@ export class ProjectsFacade {
       (candidate) => candidate.authorized && candidate.projectId === projectId && candidate.id === taskId
     );
     // Canonical detail is the editor authority. Project/list refreshes use a
-    // deliberately compact Task projection and may omit detail-only fields
-    // such as Brief; preferring that row would silently turn omission into a
-    // clear on the next unrelated save.
+    // Deliberately compact Task projection and may omit detail-only fields
+    // Such as Brief; preferring that row would silently turn omission into a
+    // Clear on the next unrelated save.
     const task = aggregateTask?.projectId === projectId ? aggregateTask : listedTask;
     const project = task
       ? this.authorizedProjects().find((candidate) => candidate.id === task.projectId)
@@ -366,7 +366,7 @@ export class ProjectsFacade {
 
   /** Reload a stale editor only after an explicit user request; cancel never reaches this path. */
   reloadTaskAfterConflict(taskId: string): void {
-    const status = this.taskMutationState().status;
+    const {status} = this.taskMutationState();
     if (this.scenario || this.taskConflictReloadInProgress || (status !== 'conflict' && status !== 'savedButRefreshFailed') || !this.isActive(taskId, this.detailGeneration)) {return;}
     this.taskConflictReloadInProgress = true;
     this.taskConflictReloadState.set('loading');
@@ -422,8 +422,8 @@ export class ProjectsFacade {
       return;
     }
 
-    const authorizationGeneration = this.authorizationGeneration;
-    const detailGeneration = this.detailGeneration;
+    const {authorizationGeneration} = this;
+    const {detailGeneration} = this;
     const isCurrent = () => this.isAuthorizationCurrent(authorizationGeneration) &&
       (this.activeTaskId === null || this.isActive(taskId, detailGeneration));
     this.taskMutationState.set({ status: 'submitting' });
@@ -459,9 +459,9 @@ export class ProjectsFacade {
         if (!isCurrent()) {return;}
         const normalized = normalizeProjectFeedbackError(error);
         // Task reads deliberately use a safe 404 for revoked or cross-scope
-        // access. An active detail receiving that response must discard every
-        // protected projection before any dependent UI (including the File
-        // picker) can issue another scoped request.
+        // Access. An active detail receiving that response must discard every
+        // Protected projection before any dependent UI (including the File
+        // Picker) can issue another scoped request.
         if (normalized.httpStatus === 401 || normalized.httpStatus === 403) {
           this.reauthorizeActiveState();
           return;
@@ -481,7 +481,7 @@ export class ProjectsFacade {
       return;
     }
 
-    const authorizationGeneration = this.authorizationGeneration;
+    const {authorizationGeneration} = this;
     this.taskCreateMutationState.set({ status: 'submitting' });
     const operation = this.http
       .post<TaskDto>(`/api/projects/${request.projectId}/tasks`, toCreateTaskRequestDto(request), {
@@ -529,7 +529,7 @@ export class ProjectsFacade {
       .pipe(
         switchMap((projects) => {
           // Scope teardown effects can lag this response. Recheck before any
-          // old Project identity can dispatch a follow-up Task request.
+          // Old Project identity can dispatch a follow-up Task request.
           if (!this.isAuthorizationCurrent(generation) ||
               this.activeWorkspace.activeWorkspace()?.id !== workspaceId) {return EMPTY;}
           if (projects.length === 0) {
@@ -565,8 +565,8 @@ export class ProjectsFacade {
               this.emptyScenario('empty', projectFeedbackText("projectFeedback.projects.noAuthorizedProjectsWereReturnedByTheAPI"))
             );
             // Reauthorization of a mounted Task still needs a verdict even when
-            // the actor now has zero Projects. Without this callback, its
-            // revoked detail is incorrectly left as an empty/loading view.
+            // The actor now has zero Projects. Without this callback, its
+            // Revoked detail is incorrectly left as an empty/loading view.
             afterAuthorized?.();
             return;
           }
@@ -690,7 +690,7 @@ export class ProjectsFacade {
 
     if (this.activeTaskId !== taskId) {return;}
     this.detailRequest?.unsubscribe();
-    const authorizationGeneration = this.authorizationGeneration;
+    const {authorizationGeneration} = this;
     const generation = this.detailGeneration;
     // Bind the asynchronous read to the Workspace authorization scope observed here.
     // Reading ActiveWorkspace later inside switchMap would create a TOCTOU race.
@@ -716,10 +716,10 @@ export class ProjectsFacade {
         if (response.workspacePending) {return;}
         if (response.parentProject) {this.replaceProject(response.parentProject);}
         // An aggregate refresh must not cancel an Activity request that the
-        // user has already opened. Cancelling it starts a second request that
-        // can remain loading after the first real response has completed.
+        // User has already opened. Cancelling it starts a second request that
+        // Can remain loading after the first real response has completed.
         // Only refresh a settled Activity projection; errors retain their
-        // explicit retry state and an in-flight request owns its response.
+        // Explicit retry state and an in-flight request owns its response.
         const activityState = this.rawDetailSectionState('activity').status;
         const refreshActivity = activityState === 'ready' || activityState === 'empty';
         this.applyAggregate(taskId, response.detail, scope);
@@ -732,7 +732,7 @@ export class ProjectsFacade {
         const taskWorkspaceId = authorizedTask.workspaceId;
         if (typeof taskProjectId === 'string' && typeof taskWorkspaceId === 'string') {
           // A Task is not a Continue-working card. Its successfully applied,
-          // authorized aggregate advances only its parent Research recency.
+          // Authorized aggregate advances only its parent Research recency.
           this.continueWorkingHistory.touchProject(taskProjectId, taskWorkspaceId);
         }
         if (scope.kind === 'taskBodyReload') {
@@ -742,7 +742,7 @@ export class ProjectsFacade {
         this.taskConflictReloadInProgress = false;
         if (refreshActivity) {this.loadActivityFirstPage(taskId);}
         const projectId = response.detail.task?.projectId;
-        const permissions = response.detail.permissions;
+        const {permissions} = response.detail;
         if (typeof projectId === 'string' && (permissions?.canApplyLabels === true || permissions?.canManageLabelDefinitions === true)) {this.loadProjectLabelDefinitions(projectId);}
       },
       error: (error: unknown) => {
@@ -750,13 +750,13 @@ export class ProjectsFacade {
         this.taskConflictReloadInProgress = false;
         const normalized = normalizeProjectFeedbackError(error);
         // A revoked membership is intentionally surfaced by the API as the same
-        // safe 404 used for an unavailable Task. Treat it as an authorization
-        // boundary: clear the cached aggregate before any dependent picker can
-        // request workspace-scoped data with stale state.
+        // Safe 404 used for an unavailable Task. Treat it as an authorization
+        // Boundary: clear the cached aggregate before any dependent picker can
+        // Request workspace-scoped data with stale state.
         if (normalized.httpStatus === 401 || normalized.httpStatus === 403) {
           if (this.taskDetailMounted && this.liveState().status === 'permissionDenied') {
             // An already-denied Task recheck must not restart the same read
-            // indefinitely when the server continues returning 401 or 403.
+            // Indefinitely when the server continues returning 401 or 403.
             this.denyTaskDetail();
           } else {
             this.reauthorizeActiveState();
@@ -788,7 +788,7 @@ export class ProjectsFacade {
     return this.fetchTask(taskId).pipe(
       switchMap((response) => {
         if (!isCurrent()) {return EMPTY;}
-        const projectId = response.task.projectId;
+        const {projectId} = response.task;
         if (!expectedProjectId || projectId !== expectedProjectId) {
           return of({ ...response, scopeMismatch: true });
         }
@@ -798,8 +798,8 @@ export class ProjectsFacade {
           return of({ ...response, scopeMismatch: true });
         }
         // The broad inventory can contain Projects from multiple Workspaces,
-        // so this shortcut is safe only after the canonical Task has matched
-        // the Workspace snapshot captured for this authorization generation.
+        // So this shortcut is safe only after the canonical Task has matched
+        // The Workspace snapshot captured for this authorization generation.
         if (this.authorizedProjects().some((project) => project.id === projectId)) {return of(response);}
 
         return this.http
@@ -834,8 +834,8 @@ export class ProjectsFacade {
   }
 
   private reauthorizeActiveState(): void {
-    const activeTaskId = this.activeTaskId;
-    const activeProjectId = this.activeProjectId;
+    const {activeTaskId} = this;
+    const {activeProjectId} = this;
     const deniedMountedTask = this.taskDetailMounted && this.liveState().status === 'permissionDenied';
     this.authorizationGeneration++;
     // Drop protected state before issuing the first reauthorization request.
@@ -843,7 +843,7 @@ export class ProjectsFacade {
     if (deniedMountedTask) {
       // A metadata-only authorization event is not evidence that an inaccessible
       // Task became readable. Keep the safe denial visible across realtime
-      // reconnects and verify the exact Task before restoring any projection.
+      // Reconnects and verify the exact Task before restoring any projection.
       this.liveState.set(this.emptyScenario('permissionDenied',
         projectFeedbackText("projectFeedback.projects.taskDetailIsNoLongerAvailableWithYourCurrentPermission")));
       if (activeTaskId && activeProjectId &&
@@ -858,7 +858,7 @@ export class ProjectsFacade {
       const visible = this.liveState().tasks.some(task => task.id === activeTaskId && task.projectId === activeProjectId && task.authorized);
       if (!visible) {
         // The Project overview may still be readable after this Task's
-        // membership is revoked; an empty list must not mask its safe denial.
+        // Membership is revoked; an empty list must not mask its safe denial.
         this.denyTaskDetail();
         return;
       }
@@ -885,7 +885,7 @@ export class ProjectsFacade {
     if (reason === 'authorization') {
       // Keep the mounted route's opaque IDs and declarative realtime intent.
       // A successful SignalR catch-up or degraded HTTP restoration will
-      // reauthorize them before repopulating protected projections.
+      // Reauthorize them before repopulating protected projections.
       this.clearForAuthorizationLoss();
       return;
     }
@@ -897,7 +897,7 @@ export class ProjectsFacade {
 
   private releaseTaskAtBoundary(reason: ProtectedStateClearReason): void {
     // Repeated Workspace invalidations can arrive after the first one releases
-    // route intent. Preserve the established safe denial until a fresh read succeeds.
+    // Route intent. Preserve the established safe denial until a fresh read succeeds.
     const taskUnavailable = reason === 'workspace' &&
       (this.activeTaskId !== null || this.liveState().status === 'permissionDenied');
     const keepMountedDenial = reason === 'workspace' && this.taskDetailMounted;
@@ -918,7 +918,7 @@ export class ProjectsFacade {
 
   private runDetailCommand(taskId: string, section: TaskDetailSection, request: Observable<unknown>, onSuccess?: () => void): void {
     if (this.scenario || !this.isActive(taskId, this.detailGeneration) || this.sectionStates()[section].status === 'submitting') {return;}
-    const authorizationGeneration = this.authorizationGeneration;
+    const {authorizationGeneration} = this;
     const generation = this.detailGeneration;
     this.setSectionState(section, { status: 'submitting' });
     const operation = request.pipe(
@@ -966,7 +966,7 @@ export class ProjectsFacade {
     if (!retryPage && current?.hasMore !== true) {return;}
     if (this.pageRequests.has(section)) {return;}
     const generation = this.detailGeneration;
-    const authorizationGeneration = this.authorizationGeneration;
+    const {authorizationGeneration} = this;
     const page = retryPage ?? currentPage + 1;
     const replaceItems = section === 'activity' && page === 1;
     const endpoint = `/api/tasks/${taskId}/${section}?page=${page}&pageSize=${pageSize}`;
@@ -1376,8 +1376,8 @@ export class ProjectsFacade {
   }
 
   private reauthorizeActiveTaskDetail(): void {
-    const activeTaskId = this.activeTaskId;
-    const activeProjectId = this.activeProjectId;
+    const {activeTaskId} = this;
+    const {activeProjectId} = this;
     this.authorizationGeneration++;
     this.clearProtectedTaskState();
     this.liveState.set(this.emptyScenario('loading'));

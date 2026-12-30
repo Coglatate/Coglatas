@@ -56,7 +56,7 @@
     @if (realtime.isEnabled()) {
       <app-realtime-connection-indicator [state]="realtime.connectionState()" />
     }
-    <main id="app-shell-main-content" class="app-shell__main" [attr.aria-label]="i18n.translate('shell.mainContent')" tabindex="-1">
+    <main id="app-shell-main-content" class="app-shell__main" tabindex="-1" [attr.aria-label]="i18n.translate('shell.mainContent')">
       <router-outlet />
     </main>
   </div>
@@ -64,8 +64,8 @@
   <app-right-panel
     id="right-panel-region"
     class="app-shell__right-panel"
-    [class.app-shell__right-panel--drawer]="vm.rightPanelMode === 'drawer'"
     data-testid="right-panel-region"
+    [class.app-shell__right-panel--drawer]="vm.rightPanelMode === 'drawer'"
     [session]="vm.session"
     [workspace]="vm.workspace"
     [mode]="vm.rightPanelMode"
@@ -85,10 +85,10 @@
     data-testid="mobile-navigation"
     role="dialog"
     aria-modal="true"
+    tabindex="-1"
     [attr.aria-label]="i18n.translate('shell.mobileNavigation')"
     [attr.aria-hidden]="!mobileDrawerOpen()"
     [attr.inert]="mobileDrawerOpen() ? null : ''"
-    tabindex="-1"
     [cdkTrapFocus]="mobileDrawerOpen()"
     [cdkTrapFocusAutoCapture]="mobileDrawerOpen()"
   >

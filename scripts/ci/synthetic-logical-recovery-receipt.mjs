@@ -31,7 +31,7 @@ const stages = ['source', 'build', 'migration-tool-restore', 'migration-project-
   'restore-uploads', 'restore-keys', 'restore-checkpoint', 'startup', 'target-probes', 'fault', 'rollback'];
 
 function require(condition) {
-  if (!condition) throw new Error('Synthetic logical recovery evidence rejected.');
+  if (!condition) {throw new Error('Synthetic logical recovery evidence rejected.');}
 }
 
 /** Accept only the existing writer's closed metadata, including genuine failure receipts. */
@@ -73,7 +73,7 @@ export function validateRecoveryReceiptData(value) {
     'componentDigests', 'tableCount', 'failedStage', 'failureCode', 'commandExitCode', 'cleanupError']);
   require(object(value, schema, Object.keys(schema).filter(key => !optional.has(key))));
   require(value.testedCombinedTree === value.admittedSourceTree || (value.status === 'ERROR' && value.testedCombinedTree === null));
-  if (value.status === 'PASS') validatePassedReceipt(value);
+  if (value.status === 'PASS') {validatePassedReceipt(value);}
   return value;
 }
 
@@ -134,10 +134,10 @@ export function writeRecoveryReceipt(receipt, identity, env = process.env, { roo
   const text = JSON.stringify(receipt, null, 2) + '\n';
   validateRecoveryReceiptData(JSON.parse(text)); identityMatches(receipt, identity, env);
   const artifacts = join(root, 'artifacts');
-  try { mkdirSync(artifacts, { mode: 0o700 }); } catch (error) { if (error.code !== 'EEXIST') throw error; }
+  try { mkdirSync(artifacts, { mode: 0o700 }); } catch (error) { if (error.code !== 'EEXIST') {throw error;} }
   directory(artifacts);
   const parent = join(artifacts, 'synthetic-logical-recovery');
-  try { mkdirSync(parent, { mode: 0o700 }); } catch (error) { if (error.code !== 'EEXIST') throw error; }
+  try { mkdirSync(parent, { mode: 0o700 }); } catch (error) { if (error.code !== 'EEXIST') {throw error;} }
   directory(parent);
   const folder = join(parent, receipt.runId + '-1-' + receipt.receiptNonce);
   mkdirSync(folder, { mode: 0o700 }); directory(folder, true);
@@ -157,7 +157,7 @@ function readReceipt(path) {
     const opened = fstatSync(fd);
     require(opened.isFile() && opened.dev === before.dev && opened.ino === before.ino && opened.size === before.size);
     const bytes = Buffer.alloc(before.size + 1); let size = 0;
-    while (size < bytes.length) { const read = readSync(fd, bytes, size, bytes.length - size, null); if (!read) break; size += read; }
+    while (size < bytes.length) { const read = readSync(fd, bytes, size, bytes.length - size, null); if (!read) {break;} size += read; }
     const after = fstatSync(fd);
     require(size === before.size && after.size === before.size && after.mtimeMs === before.mtimeMs && after.ctimeMs === before.ctimeMs);
     const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, size));
@@ -179,7 +179,7 @@ export function validateRecoveryReceipt(identity, env = process.env, { root = RO
   const receipt = readReceipt(join(root, selected)); identityMatches(receipt, identity, env);
   require(receipt.receiptNonce === match[1] && sha(env.COGLATAS_RECOVERY_SOURCE_TREE) &&
     git(root, ['rev-parse', identity.sourceSha + '^{tree}']) === env.COGLATAS_RECOVERY_SOURCE_TREE);
-  if (receipt.status === 'PASS') require(git(root, ['rev-parse', 'HEAD']) === identity.sourceSha && !git(root, ['status', '--porcelain', '--untracked-files=all']));
+  if (receipt.status === 'PASS') {require(git(root, ['rev-parse', 'HEAD']) === identity.sourceSha && !git(root, ['status', '--porcelain', '--untracked-files=all']));}
   output(env, 'receipt_path=' + selected + '\n');
   return selected;
 }

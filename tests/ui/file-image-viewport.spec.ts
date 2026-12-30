@@ -1,5 +1,5 @@
 import { deflateSync } from 'node:zlib';
-import { expect, Locator, Page, test } from '@playwright/test';
+import { type Locator, type Page, expect, test } from '@playwright/test';
 
 import { expectNoAccessibilityViolations } from './a11y';
 
@@ -17,7 +17,7 @@ const images = [
 ].map((image) => ({ ...image, bytes: syntheticPng(image.width, image.height) }));
 
 // Decodable synthetic PNGs and HTTP mocks exercise frontend geometry and existing
-// grant/CSRF dispatch only. They do not establish backend authorization or scanning.
+// Grant/CSRF dispatch only. They do not establish backend authorization or scanning.
 test.describe('Authorized Files image viewport', () => {
   for (const width of [320, 390, 768, 1366, 1536]) {
     test(`expands one authorized image renderer and returns keyboard focus at ${width}px`, async ({ page }, testInfo) => {
@@ -33,7 +33,7 @@ test.describe('Authorized Files image viewport', () => {
         const preview = page.getByTestId('files-preview-image');
         await expect(preview).toBeVisible();
         const source = await preview.getAttribute('src');
-        await preview.evaluate((element) => { element.dataset['rendererIdentity'] = 'same-image'; });
+        await preview.evaluate((element) => { element.dataset.rendererIdentity = 'same-image'; });
         const expand = page.getByTestId('files-preview-expand');
         await expand.focus();
         await page.keyboard.press('Enter');

@@ -18,7 +18,7 @@ import {
           <p class="task-notification-preferences__eyebrow">{{ i18n.translate('notifications.eyebrow') }}</p>
           <h2 id="task-notification-preferences-title">{{ i18n.translate('notifications.title') }}</h2>
         </div>
-        <button type="button" (click)="refresh()" [disabled]="preference.status === 'loading' || preference.status === 'saving'">
+        <button type="button" [disabled]="preference.status === 'loading' || preference.status === 'saving'" (click)="refresh()">
           {{ i18n.translate('notifications.refresh') }}
         </button>
       </div>

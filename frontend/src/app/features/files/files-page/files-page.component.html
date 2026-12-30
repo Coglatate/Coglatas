@@ -12,7 +12,7 @@
     </div>
     @if (!uploadsAvailable) {
       <button type="button" class="files-page__upload-disabled" disabled aria-describedby="files-pilot-intake" data-testid="files-upload-unavailable">
-      <svg lucideUpload [size]="16" aria-hidden="true"></svg>
+      <svg lucideUpload aria-hidden="true" [size]="16"></svg>
       {{ i18n.translate('files.actions.upload') }}
       </button>
     }
@@ -69,7 +69,7 @@
               <p id="files-search-scope">{{ i18n.translate('files.search.scope', { workspace: activeWorkspaceLabel() }) }}</p>
             </div>
             @if (searchApplied()) {
-              <button type="button" class="files-page__search-clear" (click)="clearFileSearch()" data-testid="files-search-clear">
+              <button type="button" class="files-page__search-clear" data-testid="files-search-clear" (click)="clearFileSearch()">
                 {{ i18n.translate('files.search.clear') }}
               </button>
             }
@@ -82,16 +82,16 @@
                 type="search"
                 autocomplete="off"
                 maxlength="120"
-                [placeholder]="i18n.translate('files.search.placeholder')"
                 aria-describedby="files-search-scope files-search-status"
+                data-testid="files-search-input"
+                [placeholder]="i18n.translate('files.search.placeholder')"
                 [value]="searchQuery()"
                 (input)="updateSearchQuery($event)"
-                data-testid="files-search-input"
               />
             </label>
             <label>
               <span>{{ i18n.translate('files.search.type') }}</span>
-              <select [value]="searchKind()" (change)="updateSearchKind($event)" data-testid="files-filter-type">
+              <select data-testid="files-filter-type" [value]="searchKind()" (change)="updateSearchKind($event)">
                 <option value="all">{{ i18n.translate('files.search.anyType') }}</option>
                 <option value="document">{{ i18n.translate('files.search.documents') }}</option>
                 <option value="image">{{ i18n.translate('files.search.images') }}</option>
@@ -102,7 +102,7 @@
             </label>
             <label>
               <span>{{ i18n.translate('files.search.modified') }}</span>
-              <select [value]="searchModified()" (change)="updateSearchModified($event)" data-testid="files-filter-modified">
+              <select data-testid="files-filter-modified" [value]="searchModified()" (change)="updateSearchModified($event)">
                 <option value="any">{{ i18n.translate('files.search.anyTime') }}</option>
                 <option value="last7Days">{{ i18n.translate('files.search.last7Days') }}</option>
                 <option value="last30Days">{{ i18n.translate('files.search.last30Days') }}</option>
@@ -111,12 +111,12 @@
             </label>
             <label>
               <span>{{ i18n.translate('files.search.owner') }}</span>
-              <select [value]="searchOwner()" (change)="updateSearchOwner($event)" data-testid="files-filter-owner">
+              <select data-testid="files-filter-owner" [value]="searchOwner()" (change)="updateSearchOwner($event)">
                 <option value="any">{{ i18n.translate('files.search.anyone') }}</option>
                 <option value="me">{{ i18n.translate('files.search.uploadedByMe') }}</option>
               </select>
             </label>
-            <button type="submit" class="files-page__search-submit" [disabled]="searchVm.status === 'loading'" data-testid="files-search-submit">
+            <button type="submit" class="files-page__search-submit" data-testid="files-search-submit" [disabled]="searchVm.status === 'loading'">
               {{ searchVm.status === 'loading' ? i18n.translate('files.search.searching') : i18n.translate('files.search.submit') }}
             </button>
           </div>
@@ -125,7 +125,7 @@
             searchApplied() &&
             (searchVm.filters.kind !== 'all' || searchVm.filters.modified !== 'any' || searchVm.filters.owner !== 'any')
           ) {
-            <div class="files-page__filter-chips" [attr.aria-label]="i18n.translate('files.search.activeFilters')" data-testid="files-filter-chips">
+            <div class="files-page__filter-chips" data-testid="files-filter-chips" [attr.aria-label]="i18n.translate('files.search.activeFilters')">
               @if (searchVm.filters.kind !== 'all') {
                 <app-coglatas-filter-chip
                   [label]="i18n.translate('files.search.type')"
@@ -153,9 +153,9 @@
           <p
             id="files-search-status"
             class="files-page__search-status"
-            [attr.role]="searchVm.status === 'error' || searchVm.status === 'invalid' ? 'alert' : 'status'"
             aria-live="polite"
             data-testid="files-search-status"
+            [attr.role]="searchVm.status === 'error' || searchVm.status === 'invalid' ? 'alert' : 'status'"
           >@if (searchApplied()) { {{ message(searchVm) }} }</p>
         </form>
       </section>
@@ -166,8 +166,8 @@
       [folders]="browserFolders()"
       [loading]="browserFoldersLoading()"
       [failed]="browserFoldersFailed()"
-      (retryRequested)="retryBrowserFolders()"
       [activeShortcut]="browserShortcut()"
+      (retryRequested)="retryBrowserFolders()"
       (shortcutSelected)="selectBrowserShortcut($event)"
       (folderMoveRequested)="openFolderMoveDialog($event)"
     />
@@ -183,7 +183,7 @@
           @if (localStars.notice() === 'storageUnavailable') {
             <p role="alert">{{ i18n.translate('files.stars.storageUnavailable') }}</p>
           }
-          <p class="files-page__selection-help" [attr.role]="stars.status === 'error' || stars.status === 'storageUnavailable' ? 'alert' : 'status'" aria-live="polite" data-testid="files-stars-status">
+          <p class="files-page__selection-help" aria-live="polite" data-testid="files-stars-status" [attr.role]="stars.status === 'error' || stars.status === 'storageUnavailable' ? 'alert' : 'status'">
             @switch (stars.status) {
               @case ('loading') { {{ i18n.translate('files.stars.loading') }} }
               @case ('empty') { {{ i18n.translate('files.stars.empty') }} }
@@ -194,17 +194,17 @@
             }
           </p>
           @if (stars.retryAvailable) {
-            <button type="button" (click)="localStars.refresh()" data-testid="files-stars-retry">{{ i18n.translate('common.retry') }}</button>
+            <button type="button" data-testid="files-stars-retry" (click)="localStars.refresh()">{{ i18n.translate('common.retry') }}</button>
           }
-          <ul class="files-page__stars" [attr.aria-busy]="stars.status === 'loading'" data-testid="files-stars-list">
+          <ul class="files-page__stars" data-testid="files-stars-list" [attr.aria-busy]="stars.status === 'loading'">
             @for (star of stars.files; track star.canonicalFileId) {
               <li>
-                <button type="button" (click)="openStarredDetails(star)" class="files-page__star-name">{{ fileName(star) }}</button>
-                <button type="button" (click)="removeLocalStar(star)" [attr.aria-label]="i18n.translate('files.stars.removeNamed', { name: fileName(star) })">{{ i18n.translate('files.stars.remove') }}</button>
+                <button type="button" class="files-page__star-name" (click)="openStarredDetails(star)">{{ fileName(star) }}</button>
+                <button type="button" [attr.aria-label]="i18n.translate('files.stars.removeNamed', { name: fileName(star) })" (click)="removeLocalStar(star)">{{ i18n.translate('files.stars.remove') }}</button>
               </li>
             }
           </ul>
-          <button #starsReturn type="button" (click)="selectBrowserShortcut('recent')" data-testid="files-stars-return">{{ i18n.translate('files.browser.returnRecent') }}</button>
+          <button #starsReturn type="button" data-testid="files-stars-return" (click)="selectBrowserShortcut('recent')">{{ i18n.translate('files.browser.returnRecent') }}</button>
         } @else if (browserShortcut() === 'shared' && !searchApplied()) {
           <app-empty-state
             role="status"
@@ -228,19 +228,19 @@
             id="files-normal-toolbar"
             class="files-page__toolbar files-page__toolbar--normal"
             role="toolbar"
-            [attr.aria-label]="i18n.translate('files.actions.ariaLabel')"
             tabindex="-1"
             data-testid="files-normal-toolbar"
+            [attr.aria-label]="i18n.translate('files.actions.ariaLabel')"
           >
             @if (list.files.length > 0) {
-              <button type="button" (click)="selectThisPage()" data-testid="files-select-this-page">{{ i18n.translate('files.actions.selectThisPage') }}</button>
+              <button type="button" data-testid="files-select-this-page" (click)="selectThisPage()">{{ i18n.translate('files.actions.selectThisPage') }}</button>
             }
             @if (searchApplied() && search().status === 'ready') {
               <button
                 type="button"
+                data-testid="files-select-all-search-results"
                 [disabled]="selectionCaptureBusy()"
                 (click)="selectAllSearchResults()"
-                data-testid="files-select-all-search-results"
               >{{ selectionCaptureBusy() ? i18n.translate('files.actions.capturing') : i18n.translate('files.actions.selectAllSearchResults') }}</button>
             }
             <details class="files-page__view-settings">
@@ -271,8 +271,8 @@
             id="files-contextual-toolbar"
             class="files-page__toolbar files-page__toolbar--contextual"
             role="toolbar"
-            [attr.aria-label]="i18n.translate('files.actions.ariaLabel')"
             data-testid="files-contextual-toolbar"
+            [attr.aria-label]="i18n.translate('files.actions.ariaLabel')"
           >
             <strong class="files-page__selection-status" role="status" aria-live="polite">
               {{ i18n.translate('files.selection.selected', { count: i18n.formatNumber(selectedCount()) }) }}
@@ -284,32 +284,32 @@
             }
             <button
               type="button"
+              data-testid="files-selected-move"
               [disabled]="!canMoveSelection()"
               (click)="openFileMoveDialog()"
-              data-testid="files-selected-move"
             >{{ i18n.translate('files.actions.move') }}</button>
             <button
               type="button"
+              data-testid="files-selected-download"
               [disabled]="!downloadableSelection()"
               [title]="downloadableSelection() ? '' : i18n.translate('files.actions.batchDownloadUnavailable')"
               (click)="downloadSelectedFile()"
-              data-testid="files-selected-download"
             >{{ i18n.translate('files.actions.download') }}</button>
             <button type="button" disabled [title]="i18n.translate('files.actions.shareUnavailable')">{{ i18n.translate('files.actions.share') }}</button>
             <button
               type="button"
               class="files-page__toolbar-action--danger"
+              data-testid="files-selected-delete"
               [disabled]="!canDeleteSelection() || deleteBusy()"
               (click)="openDeleteConfirmation()"
-              data-testid="files-selected-delete"
             >{{ i18n.translate('files.actions.delete') }}</button>
             <button
               type="button"
+              data-testid="files-clear-selection"
               [disabled]="deleteBusy()"
-              (click)="clearSelection()"
               [attr.aria-label]="i18n.translate('files.actions.clearSelection')"
               [title]="i18n.translate('files.actions.clearSelection')"
-              data-testid="files-clear-selection"
+              (click)="clearSelection()"
             >&times;</button>
           </div>
         }
@@ -317,18 +317,18 @@
         @if (!hasSelection() && selectionSnapshot().status !== 'idle') {
           <p
             class="files-page__selection-help"
-            [attr.role]="selectionSnapshot().status === 'error' || selectionSnapshot().status === 'overflow' ? 'alert' : 'status'"
             aria-live="polite"
             data-testid="files-selection-snapshot-status"
+            [attr.role]="selectionSnapshot().status === 'error' || selectionSnapshot().status === 'overflow' ? 'alert' : 'status'"
           >{{ message(selectionSnapshot()) }}</p>
         }
         <p class="files-page__selection-help">{{ i18n.translate('files.selection.keyboardHelp') }}</p>
         @if (deleteState().message) {
           <p
             class="files-page__delete-status"
-            [attr.role]="deleteState().state === 'failed' || deleteState().state === 'partial' ? 'alert' : 'status'"
             aria-live="polite"
             data-testid="files-delete-status"
+            [attr.role]="deleteState().state === 'failed' || deleteState().state === 'partial' ? 'alert' : 'status'"
           >{{ message(deleteState()) }}</p>
         }
         @if (!searchApplied() && vm.inventoryState === 'loading') {
@@ -337,17 +337,17 @@
           </output>
         } @else if (!inventoryProblem && list.files.length === 0) {
           <div class="files-page__inventory-state" data-testid="files-inventory-empty">
-            <svg lucideFile [size]="28" aria-hidden="true"></svg>
+            <svg lucideFile aria-hidden="true" [size]="28"></svg>
             <h2>{{ i18n.translate('files.pilot.emptyTitle') }}</h2>
             <output>{{ searchApplied() ? message(searchVm) : i18n.translate('files.pilot.empty') }}</output>
           </div>
         } @else if (!inventoryProblem) {
         <div class="files-page__desktop-grid" [class.files-page__desktop-grid--compact]="density() === 'compact'">
           <app-data-grid
-            [ariaLabel]="i18n.translate('files.title')"
             migrationTarget="files"
             rowIdField="id"
             selectionMode="multiple"
+            [ariaLabel]="i18n.translate('files.title')"
             [rowHeight]="density() === 'compact' ? 36 : 48"
             [defaultPageSize]="list.pageSize"
             [maximumPageSize]="list.pageSize"
@@ -381,9 +381,9 @@
       <button
         type="button"
         class="files-page__preview-backdrop"
+        data-testid="files-preview-backdrop"
         [attr.aria-label]="i18n.translate(previewExpanded() ? 'files.image.collapse' : 'files.preview.close')"
         (click)="dismissPreviewBackdrop()"
-        data-testid="files-preview-backdrop"
       ></button>
     }
 
@@ -391,6 +391,7 @@
       <section
         #previewPane
         class="files-page__preview"
+        data-testid="files-preview-pane"
         [class.files-page__preview--overlay]="previewOpen() && previewModal()"
         [class.files-page__preview--expanded]="previewExpanded()"
         [attr.role]="previewOpen() && previewModal() ? 'dialog' : 'region'"
@@ -399,7 +400,6 @@
         [attr.aria-label]="previewOpen() ? null : i18n.translate('files.preview.regionLabel')"
         [cdkTrapFocus]="previewOpen() && previewModal()"
         [cdkTrapFocusAutoCapture]="previewOpen() && previewModal()"
-        data-testid="files-preview-pane"
       >
         @if (previewFile(); as file) {
           <header class="files-page__preview-head">
@@ -412,23 +412,23 @@
             </div>
             <div class="files-page__preview-controls">
             @if (previewExpanded()) {
-              <button type="button" [disabled]="!previewCanDownload()" (click)="downloadPreviewFile()" data-testid="files-expanded-download">{{ i18n.translate('files.actions.download') }}</button>
+              <button type="button" data-testid="files-expanded-download" [disabled]="!previewCanDownload()" (click)="downloadPreviewFile()">{{ i18n.translate('files.actions.download') }}</button>
             }
             @if (previewCanExpand()) {
-              <button #previewExpand type="button" (click)="toggleExpandedPreview()"
+              <button #previewExpand type="button" aria-controls="files-inspector-panel-preview"
+                data-testid="files-preview-expand"
                 [attr.aria-label]="i18n.translate(previewExpanded() ? 'files.image.collapse' : 'files.image.expand')"
-                [title]="i18n.translate(previewExpanded() ? 'files.image.collapse' : 'files.image.expand')"
-                [attr.aria-expanded]="previewExpanded()" aria-controls="files-inspector-panel-preview" data-testid="files-preview-expand">
-                @if (previewExpanded()) { <svg lucideMinimize [size]="18" aria-hidden="true"></svg> }
-                @else { <svg lucideMaximize [size]="18" aria-hidden="true"></svg> }
+                [title]="i18n.translate(previewExpanded() ? 'files.image.collapse' : 'files.image.expand')" [attr.aria-expanded]="previewExpanded()" (click)="toggleExpandedPreview()">
+                @if (previewExpanded()) { <svg lucideMinimize aria-hidden="true" [size]="18"></svg> }
+                @else { <svg lucideMaximize aria-hidden="true" [size]="18"></svg> }
               </button>
             }
             <button
               type="button"
               class="files-page__preview-close"
               cdkFocusInitial
-              (click)="closePreview()"
               data-testid="files-preview-close"
+              (click)="closePreview()"
             >{{ i18n.translate('common.close') }}</button>
             </div>
           </header>
@@ -484,47 +484,47 @@
               <div class="files-page__preview-actions" role="toolbar" [attr.aria-label]="i18n.translate('files.preview.actions')">
                 <a
                   class="files-page__preview-action"
-                  [attr.href]="previewCanOpen() ? previewUrl() : null"
-                  [attr.aria-disabled]="!previewCanOpen()"
-                  [attr.tabindex]="previewCanOpen() ? 0 : -1"
                   target="_blank"
                   rel="noopener noreferrer"
                   data-testid="files-preview-open"
+                  [attr.href]="previewCanOpen() ? previewUrl() : null"
+                  [attr.aria-disabled]="!previewCanOpen()"
+                  [attr.tabindex]="previewCanOpen() ? 0 : -1"
                 >{{ i18n.translate('files.preview.open') }}</a>
                 <button
                   type="button"
+                  data-testid="files-preview-cite"
                   [disabled]="!file.canonicalFileId"
                   (click)="copyPreviewCitation()"
-                  data-testid="files-preview-cite"
                 >{{ i18n.translate('files.preview.cite') }}</button>
                 <button
                   type="button"
+                  data-testid="files-preview-star"
                   [disabled]="!file.canonicalFileId || !localStars.available()"
                   [attr.aria-pressed]="localStars.isStarred(file)"
                   (click)="togglePreviewStar()"
-                  data-testid="files-preview-star"
                 >{{ i18n.translate(localStars.isStarred(file) ? 'files.stars.remove' : 'files.stars.add') }}</button>
                 <a
                   class="files-page__preview-action"
+                  data-testid="files-preview-research"
                   [attr.href]="researchHandoffHref()"
                   [attr.aria-disabled]="!researchHandoffHref()"
                   [attr.tabindex]="researchHandoffHref() ? 0 : -1"
-                  data-testid="files-preview-research"
                 >{{ i18n.translate('files.preview.addToResearch') }}</a>
                 @if (previewCanManageSharing()) {
                   <button
                     type="button"
-                    (click)="openSharingDialog()"
                     data-testid="files-preview-manage-sharing"
+                    (click)="openSharingDialog()"
                   >{{ i18n.translate('files.sharing.manage') }}</button>
                 }
                 <details>
-                  <summary class="files-page__preview-action" [attr.aria-label]="i18n.translate('files.preview.moreActions')" data-testid="files-preview-more">…</summary>
+                  <summary class="files-page__preview-action" data-testid="files-preview-more" [attr.aria-label]="i18n.translate('files.preview.moreActions')">…</summary>
                   <button
                     type="button"
+                    data-testid="files-preview-download"
                     [disabled]="!previewCanDownload()"
                     (click)="downloadPreviewFile()"
-                    data-testid="files-preview-download"
                   >{{ i18n.translate('files.actions.download') }}</button>
                 </details>
               </div>
@@ -557,10 +557,10 @@
                     @case ('pdf') {
                       <a
                         class="files-page__preview-action"
-                        [href]="previewUrl()"
                         target="_blank"
                         rel="noopener noreferrer"
                         data-testid="files-preview-pdf"
+                        [href]="previewUrl()"
                       >
                         {{ i18n.translate('files.preview.open') }}
                       </a>
@@ -568,10 +568,10 @@
                     @case ('video') {
                       <video
                         class="files-page__preview-media"
-                        [src]="previewUrl()"
                         controls
                         preload="metadata"
                         data-testid="files-preview-video"
+                        [src]="previewUrl()"
                       ></video>
                     }
                     @case ('text') {
@@ -662,6 +662,7 @@
 />
 
 <app-coglatas-dialog
+  focusReturnFallbackId="files-normal-toolbar"
   [open]="deleteDialogOpen()"
   [title]="deleteDialogTitle()"
   [description]="deleteDialogDescription()"
@@ -669,7 +670,6 @@
   [cancelLabel]="i18n.translate('common.cancel')"
   [busy]="deleteBusy()"
   [destructive]="true"
-  focusReturnFallbackId="files-normal-toolbar"
   (confirm)="confirmDelete()"
   (cancel)="closeDeleteDialog()"
   (closed)="closeDeleteDialog()"
@@ -678,6 +678,8 @@
 </app-coglatas-dialog>
 
 <app-coglatas-dialog
+  size="wide"
+  focusReturnFallbackId="files-preview-pane"
   [open]="sharingDialogOpen()"
   [title]="i18n.translate('files.sharing.dialogTitle')"
   [description]="sharingDialogFile() ? i18n.translate('files.sharing.dialogDescription', { name: sharingDialogFile()!.originalFileName }) : null"
@@ -685,8 +687,6 @@
   [cancelLabel]="i18n.translate('common.cancel')"
   [busy]="sharingBusy()"
   [confirmDisabled]="false"
-  size="wide"
-  focusReturnFallbackId="files-preview-pane"
   (confirm)="closeSharingDialog()"
   (cancel)="closeSharingDialog()"
   (closed)="closeSharingDialog()"
@@ -695,7 +695,7 @@
     <p class="files-page__sharing-error" role="alert" data-testid="files-sharing-error">{{ sharingError() }}</p>
   }
   @if (sharingDetail(); as detail) {
-    <section class="files-page__sharing" [attr.aria-busy]="sharingBusy()" data-testid="files-sharing-dialog-content">
+    <section class="files-page__sharing" data-testid="files-sharing-dialog-content" [attr.aria-busy]="sharingBusy()">
       <p class="files-page__sharing-state" role="status" aria-live="polite">
         {{ i18n.translate('files.sharing.currentState', { state: fileSharingLabel(sharingDialogFile()!) }) }}
       </p>
@@ -703,10 +703,10 @@
         <label class="files-page__sharing-policy">
           <input
             type="checkbox"
+            data-testid="files-sharing-workspace-toggle"
             [checked]="detail.shareWithWorkspace"
             [disabled]="!sharingDialogCanEdit()"
             (change)="updateSharingWorkspace($any($event.target).checked)"
-            data-testid="files-sharing-workspace-toggle"
           />
           <span>{{ i18n.translate('files.sharing.workspaceToggle') }}</span>
         </label>
@@ -723,9 +723,9 @@
                   <span>{{ recipient.displayName }} — {{ recipient.accessKind === 'externalProjectMember' ? i18n.translate('files.sharing.externalRecipient') : i18n.translate('files.sharing.workspaceRecipient') }}</span>
                   <button
                     type="button"
+                    data-testid="files-sharing-revoke"
                     [disabled]="!sharingDialogCanEdit()"
                     (click)="revokeSharingRecipient(recipient.grantId)"
-                    data-testid="files-sharing-revoke"
                   >{{ i18n.translate('files.sharing.revoke') }}</button>
                 </li>
               }
@@ -739,10 +739,10 @@
             <label>
               <span>{{ i18n.translate('files.sharing.recipientLabel') }}</span>
               <select
+                data-testid="files-sharing-recipient-select"
                 [value]="sharingSelectedRecipientId()"
                 [disabled]="!sharingDialogCanEdit()"
                 (change)="updateSharingRecipient($event)"
-                data-testid="files-sharing-recipient-select"
               >
                 <option value="">{{ i18n.translate('files.sharing.selectRecipient') }}</option>
                 @for (candidate of detail.availableRecipients; track candidate.userId) {
@@ -754,9 +754,9 @@
             </label>
             <button
               type="button"
+              data-testid="files-sharing-grant"
               [disabled]="!sharingDialogCanEdit() || !sharingSelectedRecipientId()"
               (click)="grantSharingRecipient()"
-              data-testid="files-sharing-grant"
             >{{ i18n.translate('files.sharing.grant') }}</button>
           </div>
           <p>{{ i18n.translate('files.sharing.recipientHelp') }}</p>

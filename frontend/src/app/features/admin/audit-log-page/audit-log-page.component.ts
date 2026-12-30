@@ -2,10 +2,10 @@ import { DOCUMENT } from '@angular/common';
 import { ChangeDetectionStrategy, Component, Injector, afterNextRender, computed, effect, inject, signal, untracked } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute, ParamMap, Router } from '@angular/router';
+import { ActivatedRoute, type ParamMap, Router } from '@angular/router';
 import { distinctUntilChanged, map } from 'rxjs';
 
-import {
+import type {
   AppDataGridActionEvent,
   AppDataGridColumnDef,
   AppDataGridRowActivationEvent,
@@ -18,13 +18,13 @@ import { CoglatasFilterChipComponent } from '../../../shared/ui/coglatas-filter-
 import { AdminFacade } from '../admin.facade';
 import { AuditDetailDrawerComponent } from '../audit-detail-drawer/audit-detail-drawer.component';
 import {
-  AuditFilterSnapshot,
-  AuditGridRow,
-  AuditLogViewModel,
-  AuditSavedView,
-  AuditSeverityFilter,
-  AuditStatusFilter,
-  AuditTimeRange,
+  type AuditFilterSnapshot,
+  type AuditGridRow,
+  type AuditLogViewModel,
+  type AuditSavedView,
+  type AuditSeverityFilter,
+  type AuditStatusFilter,
+  type AuditTimeRange,
   EMPTY_AUDIT_FILTERS,
 } from '../admin.types';
 import {
@@ -50,7 +50,6 @@ interface DrawerReturnContext {
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-audit-log-page',
-  standalone: true,
   imports: [
     AppDataGridComponent,
     AppEmptyStateComponent,
@@ -60,8 +59,9 @@ interface DrawerReturnContext {
     CoglatasFilterChipComponent,
     FormsModule,
   ],
+  standalone: true,
   templateUrl: './audit-log-page.component.html',
-  styleUrl: './audit-log-page.component.scss',
+  styleUrl: './audit-log-page.component.scss'
 })
 export class AuditLogPageComponent {
   private readonly facade = inject(AdminFacade);
@@ -92,7 +92,7 @@ export class AuditLogPageComponent {
   private readonly visibleOptionalColumns = signal<ReadonlySet<AuditGridOptionalColumn>>(new Set());
   // This is retained across a Back -> Forward round trip for the same event.
   // That lets an explicit Close after Forward return to the original row while
-  // still refusing to focus an element that was virtualized away.
+  // Still refusing to focus an element that was virtualized away.
   private readonly drawerReturnContext = signal<DrawerReturnContext | null>(null);
   readonly density = signal<AuditGridDensity>('default');
   readonly savedViews = signal<readonly AuditSavedView[]>([]);
@@ -492,8 +492,8 @@ export class AuditLogPageComponent {
       this.drawerReturnContext.set(null);
     }
     // The drawer is conditionally removed by the same state change. Restore
-    // only after that render so a direct deep link or disconnected virtual row
-    // has a stable in-page fallback instead of retaining focus on Close.
+    // Only after that render so a direct deep link or disconnected virtual row
+    // Has a stable in-page fallback instead of retaining focus on Close.
     afterNextRender(
       {
         write: () => {
@@ -528,7 +528,7 @@ export class AuditLogPageComponent {
 
   private restoreScrollPositions(positions: readonly DrawerScrollPosition[]): void {
     // Restore outer surfaces first, then the grid's own viewport. This keeps a
-    // virtualized row in the same visual context before we validate its ID.
+    // Virtualized row in the same visual context before we validate its ID.
     for (const position of [...positions].reverse()) {
       if (!position.host.isConnected || typeof position.host.scrollTo !== 'function') {
         continue;
@@ -586,8 +586,8 @@ export class AuditLogPageComponent {
     }
 
     // AG and Syncfusion grid cells are programmatic focus targets even when
-    // they use tabindex="-1". Do not select arbitrary rendered text nodes:
-    // calling focus on those would silently leave focus on the removed drawer.
+    // They use tabindex="-1". Do not select arbitrary rendered text nodes:
+    // Calling focus on those would silently leave focus on the removed drawer.
     return target.matches('button, [href], input, select, textarea, [tabindex], .ag-cell, .e-rowcell');
   }
 

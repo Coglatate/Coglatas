@@ -1,10 +1,10 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
+import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angular/router';
 import { BehaviorSubject } from 'rxjs';
 import { vi } from 'vitest';
 
-import { ProjectDetailFacade, ProjectDetailViewModel } from '../project-detail.facade';
+import { ProjectDetailFacade, type ProjectDetailViewModel } from '../project-detail.facade';
 import { ProjectDetailPageComponent } from './project-detail-page.component';
 
 beforeEach(() => localStorage.setItem('coglatas.locale', 'en'));
@@ -38,7 +38,7 @@ describe('ProjectDetailPageComponent Task create navigation recovery', () => {
     await Promise.resolve();
 
     // Reauthorization alone must not start a duplicate navigation while the
-    // original Router operation is still unresolved.
+    // Original Router operation is still unresolved.
     expect(navigate).toHaveBeenCalledTimes(1);
 
     firstNavigation.resolve(false);
@@ -79,7 +79,7 @@ describe('ProjectDetailPageComponent Task create navigation recovery', () => {
     expect(navigate).toHaveBeenCalledTimes(1);
 
     // A later permission change must not resurrect the stale click. The user
-    // has to explicitly choose New Task again after an authoritative denial.
+    // Has to explicitly choose New Task again after an authoritative denial.
     rendered.setView({ status: 'ready', project: authorizedProject });
     rendered.fixture.detectChanges();
     await flushEffects(rendered.fixture);
@@ -150,7 +150,7 @@ async function render() {
           paramMap: routeParams.asObservable(),
           // RouterLink builds a real UrlTree from an ActivatedRouteSnapshot.
           // Preserve the test-only reactive Project parameter stream while
-          // using Router's proper snapshot for the absolute breadcrumb link.
+          // Using Router's proper snapshot for the absolute breadcrumb link.
           snapshot: router.routerState.root.snapshot,
         }),
         deps: [Router]

@@ -1,12 +1,12 @@
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 
 import { AppDataGridComponent } from '../../../shared/grid/app-data-grid/app-data-grid.component';
 import { COGLATAS_FILES_PAGE_MOCK } from '../files.facade';
 import { DEFAULT_FILES, FILES_PAGE_SCENARIOS } from '../files.mock';
-import { FilesPageViewModel, FileViewModel } from '../files.types';
+import type { FileViewModel, FilesPageViewModel } from '../files.types';
 import { FilesPageComponent } from './files-page.component';
 
 const renderFilesPage = async (

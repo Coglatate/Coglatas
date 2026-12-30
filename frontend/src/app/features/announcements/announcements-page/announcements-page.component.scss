@@ -127,7 +127,7 @@ h1 {
   }
 }
 
-@media (max-width: 860px) {
+@media (width <= 860px) {
   .announcements-page__header {
     display: grid;
     align-items: start;

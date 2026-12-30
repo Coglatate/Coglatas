@@ -1,5 +1,5 @@
 /* eslint-disable max-lines -- Issue #390 extends the existing route/editor page; structural cleanup remains part of ESLINT-01. */
-import { ChangeDetectionStrategy, Component, DestroyRef, OnDestroy, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, type OnDestroy, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -13,15 +13,14 @@ import { AnnouncementNavigationStateService } from '../announcement-navigation-s
 import { AnnouncementsFacade } from '../announcements.facade';
 import {
   ANNOUNCEMENT_PUBLICATION_STATE_LABELS,
-  AnnouncementEditorDraft,
-  AnnouncementEditorSubmission,
-  AnnouncementViewModel,
+  type AnnouncementEditorDraft,
+  type AnnouncementEditorSubmission,
+  type AnnouncementViewModel,
 } from '../announcements.types';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-announcements-page',
-  standalone: true,
   imports: [
     FormsModule,
     AnnouncementAnalyticsPanelComponent,
@@ -29,8 +28,9 @@ import {
     AnnouncementMultiAudienceEditorComponent,
     AnnouncementListComponent,
   ],
+  standalone: true,
   templateUrl: './announcements-page.component.html',
-  styleUrl: './announcements-page.component.scss',
+  styleUrl: './announcements-page.component.scss'
 })
 export class AnnouncementsPageComponent implements OnDestroy {
   private readonly facade = inject(AnnouncementsFacade);
@@ -259,9 +259,9 @@ export class AnnouncementsPageComponent implements OnDestroy {
 
   showCreateEditor(): void {
     // The button is rendered from the page capability, but a background list
-    // refresh can replace that projection between pointer-down and click. The
-    // facade owns the current authorized audience set, so beginCreate() is the
-    // final fail-closed authority for whether the editor may actually open.
+    // Refresh can replace that projection between pointer-down and click. The
+    // Facade owns the current authorized audience set, so beginCreate() is the
+    // Final fail-closed authority for whether the editor may actually open.
     if (this.facade.beginCreate()) {
       this.editingAnnouncementId.set(null);
       this.editorVisible.set(true);
@@ -279,7 +279,7 @@ export class AnnouncementsPageComponent implements OnDestroy {
 
   publishAnnouncement(submission: AnnouncementEditorSubmission): void {
     // Existing-announcement mutation remains a separate contract, so never
-    // reinterpret an edit action as a new durable draft delivery request.
+    // Reinterpret an edit action as a new durable draft delivery request.
     if (this.editingAnnouncementId() !== null) {
       return;
     }

@@ -17,7 +17,7 @@
     <ul class="continue-working__list" [attr.aria-label]="i18n.translate('recent.authorized')">
       @for (item of vm.items; track item.kind + ':' + item.resourceId) {
         <li>
-          <article class="continue-working__card" [attr.data-kind]="item.kind" data-testid="continue-working-item">
+          <article class="continue-working__card" data-testid="continue-working-item" [attr.data-kind]="item.kind">
             <div class="continue-working__type">
               @if (item.kind === 'project') {
                 <svg lucideFolderKanban aria-hidden="true"></svg>
@@ -31,7 +31,7 @@
             <div class="continue-working__body">
               <h3>
                 @if (item.route) {
-                  <a [routerLink]="item.route" data-testid="continue-working-project-link">{{ item.title }}</a>
+                  <a data-testid="continue-working-project-link" [routerLink]="item.route">{{ item.title }}</a>
                 } @else {
                   {{ item.title }}
                 }
@@ -55,8 +55,8 @@
               } @else {
                 <button
                   type="button"
-                  [disabled]="vm.downloadingFileId !== null"
                   data-testid="continue-working-download"
+                  [disabled]="vm.downloadingFileId !== null"
                   (click)="downloadFile(item.resourceId)"
                 >
                   <svg lucideDownload aria-hidden="true"></svg>

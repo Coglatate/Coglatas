@@ -1,11 +1,11 @@
 import { provideHttpClient } from '@angular/common/http';
 import { Location } from '@angular/common';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 
 import { MessageSearchFiltersComponent } from './message-search-filters.component';
-import { MessagingConversationListItem, MessagingInboxViewModel } from '../messaging.types';
+import type { MessagingConversationListItem, MessagingInboxViewModel } from '../messaging.types';
 
 const workspaceId = '11111111-1111-4111-8111-111111111111';
 const unreadMentionId = '22222222-2222-4222-8222-222222222222';
@@ -88,7 +88,7 @@ describe('MessageSearchFiltersComponent', () => {
     const realTimeout = globalThis.setTimeout;
     const spy = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((callback: () => void, delay?: number, ...args: unknown[]) => {
       // Angular also schedules work when the panel signal changes. Hold only
-      // this component's focus task, leaving framework scheduling untouched.
+      // This component's focus task, leaving framework scheduling untouched.
       const source = Function.prototype.toString.call(callback);
       if (source.includes('searchInput') && source.includes('.focus(')) {
         callbacks.push(callback);
@@ -141,11 +141,11 @@ describe('MessageSearchFiltersComponent', () => {
     testElement(root, 'message-filter-drawer-toggle').focus();
     const release = holdMobileFocus(() => fixture.componentInstance.toggleMobilePanel());
     fixture.detectChanges();
-    if (transition === 'toggle') fixture.componentInstance.toggleMobilePanel();
-    if (transition === 'escape') fixture.componentInstance.closeMobilePanel(new KeyboardEvent('keydown', { key: 'Escape' }));
-    if (transition === 'advanced') fixture.componentInstance.openAdvancedDrawer();
-    if (transition === 'destroy') fixture.destroy();
-    if (transition !== 'destroy') fixture.detectChanges();
+    if (transition === 'toggle') {fixture.componentInstance.toggleMobilePanel();}
+    if (transition === 'escape') {fixture.componentInstance.closeMobilePanel(new KeyboardEvent('keydown', { key: 'Escape' }));}
+    if (transition === 'advanced') {fixture.componentInstance.openAdvancedDrawer();}
+    if (transition === 'destroy') {fixture.destroy();}
+    if (transition !== 'destroy') {fixture.detectChanges();}
     await nextTask();
     const currentFocus = document.activeElement;
     release();
@@ -207,7 +207,7 @@ describe('MessageSearchFiltersComponent', () => {
 
   it('emits a private Later change and exposes one pending mutation without changing unread state', () => {
     const root = fixture.nativeElement as HTMLElement;
-    const changes: Array<{ conversationId: string; isLater: boolean }> = [];
+    const changes: { conversationId: string; isLater: boolean }[] = [];
     fixture.componentInstance.conversationLaterChanged.subscribe((change) => changes.push(change));
 
     click(root, '[data-testid="conversation-later-toggle"]');

@@ -41,7 +41,7 @@ const statuses = ['passed', 'failed', 'timedOut', 'skipped', 'interrupted'];
 const outcomes = ['expected', 'unexpected', 'flaky', 'skipped'];
 const rawNames = ['context.json', 'discovery.json', 'discovery-end.json', 'execution-begin.json', 'execution.json'].sort(compareCodeUnits);
 const invalid = () => { throw new Error('Frontend execution evidence is invalid.'); };
-const requireValue = (condition) => { if (!condition) invalid(); };
+const requireValue = (condition) => { if (!condition) {invalid();} };
 const integer = (value, min, max) => requireValue(Number.isSafeInteger(value) && value >= min && value <= max);
 const equal = (left, right) => JSON.stringify(left) === JSON.stringify(right);
 export const sha256 = (value) => createHash('sha256').update(value).digest('hex');
@@ -58,7 +58,7 @@ const metadataKeys = ['sourceSha', 'frontendBuildSha', 'runId', 'runAttempt', 'j
 /** Preserve JavaScript's default UTF-16 code-unit order without locale-dependent sorting. */
 export function compareCodeUnits(left, right) {
   const leftString = String(left), rightString = String(right);
-  if (leftString === rightString) return 0;
+  if (leftString === rightString) {return 0;}
   return leftString < rightString ? -1 : 1;
 }
 
@@ -72,11 +72,11 @@ function validateMetadata(value) {
 }
 
 function safeDirectories(path, create = false) {
-  const absolute = resolve(path), root = parse(absolute).root;
+  const absolute = resolve(path), {root} = parse(absolute);
   let current = root;
   for (const part of absolute.slice(root.length).split(/[\\/]/).filter(Boolean)) {
     current = join(current, part);
-    if (create && !existsSync(current)) mkdirSync(current, { mode: 0o700 });
+    if (create && !existsSync(current)) {mkdirSync(current, { mode: 0o700 });}
     const stats = lstatSync(current);
     requireValue(stats.isDirectory() && !stats.isSymbolicLink());
   }
@@ -92,8 +92,8 @@ export function readBoundedFile(file, limit = evidenceByteLimit) {
     const current = fstatSync(fd);
     requireValue(current.isFile() && current.dev === before.dev && current.ino === before.ino && current.size === before.size);
     const bytes = Buffer.alloc(limit + 1);
-    let length = 0, count;
-    while (length < bytes.length && (count = readSync(fd, bytes, length, bytes.length - length, null)) !== 0) length += count;
+    let count, length = 0;
+    while (length < bytes.length && (count = readSync(fd, bytes, length, bytes.length - length, null)) !== 0) {length += count;}
     const after = fstatSync(fd);
     requireValue(length === before.size && length <= limit && after.size === before.size && after.mtimeMs === before.mtimeMs);
     return bytes.subarray(0, length);
@@ -130,14 +130,14 @@ export function expectedMetadata(repoRoot = process.cwd(), env = process.env) {
 
 /** This observation is available only for the unchanged full static CI invocation. */
 export function assertStaticEvidenceInvocation(env, args = []) {
-  requireValue(env.COGLATAS_FRONTEND_EXECUTION_EVIDENCE === '1' && args.length === 0 && !!env.CI);
+  requireValue(env.COGLATAS_FRONTEND_EXECUTION_EVIDENCE === '1' && args.length === 0 && Boolean(env.CI));
   for (const [name, value] of Object.entries(env)) {
     if (/^COGLATAS_(PUBLIC_HTTPS|REAL_BACKEND|FUNCTIONAL|FCI04|COMPAT|ISSUE_683)/.test(name)) {
       requireValue(!value || value === '0' || value === 'false');
     }
   }
   for (const name of ['PLAYWRIGHT_GREP', 'PLAYWRIGHT_PROJECT', 'PLAYWRIGHT_SHARD', 'PLAYWRIGHT_WORKERS',
-    'PLAYWRIGHT_RETRIES', 'PLAYWRIGHT_REPEAT_EACH', 'PWDEBUG']) requireValue(!env[name]);
+    'PLAYWRIGHT_RETRIES', 'PLAYWRIGHT_REPEAT_EACH', 'PWDEBUG']) {requireValue(!env[name]);}
   if (env.PLAYWRIGHT_BASE_URL) {
     const url = new URL(env.PLAYWRIGHT_BASE_URL);
     requireValue(url.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)
@@ -191,7 +191,7 @@ export function skipReasonDigests(annotations) {
 
 function validateDigests(value) {
   array(value, 0, 256);
-  for (const item of value) digest(item);
+  for (const item of value) {digest(item);}
   requireValue(equal(value, [...value].sort(compareCodeUnits)));
 }
 
@@ -269,26 +269,26 @@ function validateExecution(value, roster, earliest) {
       validateDigests(attempt.skipReasonSha256s); utc(attempt.startedAtUtc);
       requireValue(attempt.startedAtUtc >= value.startedAtUtc && attempt.startedAtUtc <= value.completedAtUtc);
       requireValue(Number.isFinite(attempt.durationMs) && attempt.durationMs >= 0 && attempt.durationMs <= 86400000);
-      if (attempt.workerIndex === -1) enumValue(attempt.status, ['skipped', 'interrupted']);
+      if (attempt.workerIndex === -1) {enumValue(attempt.status, ['skipped', 'interrupted']);}
     }
     requireValue(item.attempts.at(-1).expectedStatus === item.finalExpectedStatus);
     // Playwright 1.64.1 TestCase.outcome uses the final expectedStatus for every
-    // result, including a runtime skip on a later retry. Native controls check
-    // this projection against the pinned implementation, not a mocked runner.
-    let expectedCount = 0, unexpectedCount = 0, skippedCount = 0;
+    // Result, including a runtime skip on a later retry. Native controls check
+    // This projection against the pinned implementation, not a mocked runner.
+    let expectedCount = 0, skippedCount = 0, unexpectedCount = 0;
     for (const attempt of item.attempts) {
-      if (attempt.status === 'interrupted') continue;
+      if (attempt.status === 'interrupted') {continue;}
       if (attempt.status === 'skipped') {
-        if (item.finalExpectedStatus === 'skipped') skippedCount++;
-      } else if (attempt.status === item.finalExpectedStatus) expectedCount++;
-      else unexpectedCount++;
+        if (item.finalExpectedStatus === 'skipped') {skippedCount++;}
+      } else if (attempt.status === item.finalExpectedStatus) {expectedCount++;}
+      else {unexpectedCount++;}
     }
     const observedOutcome = expectedCount === 0 && unexpectedCount === 0 ? 'skipped'
       : unexpectedCount === 0 ? 'expected' : expectedCount === 0 && skippedCount === 0 ? 'unexpected' : 'flaky';
     requireValue(item.outcome === observedOutcome);
   }
-  if (value.status === 'passed') requireValue(value.globalErrorCount === 0 && value.tests.every((item) => item.outcome !== 'unexpected'));
-  if (value.processExitCode === 0) requireValue(value.status === 'passed');
+  if (value.status === 'passed') {requireValue(value.globalErrorCount === 0 && value.tests.every((item) => item.outcome !== 'unexpected'));}
+  if (value.processExitCode === 0) {requireValue(value.status === 'passed');}
 }
 
 /** Validate and return a detached, closed snapshot; counts alone never establish identity. */
@@ -335,7 +335,7 @@ export async function runWithExecutionEvidence({ repoRoot = process.cwd(), env =
     const childEnv = { ...env, COGLATAS_FRONTEND_EVIDENCE_DIRECTORY: directory };
     const discoveryExit = await runPlaywright('discovery', { ...childEnv, COGLATAS_FRONTEND_EVIDENCE_PHASE: 'discovery' });
     integer(discoveryExit, 0, 255);
-    if (discoveryExit !== 0) return discoveryExit;
+    if (discoveryExit !== 0) {return discoveryExit;}
     const discovery = validateDiscovery(context, directory);
     exitCode = await runPlaywright('execution', { ...childEnv, COGLATAS_FRONTEND_EVIDENCE_PHASE: 'execution' });
     integer(exitCode, 0, 255);
@@ -365,7 +365,7 @@ export async function runWithExecutionEvidence({ repoRoot = process.cwd(), env =
     console.error('Frontend execution evidence validation failed; no observation may be published.');
     return exitCode || 1;
   } finally {
-    if (directory) rmSync(directory, { recursive: true, force: true });
+    if (directory) {rmSync(directory, { recursive: true, force: true });}
   }
 }
 

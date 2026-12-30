@@ -2,7 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 
-import { ProtectedStateClearer, RealtimeFacade } from '../../core/realtime/realtime.facade';
+import { type ProtectedStateClearer, RealtimeFacade } from '../../core/realtime/realtime.facade';
 import { FileFolderStore } from './file-folders.service';
 
 const WORKSPACE = '11111111-1111-4111-8111-111111111111';

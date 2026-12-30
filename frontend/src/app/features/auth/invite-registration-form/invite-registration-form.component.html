@@ -1,7 +1,7 @@
-<form class="invite-registration-form" [formGroup]="form" (ngSubmit)="submit()" data-testid="invite-registration-form">
+<form class="invite-registration-form" data-testid="invite-registration-form" [formGroup]="form" (ngSubmit)="submit()">
   <label class="invite-registration-form__field">
     <span>{{ i18n.translate('login.email') }}</span>
-    <input type="email" [value]="email" readonly aria-readonly="true" autocomplete="username" data-testid="invite-email" />
+    <input type="email" readonly aria-readonly="true" autocomplete="username" data-testid="invite-email" [value]="email" />
   </label>
 
   <label class="invite-registration-form__field">
@@ -41,7 +41,7 @@
     <app-field-error id="invite-confirm-password-error" [messages]="confirmPasswordMessages" />
   </label>
 
-  <button class="invite-registration-form__submit" type="submit" [disabled]="!canSubmit" data-testid="invite-submit">
+  <button class="invite-registration-form__submit" type="submit" data-testid="invite-submit" [disabled]="!canSubmit">
     {{ i18n.translate('invite.accept') }}
   </button>
 </form>

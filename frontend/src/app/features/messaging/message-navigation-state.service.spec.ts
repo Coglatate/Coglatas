@@ -251,7 +251,7 @@ describe('MessageNavigationStateService', () => {
     installScrollHost(384);
     installDocumentScrollHost(0, false);
     const service = TestBed.inject(MessageNavigationStateService);
-    const setItem = Storage.prototype.setItem;
+    const {setItem} = Storage.prototype;
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (key, value) {
       if (key === 'coglatas.messaging.list-scroll-host.v1') {
         throw new DOMException('Storage quota exceeded', 'QuotaExceededError');
@@ -286,7 +286,7 @@ describe('MessageNavigationStateService', () => {
     sessionStorage.setItem('coglatas.messaging.list-scroll-y.v1', '768');
     sessionStorage.setItem('coglatas.messaging.list-scroll-host.v1', 'app');
     sessionStorage.setItem('coglatas.messaging.list-scroll-restore-pending.v1', '1');
-    const removeItem = Storage.prototype.removeItem;
+    const {removeItem} = Storage.prototype;
     vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(function (key) {
       if (key === 'coglatas.messaging.list-scroll-restore-pending.v1') {
         throw new DOMException('Storage access denied', 'SecurityError');

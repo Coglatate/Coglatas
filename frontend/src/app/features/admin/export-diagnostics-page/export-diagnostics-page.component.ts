@@ -6,12 +6,12 @@ import { AdminFacade } from '../admin.facade';
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-export-diagnostics-page',
-  standalone: true,
   imports: [
     AppEmptyStateComponent
   ],
+  standalone: true,
   templateUrl: './export-diagnostics-page.component.html',
-  styleUrl: './export-diagnostics-page.component.scss',
+  styleUrl: './export-diagnostics-page.component.scss'
 })
 export class ExportDiagnosticsPageComponent {
   private readonly facade = inject(AdminFacade);

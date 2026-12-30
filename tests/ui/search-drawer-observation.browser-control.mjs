@@ -51,7 +51,7 @@ try {
             });
           }
           if (name === "finite-cap")
-            for (let i = 0; i < 60; i++) await page.keyboard.press("Tab");
+            {for (let i = 0; i < 60; i++) {await page.keyboard.press("Tab");}}
         },
       );
       const text = readFileSync(

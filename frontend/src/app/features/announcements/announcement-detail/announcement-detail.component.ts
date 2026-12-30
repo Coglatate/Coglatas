@@ -1,9 +1,9 @@
 import { DOCUMENT } from '@angular/common';
 import {
-  AfterViewChecked,
+  type AfterViewChecked,
   ChangeDetectionStrategy,
   Component,
-  ElementRef,
+  type ElementRef,
   EventEmitter,
   Input,
   Output,
@@ -18,12 +18,11 @@ import { AnnouncementAudiencePreviewComponent } from '../announcement-audience-p
 import { AnnouncementPriorityBadgeComponent } from '../announcement-priority-badge/announcement-priority-badge.component';
 import { AnnouncementPublicationStatusComponent } from '../announcement-publication-status/announcement-publication-status.component';
 import { AnnouncementReadStateComponent } from '../announcement-read-state/announcement-read-state.component';
-import { AnnouncementViewModel } from '../announcements.types';
+import type { AnnouncementViewModel } from '../announcements.types';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-announcement-detail',
-  standalone: true,
   imports: [
     LucideChevronLeft,
     AnnouncementAudiencePreviewComponent,
@@ -31,8 +30,9 @@ import { AnnouncementViewModel } from '../announcements.types';
     AnnouncementPublicationStatusComponent,
     AnnouncementReadStateComponent
   ],
+  standalone: true,
   templateUrl: './announcement-detail.component.html',
-  styleUrl: './announcement-detail.component.scss',
+  styleUrl: './announcement-detail.component.scss'
 })
 export class AnnouncementDetailComponent implements AfterViewChecked {
   private readonly document = inject(DOCUMENT);
@@ -57,9 +57,9 @@ export class AnnouncementDetailComponent implements AfterViewChecked {
   public readonly ctaClicked = output<string>();
   @Output() readonly backRequested = new EventEmitter<void>();
 
-  @ViewChild('detailTitle') private detailTitle?: ElementRef<HTMLElement>;
-  @ViewChild('detailEmptyHeading') private detailEmptyHeading?: ElementRef<HTMLElement>;
-  @ViewChild('readStateStatus') private readStateStatus?: ElementRef<HTMLElement>;
+  @ViewChild('detailTitle') private readonly detailTitle?: ElementRef<HTMLElement>;
+  @ViewChild('detailEmptyHeading') private readonly detailEmptyHeading?: ElementRef<HTMLElement>;
+  @ViewChild('readStateStatus') private readonly readStateStatus?: ElementRef<HTMLElement>;
 
   private handledMobileFocusRequest = 0;
   private awaitingMobileTitleFocus = false;
@@ -83,7 +83,7 @@ export class AnnouncementDetailComponent implements AfterViewChecked {
       this.queueMobileFocus(() => this.detailTitle?.nativeElement.focus({ preventScroll: true }));
     }
 
-    const announcement = this.announcement;
+    const {announcement} = this;
     if (
       announcement?.readState.isMarkingRead === false &&
       this.pendingReadAnnouncementId === announcement.id
@@ -100,7 +100,7 @@ export class AnnouncementDetailComponent implements AfterViewChecked {
   }
 
   requestMarkRead(): void {
-    const announcement = this.announcement;
+    const {announcement} = this;
     if (!announcement || announcement.readState.isRead || announcement.readState.isMarkingRead) {
       return;
     }

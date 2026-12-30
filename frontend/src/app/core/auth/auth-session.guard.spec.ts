@@ -1,8 +1,8 @@
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
-import { Router, UrlTree, provideRouter } from '@angular/router';
-import { firstValueFrom, Observable } from 'rxjs';
+import { Router, type UrlTree, provideRouter } from '@angular/router';
+import { type Observable, firstValueFrom } from 'rxjs';
 
 import { authSessionGuard } from './auth-session.guard';
 import { AuthSessionFacade } from './auth-session.facade';

@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, input } from '@angular/core';
 
-import { RealtimeConnectionState } from './realtime.models';
+import type { RealtimeConnectionState } from './realtime.models';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,

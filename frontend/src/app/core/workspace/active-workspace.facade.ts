@@ -1,4 +1,4 @@
-import { InjectionToken, inject, Injectable, signal } from '@angular/core';
+import { Injectable, InjectionToken, inject, signal } from '@angular/core';
 
 export interface WorkspaceSummary {
   readonly id: string;

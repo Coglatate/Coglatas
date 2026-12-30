@@ -1,4 +1,4 @@
-import { ProjectMockRecord, ProjectsScenario, TaskMockRecord } from './projects.types';
+import type { ProjectMockRecord, ProjectsScenario, TaskMockRecord } from './projects.types';
 
 export const PROJECTS_PRIMARY_PROJECT_ID = 'project-sample-alpha';
 export const PROJECTS_PRIMARY_TASK_ID = 'task-sample-001';

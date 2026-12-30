@@ -2,7 +2,7 @@ import { Injectable, InjectionToken, inject } from '@angular/core';
 
 import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
 import { createLocalOpaqueId } from '../../core/security/client-id';
-import { AuditFilterSnapshot, AuditSavedView } from './admin.types';
+import type { AuditFilterSnapshot, AuditSavedView } from './admin.types';
 
 export interface AuditViewStorage {
   getItem(key: string): string | null;

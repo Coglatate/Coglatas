@@ -5,9 +5,9 @@ import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { Subject, of, throwError } from 'rxjs';
 import { I18nService } from '../../core/i18n/i18n.service';
-import { AqApi, SurveyField } from './aq-api';
+import { AqApi, type SurveyField } from './aq-api';
 import { AqWorkspaceDraftEditor } from './aq-workspace-draft-editor';
-import { AqWorkspaceBranchPreview, type AqDraftBranchRule } from './aq-workspace-branch-preview';
+import { type AqDraftBranchRule, AqWorkspaceBranchPreview } from './aq-workspace-branch-preview';
 
 describe('Workspace survey draft editor', () => {
   const path = 'forms/survey/question-draft';
@@ -204,7 +204,7 @@ describe('Workspace survey draft editor', () => {
 
     expect(command).toHaveBeenCalledExactlyOnceWith('POST', path + '/branch-preview', { expectedDraftRevision: 4 });
     expect(root.querySelector('[role=alert]')?.textContent ?? root.textContent).toContain(message);
-    if (status === 403) expect(root.querySelector('app-aq-workspace-branch-preview')).toBeNull();
+    if (status === 403) {expect(root.querySelector('app-aq-workspace-branch-preview')).toBeNull();}
   });
 
   it('saves one question against its version and adopts another editor’s independent change', () => {

@@ -1,12 +1,12 @@
 import { TestBed } from '@angular/core/testing';
 
-import { COGLATAS_AUTH_SESSION_MOCK, AuthSessionSnapshot } from '../../core/auth/auth-session.facade';
+import { type AuthSessionSnapshot, COGLATAS_AUTH_SESSION_MOCK } from '../../core/auth/auth-session.facade';
 import { COGLATAS_ACTIVE_WORKSPACE_MOCK } from '../../core/workspace/active-workspace.facade';
 import {
   COGLATAS_CONTINUE_WORKING_NOW,
   COGLATAS_CONTINUE_WORKING_STORAGE,
   ContinueWorkingHistoryService,
-  ContinueWorkingStorage,
+  type ContinueWorkingStorage,
 } from './continue-working-history.service';
 
 const TENANT_ID = '11111111-1111-4111-8111-111111111111';

@@ -1,4 +1,4 @@
-import { MessagingMessageViewModel, MessagingPageViewModel } from './messaging.types';
+import type { MessagingMessageViewModel, MessagingPageViewModel } from './messaging.types';
 
 export const LONG_MOCK_MESSAGE =
   'これは長文メッセージの表示確認用です。改行や長い語句が混ざっても、本文が枠を壊さず、会話の流れと作成欄を押し出さないことを確認します。'.repeat(8);

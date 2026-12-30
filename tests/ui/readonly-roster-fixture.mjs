@@ -17,7 +17,7 @@ export function assertRosterOwnership({ sourceSha, projectName, ownership }) {
     ownership.migrationExitCode === 0 && ownership.appHealthy === true &&
     ownership.imageSourceSha === sourceSha && ownership.sourceBindingVerified === true &&
     ownership.database === 'coglatas_smoke';
-  if (!valid) throw new Error('ReadOnly roster fixture ownership/source admission failed.');
+  if (!valid) {throw new Error('ReadOnly roster fixture ownership/source admission failed.');}
 }
 
 function passwordHash(password) {
@@ -102,7 +102,7 @@ COMMIT;
 
 export async function prepareReadOnlyRosterFixture(options) {
   assertRosterOwnership(options);
-  if (typeof options.executeSql !== 'function') throw new Error('ReadOnly roster SQL adapter is required.');
+  if (typeof options.executeSql !== 'function') {throw new Error('ReadOnly roster SQL adapter is required.');}
   const runId = randomUUID();
   const credentials = [];
   const users = Array.from({ length: rosterMemberCount }, (_, index) => {
@@ -110,7 +110,7 @@ export async function prepareReadOnlyRosterFixture(options) {
     const user = { id: randomUUID(), tenantMemberId: randomUUID(), workspaceMemberId: randomUUID(),
       conversationMemberId: randomUUID(), name: `Synthetic roster participant ${String(index + 1).padStart(2, '0')}`,
       email: `ui07-roster-${runId}-${index}@example.test`, hash: passwordHash(password) };
-    if (index < 2) credentials.push({ id: user.id, email: user.email, password });
+    if (index < 2) {credentials.push({ id: user.id, email: user.email, password });}
     return user;
   });
   const plan = { users, workspaceId: randomUUID(), conversationId: randomUUID(), slug: `ui07-roster-${runId}` };
@@ -137,7 +137,7 @@ export async function prepareReadOnlyRosterFixture(options) {
     COGLATAS_UI07_ROSTER_WORKSPACE_ID: plan.workspaceId, COGLATAS_UI07_ROSTER_CONVERSATION_ID: plan.conversationId,
     COGLATAS_UI07_ROSTER_MEMBER_COUNT: '43' };
   for (const [index, actor] of ['OWNER', 'READER'].entries()) {
-    for (const field of ['id', 'email', 'password']) environment[`COGLATAS_UI07_ROSTER_${actor}_${field.toUpperCase()}`] = credentials[index][field];
+    for (const field of ['id', 'email', 'password']) {environment[`COGLATAS_UI07_ROSTER_${actor}_${field.toUpperCase()}`] = credentials[index][field];}
   }
   return { environment, receipt: { ...expected, sourceSha: options.sourceSha, projectName: options.projectName,
     scope: 'DEFENSIVE_PERSISTED_ROLE_FIXTURE_NOT_ROLE_UPDATE_API_PROOF' } };

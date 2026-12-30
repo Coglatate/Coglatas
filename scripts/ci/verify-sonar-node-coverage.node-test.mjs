@@ -15,14 +15,14 @@ await test('valid original lines preserve hit and uncovered branches without rew
   assert.deepEqual(validateNodeCoverage(record.replace('2,1,0,0', '2,1,0,-'), options), { sourceFiles: 1, branches: 2, uncoveredBranches: 1 });
 });
 await test('undefined, negative, nonnumeric and out-of-bounds branch coordinates cannot be imported', () => {
-  for (const value of ['undefined', '0', '-1', '4', '1.5']) assert.throws(() => validateNodeCoverage(record.replace('BRDA:1,', `BRDA:${value},`), options));
+  for (const value of ['undefined', '0', '-1', '4', '1.5']) {assert.throws(() => validateNodeCoverage(record.replace('BRDA:1,', `BRDA:${value},`), options));}
   assert.throws(() => validateNodeCoverage(record.replace('1,0,0,1', '1,0,0,-1'), options));
 });
 await test('line/function coordinates and branch totals must remain valid', () => {
-  for (const [before, after] of [['DA:1,1', 'DA:4,1'], ['DA:1,1', 'DA:undefined,1'], ['FN:1,', 'FN:undefined,'], ['BRF:2', 'BRF:1']]) assert.throws(() => validateNodeCoverage(record.replace(before, after), options));
+  for (const [before, after] of [['DA:1,1', 'DA:4,1'], ['DA:1,1', 'DA:undefined,1'], ['FN:1,', 'FN:undefined,'], ['BRF:2', 'BRF:1']]) {assert.throws(() => validateNodeCoverage(record.replace(before, after), options));}
 });
 await test('missing, duplicate, outside-root and untracked sources cannot qualify', () => {
-  for (const text of [record.replace('SF:subject.mjs\n', ''), record + record, record.replace('subject.mjs', '../outside.mjs'), record.replace('subject.mjs', 'untracked.mjs')]) assert.throws(() => validateNodeCoverage(text, options));
+  for (const text of [record.replace('SF:subject.mjs\n', ''), record + record, record.replace('subject.mjs', '../outside.mjs'), record.replace('subject.mjs', 'untracked.mjs')]) {assert.throws(() => validateNodeCoverage(text, options));}
 });
 await test('tracked test bodies remain outside the operational coverage scope', () => {
   assert.throws(() => validateNodeCoverage(record.replace('subject.mjs', 'subject.node-test.mjs'), { ...options, tracked: new Set(['subject.node-test.mjs']) }));
@@ -61,7 +61,7 @@ await test('actual ZAP tests execute while native LCOV excludes only their body 
   assert.ok(bodies.length > 0 && bodies.some(entry => entry.functions.some(fn => fn.ranges.some(range => range.count > 0))));
 });
 await test('empty and truncated records cannot silently qualify', () => {
-  for (const text of ['', record.replace('end_of_record\n', '')]) assert.throws(() => validateNodeCoverage(text, options));
+  for (const text of ['', record.replace('end_of_record\n', '')]) {assert.throws(() => validateNodeCoverage(text, options));}
 });
 await test('real source file and Git inventory are used by default', () => {
   const source = 'scripts/ci/verify-sonar-node-coverage.mjs';
@@ -92,7 +92,7 @@ await test('native mapping repairs actual Playwright transforms while retaining 
   assert.throws(() => validateNodeCoverage(raw, { root }));
   const result = validateNodeCoverage(mapped, { root }); assert.ok(result.uncoveredBranches > 0);
   const paths = text => new Set(text.split(/\r?\n/).filter(row => row.startsWith('SF:')).map(row => row.slice(3)));
-  const before = paths(raw), after = paths(mapped); for (const file of before) assert.ok(after.has(file), 'A measured repository source must not disappear.');
+  const before = paths(raw), after = paths(mapped); for (const file of before) {assert.ok(after.has(file), 'A measured repository source must not disappear.');}
   for (const suffix of ['thread-probe-observation.mjs', 'mobile/outcome.mjs', 'mobile/reporter.mjs']) {
     const block = mapped.split('end_of_record').find(value => value.replaceAll('\\', '/').includes(suffix)); assert.ok(block);
     const hits = block.split(/\r?\n/).filter(row => row.startsWith('BRDA:')).map(row => Number(row.split(',')[3]));
@@ -111,9 +111,9 @@ function ownedDirectory(t, prefix) {
 await test('absolute Git selection is independent of PATH and rejects implicit executable configuration', () => {
   const absolute = process.platform === 'win32' ? 'D:/ApprovedTools/Git/cmd/git.exe' : '/opt/approved-git/bin/git';
   assert.equal(trustedGitExecutable(absolute), absolute);
-  for (const value of ['', 'git', '../git', './git']) assert.throws(() => trustedGitExecutable(value));
+  for (const value of ['', 'git', '../git', './git']) {assert.throws(() => trustedGitExecutable(value));}
   if (process.platform === 'win32') {
-    for (const value of ['/ApprovedTools/git.exe', String.raw`\ApprovedTools\git.exe`]) assert.throws(() => trustedGitExecutable(value));
+    for (const value of ['/ApprovedTools/git.exe', String.raw`\ApprovedTools\git.exe`]) {assert.throws(() => trustedGitExecutable(value));}
     const unc = String.raw`\\server\share\git.exe`; assert.equal(trustedGitExecutable(unc), unc);
   }
 });
@@ -153,7 +153,7 @@ await test('actual CLI boundary accepts only its producer report and preserves m
   writeFileSync(report, record);
   const previousPath = process.env.PATH;
   const shadow = join(directory, 'artifacts');
-  for (const name of ['git', 'git.exe', 'git.com']) writeFileSync(join(shadow, name), 'INERT_EXECUTABLE_CANDIDATE\n');
+  for (const name of ['git', 'git.exe', 'git.com']) {writeFileSync(join(shadow, name), 'INERT_EXECUTABLE_CANDIDATE\n');}
   try { process.env.PATH = shadow; assert.equal(runCoverageCli(invocation), 0); } finally { process.env.PATH = previousPath; }
 });
 
@@ -180,7 +180,7 @@ await test('native fixture filters omit only their external generated families a
   const families = ['coglatas-thread-matrix-', 'group-keyboard-control-', 'search-drawer-control-'];
   const fixtures = families.map(prefix => ownedDirectory(t, prefix));
   const nearMatch = ownedDirectory(t, 'group-keyboard-controlx-');
-  for (const fixture of [...fixtures, nearMatch]) writeFileSync(join(fixture, 'fixture.mjs'), 'export const fixture = 1;\n');
+  for (const fixture of [...fixtures, nearMatch]) {writeFileSync(join(fixture, 'fixture.mjs'), 'export const fixture = 1;\n');}
   const entry = join(repository, 'control.node-test.mjs');
   const imports = fixtures.map(fixture => `import ${JSON.stringify(pathToFileURL(join(fixture, 'fixture.mjs')).href)};`).join('\n');
   const body = `import assert from 'node:assert/strict';\nimport test from 'node:test';\nimport {called} from './called.mjs';\nimport './${nested}/uncovered.mjs';\n${imports}\nawait test('synthetic fixture selection', () => assert.equal(called(true), 1));\n`;
@@ -207,7 +207,7 @@ await test('native fixture filters omit only their external generated families a
   assert.match(portable, /SF:group-keyboard-control-tracked\/uncovered\.mjs\r?\n/);
   const uncovered = portable.split('end_of_record').find(block => block.includes('SF:' + nested + '/uncovered.mjs'));
   assert.match(uncovered, /FNDA:0,uncalled/); assert.match(uncovered, /DA:2,0/);
-  for (const prefix of families) assert.ok(raw.includes(prefix), 'External generated fixture must actually execute before filtering.');
+  for (const prefix of families) {assert.ok(raw.includes(prefix), 'External generated fixture must actually execute before filtering.');}
   assert.equal(filtered.includes('../'), false);
   writeFileSync(entry, body + `import ${JSON.stringify(pathToFileURL(join(nearMatch, 'fixture.mjs')).href)};\n`);
   const unexpected = execute('near-match', true);

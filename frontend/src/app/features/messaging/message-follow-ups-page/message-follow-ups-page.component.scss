@@ -16,7 +16,8 @@
 .saved button { min-height: 2.75rem; border: 1px solid var(--coglatas-color-border-default); border-radius: .55rem; background: var(--coglatas-color-bg-control); color: var(--coglatas-color-text-primary); padding: .55rem .8rem; font: inherit; font-weight: 800; cursor: pointer; }
 .saved button:disabled { cursor: not-allowed; opacity: .55; }
 .saved a:focus-visible, .saved button:focus-visible { outline: 3px solid var(--coglatas-color-focus); outline-offset: 3px; }
-@media (max-width: 30rem) {
+
+@media (width <= 30rem) {
   .saved { padding: 1rem; }
   .saved__heading-icon { display: none; }
   .saved__actions { align-items: stretch; flex-direction: column; }

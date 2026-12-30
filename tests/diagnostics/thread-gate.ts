@@ -7,7 +7,7 @@ export async function installThreadDiagnosticGate(page: Page) {
     held: [] as { release: () => void }[], gets: 0, rejectedReplies: 0 };
   const path = `/api/messages/${threadFixtureIds.rootMessageId}/thread`;
   await page.route('**/api/messages/**', async (route) => {
-    const request = route.request(), pathname = new URL(request.url()).pathname;
+    const request = route.request(), {pathname} = new URL(request.url());
     if (pathname === `${path}/messages` && request.method() === 'POST' && state.rejectNextReply) {
       state.rejectNextReply = false; state.rejectedReplies += 1;
       await route.fulfill({ status: 400, json: { error: 'Synthetic validation rejection.' } });

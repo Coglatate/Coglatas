@@ -1,7 +1,7 @@
 import { Component, effect, inject, input, linkedSignal, signal } from '@angular/core';
 import { normalizeApiError } from '../../core/api/api-error.adapter';
 import { I18nService } from '../../core/i18n/i18n.service';
-import { AqApi, Page, SurveyField, aqSegment } from './aq-api';
+import { AqApi, type Page, type SurveyField, aqSegment } from './aq-api';
 
 type HistoryKind = 'created' | 'duplicated' | 'template-instantiated' | 'draft-saved' | 'draft-archived'
   | 'draft-restored' | 'published';
@@ -53,12 +53,6 @@ const historyCopy = {
 
 @Component({
   selector: 'app-aq-form-history',
-  host: { '[attr.lang]': 'i18n.localeTag()' },
-  styles: `
-    :host { min-inline-size: 0; max-inline-size: 100%; }
-    button, select { min-block-size: 2.75rem; max-inline-size: 100%; }
-    .actor-ref { overflow-wrap: anywhere; }
-  `,
   template: `
     <button type="button" [attr.aria-expanded]="open()" [attr.aria-label]="copy.history + ' · ' + title()"
       (click)="toggle()">{{ copy.history }}</button>
@@ -110,6 +104,12 @@ const historyCopy = {
       </div>
     }
   `,
+  styles: `
+    :host { min-inline-size: 0; max-inline-size: 100%; }
+    button, select { min-block-size: 2.75rem; max-inline-size: 100%; }
+    .actor-ref { overflow-wrap: anywhere; }
+  `,
+  host: { '[attr.lang]': 'i18n.localeTag()' }
 })
 export class AqFormHistory {
   readonly formId = input.required<string>();
@@ -141,7 +141,7 @@ export class AqFormHistory {
       this.selection.set(null);
       this.failed.set(false);
       this.loading.set(open);
-      if (!open) return;
+      if (!open) {return;}
 
       const subscription = this.api.read<Page<HistoryEntry>>('forms/' + aqSegment(id) + '/history', {
         ...(category ? { category } : {}),
@@ -158,8 +158,8 @@ export class AqFormHistory {
       const publicationId = this.selection();
       this.publication.set(null);
       this.publicationFailed.set(false);
-      this.publicationLoading.set(!!publicationId);
-      if (!publicationId) return;
+      this.publicationLoading.set(Boolean(publicationId));
+      if (!publicationId) {return;}
 
       const subscription = this.api.read<Publication>('forms/' + aqSegment(id) + '/history/publications/' + aqSegment(publicationId))
         .subscribe({

@@ -1,4 +1,4 @@
-import { FILE_UPLOAD_MAX_BYTES, FilesPageViewModel, FileViewModel } from './files.types';
+import { FILE_UPLOAD_MAX_BYTES, type FileViewModel, type FilesPageViewModel } from './files.types';
 
 const MOCK_FILE_SHARING = {
   accessState: 'unavailable',

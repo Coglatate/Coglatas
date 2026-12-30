@@ -1,18 +1,17 @@
 import { ChangeDetectionStrategy, Component, Input } from '@angular/core';
 
-import { AuditSeverityDisplay } from '../admin.types';
+import type { AuditSeverityDisplay } from '../admin.types';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-audit-severity-badge',
   standalone: true,
   template: `
-    <span [class]="'admin-badge admin-badge--' + severity" data-testid="audit-severity-badge">
+    <span data-testid="audit-severity-badge" [class]="'admin-badge admin-badge--' + severity">
       <span class="admin-badge__icon" aria-hidden="true"></span>{{ label }}
     </span>
   `,
-  styles: [
-    `
+  styles: `
       .admin-badge {
         display: inline-flex;
         min-width: 5.5rem;
@@ -67,8 +66,7 @@ import { AuditSeverityDisplay } from '../admin.types';
         background: #f8fafc;
         color: #334155;
       }
-    `
-  ],
+    `,
 })
 export class AuditSeverityBadgeComponent {
   @Input({ required: true }) severity: AuditSeverityDisplay = 'info';

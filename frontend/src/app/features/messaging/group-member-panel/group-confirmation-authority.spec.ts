@@ -1,7 +1,7 @@
 import { Component, signal } from '@angular/core';
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { GroupMemberPanelComponent } from './group-member-panel.component';
-import { MessagingConversationViewModel, MessagingGroupActionState } from '../messaging.types';
+import type { MessagingConversationViewModel, MessagingGroupActionState } from '../messaging.types';
 
 function groupView(): MessagingConversationViewModel {
   return {
@@ -16,8 +16,8 @@ function groupView(): MessagingConversationViewModel {
 }
 
 @Component({
-  standalone: true,
   imports: [GroupMemberPanelComponent],
+  standalone: true,
   template: `<app-group-member-panel [conversation]="conversation()" [action]="action()"
     (memberRemoved)="removed.push($event)" (left)="leaves = leaves + 1" />`
 })

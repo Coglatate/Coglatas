@@ -1,10 +1,10 @@
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { mkdtemp, writeFile, rm, mkdir } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve, relative, isAbsolute } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { aclInventory, expectedAcls, inventoryMatches, brokerPolicyMatches, processSyntheticEvents, fixtureArguments, syntheticClientPath, clientFileOwnerMatches, denialObservation, kafkaToolArguments } from './sec-arch-kafka-acls.mjs';
+import { aclInventory, brokerPolicyMatches, clientFileOwnerMatches, denialObservation, expectedAcls, fixtureArguments, inventoryMatches, kafkaToolArguments, processSyntheticEvents, syntheticClientPath } from './sec-arch-kafka-acls.mjs';
 
 // All broker and client traffic stays inside one network-disabled disposable container.
 const image = 'apache/kafka@sha256:5cc2a2fd93fa2687b44015eee04fb2c3edd9e526bd64bf8bec5ff1e268772e0e';
@@ -34,7 +34,7 @@ async function command(executable, commandArgs, input = '', timeoutMs = 45000) {
     let output = '';
     let timedOut = false;
     const timer = setTimeout(() => { timedOut = true; child.kill('SIGKILL'); }, timeoutMs);
-    const collect = data => { if (output.length < 1000000) output += data.toString(); };
+    const collect = data => { if (output.length < 1000000) {output += data.toString();} };
     child.stdout.on('data', collect);
     child.stderr.on('data', collect);
     child.on('error', error => { clearTimeout(timer); reject(new Error(`Fixture executable unavailable: ${error.code}`)); });
@@ -52,23 +52,23 @@ const admin = [...broker, '--command-config', '/tmp/sec-arch-admin.properties'];
 
 async function installClientConfiguration(principal, configuration, identity) {
   const path = syntheticClientPath(principal);
-  // docker cp assigns root ownership on Linux. Create 0600 files as the same
-  // non-root container user that executes the Kafka CLI, without printing contents.
+  // Docker cp assigns root ownership on Linux. Create 0600 files as the same
+  // Non-root container user that executes the Kafka CLI, without printing contents.
   requireResult(await docker(['exec', '-i', container, '/bin/sh', '-c', `umask 077; set -C; cat > ${path}`], configuration),
     'private synthetic client configuration');
   const metadata = requireResult(await docker(['exec', container, 'stat', '-c', '%a:%u:%g', path]), 'client file ownership').trim();
-  if (!clientFileOwnerMatches(metadata, identity)) throw new Error('Fixture client file ownership mismatch');
+  if (!clientFileOwnerMatches(metadata, identity)) {throw new Error('Fixture client file ownership mismatch');}
 }
 
 function requireResult(result, label) {
-  if (result.code !== 0 || result.timedOut) throw new Error(`Fixture command failed: ${label}`);
+  if (result.code !== 0 || result.timedOut) {throw new Error(`Fixture command failed: ${label}`);}
   return result.output;
 }
 
 function record(id, passed, positiveControls = 1, negativeControls = 1) {
   cases.push({ verifierId: id, outcome: passed ? 'PASS' : 'FAIL', positiveControls, negativeControls });
   console.log(`${id}: ${passed ? 'PASS' : 'FAIL'}`);
-  if (!passed) throw new Error(`Fixture assertion failed: ${id}`);
+  if (!passed) {throw new Error(`Fixture assertion failed: ${id}`);}
 }
 
 async function acl(a) { return requireResult(await cli('acls', [...admin, ...a]), 'ACL administration'); }
@@ -98,14 +98,14 @@ const denied = (result, exception) => {
 try {
   const git = await command('git', ['rev-parse', 'HEAD']);
   if (resolve('scripts/security/run-sec-arch-kafka.mjs') !== fileURLToPath(import.meta.url))
-    throw new Error('Fixture must run from its repository root');
+    {throw new Error('Fixture must run from its repository root');}
   revision = requireResult(git, 'candidate revision').trim();
-  if (!/^[a-f0-9]{40}$/.test(revision)) throw new Error('Exact candidate revision required');
-  if (candidateSha !== undefined && candidateSha !== revision) throw new Error('Exact candidate revision required');
+  if (!/^[a-f0-9]{40}$/.test(revision)) {throw new Error('Exact candidate revision required');}
+  if (candidateSha !== undefined && candidateSha !== revision) {throw new Error('Exact candidate revision required');}
   const status = requireResult(await command('git', ['status', '--porcelain']), 'candidate worktree');
   candidateVerified = status.trim() === '';
-  if (!development) requireResult(await command('git', ['ls-files', '--error-unmatch', 'scripts/security/run-sec-arch-kafka.mjs']), 'tracked fixture source');
-  if (!candidateVerified && !development) throw new Error('Dirty worktree cannot produce candidate-bound evidence');
+  if (!development) {requireResult(await command('git', ['ls-files', '--error-unmatch', 'scripts/security/run-sec-arch-kafka.mjs']), 'tracked fixture source');}
+  if (!candidateVerified && !development) {throw new Error('Dirty worktree cannot produce candidate-bound evidence');}
   const dockerVersion = requireResult(await docker(['version', '--format', '{{.Server.Version}}|{{.Server.Os}}|{{.Server.Arch}}']), 'Docker runtime fingerprint').trim();
   environmentFingerprint = createHash('sha256').update(`${image}|${dockerVersion}|${process.version}|${process.platform}|${process.arch}|network=none|client-files=owner0600|launcher=pinned-java-tools|fixture=v3`).digest('hex');
   temporary = await mkdtemp(join(tmpdir(), 'coglatas-sec-arch-kafka-'));
@@ -135,7 +135,7 @@ try {
     '--name', container, '--env-file', envFile, image], '', 120000), 'isolated broker startup');
   created = true;
   const isolation = requireResult(await docker(['inspect', '--format', '{{.HostConfig.NetworkMode}}|{{json .HostConfig.PortBindings}}', container]), 'network isolation');
-  if (!/^none\|(null|\{\})\s*$/.test(isolation)) throw new Error('Fixture network isolation failed');
+  if (!/^none\|(null|\{\})\s*$/.test(isolation)) {throw new Error('Fixture network isolation failed');}
   const uid = requireResult(await docker(['exec', container, 'id', '-u']), 'fixture client user').trim();
   const gid = requireResult(await docker(['exec', container, 'id', '-g']), 'fixture client group').trim();
   const identity = `${uid}:${gid}`;
@@ -152,7 +152,7 @@ try {
     if (result.code === 0 && !result.timedOut) { ready = true; break; }
     await new Promise(r => setTimeout(r, 1000));
   }
-  if (!ready) throw new Error('Authenticated broker readiness failed');
+  if (!ready) {throw new Error('Authenticated broker readiness failed');}
   const effective = requireResult(await docker(['exec', container, 'cat', '/opt/kafka/config/server.properties']), 'effective fixture configuration');
   const safeProperties = {};
   for (const line of effective.split(/\r?\n/)) {
@@ -160,19 +160,19 @@ try {
     const key = line.slice(0, separator);
     if (['authorizer.class.name', 'allow.everyone.if.no.acl.found', 'super.users',
       'listener.security.protocol.map', 'sasl.enabled.mechanisms'].includes(key)) {
-      if (Object.hasOwn(safeProperties, key)) throw new Error('Fixture duplicate security configuration');
+      if (Object.hasOwn(safeProperties, key)) {throw new Error('Fixture duplicate security configuration');}
       safeProperties[key] = line.slice(separator + 1);
     }
   }
-  if (!brokerPolicyMatches(safeProperties)) throw new Error('Fixture effective broker policy mismatch');
+  if (!brokerPolicyMatches(safeProperties)) {throw new Error('Fixture effective broker policy mismatch');}
   for (const topic of ['sec-arch-alpha', 'sec-arch-beta', 'sec-arch-no-acl'])
-    requireResult(await cli('topics', [...admin, '--create', '--topic', topic, '--partitions', '1', '--replication-factor', '1']), 'synthetic topic creation');
+    {requireResult(await cli('topics', [...admin, '--create', '--topic', topic, '--partitions', '1', '--replication-factor', '1']), 'synthetic topic creation');}
   await add('alpha', 'sec-arch-alpha', ['Read', 'Write', 'Describe', 'DescribeConfigs']);
   await add('alpha', 'sec-arch-alpha-group', ['Read'], true);
   await add('beta', 'sec-arch-beta', ['Read', 'Write', 'Describe', 'DescribeConfigs']);
   await add('beta', 'sec-arch-beta-group', ['Read'], true);
   const baseline = aclInventory(await acl(['--list']));
-  if (!inventoryMatches(baseline)) throw new Error('Incomplete ACL inventory');
+  if (!inventoryMatches(baseline)) {throw new Error('Incomplete ACL inventory');}
   requireResult(await produce('alpha', 'sec-arch-alpha', 'synthetic-alpha-control'), 'Alpha producer control');
   requireResult(await produce('beta', 'sec-arch-beta', 'synthetic-beta-control'), 'Beta producer control');
   const alpha = await consume('alpha', 'sec-arch-alpha', 'sec-arch-alpha-group');
@@ -201,7 +201,7 @@ try {
   };
   console.log(`SEC-ARCH-KAFKA-DESCRIBE-OBSERVATION: ${JSON.stringify(describeObservation)}`);
   // TopicCommand may mask a non-describable topic as absent. Both live controls must first prove
-  // the caller can describe its own topic and the same broker exposes Beta to fixture admin.
+  // The caller can describe its own topic and the same broker exposes Beta to fixture admin.
   record('SEC-ARCH-KAFKA-DESCRIBE-BOUNDARY', ownDescribe.code === 0 && ownDescribe.output.includes('sec-arch-alpha') &&
     adminDescribe.code === 0 && adminDescribe.output.includes('sec-arch-beta') && !describe.timedOut &&
     (denied(describe, 'TopicAuthorizationException') ||
@@ -224,7 +224,7 @@ try {
   const replay = JSON.stringify({ eventId: 'synthetic-replay', tenant: 'alpha' });
   const foreign = JSON.stringify({ eventId: 'synthetic-foreign', tenant: 'beta' });
   for (const message of [replay, replay, foreign])
-    requireResult(await produce('alpha', 'sec-arch-alpha', message), 'synthetic event producer control');
+    {requireResult(await produce('alpha', 'sec-arch-alpha', message), 'synthetic event producer control');}
   requireResult(await cli('consumer-groups', [...admin, '--group', 'sec-arch-alpha-group', '--topic', 'sec-arch-alpha',
     '--reset-offsets', '--to-earliest', '--execute']), 'inactive synthetic consumer offset reset');
   const events = await consume('alpha', 'sec-arch-alpha', 'sec-arch-alpha-group', 4);
@@ -247,19 +247,19 @@ try {
     const label = await docker(['inspect', '--format', '{{index .Config.Labels "coglatas.fixture"}}', container]);
     if (label.code === 0 && label.output.trim() === 'sec-arch-synthetic') {
       const cleanup = await docker(['rm', '-f', '-v', container]);
-      if (cleanup.code !== 0) cases.push({ verifierId: 'SEC-ARCH-KAFKA-CLEANUP', outcome: 'ERROR' });
-    } else cases.push({ verifierId: 'SEC-ARCH-KAFKA-CLEANUP', outcome: 'ERROR' });
+      if (cleanup.code !== 0) {cases.push({ verifierId: 'SEC-ARCH-KAFKA-CLEANUP', outcome: 'ERROR' });}
+    } else {cases.push({ verifierId: 'SEC-ARCH-KAFKA-CLEANUP', outcome: 'ERROR' });}
   }
   if (temporary) {
     const prefix = resolve(tmpdir()) + '/';
     const normalized = resolve(temporary).replaceAll('\\', '/');
     if (normalized.startsWith(prefix.replaceAll('\\', '/')) && normalized.split('/').at(-1).startsWith('coglatas-sec-arch-kafka-'))
-      await rm(temporary, { recursive: true, force: true });
+      {await rm(temporary, { recursive: true, force: true });}
   }
   const finalRevision = await command('git', ['rev-parse', 'HEAD']);
   const finalStatus = await command('git', ['status', '--porcelain']);
   if (finalRevision.code !== 0 || finalStatus.code !== 0 || finalRevision.output.trim() !== revision || finalStatus.output.trim() !== '')
-    candidateVerified = false;
+    {candidateVerified = false;}
   const runtimePassed = cases.length === 16 && cases.every(c => c.outcome === 'PASS');
   const report = {
     schemaVersion: 1, verifierId: 'SEC-ARCH-KAFKA-ISOLATED', verifierVersion: '3', candidateSha: revision ?? null,

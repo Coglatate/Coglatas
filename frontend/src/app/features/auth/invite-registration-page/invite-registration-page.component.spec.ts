@@ -1,19 +1,19 @@
 import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angular/router';
 import { vi } from 'vitest';
 
 import { routes } from '../../../app.routes';
 import {
-  COGLATAS_AUTH_SESSION_MOCK,
-  ANONYMOUS_AUTH_SESSION
+  ANONYMOUS_AUTH_SESSION,
+  COGLATAS_AUTH_SESSION_MOCK
 } from '../../../core/auth/auth-session.facade';
 import { authSessionInterceptor } from '../../../core/auth/auth-session.interceptor';
 import { COGLATAS_INVITE_REGISTRATION_SCENARIO, InviteRegistrationFacade } from '../invite-registration.facade';
 import { INVITE_REGISTRATION_SCENARIOS } from '../invite-registration.mock';
-import { InviteRegistrationScenario } from '../invite-registration.types';
+import type { InviteRegistrationScenario } from '../invite-registration.types';
 import { InviteRegistrationFormComponent } from '../invite-registration-form/invite-registration-form.component';
 import { InviteRegistrationPageComponent } from './invite-registration-page.component';
 

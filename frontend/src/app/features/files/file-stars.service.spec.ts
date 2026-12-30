@@ -6,7 +6,7 @@ import { Subject } from 'rxjs';
 
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
 import { ActiveWorkspaceFacade } from '../../core/workspace/active-workspace.facade';
-import { ContinueWorkingHistoryService, ContinueWorkingScope } from '../../shared/continue-working/continue-working-history.service';
+import { ContinueWorkingHistoryService, type ContinueWorkingScope } from '../../shared/continue-working/continue-working-history.service';
 import { COGLATAS_FILE_STARS_STORAGE, LocalFileStarsRepository } from './file-stars.repository';
 import { LocalFileStarsService } from './file-stars.service';
 import { DEFAULT_FILES } from './files.mock';

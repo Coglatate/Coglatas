@@ -200,7 +200,7 @@ h2:focus-visible,
   background: var(--coglatas-color-action-primary-hover);
 }
 
-@media (max-width: 860px) {
+@media (width <= 860px) {
   .announcement-detail {
     padding: 14px;
   }

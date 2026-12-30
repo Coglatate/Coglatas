@@ -1,30 +1,30 @@
 import type { TranslationKey } from '../../core/i18n/i18n.service';
 import { HttpClient } from '@angular/common/http';
-import { DestroyRef, effect, inject, Injectable, InjectionToken, signal } from '@angular/core';
+import { DestroyRef, Injectable, InjectionToken, effect, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router } from '@angular/router';
-import { filter, firstValueFrom, Subscription } from 'rxjs';
+import { type Subscription, filter, firstValueFrom } from 'rxjs';
 
 import { normalizeApiError } from '../../core/api/api-error.adapter';
-import { FrontendApiError } from '../../core/api/api-error.model';
+import type { FrontendApiError } from '../../core/api/api-error.model';
 import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
 import { createCryptographicUuid } from '../../core/security/client-id';
 import {
   WorkspaceSelectionFacade,
-  WorkspaceSelectionIdentity,
+  type WorkspaceSelectionIdentity,
   workspaceIdFromRoute,
 } from '../../core/workspace/workspace-selection.facade';
 import {
+  type WorkspaceCapabilitiesEnvelopeDto,
+  type WorkspaceCreateRequestDto,
+  type WorkspaceCreateSuccess,
   canonicalizeWorkspaceCreateInput,
-  mapWorkspaceDashboardResponse,
   mapWorkspaceCreateSuccess,
+  mapWorkspaceDashboardResponse,
   mapWorkspacePageCapabilities,
-  WorkspaceCapabilitiesEnvelopeDto,
-  WorkspaceCreateRequestDto,
-  WorkspaceCreateSuccess,
 } from './workspaces.api';
-import {
+import type {
   WorkspaceCardViewModel,
   WorkspaceCreateField,
   WorkspaceCreateFieldError,
@@ -116,9 +116,9 @@ export class WorkspacesFacade {
       this.observedIdentityKey = nextIdentityKey;
       this.resetCreateScope();
       // A tenant or session identity change has already cleared protected
-      // projections. Let the newly authenticated Workspace HTTP response be
-      // the authority that permits feature catch-ups, including in HTTP-only
-      // mode where SignalR never reconnects.
+      // Projections. Let the newly authenticated Workspace HTTP response be
+      // The authority that permits feature catch-ups, including in HTTP-only
+      // Mode where SignalR never reconnects.
       this.initializeForIdentity(identity, true);
     });
 
@@ -135,8 +135,8 @@ export class WorkspacesFacade {
 
       if (state === 'Degraded' && this.authorizationRecheckPending) {
         // SignalR is an enhancement. If reauthorization transport cannot
-        // recover, the current cookie-authenticated HTTP list still owns the
-        // authorization decision and must restore (or deny) the shell scope.
+        // Recover, the current cookie-authenticated HTTP list still owns the
+        // Authorization decision and must restore (or deny) the shell scope.
         void this.loadWorkspaces(true);
       }
     });
@@ -262,8 +262,8 @@ export class WorkspacesFacade {
         const normalized = normalizeApiError(error);
         if (normalized.httpStatus >= 200 && normalized.httpStatus < 300) {
           // HttpClient reports an invalid JSON body on an otherwise successful
-          // response through its error channel. The server may already have
-          // committed the command, so preserve the key and present uncertainty.
+          // Response through its error channel. The server may already have
+          // Committed the command, so preserve the key and present uncertainty.
           this.applyMalformedCreateSuccess();
         } else {
           this.applyCreateError(normalized);
@@ -290,8 +290,8 @@ export class WorkspacesFacade {
     }
 
     // A canonical 201 proves that this key has been consumed. Activation may
-    // still fail, but it must recover through GET/selection and never by
-    // posting the create command again.
+    // Still fail, but it must recover through GET/selection and never by
+    // Posting the create command again.
     this.createAttempt = null;
     this.committedCreate = { identityKey: currentIdentityKey, success };
     this.markActivationSubmitting(success);
@@ -316,7 +316,7 @@ export class WorkspacesFacade {
   }
 
   resetWorkspaceCreatePresentation(): void {
-    const status = this.workspaceCreateState().status;
+    const {status} = this.workspaceCreateState();
     if (status === 'submitting' || status === 'committedPendingActivation') {
       return;
     }
@@ -424,8 +424,8 @@ export class WorkspacesFacade {
     let pending = this.loadWorkspaces();
 
     // A WorkspaceCreated authorization invalidation can cancel the list that
-    // this flow just started. Follow the replacement request, or initiate the
-    // authoritative replacement ourselves while the catch-up is pending.
+    // This flow just started. Follow the replacement request, or initiate the
+    // Authoritative replacement ourselves while the catch-up is pending.
     for (let pass = 0; pass < 4; pass += 1) {
       await pending;
       await Promise.resolve();
@@ -573,8 +573,8 @@ export class WorkspacesFacade {
     }
 
     // A fast reconnect can reach catch-up before Angular has scheduled the
-    // authorization-revision effect. Invalidate synchronously here as well so
-    // no stale authorized card is visible while its HTTP replacement loads.
+    // Authorization-revision effect. Invalidate synchronously here as well so
+    // No stale authorized card is visible while its HTTP replacement loads.
     if (authorizationRevision !== this.observedAuthorizationRevision) {
       this.observedAuthorizationRevision = authorizationRevision;
       this.authorizationRecheckPending = true;
@@ -686,7 +686,7 @@ export class WorkspacesFacade {
   }
 
   private applyPageCapabilities(): void {
-    const status = this.dashboardState().status;
+    const {status} = this.dashboardState();
     if (status !== 'ready' && status !== 'noWorkspaceAccess') {
       return;
     }
@@ -748,8 +748,8 @@ export class WorkspacesFacade {
     }
 
     // The old scoped projection was cleared before this navigation. A guard
-    // cancellation therefore remains fail closed instead of mounting the
-    // revoked route under an unrelated sole/preferred Workspace.
+    // Cancellation therefore remains fail closed instead of mounting the
+    // Revoked route under an unrelated sole/preferred Workspace.
     void this.router.navigateByUrl('/workspaces').catch(() => undefined);
   }
 
@@ -779,7 +779,7 @@ export class WorkspacesFacade {
       return '最初のWorkspaceを作成して、リサーチを始められます。';
     }
 
-    const capabilities = this.authSession.session().capabilities;
+    const {capabilities} = this.authSession.session();
     if (capabilities.includes('admin:access')) {
       return '作成権限がありません。権限のあるTenant管理者に依頼してください。';
     }

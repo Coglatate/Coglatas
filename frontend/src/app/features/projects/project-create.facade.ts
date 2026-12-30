@@ -1,22 +1,22 @@
 import { injectProjectsI18n } from '../../core/i18n/providers/projects-i18n';
-import { projectFeedbackField, projectFeedbackText, projectFeedbackValue, projectFeedbackView, ProjectFeedbackString, normalizeProjectFeedbackError } from './project-feedback';
-import { DestroyRef, computed, effect, inject, Injectable, signal } from '@angular/core';
+import { type ProjectFeedbackString, normalizeProjectFeedbackError, projectFeedbackField, projectFeedbackText, projectFeedbackValue, projectFeedbackView } from './project-feedback';
+import { DestroyRef, Injectable, computed, effect, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
-import { firstValueFrom, Subject, takeUntil } from 'rxjs';
+import { Subject, firstValueFrom, takeUntil } from 'rxjs';
 
-import { FrontendApiError } from '../../core/api/api-error.model';
+import type { FrontendApiError } from '../../core/api/api-error.model';
 import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
-import { ProtectedStateClearReason, RealtimeFacade } from '../../core/realtime/realtime.facade';
+import { type ProtectedStateClearReason, RealtimeFacade } from '../../core/realtime/realtime.facade';
 import { createCryptographicUuid } from '../../core/security/client-id';
 import { ActiveWorkspaceFacade } from '../../core/workspace/active-workspace.facade';
 import {
-  canonicalizeProjectCreateInput,
   ProjectCreateApi,
-  ProjectCreateInput,
-  ProjectCreateOptions,
-  ProjectCreateRequestDto,
+  type ProjectCreateInput,
+  type ProjectCreateOptions,
+  type ProjectCreateRequestDto,
   ProjectCreateResponseError,
-  ProjectCreateSuccess,
+  type ProjectCreateSuccess,
+  canonicalizeProjectCreateInput,
 } from './project-create.api';
 import { ProjectsFacade } from './projects.facade';
 
@@ -258,7 +258,7 @@ export class ProjectCreateFacade {
     }
 
     // The strict canonical 201 consumes the key. Commit this client state
-    // before any refresh or navigation that can trigger authorization clears.
+    // Before any refresh or navigation that can trigger authorization clears.
     this.createAttempt = null;
     this.committedCreate = { identityKey, workspaceId, success };
     return this.continueCommittedNavigation(generation, identityKey, workspaceId, success);
@@ -288,7 +288,7 @@ export class ProjectCreateFacade {
   }
 
   resetCreatePresentation(): void {
-    const status = this.mutationState().status;
+    const {status} = this.mutationState();
     if (status === 'submitting' || status === 'committedPendingNavigation') {
       return;
     }
@@ -317,7 +317,7 @@ export class ProjectCreateFacade {
     });
 
     // This starts the authoritative list GET. Project Detail performs its own
-    // authoritative GET after navigation; neither follow-up may repeat POST.
+    // Authoritative GET after navigation; neither follow-up may repeat POST.
     try {
       this.projects.retryProjects();
     } catch {
@@ -406,10 +406,10 @@ export class ProjectCreateFacade {
       preserveDispatchedMutation || preserveCommittedContinuation;
 
     // Once this exact invocation has dispatched its canonical idempotent POST,
-    // an authorization invalidation must not abort the response. After the
-    // strict 201, the confirmation GET/navigation may also stay alive because
-    // those follow-up reads reauthorize on the server. Pre-dispatch requests
-    // and all session/Tenant/Workspace boundary changes remain cancellable.
+    // An authorization invalidation must not abort the response. After the
+    // Strict 201, the confirmation GET/navigation may also stay alive because
+    // Those follow-up reads reauthorize on the server. Pre-dispatch requests
+    // And all session/Tenant/Workspace boundary changes remain cancellable.
     if (!preserveActiveMutation) {
       this.scopeGeneration += 1;
     }
@@ -426,8 +426,8 @@ export class ProjectCreateFacade {
       if (preserveCommittedContinuation) {
         // Keep the already-started authoritative GET/navigation chain alive.
         // A denied confirmation still falls back to pending recovery, while a
-        // successful confirmation can finish navigation without a stale UI
-        // transition racing the router.
+        // Successful confirmation can finish navigation without a stale UI
+        // Transition racing the router.
         return;
       }
       this.mutationState.set({
@@ -441,11 +441,11 @@ export class ProjectCreateFacade {
     if (preserveUncertainAttempt && attempt) {
       // An authorization invalidation always clears the protected projection.
       // If any request for this key had reached browser dispatch, the server
-      // can have committed before its 201 reached this client. If none had
-      // started, the cancellation prevented every POST, so an explicit retry
-      // after a fresh options read is required without falsely claiming
-      // uncertainty. In either case retain only the opaque canonical payload/key tuple. A
-      // session, Tenant, or actual Workspace boundary below destroys it.
+      // Can have committed before its 201 reached this client. If none had
+      // Started, the cancellation prevented every POST, so an explicit retry
+      // After a fresh options read is required without falsely claiming
+      // Uncertainty. In either case retain only the opaque canonical payload/key tuple. A
+      // Session, Tenant, or actual Workspace boundary below destroys it.
       this.scopeIdentityKey = attempt.identityKey;
       this.scopeWorkspaceId = attempt.workspaceId;
       this.createAttempt = attempt;

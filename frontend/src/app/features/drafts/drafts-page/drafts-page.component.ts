@@ -6,8 +6,8 @@ import { LocalDraftStore } from '../local-draft.store';
 
 @Component({
   selector: 'app-drafts-page',
-  standalone: true,
   imports: [FormsModule, RouterLink],
+  standalone: true,
   templateUrl: './drafts-page.component.html',
   styleUrl: './drafts-page.component.scss'
 })

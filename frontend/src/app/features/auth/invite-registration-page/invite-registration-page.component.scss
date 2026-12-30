@@ -39,7 +39,7 @@
   font-size: 1.75rem;
 }
 
-@media (max-width: 480px) {
+@media (width <= 480px) {
   .invite-registration-page {
     align-items: start;
     padding: 1rem;

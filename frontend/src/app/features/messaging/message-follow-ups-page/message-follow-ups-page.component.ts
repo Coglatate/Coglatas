@@ -8,8 +8,8 @@ import { MessageFollowUpFacade } from '../message-follow-up.facade';
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-message-follow-ups-page',
-  standalone: true,
   imports: [ LucideBookmarkCheck, LucideCheck, LucideChevronLeft, RouterLink],
+  standalone: true,
   template: `
     <section class="saved" aria-labelledby="saved-messages-heading" data-testid="saved-messages-page">
       <a class="saved__back" routerLink="/messages" data-testid="saved-messages-back">
@@ -53,16 +53,16 @@ import { MessageFollowUpFacade } from '../message-follow-up.facade';
               <p>{{ item.body }}</p>
               <div class="saved__actions">
                 <a
+                  data-testid="open-saved-message"
                   [routerLink]="item.route"
                   [queryParams]="{ focusMessageId: item.messageId, threadRootMessageId: item.threadRootMessageId }"
                   [attr.aria-label]="i18n.translate('messaging.saved.openAria', { title: item.conversationTitle })"
-                  data-testid="open-saved-message"
                 >{{ i18n.translate('messaging.saved.open') }}</a>
                 <button
                   type="button"
+                  data-testid="complete-saved-message"
                   [disabled]="!!facade.view().pendingMessageId"
                   [attr.aria-label]="i18n.translate('messaging.saved.completeAria', { name: item.authorDisplayName })"
-                  data-testid="complete-saved-message"
                   (click)="facade.remove(item.messageId)"
                 >
                   <svg lucideCheck aria-hidden="true"></svg>
@@ -80,7 +80,7 @@ import { MessageFollowUpFacade } from '../message-follow-up.facade';
       }
     </section>
   `,
-  styleUrl: './message-follow-ups-page.component.scss',
+  styleUrl: './message-follow-ups-page.component.scss'
 })
 export class MessageFollowUpsPageComponent {
   readonly i18n = injectMessagingI18n();

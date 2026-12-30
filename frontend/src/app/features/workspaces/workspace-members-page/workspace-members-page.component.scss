@@ -41,6 +41,7 @@
 .workspace-members__detail dl { display: grid; gap: var(--coglatas-space-2); }
 .workspace-members__detail dt { color: var(--coglatas-color-text-secondary); }
 .workspace-members__detail dd { margin: 0; }
+
 .workspace-members__detail button {
   min-height: var(--coglatas-touch-target);
   border: 1px solid var(--coglatas-color-border-default);
@@ -50,13 +51,14 @@
   font: inherit;
   padding: var(--coglatas-space-2) var(--coglatas-space-3);
 }
+
 .workspace-members__detail:focus-visible,
 .workspace-members__detail button:focus-visible {
   outline: var(--coglatas-focus-outline);
   outline-offset: var(--coglatas-focus-offset);
 }
 
-@media (min-width: 1440px) {
+@media (width >= 1440px) {
   .workspace-members__body--detail { grid-template-columns: minmax(0, 1fr) 376px; align-items: start; }
   .workspace-members__body--detail .workspace-members__directory { grid-column: 1; grid-row: 1; }
   .workspace-members__detail { grid-column: 2; grid-row: 1; }
@@ -80,16 +82,19 @@
   padding: var(--coglatas-space-2) var(--coglatas-space-3);
   font: inherit;
 }
+
 .workspace-members__add {
   background: var(--coglatas-color-action-primary-fill);
   color: var(--coglatas-color-action-primary-text);
   min-width: min(178px, 100%);
 }
+
 .workspace-members__add:focus-visible,
 .workspace-members__editor :is(button, input, select):focus-visible {
   outline: var(--coglatas-focus-outline);
   outline-offset: var(--coglatas-focus-offset);
 }
+
 .workspace-members__editor,
 .workspace-members__selected { display: grid; gap: var(--coglatas-space-3); min-width: 0; }
 .workspace-members__editor :is(p, h3) { margin: 0; }
@@ -193,7 +198,7 @@
 
 .workspace-members__mobile-card button { min-height: var(--coglatas-touch-target); }
 
-@media (max-width: 860px) {
+@media (width <= 860px) {
   .workspace-members {
     gap: 12px;
   }

@@ -4,8 +4,8 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
-import { BehaviorSubject, of, Subject, throwError } from 'rxjs';
+import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angular/router';
+import { BehaviorSubject, Subject, of, throwError } from 'rxjs';
 
 import {
   AuthSessionFacade,
@@ -13,7 +13,7 @@ import {
   DEFAULT_AUTH_SESSION
 } from '../../core/auth/auth-session.facade';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
-import { DurableRealtimeEvent } from '../../core/realtime/realtime.models';
+import type { DurableRealtimeEvent } from '../../core/realtime/realtime.models';
 import { FrontendFeatureFlagsService } from '../../core/feature-flags/frontend-feature-flags.service';
 import { ActiveWorkspaceFacade } from '../../core/workspace/active-workspace.facade';
 import { ChannelMessagingPageComponent } from './channel-messaging-page/channel-messaging-page.component';
@@ -545,7 +545,7 @@ describe('Messaging MVP0 backend wiring', () => {
   it('focuses recipient search and restores the dialog trigger after Escape', async () => {
     const httpMock = await configureHttpTest([MessagesPageComponent]);
     const fixture = TestBed.createComponent(MessagesPageComponent);
-    // jsdom has no layout boxes; browser focusability is covered by Playwright.
+    // Jsdom has no layout boxes; browser focusability is covered by Playwright.
     vi.spyOn(TestBed.inject(InteractivityChecker), 'isFocusable').mockReturnValue(true);
     httpMock.expectOne('/api/conversations').flush({ items: [] });
     fixture.detectChanges();
@@ -587,7 +587,7 @@ describe('Messaging MVP0 backend wiring', () => {
     });
     fixture.detectChanges();
     // A directory placeholder is not a draft scope. Seed protected intent only
-    // after the complete current Conversation aggregate authorizes its body.
+    // After the complete current Conversation aggregate authorizes its body.
     facade.loadConversation('sensitive-a', 'channel', 'workspace-a');
     httpMock.expectOne('/api/conversations').flush({
       items: [{ id: 'sensitive-a', type: 'ProjectChannel', title: 'Previous secret title' }],
@@ -602,7 +602,7 @@ describe('Messaging MVP0 backend wiring', () => {
     expect(facade.page().conversation.capabilities).toContain('readBody');
     expect((fixture.nativeElement as HTMLElement).textContent).toContain('Previous secret title');
     const storage = TestBed.inject(DraftStorageService);
-    const conversation = facade.page().conversation;
+    const {conversation} = facade.page();
     const scope = { tenantId: conversation.tenantId, userId: currentUserId, workspaceId: conversation.workspaceId, conversationId: conversation.id };
     facade.setDraft('A nonempty local draft before denial');
     expect(storage.readDraft(scope)).toBe('A nonempty local draft before denial');
@@ -1652,7 +1652,7 @@ describe('Messaging MVP0 backend wiring', () => {
       });
 
       // A new user command can enter after the settled-request snapshot is empty
-      // but before its awaited continuation resumes the authoritative reload.
+      // But before its awaited continuation resumes the authoritative reload.
       await Promise.resolve();
       await Promise.resolve();
       facade.requestMessageReport('message-created');

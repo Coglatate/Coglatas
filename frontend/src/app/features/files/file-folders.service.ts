@@ -1,6 +1,6 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { DestroyRef, Injectable, computed, inject, signal, untracked } from '@angular/core';
-import { Observable, Subject, Subscription, catchError, defer, finalize, map, of, switchMap, takeUntil, throwError } from 'rxjs';
+import { type Observable, Subject, type Subscription, catchError, defer, finalize, map, of, switchMap, takeUntil, throwError } from 'rxjs';
 
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
 
@@ -117,8 +117,8 @@ export class FileFolderStore {
   }
 
   moveFile(fileObjectId: string, destinationFolderId: string | null): Observable<void> {
-    const workspaceId = this.workspaceId;
-    const contextEpoch = this.contextEpoch;
+    const {workspaceId} = this;
+    const {contextEpoch} = this;
     const expectedDestinationVersion = this.destinationVersion(destinationFolderId);
     if (!workspaceId || !fileObjectId || expectedDestinationVersion === undefined || !this.canMove(workspaceId, contextEpoch)) {
       return throwError(() => new Error('File move context is unavailable.'));
@@ -145,8 +145,8 @@ export class FileFolderStore {
   }
 
   moveFolder(folderId: string, destinationParentFolderId: string | null): Observable<void> {
-    const workspaceId = this.workspaceId;
-    const contextEpoch = this.contextEpoch;
+    const {workspaceId} = this;
+    const {contextEpoch} = this;
     const source = this.folderState().find((folder) => folder.id === folderId);
     const expectedDestinationVersion = this.destinationVersion(destinationParentFolderId);
     if (!workspaceId || !source || expectedDestinationVersion === undefined || !this.canMove(workspaceId, contextEpoch)) {

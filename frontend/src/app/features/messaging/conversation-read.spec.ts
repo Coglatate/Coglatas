@@ -6,7 +6,7 @@ import { Subject } from 'rxjs';
 import { COGLATAS_AUTH_SESSION_MOCK, DEFAULT_AUTH_SESSION } from '../../core/auth/auth-session.facade';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
 import { MessagingFacade } from './messaging.facade';
-import { MessageDto } from './messaging.api';
+import type { MessageDto } from './messaging.api';
 
 const actor = DEFAULT_AUTH_SESSION.currentUser!.userId;
 const older = '11111111-1111-4111-8111-111111111111';

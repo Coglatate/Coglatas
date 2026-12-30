@@ -1,4 +1,4 @@
-import { TaskPriority } from './projects.types';
+import type { TaskPriority } from './projects.types';
 
 export interface PagedResponseDto<T> {
   readonly items?: readonly T[];

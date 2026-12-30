@@ -1,4 +1,4 @@
-import { expect, test, type Page, type TestInfo } from '@playwright/test';
+import { type Page, type TestInfo, expect, test } from '@playwright/test';
 
 import { expectNoAccessibilityViolations } from './a11y';
 
@@ -151,9 +151,9 @@ async function installFollowUpApi(page: Page): Promise<FollowUpApiState> {
   await page.route('**/api/conversations**', async (route) => {
     const request = route.request();
     const url = new URL(request.url());
-    const detailMatch = url.pathname.match(/^\/api\/conversations\/([^/]+)$/);
-    const messagesMatch = url.pathname.match(/^\/api\/conversations\/([^/]+)\/messages$/);
-    const readMatch = url.pathname.match(/^\/api\/conversations\/([^/]+)\/read$/);
+    const detailMatch = /^\/api\/conversations\/([^/]+)$/.exec(url.pathname);
+    const messagesMatch = /^\/api\/conversations\/([^/]+)\/messages$/.exec(url.pathname);
+    const readMatch = /^\/api\/conversations\/([^/]+)\/read$/.exec(url.pathname);
     if (readMatch) {
       state.readRequests += 1;
       await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ status: 'OK' }) });

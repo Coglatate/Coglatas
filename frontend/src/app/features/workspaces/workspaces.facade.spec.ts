@@ -1,8 +1,8 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { signal, WritableSignal } from '@angular/core';
+import { type WritableSignal, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter, Router } from '@angular/router';
+import { Router, provideRouter } from '@angular/router';
 
 import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
@@ -491,7 +491,7 @@ describe('WorkspacesFacade live dashboard projection', () => {
     realtime.runAuthoritativeHttpCatchUps.mockClear();
 
     // The disabled rollout keeps the transport degraded, so no SignalR
-    // reconnection will invoke feature catch-ups. The new Tenant's fresh
+    // Reconnection will invoke feature catch-ups. The new Tenant's fresh
     // Workspace HTTP response must be the recovery authority instead.
     realtimeState.set('Degraded');
     authSessionState.set({
@@ -884,8 +884,8 @@ describe('WorkspacesFacade live dashboard projection', () => {
     );
 
     // A concurrent list refresh may already have a capability response in
-    // flight when the command proves that authority was denied. That older
-    // response must not re-enable the action after the denial refresh.
+    // Flight when the command proves that authority was denied. That older
+    // Response must not re-enable the action after the denial refresh.
     void facade.loadWorkspaces();
     const staleCapability = http.expectOne('/api/workspaces/capabilities');
     const concurrentList = http.expectOne('/api/workspaces');

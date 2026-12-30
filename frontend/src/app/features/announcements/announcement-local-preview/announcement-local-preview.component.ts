@@ -1,7 +1,7 @@
-import { ChangeDetectionStrategy, Component, ElementRef, Input, ViewChild, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, type ElementRef, Input, ViewChild, signal } from '@angular/core';
 
 import { AnnouncementPriorityBadgeComponent } from '../announcement-priority-badge/announcement-priority-badge.component';
-import { AnnouncementLocalPreview } from '../announcements.types';
+import type { AnnouncementLocalPreview } from '../announcements.types';
 
 /**
  * A deliberately inert local rendering of the current Announcement form.
@@ -12,15 +12,15 @@ import { AnnouncementLocalPreview } from '../announcements.types';
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-announcement-local-preview',
-  standalone: true,
   imports: [AnnouncementPriorityBadgeComponent],
+  standalone: true,
   templateUrl: './announcement-local-preview.component.html',
-  styleUrl: './announcement-local-preview.component.scss',
+  styleUrl: './announcement-local-preview.component.scss'
 })
 export class AnnouncementLocalPreviewComponent {
   @Input({ required: true }) preview!: AnnouncementLocalPreview;
 
-  @ViewChild('heading') private heading?: ElementRef<HTMLElement>;
+  @ViewChild('heading') private readonly heading?: ElementRef<HTMLElement>;
 
   readonly viewport = signal<'desktop' | 'mobile'>('desktop');
 

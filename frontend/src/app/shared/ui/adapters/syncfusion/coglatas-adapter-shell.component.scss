@@ -74,7 +74,8 @@
 .coglatas-kanban__warning { color: var(--coglatas-color-warning); font-weight: 600; }
 .coglatas-kanban__feedback:empty { display: none; }
 
-@media (max-width: 600px) { .coglatas-kanban { grid-template-columns: minmax(0, 1fr); } }
-@media (max-width: 860px), (pointer: coarse) {
+@media (width <= 600px) { .coglatas-kanban { grid-template-columns: minmax(0, 1fr); } }
+
+@media (width <= 860px), (pointer: coarse) {
   .coglatas-kanban__actions button, .coglatas-kanban__move button, .coglatas-kanban__move select { min-height: var(--coglatas-touch-target); }
 }

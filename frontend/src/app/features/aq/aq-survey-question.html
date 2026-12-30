@@ -39,6 +39,6 @@
     }
   }
   @if (invalid()) {
-    <p [id]="errorId()" role="alert">{{ copy.invalid }}</p>
+    <p role="alert" [id]="errorId()">{{ copy.invalid }}</p>
   }
 </fieldset>

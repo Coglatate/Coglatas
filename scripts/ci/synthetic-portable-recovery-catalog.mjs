@@ -5,16 +5,16 @@ import { TRIGGER_CATALOG_SQL, logicalTriggerCatalog } from './synthetic-trigger-
 import { planRestoreList } from './synthetic-restore-list.mjs';
 
 // Reuse Main's original logical schema and fully validated trigger/firing-order
-// projection for the bounded MAIN_PORTABLE_LOGICAL_V1 synthetic acceptance gate.
+// Projection for the bounded MAIN_PORTABLE_LOGICAL_V1 synthetic acceptance gate.
 // Raw PostgreSQL catalog-byte differences remain separately recorded; this
-// projection does not authorize production restore, backup strategy or release.
+// Projection does not authorize production restore, backup strategy or release.
 const FIELDS = Object.freeze(['relations', 'constraints', 'indexes', 'triggers',
   'functions', 'policies', 'schemas', 'defaults', 'roles', 'memberships', 'migrations']);
 const reject = () => {
   const error = new Error('Private portable catalog rejected.');
   error.code = 'PORTABLE_CATALOG'; throw error;
 };
-const require = value => { if (!value) reject(); };
+const require = value => { if (!value) {reject();} };
 
 export function portableCatalog(catalog, triggers) {
   require(catalog && typeof catalog === 'object' && !Array.isArray(catalog));

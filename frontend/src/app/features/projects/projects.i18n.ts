@@ -1,4 +1,4 @@
-import { I18nService } from '../../core/i18n/i18n.service';
+import type { I18nService } from '../../core/i18n/i18n.service';
 import { PROJECTS_ENGLISH_MESSAGES } from '../../core/i18n/messages/projects.messages';
 
 export type ProjectUiCopy = typeof PROJECTS_ENGLISH_MESSAGES[keyof typeof PROJECTS_ENGLISH_MESSAGES] | 'Cancel' | 'Close' | 'Retry' | 'Confirm' | 'Working…';

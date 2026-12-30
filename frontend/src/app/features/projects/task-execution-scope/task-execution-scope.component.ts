@@ -2,23 +2,23 @@ import { HttpClient } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
-  ElementRef,
+  type ElementRef,
   Input,
-  OnChanges,
-  OnDestroy,
-  SimpleChanges,
+  type OnChanges,
+  type OnDestroy,
+  type SimpleChanges,
   computed,
   inject,
   signal,
   viewChild,
 } from '@angular/core';
-import { forkJoin, Subscription } from 'rxjs';
+import { type Subscription, forkJoin } from 'rxjs';
 
 import type { PROJECT_EXECUTION_ENGLISH_MESSAGES } from '../../../core/i18n/messages/project-execution.messages';
 import { injectProjectsI18n } from '../../../core/i18n/providers/projects-i18n';
 import { normalizeApiError } from '../../../core/api/api-error.adapter';
 import { RealtimeFacade } from '../../../core/realtime/realtime.facade';
-import { DurableRealtimeEvent } from '../../../core/realtime/realtime.models';
+import type { DurableRealtimeEvent } from '../../../core/realtime/realtime.models';
 import { COGLATAS_PROJECTS_MOCK } from '../projects.facade';
 import { TaskExecutionResultComponent } from '../task-execution-result/task-execution-result.component';
 
@@ -114,10 +114,10 @@ let componentSequence = 0;
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-task-execution-scope',
-  standalone: true,
   imports: [TaskExecutionResultComponent],
+  standalone: true,
   templateUrl: './task-execution-scope.component.html',
-  styleUrl: './task-execution-scope.component.scss',
+  styleUrl: './task-execution-scope.component.scss'
 })
 export class TaskExecutionScopeComponent implements OnChanges, OnDestroy {
   readonly i18n = injectProjectsI18n();
@@ -135,8 +135,8 @@ export class TaskExecutionScopeComponent implements OnChanges, OnDestroy {
   readonly activeRead = signal(false);
   private readRequest: Subscription | null = null;
   private mutationRequest: Subscription | null = null;
-  private realtimeEvents: Subscription | null = null;
-  private unregisterProtectedStateClearer: (() => void) | null = null;
+  private readonly realtimeEvents: Subscription | null = null;
+  private readonly unregisterProtectedStateClearer: (() => void) | null = null;
 
   private readonly loadErrorKey = signal<ExecutionMessageKey | null>(null);
   readonly loadError = computed(() => {
@@ -307,7 +307,7 @@ export class TaskExecutionScopeComponent implements OnChanges, OnDestroy {
 
   saveProjectDefault(): void {
     const current = this.state();
-    const http = this.http;
+    const {http} = this;
     if (!current || !current.project.canManage || !http || typeof http.put !== 'function' || this.saving()) {return;}
 
     const projectId = this.normalizedProjectId();
@@ -346,7 +346,7 @@ export class TaskExecutionScopeComponent implements OnChanges, OnDestroy {
 
   saveTaskScope(): void {
     const current = this.state();
-    const http = this.http;
+    const {http} = this;
     if (!current || !current.task.canManage || !http || this.saving()) {return;}
 
     const projectId = this.normalizedProjectId();
@@ -491,7 +491,7 @@ export class TaskExecutionScopeComponent implements OnChanges, OnDestroy {
       return;
     }
 
-    const http = this.http;
+    const {http} = this;
     if (!http || typeof http.get !== 'function') {
       this.activeRead.set(false);
       this.loadErrorKey.set('projectExecution.scope.unavailable');
@@ -724,7 +724,7 @@ function ruleRows(rules: readonly SourceRule[], inventory: readonly SourceInvent
     inventory.map((item) => [`${item.kind}:${item.sourceId}`, item]),
   );
   const keys = new Set<string>();
-  const rows: Array<SourceInventoryItem & { configured: boolean }> = [];
+  const rows: (SourceInventoryItem & { configured: boolean })[] = [];
   for (const item of inventory) {
     const key = `${item.kind}:${item.sourceId}`;
     if (keys.add(key)) {rows.push({ ...item, configured: rules.some((rule) => `${rule.kind}:${rule.sourceId}` === key) });}

@@ -108,7 +108,7 @@ await test('full inventory rejects omitted, duplicated, malformed and inconsiste
   for (const invoke of [() => logicalTriggerCatalog([row], []), () => logicalTriggerCatalog([], raw([row])),
     () => logicalTriggerCatalog([row, row], raw([row, row])),
     () => logicalTriggerCatalog([row], [['public', 'children', row.name, 'D', true, row.definition]])])
-    assert.throws(invoke, { code: 'TRIGGER_INVENTORY' });
+    {assert.throws(invoke, { code: 'TRIGGER_INVENTORY' });}
   for (const mutate of [value => { value.oid = 10; }, value => { value.extra = 'unexpected'; },
     value => { value.columns = [null]; }, value => { value.argumentsHex = 'not-hex'; },
     value => { value.function.extra = true; }, value => { value.constraint.extra = true; },
