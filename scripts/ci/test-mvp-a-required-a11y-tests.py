@@ -79,6 +79,7 @@ class SharedSuiteAccessibilityTests(unittest.TestCase):
                         RUNNER.replace("const child = spawn(process.execPath, [playwrightCli, 'test',", "const ignored = [playwrightCli, 'test',"),
                         RUNNER + "\nconst staticSuiteFiles = [];\n"]:
             with self.subTest(changed=changed[-100:]):
+                self.assertNotEqual(RUNNER, changed, "Negative control did not modify the canonical runner")
                 self.runner.write_text(changed, encoding="utf-8")
                 self.assertEqual(1, self.evaluate()[0])
 
