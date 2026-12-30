@@ -32,18 +32,29 @@ for (const [name,candidate] of Object.entries(cases)) test(name+' isolated consu
   const root=mkdtempSync(join(tmpdir(),'ck-pilot-'));
   t.after(()=>rmSync(root,{recursive:true,force:true}));
   const id='Coglatas.Experiment.'+name;
-  const version='0.0.0-preview.g'+git('rev-parse','--short=12','HEAD');
-  const lib=join(root,'library'), consumer=join(root,'consumer'), feed=join(root,'feed');
-  for(const path of [lib,consumer,feed]) mkdirSync(path);
+  const baseline='74ec8bb88a6dc9082e8aa1862515ef4a1d176f9e';
+  const current=git('rev-parse','HEAD');
+  const consumer=join(root,'consumer'), feed=join(root,'feed');
+  for(const path of [consumer,feed]) mkdirSync(path);
   copyFileSync('global.json',join(root,'global.json'));
   const run=(cwd,...args)=>execFileSync('dotnet',args,{cwd,stdio:'inherit',env:{...process.env,
     NUGET_PACKAGES:join(root,'packages')}});
-  for(const file of candidate.files) copyFileSync(join(candidate.src,file+'.cs'),join(lib,file+'.cs'));
-  writeFileSync(join(lib,id+'.csproj'),'<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup>'+properties+
-    '<Version>'+version+'</Version></PropertyGroup></Project>');
-  run(lib,'pack','-o',feed);
-  const bytes=readFileSync(join(feed,id+'.'+version+'.nupkg'));
-  console.log({id,version,revision:git('rev-parse','HEAD'),sha256:createHash('sha256').update(bytes).digest('hex')});
+  function pack(revision) {
+    const version='0.0.0-preview.g'+revision.slice(0,12);
+    const lib=join(root,revision);
+    mkdirSync(lib);
+    for (const file of candidate.files) {
+      const bytes=execFileSync('git',['show',revision+':'+candidate.src+'/'+file+'.cs']);
+      writeFileSync(join(lib,file+'.cs'),bytes);
+    }
+    writeFileSync(join(lib,id+'.csproj'),'<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup>'+properties+
+      '<Version>'+version+'</Version></PropertyGroup></Project>');
+    run(lib,'pack','-o',feed);
+    const bytes=readFileSync(join(feed,id+'.'+version+'.nupkg'));
+    console.log({id,version,revision,sha256:createHash('sha256').update(bytes).digest('hex')});
+    return version;
+  }
+  const previous=pack(baseline), candidateVersion=pack(current);
 
   // Source mapping keeps the candidate off public package indexes.
   writeFileSync(join(consumer,'NuGet.Config'),'<configuration><packageSources><clear/>'+
@@ -52,14 +63,32 @@ for (const [name,candidate] of Object.entries(cases)) test(name+' isolated consu
     '</packageSource><packageSource key="nuget"><package pattern="*"/></packageSource></packageSourceMapping></configuration>');
   for (const file of candidate.tests) copyFileSync(join(tests,file+'.cs'),join(consumer,file.split('/').at(-1)+'.cs'));
   if (name==='SourceCodec') cpSync(join(tests,'ProjectIde/Fixtures'),join(consumer,'ProjectIde/Fixtures'),{recursive:true});
-  writeFileSync(join(consumer,'Consumer.csproj'),'<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup>'+properties+
-    '</PropertyGroup><ItemGroup><Using Include="Xunit"/>'+packages.join('')+
-    '<None Update="ProjectIde/Fixtures/*" CopyToOutputDirectory="PreserveNewest"/>'+
-    '<PackageReference Include="'+id+'" Version="['+version+']"/></ItemGroup></Project>');
-  run(consumer,'restore','--use-lock-file');
-  run(consumer,'restore','--locked-mode');
-  run(consumer,'test','--no-restore','--logger','trx;LogFileName=consumer.trx');
-  const result=readFileSync(join(consumer,'TestResults/consumer.trx'),'utf8');
-  const counts=result.match(/<Counters total="(\d+)" executed="(\d+)" passed="(\d+)"/);
-  assert.ok(counts && Number(counts[1])>0 && counts[1]===counts[2] && counts[1]===counts[3]);
+  function exercise(version, lock) {
+    const projectFile=join(consumer,'Consumer.csproj');
+    const lockFile=join(consumer,'packages.lock.json');
+    writeFileSync(projectFile,'<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup>'+properties+
+      '</PropertyGroup><ItemGroup><Using Include="Xunit"/>'+packages.join('')+
+      '<None Update="ProjectIde/Fixtures/*" CopyToOutputDirectory="PreserveNewest"/>'+
+      '<PackageReference Include="'+id+'" Version="['+version+']"/></ItemGroup></Project>');
+    if (lock) writeFileSync(lockFile,lock);
+    else run(consumer,'restore','--use-lock-file');
+    run(consumer,'restore','--locked-mode');
+    const pinned=readFileSync(lockFile);
+    if (lock) assert.deepEqual(pinned,lock);
+    assert.equal(JSON.parse(pinned).dependencies['net11.0'][id].resolved,version);
+    run(consumer,'clean','--verbosity','quiet');
+    run(consumer,'test','--no-restore','--logger','trx;LogFileName=consumer.trx');
+    const result=readFileSync(join(consumer,'TestResults/consumer.trx'),'utf8');
+    const counts=result.match(/<Counters total="(\d+)" executed="(\d+)" passed="(\d+)"/);
+    assert.ok(counts && Number(counts[1])>0 && counts[1]===counts[2] && counts[1]===counts[3]);
+    const dll=id+'.dll';
+    assert.deepEqual(readFileSync(join(consumer,'bin/Debug/net11.0',dll)),
+      readFileSync(join(root,'packages',id.toLowerCase(),version,'lib/net11.0',dll)));
+    console.log({id,version,tests:Number(counts[1]),rollback:Boolean(lock)});
+    return pinned;
+  }
+
+  const originalLock=exercise(previous);
+  exercise(candidateVersion);
+  exercise(previous,originalLock);
 });

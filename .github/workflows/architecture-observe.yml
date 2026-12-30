@@ -79,7 +79,7 @@ jobs:
           npm --prefix frontend ci --ignore-scripts --no-audit
           node --test tests/architecture/*.test.mjs
       - name: Test isolated Interaction and Source Codec consumers
-        run: node --test tools/architecture/release/candidates.test.mjs
+        run: node --test --test-concurrency=1 tools/architecture/release/*.test.mjs
       - name: Compare clean and reused compiler evidence through all projections
         if: "!cancelled()"
         shell: bash
@@ -154,6 +154,10 @@ jobs:
             --filter 'FullyQualifiedName~TaskAccountProjectionPostgreSqlTests|FullyQualifiedName~TaskDetailsRoleLoss|FullyQualifiedName~TaskV1CoreConcurrencyPostgreSqlTests|FullyQualifiedName~TaskV1Pr07BNotificationAtomicityPostgreSqlTests|FullyQualifiedName~ProjectActivationAuthorityHostedHttpTests|FullyQualifiedName~ProjectCreateCommitOrder_|FullyQualifiedName~ProjectCreateClock_|FullyQualifiedName~RestrictedExportAuditPostgreSqlTests|FullyQualifiedName~Wpc02D|FullyQualifiedName~CoglatasUiCanonicalChangeJournalPostgreSqlTests|FullyQualifiedName~FutureRetentionCanDeleteParentAndCascadeWithoutAnOrdinaryDeletionApi|FullyQualifiedName~RetainedRepairBoundaryAndLatestSchemaSurviveARealMigrationRoundTrip' \
             --logger 'console;verbosity=normal' --logger 'trx;LogFileName=provider.trx' --results-directory "$RUNNER_TEMP/provider"
           bash scripts/ci/verify-trx-results.sh "$RUNNER_TEMP/provider/provider.trx" --minimum-total 105 --required-tests tests/architecture/phase3-provider-tests.txt
+          dotnet test tests/Coglatas.Tests --no-restore --no-build \
+            --filter 'FullyQualifiedName~TaskDetailHttpContractUsesCanonicalRoutesSafeErrorsAndBoundedAggregate|FullyQualifiedName~TaskDeadlinePatchIsServerAuthoritativeAndSeparateFromPlannedSchedule' \
+            --logger 'trx;LogFileName=synthetic.trx' --results-directory "$RUNNER_TEMP/tenant"
+          bash scripts/ci/verify-trx-results.sh "$RUNNER_TEMP/tenant/synthetic.trx" --minimum-total 2
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         if: success()
         with:
