@@ -569,13 +569,13 @@ test.describe('MVP0 real backend browser smoke', () => {
 
       const adminEmail = 'grid-admin@example.test';
       await loginAndVerifySession(page, actorEvidence(adminEmail), { email: adminEmail, password: smokePassword });
-      const workspaces = await page.request.get('/api/workspaces');
+      const workspaces = await memberPage.request.get('/api/workspaces');
       expect(workspaces.status()).toBe(200);
       const workspaceList = await workspaces.json() as { id: string; name: string }[];
       const workspace = workspaceList.find(item => item.name === smokeWorkspaceName);
       expect(workspace).toBeDefined();
       for (const route of ['/app/files', `/app/workspaces/${workspace!.id}/files`]) {
-        const inventory = waitForSuccessfulApiResponse(memberPage, 'GET', '/api/files');
+        const inventory = waitForApiResponse(memberPage, 'GET', '/api/files');
         await memberPage.goto(route);
         expect((await inventory).status()).toBe(200);
         await expect(memberPage.getByTestId('files-upload-unavailable')).toBeDisabled();
