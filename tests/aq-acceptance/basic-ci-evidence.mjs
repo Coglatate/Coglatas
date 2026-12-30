@@ -275,11 +275,22 @@ export function browserFailureSummary(suite, report) {
         if (validActivation(parsed)) activation = parsed;
       } catch { /* Invalid private annotations provide no evidence. */ }
     }
+    let archiveActivation;
+    if (result?.retry === 0 && isGroupArchiveFailure(suite, checkpoint, status)) {
+      try {
+        const raw = annotations.findLast(annotation => annotation?.type === 'aq-group-archive-observation')?.description;
+        if (typeof raw === 'string' && raw.length <= 160) {
+          const parsed = JSON.parse(raw);
+          if (validArchiveActivation(parsed)) archiveActivation = parsed;
+        }
+      } catch { /* Invalid private annotations provide no evidence. */ }
+    }
     failures.push({ title: item.title, project: item.project, status,
       ...(line === null ? {} : { line }),
       ...(isKnownCheckpoint(suite, item.title, checkpoint) ? { checkpoint } : {}),
       ...(isDraftHttpStatus(suite, checkpoint, httpStatus) ? { httpStatus } : {}),
-      ...(activation === undefined ? {} : { activation }) });
+      ...(activation === undefined ? {} : { activation }),
+      ...(archiveActivation === undefined ? {} : { archiveActivation }) });
   }
   return { suite, reason: report.errors?.length ? 'runner-error' : 'case-failure', failures };
 }
@@ -299,6 +310,20 @@ function validActivation(value) {
     keys.every(key => typeof value[key] === 'boolean');
 }
 
+function isGroupArchiveFailure(suite, checkpoint, status) {
+  return suite === 'cross-tenant' && checkpoint === 'group-survey-archive-dialog-open' &&
+    (status === 'failed' || status === 'timedOut');
+}
+
+function validArchiveActivation(value) {
+  const keys = ['clickReceived', 'dialogAppeared', 'dialogClosed', 'dialogDetached'];
+  return value && typeof value === 'object' && !Array.isArray(value) &&
+    Object.keys(value).length === keys.length &&
+    keys.every(key => Object.hasOwn(value, key) && typeof value[key] === 'boolean') &&
+    (!value.dialogAppeared || value.clickReceived) &&
+    (!(value.dialogClosed || value.dialogDetached) || value.dialogAppeared);
+}
+
 // The host treats private result JSON as untrusted and reconstructs every
 // field before it emits diagnostic output. This does not qualify a run.
 export function validatedBrowserFailureSummary(value, profile) {
@@ -316,12 +341,15 @@ export function validatedBrowserFailureSummary(value, profile) {
         (item.checkpoint !== undefined && !isKnownCheckpoint(value.suite, match.title, item.checkpoint)) ||
         (item.httpStatus !== undefined && !isDraftHttpStatus(value.suite, item.checkpoint, item.httpStatus)) ||
         (item.activation !== undefined && (value.suite !== 'cross-tenant' ||
-          !['event-draft-create-request-without-response', 'event-draft-create-request-not-observed'].includes(item.checkpoint) || !validActivation(item.activation)))) return null;
+          !['event-draft-create-request-without-response', 'event-draft-create-request-not-observed'].includes(item.checkpoint) || !validActivation(item.activation))) ||
+        (item.archiveActivation !== undefined && (!isGroupArchiveFailure(value.suite, item.checkpoint, item.status) ||
+          !validArchiveActivation(item.archiveActivation)))) return null;
     failures.push({ title: match.title, project: match.project, status: item.status,
       ...(item.line === undefined ? {} : { line: item.line }),
       ...(item.checkpoint === undefined ? {} : { checkpoint: item.checkpoint }),
       ...(item.httpStatus === undefined ? {} : { httpStatus: item.httpStatus }),
-      ...(item.activation === undefined ? {} : { activation: item.activation }) });
+      ...(item.activation === undefined ? {} : { activation: item.activation }),
+      ...(item.archiveActivation === undefined ? {} : { archiveActivation: item.archiveActivation }) });
   }
   return { suite: value.suite, reason: value.reason, failures };
 }

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { browserFailureSummary, validatedBrowserFailureSummary, projects, suites, requiredCases, selectSyntheticProject, suitesForProfile, verifyBrowserReceipt, verifyPlaywrightReport } from './basic-ci-evidence.mjs';
+import { observeGroupArchiveDialog } from './group-archive-observation.mjs';
 
 function report(suite) {
   return {
@@ -191,6 +192,104 @@ test('reports only fixed Group archive dialog phases on cross-tenant failures', 
   }
   annotation.description = 'group-survey-archive-dialog-PRIVATE';
   assert.equal(browserFailureSummary('cross-tenant', r).failures[0].checkpoint, undefined);
+});
+
+test('observes the original Group archive action and preserves a transient named dialog', () => {
+  const heading = { nodeName: 'H3' };
+  const headingAdded = { type: 'childList', addedNodes: [heading], removedNodes: [] };
+  const headingRemoved = { type: 'childList', addedNodes: [], removedNodes: [heading] };
+  const opened = { type: 'attributes', oldValue: null };
+  const closed = { type: 'attributes', oldValue: '' };
+  for (const phase of ['untrusted', 'no-dialog', 'transient', 'detached']) {
+    let listener, disconnected = false, showingHeading = false;
+    let pending = [];
+    const button = {
+      addEventListener(type, callback, options) {
+        assert.equal(type, 'click');
+        assert.deepEqual(options, { capture: true, passive: true });
+        listener = callback;
+      },
+      removeEventListener(type, callback, capture) {
+        assert.equal(type, 'click');
+        assert.equal(callback, listener);
+        assert.equal(capture, true);
+        listener = undefined;
+      },
+    };
+    const dialog = {
+      open: false, isConnected: true,
+      querySelector: () => showingHeading ? heading : null,
+    };
+    const host = { querySelector: selector => selector.startsWith(':scope > button') ? button : dialog };
+    const root = {
+      querySelectorAll: () => [host],
+      defaultView: { MutationObserver: class {
+        observe(target, options) {
+          assert.equal(target, dialog);
+          assert.deepEqual(options.attributeFilter, ['open']);
+          assert.equal(options.attributeOldValue, true);
+        }
+        takeRecords() { return pending.splice(0); }
+        disconnect() { disconnected = true; }
+      } },
+    };
+    const observation = observeGroupArchiveDialog(root);
+    pending = [headingAdded, opened, closed, headingRemoved]; // Before the trusted click.
+    listener({ isTrusted: phase !== 'untrusted' });
+    if (phase === 'transient') pending = [headingAdded, opened, closed, headingRemoved];
+    if (phase === 'detached') {
+      pending = [headingAdded, opened];
+      showingHeading = true;
+      dialog.open = true;
+      dialog.isConnected = false;
+    }
+    assert.deepEqual(observation.finish(), {
+      clickReceived: phase !== 'untrusted', dialogAppeared: phase === 'transient' || phase === 'detached',
+      dialogClosed: phase === 'transient', dialogDetached: phase === 'detached',
+    });
+    assert.equal(disconnected, true);
+    assert.equal(listener, undefined);
+  }
+});
+
+test('publishes only finite first-attempt Group archive dialog failure evidence', () => {
+  const r = report('cross-tenant');
+  const item = r.suites[0].specs[0];
+  const result = item.tests[0].results[0];
+  const phase = 'group-survey-archive-dialog-open';
+  const checkpoint = { type: 'aq-journey-checkpoint', description: phase };
+  const activation = { clickReceived: true, dialogAppeared: true, dialogClosed: true, dialogDetached: false };
+  const annotation = { type: 'aq-group-archive-observation', description: JSON.stringify(activation) };
+  Object.assign(result, { status: 'failed', annotations: [checkpoint, annotation] });
+  item.tests[0].status = 'unexpected';
+  const summary = () => browserFailureSummary('cross-tenant', r);
+  const valid = summary();
+  assert.deepEqual(valid.failures[0].archiveActivation, activation);
+  assert.deepEqual(validatedBrowserFailureSummary(valid, 'cross-tenant'), valid);
+
+  for (const invalid of [{ ...activation, label: 'PRIVATE_TEXT' }, { ...activation, dialogClosed: 'true' },
+    { ...activation, clickReceived: false }, { ...activation, dialogAppeared: false }]) {
+    annotation.description = JSON.stringify(invalid);
+    assert.equal(summary().failures[0].archiveActivation, undefined);
+    const forged = structuredClone(valid);
+    forged.failures[0].archiveActivation = invalid;
+    assert.equal(validatedBrowserFailureSummary(forged, 'cross-tenant'), null);
+  }
+  annotation.description = JSON.stringify(activation);
+  for (const change of [{ retry: 1 }, { status: 'skipped' }]) {
+    const original = { ...result };
+    Object.assign(result, change);
+    assert.equal(summary().failures[0].archiveActivation, undefined);
+    Object.assign(result, original);
+  }
+  checkpoint.description = 'group-survey-archive-confirm-focus';
+  assert.equal(summary().failures[0].archiveActivation, undefined);
+  valid.failures[0].checkpoint = checkpoint.description;
+  assert.equal(validatedBrowserFailureSummary(valid, 'cross-tenant'), null);
+  checkpoint.description = phase;
+  result.status = 'passed';
+  item.tests[0].status = 'expected';
+  assert.deepEqual(summary().failures, []);
 });
 
 test('accepts only fixed Workspace lifecycle and Event first-use diagnostics', () => {

@@ -4,6 +4,7 @@ import { inflateSync } from 'node:zlib';
 import { devices, expect, test, type APIRequestContext, type Browser, type ElementHandle, type Locator, type Page, type Request, type Response, type WebSocket } from '@playwright/test';
 import { loginViaApi } from '../functional/helpers/auth';
 import { csrfAwareRequest } from '../functional/helpers/csrf';
+import { observeGroupArchiveDialog } from './group-archive-observation.mjs';
 
 const core = '/api/v1/core';
 const formPath = core + '/forms';
@@ -720,9 +721,23 @@ test('authors and publishes a generic survey and Event common survey through the
     throw cause;
   }
   checkpoint('group-survey-archive-dialog-open');
-  await page.keyboard.press('Enter');
   const groupArchiveReview = lifecycle.getByRole('dialog', { name: archiveName + ' · ' + groupTitle, exact: true });
-  await expect(groupArchiveReview).toBeVisible();
+  const archiveObservation = testInfo.retry === 0
+    ? await page.evaluateHandle(observeGroupArchiveDialog).catch(() => null) : null;
+  let archiveOpenFailed = false;
+  try {
+    await page.keyboard.press('Enter');
+    await expect(groupArchiveReview).toBeVisible();
+  } catch (cause) {
+    archiveOpenFailed = true;
+    throw cause;
+  } finally {
+    const observation = await archiveObservation?.evaluate(control => control?.finish()).catch(() => undefined);
+    await archiveObservation?.dispose().catch(() => {});
+    if (archiveOpenFailed && observation) {
+      testInfo.annotations.push({ type: 'aq-group-archive-observation', description: JSON.stringify(observation) });
+    }
+  }
   checkpoint('group-survey-archive-cancel-focus');
   await expect(groupArchiveReview.getByRole('button', { name: 'キャンセル', exact: true })).toBeFocused();
   checkpoint('group-survey-archive-confirm-focus');
