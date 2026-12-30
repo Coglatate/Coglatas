@@ -21,8 +21,8 @@ GITHUB_ACTIONS_APP_SLUG = "github-actions"
 PAGE_SIZE = 100
 MAX_PAGES = 20
 REQUIRED_CHECKS = (
-    "Main Test / Frontend / Security / Main Test",
-    "Main Test / Frontend / Security / Main Frontend",
+    "Main Backend validation / Main Test",
+    "Main Frontend validation / Main Frontend",
     "Main Test / Frontend / Security / Main Security",
     "publication-readiness",
     "frontend-static-analysis",

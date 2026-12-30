@@ -1,0 +1,60 @@
+<section class="aq-page" [attr.lang]="localeTag()" aria-labelledby="aq-event-reception-title">
+  <nav class="aq-actions" [attr.aria-label]="pageCopy().navigation">
+    <a [routerLink]="['/aq/manage', eventId()]">{{ pageCopy().back }}</a>
+  </nav>
+  <header class="aq-header">
+    <h1 id="aq-event-reception-title">{{ copy().eventReception }}</h1>
+    @if (title()) { <p class="aq-meta">{{ title() }}</p> }
+  </header>
+
+  @if (loading()) { <p role="status">{{ pageCopy().loading }}</p> }
+  @switch (status()) {
+    @case ('unavailable') {
+      <p role="alert">{{ pageCopy().unavailable }}</p>
+      <button type="button" (click)="load()">{{ pageCopy().retry }}</button>
+    }
+    @case ('conflict') {
+      <p role="alert">{{ copy().reloadForReception }}</p>
+      <button type="button" (click)="load()">{{ copy().reloadSettings }}</button>
+    }
+    @case ('failed') { <p role="alert">{{ pageCopy().failed }}</p> }
+    @case ('saved') { <p role="status">{{ copy().receptionChanged }}</p> }
+  }
+
+  @if (reception(); as current) {
+    <p role="status">{{ current.settings.receptionStopped ? copy().receptionPaused : copy().receptionScheduled }}</p>
+    @if (reviewing(); as reviewed) {
+      <div class="aq-panel">
+        <p>{{ reviewed.settings.receptionStopped ? copy().resumeImpact : copy().pauseImpact }}</p>
+        <div class="aq-actions">
+          <button #confirmTrigger class="aq-primary" type="button" (click)="confirmReview()">
+            {{ reviewed.settings.receptionStopped ? copy().confirmResume : copy().confirmPause }}
+          </button>
+          <button type="button" (click)="cancelReview()">{{ copy().cancelChange }}</button>
+        </div>
+      </div>
+    } @else {
+      <button #reviewTrigger type="button" [disabled]="hasUnsavedChanges() || status() === 'conflict'" (click)="review()">
+        {{ current.settings.receptionStopped ? copy().resumeReception : copy().pauseReception }}
+      </button>
+    }
+    <form class="aq-panel aq-grid" (submit)="saveWindow($event)">
+      <fieldset class="aq-grid" [disabled]="saving() || !!reviewing() || status() === 'conflict'">
+        <legend>{{ copy().eventReceptionWindow }}</legend>
+        <p id="aq-reception-window-hint">{{ current.settings.timeZone }} · {{ copy().receptionWindowHint }}</p>
+        <label>{{ copy().receptionStart }}
+          <input required [value]="start()" (input)="start.set($any($event.target).value)"
+            [attr.aria-describedby]="status() === 'invalid' ? 'aq-reception-window-hint aq-reception-window-error' : 'aq-reception-window-hint'"
+            [attr.aria-invalid]="status() === 'invalid' || null">
+        </label>
+        <label>{{ copy().receptionEnd }}
+          <input required [value]="end()" (input)="end.set($any($event.target).value)"
+            [attr.aria-describedby]="status() === 'invalid' ? 'aq-reception-window-hint aq-reception-window-error' : 'aq-reception-window-hint'"
+            [attr.aria-invalid]="status() === 'invalid' || null">
+        </label>
+        @if (status() === 'invalid') { <p id="aq-reception-window-error" role="alert">{{ copy().invalidReceptionWindow }}</p> }
+        <button type="submit" class="aq-primary" [disabled]="!hasUnsavedChanges()">{{ copy().saveReceptionWindow }}</button>
+      </fieldset>
+    </form>
+  }
+</section>

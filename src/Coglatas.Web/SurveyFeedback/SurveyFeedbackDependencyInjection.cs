@@ -18,6 +18,8 @@ public static class SurveyFeedbackDependencyInjection
             .AddScoped<FeedbackNotesService>()
             .AddScoped<IFeedbackLifecycleRepository, EfFeedbackLifecycleRepository>()
             .AddScoped<ISurveyFeedbackInvalidation, SurveyFeedbackInvalidation>()
-            .AddScoped<ISurveyFeedbackRepository, EfSurveyFeedbackRepository>()
+            .AddScoped<EfSurveyFeedbackRepository>()
+            .AddScoped<ISurveyFeedbackRepository>(provider => provider.GetRequiredService<EfSurveyFeedbackRepository>())
+            .AddScoped<IWorkspaceSurveyResultsRepository>(provider => provider.GetRequiredService<EfSurveyFeedbackRepository>())
             .AddSingleton<ISurveyFeedbackCursor, ProtectedSurveyFeedbackCursor>();
 }

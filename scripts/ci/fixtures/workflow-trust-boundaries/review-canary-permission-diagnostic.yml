@@ -1,0 +1,23 @@
+name: Review Canary Permission Diagnostic
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diagnostic:
+    if: github.ref == 'refs/heads/main' && github.repository == 'Coglatate/Coglatas'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Read sanitized permission metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B scripts/review-lifecycle/review_permission_diagnostic.py

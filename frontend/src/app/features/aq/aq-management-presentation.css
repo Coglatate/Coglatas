@@ -1,0 +1,20 @@
+.aq-presentation-view { margin-block-start: 1rem; }
+.aq-page .aq-presentation-view button[aria-pressed='true'] {
+  border-color: var(--coglatas-color-action-primary);
+  background: var(--coglatas-color-bg-surface-subtle);
+  font-weight: 650;
+}
+.aq-presentation-title { font-weight: 650; }
+
+/* Keep Event row actions inside their row when localized labels wrap. */
+:host ::ng-deep .aq-presentation-data-grid .app-grid-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: center;
+  gap: 0.25rem;
+}
+
+:host ::ng-deep .aq-presentation-data-grid .app-grid-actions__button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

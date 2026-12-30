@@ -116,7 +116,8 @@ public sealed class ArtifactReportServiceTests
                 foreach (var citation in citations)
                 {
                     Assert.Equal(fixture.Claim.Id, citation.ClaimId);
-                    Assert.Equal(new[] { "Source passage", "Second passage" }, citation.Evidence.Select(e => e.Passage));
+                    string[] expectedCitationPassages = ["Source passage", "Second passage"];
+                    Assert.Equal(expectedCitationPassages, citation.Evidence.Select(e => e.Passage));
                 }
                 Assert.DoesNotContain("artifact_report_citations", Assert.Single(capture.TextReads));
                 Assert.DoesNotContain("artifact_report_citations", Assert.Single(capture.EvidenceReads));

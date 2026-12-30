@@ -119,13 +119,16 @@ unless requests.any? { |request|
   fail!("Automation plan authenticated request/response probe is missing or lacks explicit auth headers")
 end
 
-unless requests.any? { |request|
-  request["url"] == "${COGLATAS_SECURITY_ZAP_TARGET}/api/tasks/${COGLATAS_SECURITY_ZAP_TASK_ID}/subtasks?page=1&pageSize=50" &&
-    request["method"] == "GET" && request["responseCode"] == 200 &&
-    request["headers"].is_a?(Array) &&
-    (required_probe_headers - request["headers"]).empty?
-}
-  fail!("SEC-06 real GUID-constrained Task read with authenticated 200 response is required")
+{"subtasks" => 50, "comments" => 20}.each do |resource, page_size|
+  expected_url = "${COGLATAS_SECURITY_ZAP_TARGET}/api/tasks/${COGLATAS_SECURITY_ZAP_TASK_ID}/#{resource}?page=1&pageSize=#{page_size}"
+  unless requests.any? { |request|
+    request["url"] == expected_url &&
+      request["method"] == "GET" && request["responseCode"] == 200 &&
+      request["headers"].is_a?(Array) &&
+      (required_probe_headers - request["headers"]).empty?
+  }
+    fail!("SEC-06 real GUID-constrained Task #{resource} read with authenticated 200 response is required")
+  end
 end
 
 unless jobs.any? { |job| job["type"] == "passiveScan-wait" }
@@ -197,9 +200,10 @@ end
 active_config = only_job(jobs, "activeScan-config")
 expected_active_exclusions = required_auth_exclusions + [
   "^${COGLATAS_SECURITY_ZAP_TARGET_REGEX}/api/tasks/taskItemId/subtasks(?:[?].*)?$",
+  "^${COGLATAS_SECURITY_ZAP_TARGET_REGEX}/api/tasks/taskItemId/comments(?:[?].*)?$",
 ]
 unless active_config["excludePaths"] == expected_active_exclusions
-  fail!("SEC-06 only the exact non-GUID Task placeholder may be excluded from active scanning")
+  fail!("SEC-06 Task exclusions must match only the exact non-GUID placeholders")
 end
 
 active_scan = only_job(jobs, "activeScan")

@@ -4,6 +4,7 @@
 from datetime import datetime
 import json
 import os
+import selectors
 from pathlib import Path
 import shutil
 import subprocess
@@ -137,6 +138,30 @@ ci_parallel_wait
         self.assertIn("security-synthetic (exit 17)", result.stdout)
         self.assertEqual((self.root / "cleanup.txt").read_text(), "cleaned")
         self.assertFalse((self.root / "artifacts").exists())
+
+    def test_streaming_reports_progress_before_exit_and_preserves_failure(self):
+        script = '''source scripts/ci/parallel-lane-lib.sh
+CI_PARALLEL_STREAM=1
+lane() { printf 'progress\\n'; while [[ ! -f release ]]; do sleep 0.02; done; return 17; }
+ci_parallel_start security-synthetic lane
+ci_parallel_wait
+'''
+        process = subprocess.Popen(["bash", "-c", script], cwd=self.root, env=self.environment,
+                                   text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        try:
+            with selectors.DefaultSelector() as selector:
+                selector.register(process.stdout, selectors.EVENT_READ)
+                self.assertTrue(selector.select(timeout=5), "progress was not streamed")
+                self.assertEqual(process.stdout.readline().strip(), "[security-synthetic] progress")
+            self.assertIsNone(process.poll())
+            (self.root / "release").touch()
+            output, _ = process.communicate(timeout=5)
+            self.assertNotEqual(process.returncode, 0)
+            self.assertIn("security-synthetic (exit 17)", output)
+        finally:
+            if process.poll() is None:
+                (self.root / "release").touch()
+                process.communicate(timeout=5)
 
     def test_children_overlap_and_short_completion_does_not_wait_for_first_pid(self):
         result = self.run_library("""

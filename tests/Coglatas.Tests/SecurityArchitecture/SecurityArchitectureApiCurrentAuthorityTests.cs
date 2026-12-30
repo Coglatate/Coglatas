@@ -52,6 +52,11 @@ public sealed class SecurityArchitectureApiCurrentAuthorityTests
             using (var response = await anonymous.PostAsJsonAsync("/api/auth/register-by-invite",
                        new RegisterByInviteRequest(absentToken, "Synthetic", "absent@example.test", "synthetic-invalid-password")))
                 controls.Observe(response, "/api/auth/register-by-invite", "PUBLIC_CREDENTIAL_REJECTED", HttpStatusCode.NotFound);
+            using (var response = await anonymous.PostAsJsonAsync("/api/auth/register-by-shared-link",
+                       new { token = absentToken, displayName = "Synthetic", email = "absent@example.test", password = "synthetic-invalid-password" }))
+                controls.Observe(response, "/api/auth/register-by-shared-link", "PUBLIC_CREDENTIAL_REJECTED", HttpStatusCode.NotFound);
+            using (var response = await anonymous.PostAsJsonAsync("/api/auth/preview-shared-link", new { token = absentToken }))
+                controls.Observe(response, "/api/auth/preview-shared-link", "PUBLIC_CREDENTIAL_REJECTED", HttpStatusCode.NotFound);
             using (var response = await anonymous.PostAsJsonAsync("/api/invites/accept", new AcceptInviteRequest(absentToken, "Synthetic", "synthetic-invalid-password")))
                 controls.Observe(response, "/api/invites/accept", "PUBLIC_CREDENTIAL_REJECTED", HttpStatusCode.NotFound);
             using (var response = await anonymous.GetAsync("/api/invites/validate?token=" + absentToken))

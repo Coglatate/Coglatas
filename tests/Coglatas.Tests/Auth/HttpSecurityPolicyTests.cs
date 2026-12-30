@@ -147,6 +147,61 @@ public sealed class HttpSecurityPolicyTests
         }
     }
 
+    [Fact]
+    [Trait("Scope", "SEC-13")]
+    public async Task SharedRegistrationSourceBudgetIsBoundedAndIndependentOfLegacyInviteAndLogin()
+    {
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions
+        {
+            EnvironmentName = Environments.Development
+        });
+        builder.WebHost.UseKestrel().UseUrls("http://127.0.0.1:0");
+        builder.Logging.ClearProviders();
+        builder.Services.AddRateLimiter(HttpSecurityPolicy.ConfigureRateLimiting);
+        await using var app = builder.Build();
+        app.UseRouting();
+        app.UseRateLimiter();
+        app.MapPost("/shared", () => Results.Ok())
+            .RequireRateLimiting(HttpSecurityPolicy.SharedRegistrationRateLimitPolicy);
+        app.MapPost("/invite", () => Results.Ok())
+            .RequireRateLimiting(HttpSecurityPolicy.InviteRateLimitPolicy);
+        app.MapPost("/login", () => Results.Ok())
+            .RequireRateLimiting(HttpSecurityPolicy.LoginRateLimitPolicy);
+        await app.StartAsync();
+
+        var address = app.Services.GetRequiredService<IServer>()
+            .Features.Get<IServerAddressesFeature>()?.Addresses.Single()
+            ?? throw new InvalidOperationException("Test server address was not available.");
+        // ReSharper disable once ShortLivedHttpClient
+        using var client = new HttpClient();
+        client.BaseAddress = new Uri(address);
+        Assert.Equal(120, HttpSecurityPolicy.SharedRegistrationRequestsPerMinute);
+        for (var index = 0; index < HttpSecurityPolicy.SharedRegistrationRequestsPerMinute; index++)
+        {
+            using var accepted = await client.PostAsync("/shared", null);
+            Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
+        }
+        // Client-supplied forwarding headers cannot create a new partition.
+        using var spoof = new HttpRequestMessage(HttpMethod.Post, "/shared");
+        spoof.Headers.Add("X-Forwarded-For", "198.51.100.99");
+        using var limited = await client.SendAsync(spoof);
+        Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
+        Assert.True(limited.Headers.TryGetValues("Retry-After", out var retryAfter));
+        Assert.True(int.TryParse(retryAfter.Single(), out var seconds));
+        Assert.InRange(seconds, 1, 60);
+
+        foreach (var endpoint in new[] { "/invite", "/login" })
+        {
+            for (var index = 0; index < 10; index++)
+            {
+                using var accepted = await client.PostAsync(endpoint, null);
+                Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
+            }
+            using var denied = await client.PostAsync(endpoint, null);
+            Assert.Equal(HttpStatusCode.TooManyRequests, denied.StatusCode);
+        }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

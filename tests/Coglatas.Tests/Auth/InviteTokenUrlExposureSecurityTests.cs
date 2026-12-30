@@ -245,14 +245,14 @@ public sealed class InviteTokenUrlExposureSecurityTests
     }
 
     // Mock implementation for testing
-    private sealed class MockAuthService : IAuthService
+    internal sealed class MockAuthService : IAuthService
     {
         public bool ValidateInviteAsyncCalled { get; private set; }
         public bool AcceptInviteAsyncCalled { get; private set; }
         public string? LastTokenValidated { get; private set; }
         public string? LastTokenAccepted { get; private set; }
-        public Result<InviteValidationResponse>? ValidateResult { get; set; }
-        public Result<LoginResponse>? AcceptResult { get; set; }
+        public Result<InviteValidationResponse>? ValidateResult { get; init; }
+        public Result<LoginResponse>? AcceptResult { get; init; }
 
         public Task<Result<LoginResponse>> LoginAsync(LoginRequest request, CancellationToken cancellationToken = default)
         {
@@ -283,7 +283,7 @@ public sealed class InviteTokenUrlExposureSecurityTests
             throw new NotImplementedException();
         }
 
-        public Task<Result> ChangePasswordAsync(ChangePasswordRequest request, CancellationToken cancellationToken = default)
+        public Task<Result<LoginResponse>> ChangePasswordAsync(ChangePasswordRequest request, CancellationToken cancellationToken = default)
         {
             throw new NotImplementedException();
         }

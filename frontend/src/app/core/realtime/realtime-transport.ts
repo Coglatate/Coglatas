@@ -6,6 +6,7 @@ import { RealtimeSubscriptionRequest, RealtimeSubscriptionResult } from './realt
 export type RealtimeTransportStatus = 'connecting' | 'reconnecting' | 'reconnected' | 'closed';
 
 export interface RealtimeTransport {
+  readonly connectionId?: string | null;
   readonly durableEvents$: Observable<unknown>;
   readonly authorizationInvalidations$: Observable<void>;
   readonly statuses$: Observable<RealtimeTransportStatus>;

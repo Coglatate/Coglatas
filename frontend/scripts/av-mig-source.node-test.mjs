@@ -73,6 +73,9 @@ const values = { failure: 1, loginIndex: 1, ownerIndex: 0, success: 0 };
         current.stateOwners = current.stateOwners.filter((owner) => owner.name !== 'LocalDraftStore');
       }, values.failure],
       ['current Web owner source drift', (inventory, freeze, target, current) => { current.stateOwners[1].sourcePath = 'frontend/src/app/features/files/file-stars.service.ts'; }, values.failure],
+      ['Account owner extension drift', (inventory, freeze, target, current) => {
+        current.routeOwnerExtensions.find((row) => row.path === '/account').stateOwners = ['LocalFileStarsService'];
+      }, values.failure, /current Web owner extension drift/u],
       ['missing Files owner extension', (inventory, freeze, target, current) => { current.routeOwnerExtensions.pop(); }, values.failure],
       ['synchronized Files owner extension removal', (inventory, freeze, target, current) => {
         current.routeOwnerExtensions = [];
@@ -148,6 +151,9 @@ const values = { failure: 1, loginIndex: 1, ownerIndex: 0, success: 0 };
         undefined, /AQ Web guard binding drift/u],
       ['AQ Web public route with a session guard',
         (source) => source.replace("path: 'aq/surveys/:code',", "path: 'aq/surveys/:code', canActivate: [authSessionGuard],"),
+        undefined, /AQ Web guard binding drift/u],
+      ['AQ Web scoped survey without its Workspace guard',
+        (source) => source.replace(/(path: 'workspaces\/:workspaceId\/scoped-surveys',)\r?\n        canActivate: \[workspaceContextGuard\],/u, '$1'),
         undefined, /AQ Web guard binding drift/u],
       ['synchronized AQ Web route deletion',
         (source) => source.replace(/      \{\r?\n        path: 'aq\/feedback\/inbox',[\s\S]*?\r?\n      \},\r?\n/u, ''),
@@ -230,11 +236,11 @@ test('source inventory denies lexical and symlink escapes for data-driven source
   try {
     SourceInventory.root = root;
     const outsideFile = resolve(outside, 'external.ts'),
-      alias = resolve(root, 'alias.ts'),
+      alias = resolve(root, 'alias'),
       route = { component: 'ExampleComponent', path: '/example', stateOwners: ['ExampleComponent'] };
     writeFileSync(outsideFile, 'export class ExampleComponent {}');
-    symlinkSync(outsideFile, alias);
-    for (const ownerPath of ['../other/external.ts', 'alias.ts']) {
+    symlinkSync(outside, alias, process.platform === 'win32' ? 'junction' : 'dir');
+    for (const ownerPath of ['../other/external.ts', 'alias/external.ts']) {
       assert.throws(
         () => SourceInventory.verifyScreen(route, { ownerPath }, { owners: new Map(), sources: new Map() }),
         /Invalid file path/u,
@@ -242,7 +248,7 @@ test('source inventory denies lexical and symlink escapes for data-driven source
     }
     const inventory = { routes: [], stateOwners: [] },
       target = { routes: [] };
-    for (const routeDefinition of ['../other/external.ts', 'alias.ts']) {
+    for (const routeDefinition of ['../other/external.ts', 'alias/external.ts']) {
       const freeze = { routes: [], routeDefinition };
       assert.throws(() => SourceInventory.verify([inventory, freeze, target]), /Invalid file path/u);
     }

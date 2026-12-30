@@ -11,16 +11,22 @@ public sealed class FormSubmissionConfiguration : IEntityTypeConfiguration<FormS
         builder.ToTable("form_submissions", table =>
         {
             table.HasCheckConstraint("CK_form_submissions_shape", """
-                ("SurveyTargetId" IS NULL AND "PublishedSurveySchemaId" IS NULL) OR
-                ("SurveyTargetId" IS NOT NULL AND "PublishedSurveySchemaId" IS NOT NULL AND "RespondentUserId" IS NULL)
+                ("SurveyTargetId" IS NULL AND "PublishedSurveySchemaId" IS NULL AND
+                    ("WorkspaceSurveyPublicationId" IS NULL OR "RespondentUserId" IS NULL)) OR
+                ("SurveyTargetId" IS NOT NULL AND "PublishedSurveySchemaId" IS NOT NULL AND
+                    "WorkspaceSurveyPublicationId" IS NULL AND "RespondentUserId" IS NULL)
                 """);
             table.HasCheckConstraint("CK_form_submissions_lock", """jsonb_typeof("FieldLockSnapshotJson") = 'object'""");
+            table.HasCheckConstraint("CK_form_submissions_response_capacity_scope", """
+                "SurveyTargetId" IS NOT NULL OR NOT "ResponseCapacityAccounted"
+                """);
         });
         builder.ConfigureEntity();
         builder.Property(submission => submission.Status).HasEnumStringConversion().IsRequired();
         builder.Property(submission => submission.VersionNo).IsConcurrencyToken();
         builder.Property(submission => submission.FieldLockSnapshotJson).HasColumnType("jsonb").IsRequired();
         builder.Property<bool>("LegacyMaskRespondent").HasDefaultValue(false);
+        builder.Property(submission => submission.ResponseCapacityAccounted).HasDefaultValue(false);
         builder.HasAlternateKey(submission => new { submission.Id, submission.TenantId });
         builder.HasIndex(submission => new { submission.Id, submission.TenantId, submission.PublishedSurveySchemaId }).IsUnique()
             .HasDatabaseName("IX_form_submissions_schema_identity");
@@ -29,6 +35,8 @@ public sealed class FormSubmissionConfiguration : IEntityTypeConfiguration<FormS
         builder.HasIndex(submission => new { submission.TenantId, submission.FormDefinitionId, submission.RespondentUserId }).IsUnique()
             .HasFilter(""" "SurveyTargetId" IS NULL AND "RespondentUserId" IS NOT NULL """);
         builder.HasIndex(submission => new { submission.TenantId, submission.SurveyTargetId, submission.SubmittedAtUtc, submission.Id });
+        builder.HasIndex(submission => new { submission.TenantId, submission.WorkspaceSurveyPublicationId, submission.SubmittedAtUtc, submission.Id })
+            .HasFilter(""" "WorkspaceSurveyPublicationId" IS NOT NULL """);
         builder.HasOne<FormVersion>().WithMany()
             .HasForeignKey(submission => new { submission.FormVersionId, submission.TenantId, submission.FormDefinitionId })
             .HasPrincipalKey(version => new { version.Id, version.TenantId, version.FormDefinitionId }).OnDelete(DeleteBehavior.Restrict);
@@ -36,6 +44,10 @@ public sealed class FormSubmissionConfiguration : IEntityTypeConfiguration<FormS
             .HasForeignKey(submission => new { submission.PublishedSurveySchemaId, submission.TenantId, submission.SurveyTargetId,
                 submission.FormDefinitionId, submission.FormVersionId })
             .HasPrincipalKey(schema => new { schema.Id, schema.TenantId, schema.SurveyTargetId, schema.FormDefinitionId, schema.FormVersionId })
+            .OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<WorkspaceSurveyPublication>().WithMany()
+            .HasForeignKey(submission => new { submission.WorkspaceSurveyPublicationId, submission.TenantId, submission.FormDefinitionId })
+            .HasPrincipalKey(publication => new { publication.Id, publication.TenantId, publication.FormDefinitionId })
             .OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<User>().WithMany().HasForeignKey(submission => submission.RespondentUserId).OnDelete(DeleteBehavior.SetNull);
     }
@@ -94,6 +106,8 @@ public sealed class SubmissionIdempotencyConfiguration : IEntityTypeConfiguratio
         {
             table.HasCheckConstraint("CK_submission_idempotency_digests", """ "KeyDigest" ~ '^[0-9a-f]{64}$' AND "IntentDigest" ~ '^[0-9a-f]{64}$' """);
             table.HasCheckConstraint("CK_submission_idempotency_status", """ "StatusCode" = 201 """);
+            table.HasCheckConstraint("CK_submission_idempotency_subject",
+                """num_nonnulls("SurveyTargetId", "WorkspaceSurveyPublicationId") = 1""");
         });
         builder.ConfigureEntity();
         builder.Property(receipt => receipt.KeyDigest).HasMaxLength(64).IsRequired();
@@ -101,6 +115,8 @@ public sealed class SubmissionIdempotencyConfiguration : IEntityTypeConfiguratio
         // Keep the exact recorded byte sequence for a successful replay.
         builder.Property(receipt => receipt.ReceiptJson).IsRequired();
         builder.HasIndex(receipt => new { receipt.TenantId, receipt.SurveyTargetId, receipt.KeyDigest }).IsUnique();
+        builder.HasIndex(receipt => new { receipt.TenantId, receipt.WorkspaceSurveyPublicationId, receipt.KeyDigest }).IsUnique()
+            .HasFilter(""" "WorkspaceSurveyPublicationId" IS NOT NULL """);
         builder.HasIndex(receipt => receipt.ExpiresAtUtc);
         builder.HasOne<FormSubmission>().WithMany()
             .HasForeignKey(receipt => new { receipt.FormSubmissionId, receipt.TenantId })
@@ -108,6 +124,9 @@ public sealed class SubmissionIdempotencyConfiguration : IEntityTypeConfiguratio
         builder.HasOne<SurveyTarget>().WithMany()
             .HasForeignKey(receipt => new { receipt.SurveyTargetId, receipt.TenantId })
             .HasPrincipalKey(target => new { target.Id, target.TenantId }).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<WorkspaceSurveyPublication>().WithMany()
+            .HasForeignKey(receipt => new { receipt.WorkspaceSurveyPublicationId, receipt.TenantId })
+            .HasPrincipalKey(publication => new { publication.Id, publication.TenantId }).OnDelete(DeleteBehavior.Restrict);
     }
 }
 
@@ -117,7 +136,8 @@ public sealed class SurveyPublicCodeConfiguration : IEntityTypeConfiguration<Sur
     {
         builder.ToTable("survey_public_codes", table =>
         {
-            table.HasCheckConstraint("CK_survey_public_codes_subject", """num_nonnulls("EventId", "SurveyTargetId") = 1""");
+            table.HasCheckConstraint("CK_survey_public_codes_subject",
+                """num_nonnulls("EventId", "SurveyTargetId", "WorkspaceSurveyPublicationId") = 1""");
             table.HasCheckConstraint("CK_survey_public_codes_digest", """ "CodeDigest" ~ '^[0-9a-f]{64}$' """);
         });
         builder.ConfigureEntity();
@@ -127,11 +147,16 @@ public sealed class SurveyPublicCodeConfiguration : IEntityTypeConfiguration<Sur
             .HasFilter(""" "EventId" IS NOT NULL AND "RevokedAtUtc" IS NULL """);
         builder.HasIndex(code => new { code.TenantId, code.SurveyTargetId }).IsUnique()
             .HasFilter(""" "SurveyTargetId" IS NOT NULL AND "RevokedAtUtc" IS NULL """);
+        builder.HasIndex(code => new { code.TenantId, code.WorkspaceSurveyPublicationId }).IsUnique()
+            .HasFilter(""" "WorkspaceSurveyPublicationId" IS NOT NULL AND "RevokedAtUtc" IS NULL """);
         builder.HasOne<ActivityEvent>().WithMany()
             .HasForeignKey(code => new { code.EventId, code.TenantId })
             .HasPrincipalKey(activityEvent => new { activityEvent.Id, activityEvent.TenantId }).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<SurveyTarget>().WithMany()
             .HasForeignKey(code => new { code.SurveyTargetId, code.TenantId })
             .HasPrincipalKey(target => new { target.Id, target.TenantId }).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<WorkspaceSurveyPublication>().WithMany()
+            .HasForeignKey(code => new { code.WorkspaceSurveyPublicationId, code.TenantId })
+            .HasPrincipalKey(publication => new { publication.Id, publication.TenantId }).OnDelete(DeleteBehavior.Restrict);
     }
 }

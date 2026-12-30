@@ -63,7 +63,11 @@ class WorkflowTrustBoundaryTests < Minitest::Test
       }
       root.join(TRUST_REGISTRY_PATH).write(JSON.pretty_generate(registry) + "\n")
       fixtures.each do |fixture|
-        FileUtils.cp(FIXTURE_DIR.join(fixture), root.join('.github/workflows', fixture))
+        text = FIXTURE_DIR.join(fixture).read(encoding: 'UTF-8')
+        # Build the intentionally unsafe expression only inside the temporary fixture.
+        text = text.gsub('UNTRUSTED_EVENT_EXPRESSION', '$' + '{{ github.event.issue.title }}')
+        text = text.gsub('UNTRUSTED_INPUT_EXPRESSION', '$' + '{{ inputs.mode }}')
+        root.join('.github/workflows', fixture).write(text)
       end
       return WorkflowTrustValidator.new(root).validate
     end
@@ -77,7 +81,7 @@ class WorkflowTrustBoundaryTests < Minitest::Test
     assert_empty validate('valid-untrusted.yml')
   end
 
-  def test_codeql_pull_request_security_events_write_is_narrowly_allowed
+  def test_retired_codeql_pull_request_write_is_rejected_even_with_legacy_allowlist
     allow = [{
       'workflow' => '.github/workflows/codeql.yml',
       'permissions' => ['security-events:write'],
@@ -85,13 +89,93 @@ class WorkflowTrustBoundaryTests < Minitest::Test
       'jobs' => ['analyze'],
       'reason' => 'publish CodeQL findings on pull requests and trusted scans'
     }]
-    assert_empty validate('codeql.yml', allowlist: allow)
+    result = validate('codeql.yml', allowlist: allow)
+    assert_includes messages(result), 'must not receive write permissions'
+    assert_includes messages(result), CONTROL_TRUST
   end
 
   def test_write_all_fails
     result = validate('invalid-write-all.yml')
     assert_includes messages(result), 'write-all is forbidden'
     assert_includes messages(result), CONTROL_PERMISSION
+  end
+
+  def test_issue_event_write_requires_explicit_allowlist_and_safe_data_boundary
+    allow = [{
+      'workflow' => '.github/workflows/valid-issue-write.yml',
+      'permissions' => ['issues:write'], 'events' => ['issues'], 'jobs' => ['apply'],
+      'reason' => 'exercise issue event trust boundary'
+    }]
+    assert_empty validate('valid-issue-write.yml', allowlist: allow)
+    assert_includes messages(validate('valid-issue-write.yml')), 'not allowlisted'
+
+    allow[0]['workflow'] = '.github/workflows/invalid-issue-write.yml'
+    result = messages(validate('invalid-issue-write.yml', allowlist: allow))
+    assert_includes result, 'interpolates contributor-controlled event data'
+    assert_includes result, 'must check out only the event repository default-branch SHA'
+  end
+
+  def test_issue_event_secret_only_job_is_rejected
+    result = messages(validate('invalid-issue-secret.yml'))
+    assert_includes result, 'must not reference repository/environment secrets'
+    assert_includes result, 'must not bind a protected environment'
+    assert_includes result, CONTROL_TRUST
+  end
+
+  def test_only_the_bounded_scheduled_reconciliation_may_write
+    allow = [{
+      'workflow' => '.github/workflows/review-attention-reconciliation.yml',
+      'permissions' => ['issues:write'], 'events' => ['schedule', 'workflow_dispatch'], 'jobs' => ['apply'],
+      'reason' => 'exercise bounded scheduled reconciliation boundary'
+    }]
+    assert_empty validate('review-attention-reconciliation.yml', allowlist: allow)
+    allow[0]['workflow'] = '.github/workflows/invalid-scheduled-write.yml'
+    result = messages(validate('invalid-scheduled-write.yml', allowlist: allow))
+    assert_includes result, 'outside the bounded reconciliation exception'
+    assert_includes result, CONTROL_TRUST
+    allow[0]['workflow'] = '.github/workflows/invalid-scheduled-unsafe.yml'
+    result = messages(validate('invalid-scheduled-unsafe.yml', allowlist: allow))
+    assert_includes result, 'interpolates event or dispatch input into shell'
+  end
+
+  def test_ordinary_pr_writer_requires_exact_schedule_guard_and_permissions
+    name = 'ordinary-pr-labels.yml'
+    source = ROOT.join('.github/workflows', name).read(encoding: 'UTF-8')
+    validator = WorkflowTrustValidator.new(ROOT)
+    admitted = lambda do |workflow|
+      doc = WorkflowYamlParser.parse_text(workflow, name)
+      validator.send(:ordinary_pr_scheduled_write?, doc, doc['jobs']['apply'])
+    end
+    assert admitted.call(source)
+
+    initial = ROOT.join('.github/workflows/initial-pr-triage-canary.yml')
+    ordinary_apply = WorkflowYamlParser.parse_text(source, name)['jobs']['apply']
+    initial_apply = WorkflowYamlParser.parse_text(initial.read(encoding: 'UTF-8'), initial.to_s)['jobs']['apply']
+    assert_equal ordinary_apply['concurrency'].to_data, initial_apply['concurrency'].to_data
+
+    [
+      ["github.ref == 'refs/heads/main' &&", "github.ref != 'refs/heads/main' &&"],
+      ['cancel-in-progress: false', 'cancel-in-progress: true'],
+      ['group: coglatas-main-pr-label-apply', 'group: unrelated-writer'],
+      ['pull-requests: write', 'issues: write'],
+      ['pull-requests: read', 'pull-requests: write'],
+      ['ref: ${{ github.sha }}', 'ref: ${{ inputs.mode }}'],
+      ['ordinary_pr_labels.py', 'different-writer.py'],
+      ['dry-run --dispatched-canary-preflight', 'dry-run'],
+      ['ORDINARY_CANARY_PREFLIGHT: ${{ needs.observe.outputs.canary-prestate }}',
+       'ORDINARY_CANARY_PREFLIGHT: ${{ inputs.mode }}'],
+      ["format(' [{0}]', needs.observe.outputs.canary-config-sha256)", "format(' [{0}]', inputs.mode)"]
+    ].each do |before, after|
+      altered = source.gsub(before, after)
+      refute_equal source, altered
+      refute admitted.call(altered)
+    end
+  end
+
+  def test_issue_event_reusable_workflow_cannot_inherit_secrets
+    result = messages(validate('invalid-issue-inherit.yml'))
+    assert_includes result, 'must not pass secrets'
+    assert_includes result, CONTROL_TRUST
   end
 
   def test_pull_request_target_fails

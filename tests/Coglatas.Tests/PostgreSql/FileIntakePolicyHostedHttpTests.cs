@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
@@ -161,7 +162,7 @@ public sealed class FileIntakePolicyHostedHttpTests
                     var serverVersion = await db.Database.SqlQueryRaw<string>("SELECT current_setting('server_version') AS \"Value\"").SingleAsync();
                     var serverVersionNumber = await db.Database.SqlQueryRaw<int>(
                         "SELECT current_setting('server_version_num')::integer AS \"Value\"").SingleAsync();
-                    Assert.Equal(18, serverVersionNumber / 10000);
+                    Assert.Contains(serverVersionNumber / 10000, new[] { 18, 19 });
                     Console.WriteLine($"FILE_INTAKE_PROVIDER={serverVersion}");
                 });
                 var assembly = typeof(FilesController).Assembly;
@@ -307,7 +308,7 @@ public sealed class FileIntakePolicyHostedHttpTests
         var tree = Environment.GetEnvironmentVariable("COGLATAS_FILE_INTAKE_SOURCE_TREE");
         foreach (var value in new[] { commit, tree })
             Assert.True(value is { Length: 40 } && value.All(character => character is >= '0' and <= '9' or >= 'a' and <= 'f'));
-        var capture = new { version = 1, capturedAtUtc = DateTimeOffset.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'"),
+        var capture = new { version = 1, capturedAtUtc = DateTimeOffset.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture),
             source = new { commit, tree }, tenantId = settings.TenantId, settingsResponse = settings, featuresResponse = features };
         await using var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
         await JsonSerializer.SerializeAsync(output, capture, new JsonSerializerOptions(JsonSerializerDefaults.Web));
@@ -327,7 +328,7 @@ public sealed class FileIntakePolicyHostedHttpTests
             var audit = JsonSerializer.Serialize(await db.AuditLogs.AsNoTracking().OrderBy(row => row.Id).Select(row => new { row.Id, row.Action, row.EntityId }).ToListAsync());
             await using var scope = host.Services.CreateAsyncScope();
             var root = scope.ServiceProvider.GetRequiredService<IOptions<FileStorageOptions>>().Value.RootPath;
-            var stored = new SortedDictionary<string, string>();
+            var stored = new SortedDictionary<string, string>(StringComparer.Ordinal);
             foreach (var file in Directory.Exists(root) ? Directory.GetFiles(root, "*", SearchOption.AllDirectories) : [])
             {
                 await using var stream = File.OpenRead(file);

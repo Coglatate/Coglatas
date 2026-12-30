@@ -86,7 +86,7 @@ internal sealed class SecurityArchitectureRlsComposedHostFixture : IAsyncDisposa
         {
             foreach (Match match in Regex.Matches(args.Data ?? "", @"\b(?:System|Coglatas|Microsoft)\.[A-Za-z0-9_.]+(?:Exception|Service|Worker|Options)\b"))
                 _startupTypes.TryAdd(match.Value, 0);
-            foreach (Match match in Regex.Matches(args.Data ?? "", @"\b[A-Za-z0-9_.-]+\.dll\b"))
+            foreach (Match match in Regex.Matches(args.Data ?? "", @"\b[A-Za-z0-9_.-]+\.(?:dll|so|dylib)\b"))
                 _startupTypes.TryAdd(match.Value, 0);
             foreach (Match match in Regex.Matches(args.Data ?? "", @"\bat (Coglatas\.[A-Za-z0-9_.]+)\("))
                 _startupTypes.TryAdd(match.Groups[1].Value, 0);
@@ -153,10 +153,31 @@ internal sealed class SecurityArchitectureRlsComposedHostFixture : IAsyncDisposa
             }
             Assert.False(Path.GetExtension(file) == ".dll" && Path.GetFileName(file).StartsWith("Coglatas.", StringComparison.Ordinal) &&
                 Path.GetFileName(file) != "Coglatas.Tests.dll", "Unclassified product module cannot enter the owned canonical child.");
-            if (File.Exists(destination)) Assert.Equal(SHA256.HashData(File.ReadAllBytes(file)), SHA256.HashData(File.ReadAllBytes(destination)));
-            else File.Copy(file, destination, overwrite: false);
+            CopyDependency(file, destination);
+        }
+
+        // Keep the RID-specific paths used by the Web and test dependency manifests.
+        foreach (var source in new[] { web, AppContext.BaseDirectory })
+        {
+            var runtimeDirectory = Path.Combine(source, "runtimes");
+            if (!Directory.Exists(runtimeDirectory)) continue;
+
+            foreach (var file in Directory.EnumerateFiles(runtimeDirectory, "*", SearchOption.AllDirectories))
+            {
+                Assert.False(Path.GetFileName(file).StartsWith("Coglatas.", StringComparison.Ordinal),
+                    "Unclassified product module cannot enter the owned canonical child.");
+                var destination = Path.Combine(owned, Path.GetRelativePath(source, file));
+                Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+                CopyDependency(file, destination);
+            }
         }
         return Path.Combine(owned, "Coglatas.Web.dll");
+    }
+
+    private static void CopyDependency(string source, string destination)
+    {
+        if (File.Exists(destination)) Assert.Equal(SHA256.HashData(File.ReadAllBytes(source)), SHA256.HashData(File.ReadAllBytes(destination)));
+        else File.Copy(source, destination, overwrite: false);
     }
 
     public static async Task<SecurityArchitectureRlsComposedHostFixture> StartAsync(string database, bool taskRuntimeProbe = false, string? taskStorageRoot = null, bool fileProbe = false)
@@ -171,7 +192,7 @@ internal sealed class SecurityArchitectureRlsComposedHostFixture : IAsyncDisposa
                 await SecurityArchitectureInventoryTests.WritePrivateInventoryAsync(
                     "composed-host-assembly-binding-" + Guid.NewGuid().ToString("N") + ".json", new
                     {
-                        schemaVersion = 1, bindings = products.Values.Select(product => product.Binding).OrderBy(binding => binding.AssemblyName).ToArray(),
+                        schemaVersion = 1, bindings = products.Values.Select(product => product.Binding).OrderBy(binding => binding.AssemblyName, StringComparer.Ordinal).ToArray(),
                         ownerApproval = (string?)null,
                         limits = new[] { "The owned child executes canonical product bytes; instrumented test-loaded copies remain distinct.",
                             "Collector original-byte equality does not attest the instrumented transformation or test execution.",

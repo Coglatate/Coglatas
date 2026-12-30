@@ -42,6 +42,22 @@ describe('WorkspaceMemberManagementFacade', () => {
     expect(request.request.withCredentials).toBe(true);
     request.flush({ workspaceId: WORKSPACE, canAddMember: true, target: null });
   }
+  it('keeps the registration host during same-scope catch-up but clears it on authorization invalidation', () => {
+    loadAccess();
+    catchUp();
+    expect(facade.access()).toEqual({ workspaceId: WORKSPACE, status: 'loading', canAddMember: false });
+    expect(facade.retainRegistrationHost()).toBe(true);
+    const pending = http.expectOne(OPTIONS);
+    clear('authorization');
+    expect(pending.cancelled).toBe(true);
+    expect(facade.retainRegistrationHost()).toBe(false);
+    expect(facade.access().canAddMember).toBe(false);
+    catchUp();
+    expect(facade.retainRegistrationHost()).toBe(false);
+    http.expectOne(OPTIONS).flush({ workspaceId: WORKSPACE, canAddMember: false, target: null });
+    expect(facade.access().canAddMember).toBe(false);
+  });
+
   function openAdd(): void {
     loadAccess(); facade.open('add');
     http.expectOne(OPTIONS).flush({ workspaceId: WORKSPACE, canAddMember: true, target: null });

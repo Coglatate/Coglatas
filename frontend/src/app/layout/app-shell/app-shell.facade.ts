@@ -68,6 +68,12 @@ export const DEFAULT_NAVIGATION_ITEMS: readonly NavigationItem[] = [
     requiredCapability: 'files:view'
   },
   {
+    id: 'forms',
+    label: 'Forms',
+    route: '/aq/forms',
+    requiredCapability: 'workspace:view'
+  },
+  {
     id: 'messages',
     label: 'Messages',
     route: '/messages'

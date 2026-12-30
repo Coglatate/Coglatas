@@ -1,0 +1,13 @@
+:host { display: block; min-width: 0; }
+.admission-share, .admission-result, fieldset, label { display: grid; gap: .75rem; min-width: 0; }
+.admission-share { padding: 1rem; border: 1px solid var(--coglatas-color-border-default); border-radius: .5rem; background: var(--coglatas-color-bg-surface); color: var(--coglatas-color-text-primary); }
+h2, h3, p { margin: 0; overflow-wrap: anywhere; }
+fieldset { padding: .85rem; border: 1px solid var(--coglatas-color-border-default); border-radius: .5rem; }
+label { gap: .35rem; font-weight: 600; }
+input, button { min-height: 2.75rem; min-width: 0; padding: .4rem .7rem; border: 1px solid var(--coglatas-color-border-strong); border-radius: .375rem; background: var(--coglatas-color-bg-control); color: var(--coglatas-color-text-primary); font: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: not-allowed; opacity: .55; }
+button:focus-visible, input:focus-visible { outline: var(--coglatas-focus-outline); outline-offset: var(--coglatas-focus-offset); }
+.admission-result { padding: .85rem; border: 1px solid var(--coglatas-color-border-default); border-radius: .5rem; }
+.admission-result img { display: block; width: min(16rem, 100%); height: auto; }
+.admission-actions { display: flex; flex-wrap: wrap; gap: .5rem; }

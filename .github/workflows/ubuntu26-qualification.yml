@@ -7,6 +7,7 @@ on:
     paths:
       - ".github/workflows/ubuntu26-qualification.yml"
       - "governance/workflow-trust-policy.json"
+      - "tests/ci/os-portability-contract.node-test.mjs"
       - "tests/ci/ubuntu26-qualification.node-test.mjs"
       - "docs/ci/ubuntu26-qualification.md"
   workflow_dispatch:

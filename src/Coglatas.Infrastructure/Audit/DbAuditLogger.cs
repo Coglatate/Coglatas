@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.Text.Json;
 using Coglatas.Application.Common.Interfaces;
+using Coglatas.Application.Forms.SurveyManagement;
+using Coglatas.Application.SurveyFeedback.Csv;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
 using Coglatas.Infrastructure.Persistence;
@@ -78,7 +80,14 @@ public sealed class DbAuditLogger(AppDbContext dbContext, IClock clock, ICurrent
         {
             if (entry.Action.Contains("Security", StringComparison.OrdinalIgnoreCase) ||
                 entry.EntityType.Equals("SecurityEvent", StringComparison.OrdinalIgnoreCase) ||
-                entry.Action is "WorkspaceCreated" or
+                entry.Action is "aq.form.create" or
+                    "aq.form.duplicate" or
+                    "aq.form.template.instantiate" or
+                    "aq.form.version.publish-unlinked" or
+                    "aq.target.questions.publish-unlinked" or
+                    "aq.target.common-version.publish" or
+                    "aq.target.common-version.publish-unlinked" or
+                    "WorkspaceCreated" or
                     "ProjectCreated" or
                     "ProjectActivated" or
                     "ProjectVisibilityChanged" or
@@ -95,7 +104,15 @@ public sealed class DbAuditLogger(AppDbContext dbContext, IClock clock, ICurrent
                     "TaskExecutionRunFailed" or
                     "TaskExecutionRunStopped" or
                     "TaskExecutionRunRedirected" or
-                    "RealtimeOutboxReplay")
+                    "aq.form.draft.archive" or
+                    "aq.target.draft.archive" or
+                    "aq.form.draft.restore" or
+                    "aq.target.draft.restore" or
+                    "RealtimeOutboxReplay" or
+                    "aq.distribution.qr.generate" or
+                    "aq.distribution.link.copy" or
+                    AqSurveyManagementService.TestPublicationRepinAction or
+                    IFeedbackExportStoredMutationBoundary.CancellationAuditAction)
             {
                 throw;
             }

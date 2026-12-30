@@ -58,8 +58,8 @@ public sealed class ProjectCommentParentAccessRegressionTests(ITestOutputHelper 
         Assert.Equal(TenantUserStatus.Active, (await fixture.Db.TenantUsers.AsNoTracking().SingleAsync(member => member.UserId == fixture.TargetId, fixture.Token)).Status);
         var before = await fixture.Db.Comments.AsNoTracking().SingleAsync(comment => comment.Id == commentId, fixture.Token);
         var auditCount = await fixture.Db.AuditLogs.AsNoTracking().CountAsync(fixture.Token);
-        var projectStages = fixture.Invalidations.Calls.Count;
-        var authorizationStages = fixture.AuthorizationChanges.Calls.Count;
+        var projectStages = fixture.Invalidations.CallCount;
+        var authorizationStages = fixture.AuthorizationChanges.CallCount;
 
         var result = await MutateCommentAsync(fixture, commentId, operation);
 
@@ -71,8 +71,8 @@ public sealed class ProjectCommentParentAccessRegressionTests(ITestOutputHelper 
         Assert.Equal(before.Body, after.Body);
         Assert.Equal(before.DeletedAt, after.DeletedAt);
         Assert.Equal(auditCount, await fixture.Db.AuditLogs.AsNoTracking().CountAsync(fixture.Token));
-        Assert.Equal(projectStages, fixture.Invalidations.Calls.Count);
-        Assert.Equal(authorizationStages, fixture.AuthorizationChanges.Calls.Count);
+        Assert.Equal(projectStages, fixture.Invalidations.CallCount);
+        Assert.Equal(authorizationStages, fixture.AuthorizationChanges.CallCount);
     }
 
     [Theory]
@@ -139,8 +139,8 @@ public sealed class ProjectCommentParentAccessRegressionTests(ITestOutputHelper 
             Assert.Equal("Comment", audit.EntityType);
             Assert.Equal(comment.Id, audit.EntityId);
         }
-        Assert.Empty(fixture.Invalidations.Calls);
-        Assert.Empty(fixture.AuthorizationChanges.Calls);
+        Assert.Equal(0, fixture.Invalidations.CallCount);
+        Assert.Equal(0, fixture.AuthorizationChanges.CallCount);
     }
 
     [Theory]

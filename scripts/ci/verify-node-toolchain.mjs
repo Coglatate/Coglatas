@@ -7,6 +7,11 @@ const expectedPackageManager = 'npm@11.17.0';
 const failures = [];
 const observations = [];
 
+// CVE-2026-111497: enforce the actual runtime, not only its requested major.
+if (!isApprovedNodeRuntime(process.versions.node)) {
+  failures.push(`Node runtime ${process.versions.node} is below the approved security floor 26.12.1 or outside Node 26.`);
+}
+
 const digest = '@sha256:[a-f0-9]{64}';
 // Use the checked-in SDK policy rather than a second hardcoded version in CI.
 const sdkPolicy = JSON.parse(await readFile('global.json', 'utf8')).sdk;
@@ -18,7 +23,7 @@ const sdkVersionPattern = typeof sdkImageTag === 'string' ? sdkImageTag.replaceA
 const runtimePattern = new RegExp(`^FROM\\s+(mcr\\.microsoft\\.com/dotnet/aspnet:${runtimeTagPattern}${digest})\\s+AS\\s+runtime\\s*$`, 'm');
 await verifyDockerBase('Dockerfile', new RegExp(`^FROM\\s+node:(\\d+)(?:\\.[^@\\s]*)?${digest}\\s+AS\\s+frontend-deps\\s*$`, 'm'), 'production frontend dependency stage');
 await verifyFrontendDockerStages('Dockerfile');
-await verifyDockerBase('infra/docker/frontend-dev.Dockerfile', new RegExp(`^FROM\\s+node:(\\d+)(?:\\.[^-@\\s]*)?-alpine${digest}\\s*$`, 'm'), 'frontend development container');
+await verifyDockerBase('infra/docker/frontend-dev.Dockerfile', new RegExp(`^FROM\\s+node:(\\d+)(?:\\.[^-@\\s]*)?-alpine(?:[0-9]+(?:\\.[0-9]+)*)?${digest}\\s*$`, 'm'), 'frontend development container');
 const productionSdk = await verifyPinnedDockerBase('Dockerfile', new RegExp(`^FROM\\s+(mcr\\.microsoft\\.com/dotnet/sdk:${sdkVersionPattern}${digest})\\s+AS\\s+build\\s*$`, 'm'), 'production build SDK');
 const productionRuntime = await verifyPinnedDockerBase('Dockerfile', runtimePattern, 'production runtime');
 const prebuiltRuntime = await verifyPinnedDockerBase('infra/docker/runtime-prebuilt.Dockerfile', runtimePattern, 'prebuilt runtime');
@@ -121,4 +126,10 @@ async function verifyWorkflowNodeVersions(directory) {
       }
     }
   }
+}
+
+export function isApprovedNodeRuntime(version) {
+  if (!/^26\.[0-9]+\.[0-9]+$/u.test(version)) return false;
+  const [, minor, patch] = version.split('.').map(Number);
+  return minor > 12 || (minor === 12 && patch >= 1);
 }

@@ -2,7 +2,7 @@ import { I18nService } from '../../../core/i18n/i18n.service';
 import { ChangeDetectionStrategy, ChangeDetectorRef, Component, ElementRef, OnDestroy, ViewChild, computed, effect, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { distinctUntilChanged, map } from 'rxjs';
 
 import {
@@ -20,6 +20,7 @@ import { WorkspaceMemberGridRow, WorkspaceMemberRowAction } from '../members.typ
 import { WorkspaceMemberManagementFacade } from '../member-management.facade';
 import { isMemberSearchQuery, WORKSPACE_MEMBER_ROLE_NAMES, WorkspaceMemberEditor, WorkspaceMemberRoleValue } from '../member-management.types';
 import { CoglatasDialogComponent } from '../../../shared/ui/coglatas-dialog/coglatas-dialog.component';
+import { SharedRegistrationLinksComponent } from '../shared-registration-links/shared-registration-links.component';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
@@ -27,11 +28,13 @@ import { CoglatasDialogComponent } from '../../../shared/ui/coglatas-dialog/cogl
   standalone: true,
   imports: [
     FormsModule,
+    RouterLink,
     AppDataGridComponent,
     AppEmptyStateComponent,
     AppInlineLoadingComponent,
     AppPermissionDeniedComponent,
     CoglatasDialogComponent,
+    SharedRegistrationLinksComponent,
   ],
   templateUrl: './workspace-members-page.component.html',
   styleUrl: './workspace-members-page.component.scss',

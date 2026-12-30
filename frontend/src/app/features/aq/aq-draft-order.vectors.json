@@ -1,0 +1,8 @@
+{
+  "initial": ["question", "other"],
+  "states": [
+    { "action": "Question 2 Move up", "keys": ["other", "question"] },
+    { "action": "Insert question after 1", "keys": ["other", "inserted", "question"] },
+    { "action": "Remove question 3", "keys": ["other", "inserted"] }
+  ]
+}

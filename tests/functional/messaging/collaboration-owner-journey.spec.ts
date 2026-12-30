@@ -10,6 +10,7 @@ import { waitForAuthoritativeState } from '../helpers/authoritative-state';
 import { loginViaApi, logoutViaApi, readCurrentSession } from '../helpers/auth';
 import { assertMobileProfile, mobileDeviceOptions, mobileProject } from '../mobile/profile.mjs';
 import { responseToFreshRequest } from '../helpers/fresh-request-response';
+import { observeThreadReplyEvents } from '../helpers/thread-reply-realtime.mjs';
 import { THREAD_PROBE_ATTACHMENT, THREAD_PROBE_SECONDARY_ANNOTATION, validateThreadProbe, type ThreadProbe, type ThreadTarget } from '../helpers/thread-probe-diagnostics.mjs';
 import { actionFailureKind, observeThreadRequests, withThreadProbeLifecycle } from '../helpers/thread-probe-observation.mjs';
 import { observeInitialThreadShape, readInitialThreadDom } from '../helpers/thread-initial-observation.mjs';
@@ -119,6 +120,7 @@ test.describe('FCI-06 collaboration owner journeys', () => {
       let conversationId = '';
       let messageId = '';
       let realtimeMessageId = '';
+      let disposeReplyEvents: (() => void) | undefined;
 
       const reportThreadSecondary = (stage: 'CAPTURE' | 'PUBLISH' | 'RESTORE') => {
         if (!testInfo.annotations.some((item) => item.type === THREAD_PROBE_SECONDARY_ANNOTATION && item.description === stage)) {
@@ -234,6 +236,10 @@ test.describe('FCI-06 collaboration owner journeys', () => {
         });
 
         await diagnosticStep('FUNC-MSG-001 / MSG-THREAD canonical roots support isolated memory-only tabs', page, async () => {
+          // Observe the real socket before navigation; the next document must
+          // not inherit undispatched invalidations from this step's reply.
+          const replyEvents = observeThreadReplyEvents(page, page.url(), conversationId, messageId);
+          disposeReplyEvents = replyEvents.dispose;
           await page.goto(`/app/dm/${conversationId}`);
           await expect(page.getByTestId('dm-page')).toBeVisible();
           // This positive Thread-tab journey requires a settled live connection.
@@ -328,7 +334,18 @@ test.describe('FCI-06 collaboration owner journeys', () => {
           await expect(page.getByTestId('thread-reply-draft')).toHaveValue('');
           evidence.threadReplyPersisted = true;
 
+          // A reply emits both MessageCreated and ThreadChanged. Wait for the
+          // actual notifications on actor A's document before reloading. A late
+          // invalidation during restricted login can otherwise purge the tab
+          // before the mandatory fresh native click even dispatches a GET.
+          await expect.poll(() => replyEvents.hasDelivered(replyId), {
+            message: 'Both durable reply invalidations reached the authorized document.',
+            timeout: 20_000
+          }).toBe(true);
+          replyEvents.dispose();
+          disposeReplyEvents = undefined;
           await page.reload();
+          await expect(page.getByTestId('realtime-connection-state')).toHaveClass(/realtime-indicator--quiet/u);
           await expect(page.getByTestId('dm-page')).toBeVisible();
           // The route shell and its closed thread panel render before the
           // authorized conversation GET settles. Prove the persisted timeline
@@ -705,7 +722,7 @@ test.describe('FCI-06 collaboration owner journeys', () => {
           body: Buffer.from(JSON.stringify(evidence, null, 2)),
           contentType: 'application/json'
         });
-      }, async () => {}, reportThreadSecondary);
+      }, async () => { disposeReplyEvents?.(); }, reportThreadSecondary);
     }
   );
 

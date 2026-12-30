@@ -92,7 +92,7 @@ jobs:
       - name: Test NuGet dependency snapshot conversion
         run: python3 scripts/ci/test_nuget_dependency_snapshot.py
 
-      - name: Test SonarCloud credentialed PR routing
+      - name: Test independent coverage routing and scanner retirement
         run: python3 scripts/ci/test-sonarcloud-routing.py
 
       - name: Test Sonar .NET coverage evidence validation

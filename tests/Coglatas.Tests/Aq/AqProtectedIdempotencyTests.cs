@@ -50,6 +50,7 @@ public sealed class AqProtectedIdempotencyTests
         AssertRequiredKey(paths.GetProperty(export + "/download-grants").GetProperty("post"));
         Assert.Empty(IdempotencyHeaders(paths.GetProperty(roster + "/import-preview").GetProperty("post")));
         Assert.Empty(IdempotencyHeaders(paths.GetProperty(export).GetProperty("get")));
+        Assert.Empty(IdempotencyHeaders(paths.GetProperty(export + "/cancel").GetProperty("post")));
         Assert.Empty(IdempotencyHeaders(paths.GetProperty(export + "/download-grants/{grantId}/content").GetProperty("get")));
     }
 

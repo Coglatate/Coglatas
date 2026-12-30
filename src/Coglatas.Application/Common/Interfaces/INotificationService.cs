@@ -19,6 +19,15 @@ public interface INotificationService
         return Task.FromException<Guid>(new NotSupportedException("Staged Task deadline digest creation is not implemented."));
     }
 
+    Task<Guid> StageAqReceptionStopAsync(
+        Guid recipientId,
+        Guid targetId,
+        long stopRevision,
+        Guid subscriptionId,
+        long subscriptionVersion,
+        CancellationToken cancellationToken = default) =>
+        Task.FromException<Guid>(new NotSupportedException("Staged AQ notice creation is not implemented."));
+
     /// <summary>
     /// Stages a task notification and its recipient-only realtime refetch
     /// signal without saving the current unit of work. The caller must commit

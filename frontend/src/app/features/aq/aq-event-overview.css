@@ -1,0 +1,84 @@
+:host {
+  display: block;
+  container-type: inline-size;
+  min-inline-size: 0;
+}
+
+.event-overview {
+  margin-block: 1.25rem;
+  padding: clamp(1rem, 3cqi, 1.75rem);
+  border: 1px solid var(--coglatas-color-border-default);
+  border-radius: .75rem;
+  background: var(--coglatas-color-bg-surface);
+  overflow-wrap: anywhere;
+}
+
+h2 {
+  margin: 0 0 1rem;
+  color: var(--coglatas-color-text-heading);
+  font-size: 1.25rem;
+  line-height: 1.3;
+}
+
+.event-overview-layout, .event-overview-logistics, .event-overview-state {
+  display: grid;
+  gap: 1rem;
+  margin: 0;
+  min-inline-size: 0;
+}
+
+.event-overview-layout {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@container (min-width: 42rem) {
+  .event-overview-layout:has(.event-overview-logistics + .event-overview-state) {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    gap: 1.5rem;
+  }
+}
+
+.event-overview-logistics {
+  align-content: start;
+}
+
+dt {
+  color: var(--coglatas-color-text-secondary);
+  font-size: .875rem;
+  font-weight: 600;
+}
+
+dd {
+  color: var(--coglatas-color-text-heading);
+  margin: .125rem 0 0;
+}
+
+.event-overview-interval {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: .25rem .5rem;
+  font-size: 1.125rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+}
+
+.event-overview-state {
+  align-content: start;
+  gap: .75rem;
+  padding: .875rem 1rem;
+  border-radius: .5rem;
+  background: var(--coglatas-color-bg-surface-subtle);
+}
+
+.event-overview-state dd {
+  font-weight: 650;
+}
+
+.event-overview-state .event-overview-paused {
+  color: var(--coglatas-color-warning);
+}
+
+.event-overview-state .event-overview-published {
+  color: var(--coglatas-color-success);
+}

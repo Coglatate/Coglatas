@@ -1,5 +1,6 @@
 using System.Reflection;
 using Coglatas.Application.Common.Interfaces;
+using Coglatas.Application.Forms.SurveyManagement;
 using Coglatas.Application.Projects;
 using Coglatas.Application.SurveyFeedback;
 using Coglatas.Application.Tenancy;
@@ -15,6 +16,7 @@ public sealed class AqInvalidationAuthorizationTests
     [InlineData(DeliveryCase.DirectReviewer, true)]
     [InlineData(DeliveryCase.DirectPresenter, true)]
     [InlineData(DeliveryCase.Managed, true)]
+    [InlineData(DeliveryCase.WorkspacePrivacyExcluded, false)]
     [InlineData(DeliveryCase.ValidInvitation, true)]
     [InlineData(DeliveryCase.InviterNoLongerAssigned, false)]
     [InlineData(DeliveryCase.InviterMembershipSuspended, false)]
@@ -52,7 +54,7 @@ public sealed class AqInvalidationAuthorizationTests
         var permissions = Stub<ICapabilityGrantEvaluator>((method, args) => method == nameof(ICapabilityGrantEvaluator.HasActiveGrantAsync)
             ? Task.FromResult(((Guid)args[0]!, (string)args[2]!) switch
             {
-                (var id, "feedback.read.managed") when id == user.Id => scenario == DeliveryCase.Managed,
+                (var id, "feedback.read.managed") when id == user.Id => scenario is DeliveryCase.Managed or DeliveryCase.WorkspacePrivacyExcluded,
                 (var id, "feedback.invite.create") when id == issuer.Id => true,
                 _ => false
             }) : Unexpected(method), calls);
@@ -73,7 +75,12 @@ public sealed class AqInvalidationAuthorizationTests
         var auth = new SurveyFeedbackAuthorization(
             Stub<ICurrentTenant>((method, _) => Unexpected(method), calls), Stub<ICurrentUser>((method, _) => Unexpected(method), calls),
             tenants, Stub<IWorkspaceRepository>((method, _) => Unexpected(method), calls), projects, permissions, repository,
-            Stub<IClock>((method, _) => method == "get_UtcNow" ? now : Unexpected(method), calls));
+            Stub<IClock>((method, _) => method == "get_UtcNow" ? now : Unexpected(method), calls),
+            Stub<IAqLinkedSurveyPrivacy>((method, args) => method == nameof(IAqLinkedSurveyPrivacy.AllowsLinkedFeedbackAsync)
+                ? Task.FromResult((Guid)args[0]! == tenant.Id && ((Guid)args[1]! == user.Id || (Guid)args[1]! == issuer.Id)
+                    && (Guid)args[2]! == scope.WorkspaceId && (Guid)args[3]! == scope.EventId
+                    && (Guid?)args[4] == scope.Id && scenario != DeliveryCase.WorkspacePrivacyExcluded)
+                : Unexpected(method), calls));
         var fullRead = await auth.IsCurrentMemberAsync(actor, CancellationToken.None)
             && await auth.ReadAccessAsync(actor, scope.Id, CancellationToken.None) is { CanRead: true };
         calls.Clear();
@@ -87,6 +94,30 @@ public sealed class AqInvalidationAuthorizationTests
             Assert.DoesNotContain(nameof(ICapabilityGrantEvaluator.HasActiveGrantAsync), calls);
             Assert.DoesNotContain(nameof(ISurveyFeedbackRepository.GetActiveGrantIssuersAsync), calls);
         }
+    }
+
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, false)]
+    public async Task LinkedFeedbackRequiresMatchingTenantScope(bool available, bool platform, bool matches)
+    {
+        var tenantId = Guid.NewGuid();
+        var calls = new List<string>();
+        var tenant = Stub<ICurrentTenant>((method, _) => method switch
+        {
+            "get_IsAvailable" => available,
+            "get_IsPlatformScope" => platform,
+            "get_TenantId" => matches ? tenantId : Guid.NewGuid(),
+            _ => Unexpected(method)
+        }, calls);
+        var privacy = new AqWorkspaceSurveyPrivacy(
+            Stub<IAqSurveyManagementStore>((method, _) => Unexpected(method), calls), tenant,
+            Stub<IUserRepository>((method, _) => Unexpected(method), calls));
+
+        Assert.False(await privacy.AllowsLinkedFeedbackAsync(tenantId, Guid.NewGuid(), Guid.NewGuid(),
+            Guid.NewGuid(), Guid.NewGuid(), CancellationToken.None));
+        Assert.DoesNotContain(nameof(IAqSurveyManagementStore.HasRestrictedSurveyLinkAsync), calls);
     }
 
     private static object Unexpected(string method) => throw new InvalidOperationException($"{method} must not be called.");
@@ -118,6 +149,7 @@ public sealed class AqInvalidationAuthorizationTests
         DirectReviewer,
         DirectPresenter,
         Managed,
+        WorkspacePrivacyExcluded,
         ValidInvitation,
         InviterNoLongerAssigned,
         InviterMembershipSuspended,

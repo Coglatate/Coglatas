@@ -6,6 +6,8 @@ namespace Coglatas.Application.Tenancy;
 public static class CapabilityKeys
 {
     public const string WorkspaceCreate = "workspace.create";
+    // Owner-constrained Survey authoring only; not a substitute for survey.manage.
+    public const string SurveyOwnAuthor = "survey.own.author";
     public const string ProjectCreate = "project.create";
     public const string ProjectVisibilityManage = "project.visibility.manage";
 

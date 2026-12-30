@@ -79,6 +79,19 @@
       "version": "v6",
       "purpose": "Approved Python bootstrap for explicitly opted-in Main-only Socket SCA",
       "privilegedAllowed": true
+    },
+    "Coglatate/AutoLabel": {
+      "sha": "f73e4b14a242141f4237b44260cdf64577f3b84ebcecc0647e7d671d97e822bf",
+      "version": "shadow",
+      "purpose": "Read-only AutoLabel shadow workflow for backend PR label comparison",
+      "privilegedAllowed": false,
+      "path": ".github/workflows/shadow.yml"
+    },
+    "azure/login": {
+      "sha": "a641126d1b8aa4d1fa005f4f92df94a3a4c4c906",
+      "version": "v3.1.0",
+      "purpose": "OIDC authentication in the explicitly opted-in and protected Main AQ Azure CD deploy job; no persistent client secret",
+      "privilegedAllowed": true
     }
   }
 }

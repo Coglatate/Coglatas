@@ -1,3 +1,6 @@
+import { RouterLink } from '@angular/router';
+import { AuthSessionFacade } from '../../../core/auth/auth-session.facade';
+import { capabilityGrantTenant } from '../../admin/capability-grants/capability-grant-authority';
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { finalize } from 'rxjs';
 
@@ -19,6 +22,7 @@ import { TaskNotificationPreferencesComponent } from '../task-notification-prefe
   selector: 'app-account-page',
   standalone: true,
   imports: [
+    RouterLink,
     AccountProfilePanelComponent,
     AccountStatusPanelComponent,
     AppEmptyStateComponent,
@@ -34,6 +38,8 @@ import { TaskNotificationPreferencesComponent } from '../task-notification-prefe
 })
 export class AccountPageComponent {
   private readonly facade = inject(AccountFacade);
+  private readonly auth = inject(AuthSessionFacade);
+  readonly canManageGrants = computed(() => capabilityGrantTenant(this.auth.session()) !== null);
   readonly i18n = inject(I18nService);
 
   readonly page = computed(() => this.facade.getPage());

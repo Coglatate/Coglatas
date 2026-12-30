@@ -1,0 +1,34 @@
+<aside class="aq-panel aq-draft-card" [attr.aria-label]="copy().inspector">
+  <header class="aq-card-heading">
+    <h3 #heading tabindex="-1">{{ copy().inspector }}</h3>
+    @if (question(); as current) {
+      <button type="button" (click)="questionFocused.emit(current.field.fieldKey)">{{ copy().backToCard }}</button>
+    } @else if (section(); as current) {
+      <button type="button" (click)="sectionFocused.emit(current.sectionKey)">{{ copy().backToCard }}</button>
+    }
+  </header>
+  @if (question(); as current) {
+    <p class="aq-meta">{{ copy().question }} {{ current.position }} · {{ copy().types[current.field.type] }}</p>
+    <app-aq-question-settings [attr.lang]="i18n.locale()" [language]="i18n.locale()" [field]="current.field" [busy]="editingBlocked()"
+      (changed)="settingsChanged.emit({ key: current.field.fieldKey, change: $event })" />
+    @if (sections().length) {
+      <label>{{ copy().question }} {{ current.position }} · {{ copy().section }}
+        <select [disabled]="editingBlocked()"
+          (change)="sectionAssigned.emit({ field: current.field, sectionKey: $any($event.target).value })">
+          <option value="" [selected]="!current.field.constraints?.section">{{ copy().unsectioned }}</option>
+          @for (section of sections(); track section.sectionKey; let position = $index) {
+            <option [value]="section.sectionKey"
+              [selected]="current.field.constraints?.section?.sectionKey === section.sectionKey">
+              {{ section.label || copy().section + ' ' + (position + 1) }}
+            </option>
+          }
+        </select>
+      </label>
+    }
+  } @else if (section(); as current) {
+    <p>{{ current.label || copy().section }}</p>
+    <p class="aq-meta">{{ copy().sectionQuestionCount(sectionQuestionCount()) }}</p>
+  } @else {
+    <p class="aq-meta">{{ copy().noSelection }}</p>
+  }
+</aside>

@@ -211,10 +211,31 @@ class RequiredWorkflowConcurrencyTests(unittest.TestCase):
     def test_reusable_dependencies_have_no_competing_concurrency_group(self):
         caller = workflow(".github/workflows/ci.yml")
         calls = {job["uses"] for job in caller["jobs"].values() if job.get("uses", "").startswith("./.github/workflows/")}
-        self.assertEqual(calls, {"./.github/workflows/functional-validation.yml", "./.github/workflows/resharper_pr.yml"})
+        self.assertEqual(calls, {"./.github/workflows/functional-validation.yml", "./.github/workflows/resharper_pr.yml", "./.github/workflows/aq-browser-validation.yml"})
         calls.add("./.github/workflows/main-validation.yml")
+        calls.add("./.github/workflows/main-source-security.yml")
         main = workflow(".github/workflows/main-build-artifacts.yml")
-        self.assertEqual(main["jobs"]["main-validation"]["uses"], "./.github/workflows/main-validation.yml")
+        for job, lane, producer in (
+            ("main-backend-validation", "backend", "main-dotnet-build"),
+            ("main-frontend-validation", "frontend", "main-frontend-build"),
+            ("main-validation", "security", "main-dotnet-build"),
+        ):
+            with self.subTest(lane=lane):
+                self.assertEqual(main["jobs"][job]["uses"], "./.github/workflows/main-validation.yml")
+                self.assertEqual(main["jobs"][job]["with"], {"lane": lane})
+                self.assertEqual(main["jobs"][job]["needs"], producer)
+                selected = workflow(".github/workflows/main-validation.yml")["jobs"][f"main-{'backend' if lane == 'backend' else lane}-test"]
+                self.assertEqual(selected["if"], f"inputs.lane == '{lane}'")
+                download = next(step for step in selected['steps'] if step['name'] == 'Download main build artifacts')
+                self.assertEqual(download['with']['name'], producer)
+        source = main["jobs"]["main-source-security"]
+        self.assertEqual(source["uses"], "./.github/workflows/main-source-security.yml")
+        self.assertEqual(source["needs"], "main-dotnet-build")
+        self.assertIn("main-source-security", main["jobs"]["security-scan"]["needs"])
+        admission = main["jobs"]["release-admission"]["needs"]
+        for lane in ("main-backend-validation", "main-frontend-validation", "main-validation", "main-source-security"):
+            self.assertIn(lane, admission)
+        self.assertNotIn("specification-contract", admission)
         for relative in sorted(calls):
             with self.subTest(workflow=relative):
                 config = workflow(relative[2:])

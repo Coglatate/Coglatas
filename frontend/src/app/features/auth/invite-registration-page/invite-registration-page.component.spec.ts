@@ -42,8 +42,9 @@ const renderPage = async (
 };
 
 const renderPageWithApi = async (
-  token: string | null = 'safe-api-token'
-): Promise<{ fixture: ComponentFixture<InviteRegistrationPageComponent>; httpMock: HttpTestingController }> => {
+  token: string | null = 'safe-api-token',
+  observeHistory = false
+) => {
   await TestBed.configureTestingModule({
     imports: [InviteRegistrationPageComponent],
     providers: [
@@ -58,9 +59,15 @@ const renderPageWithApi = async (
     ]
   }).compileComponents();
 
+  const router = TestBed.inject(Router);
+  if (observeHistory) {
+    const query = token ? '?token=' + encodeURIComponent(token) + '&ref=mail' : '?ref=mail';
+    Object.defineProperty(router, 'url', { configurable: true, get: () => '/register/invite' + query });
+  }
+  const navigation = observeHistory ? vi.spyOn(router, 'navigateByUrl').mockResolvedValue(true) : null;
   const fixture = TestBed.createComponent(InviteRegistrationPageComponent);
   fixture.detectChanges();
-  return { fixture, httpMock: TestBed.inject(HttpTestingController) };
+  return { fixture, httpMock: TestBed.inject(HttpTestingController), navigation };
 };
 
 const textContent = (fixture: ComponentFixture<InviteRegistrationPageComponent>): string =>
@@ -398,5 +405,152 @@ describe('InviteRegistrationPageComponent', () => {
     expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="invite-admin-action"]')).toBeNull();
     expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="invite-login-action"]')).toBeNull();
     expect((fixture.nativeElement as HTMLElement).querySelectorAll('button').length).toBe(1);
+  });
+
+  describe('Token URL removal', () => {
+    it.each([true, false])('replaces history before the validation response (valid=%s)', async (valid) => {
+      const token = 'sensitive-token-12345';
+      const { fixture, httpMock, navigation } = await renderPageWithApi(token, true);
+      expect(navigation).toHaveBeenCalledTimes(1);
+      const call = navigation?.mock.calls[0];
+      expect(call?.[0].toString()).toBe('/register/invite?ref=mail');
+      expect(call?.[1]).toEqual({ replaceUrl: true });
+
+      const validation = expectValidation(httpMock, token);
+      if (valid) {
+        validation.flush({
+          valid: true,
+          email: 'user@example.invalid',
+          role: 'Member',
+          tenantName: 'Test Tenant',
+          workspaceName: 'Test Workspace',
+          expiresAt: '2026-07-13T00:00:00Z'
+        });
+      } else {
+        validation.flush({ detail: 'Invite is invalid.' }, { status: 400, statusText: 'Bad Request' });
+      }
+      fixture.detectChanges();
+      expect(navigation).toHaveBeenCalledTimes(1);
+      expect((fixture.nativeElement as HTMLElement).innerHTML).not.toContain(token);
+      httpMock.verify();
+    });
+
+    it('does not attempt URL removal when token is absent', async () => {
+      const { httpMock, navigation } = await renderPageWithApi(null, true);
+      expect(navigation).not.toHaveBeenCalled();
+      httpMock.verify();
+    });
+
+    it('validates the token via POST request body, not GET query string', async () => {
+      const { httpMock } = await renderPageWithApi('body-token-test');
+
+      // Assert: The validation request uses POST with token in body
+      const csrfRequest = httpMock.expectOne('/api/security/csrf-token');
+      csrfRequest.flush({ token: 'csrf-test', headerName: 'X-CSRF-Token' });
+
+      const validateRequest = httpMock.expectOne('/api/invites/validate');
+
+      // Critical security assertion: Token is in POST body, not URL
+      expect(validateRequest.request.method).toBe('POST');
+      expect(validateRequest.request.body).toEqual({ token: 'body-token-test' });
+      expect(validateRequest.request.url).toBe('/api/invites/validate');
+      expect(validateRequest.request.urlWithParams).not.toContain('token=');
+      expect(validateRequest.request.urlWithParams).not.toContain('body-token-test');
+
+      validateRequest.flush({
+        valid: true,
+        email: 'user@example.invalid',
+        role: 'Member',
+        tenantName: 'Test Tenant',
+        workspaceName: 'Test Workspace',
+        expiresAt: '2026-07-13T00:00:00Z'
+      });
+
+      httpMock.verify();
+    });
+
+    it('does not expose the token in the DOM after validation', async () => {
+      const sensitiveToken = 'VERY-SENSITIVE-TOKEN-0123456789abcdef0123456789abcdef0123456789';
+      const { fixture, httpMock } = await renderPageWithApi(sensitiveToken);
+
+      expectValidation(httpMock, sensitiveToken).flush({
+        valid: true,
+        email: 'user@example.invalid',
+        role: 'Member',
+        tenantName: 'Test Tenant',
+        workspaceName: 'Test Workspace',
+        expiresAt: '2026-07-13T00:00:00Z'
+      });
+      fixture.detectChanges();
+
+      // Assert: The token should not appear anywhere in the rendered HTML
+      const html = (fixture.nativeElement as HTMLElement).innerHTML;
+      expect(html).not.toContain(sensitiveToken);
+      expect(textContent(fixture)).not.toContain(sensitiveToken);
+
+      httpMock.verify();
+    });
+
+    it('keeps the token in memory only for registration submission', async () => {
+      const { fixture, httpMock } = await renderPageWithApi('memory-only-token');
+      const router = TestBed.inject(Router);
+      vi.spyOn(router, 'navigateByUrl').mockResolvedValue(true);
+
+      expectValidation(httpMock, 'memory-only-token').flush({
+        valid: true,
+        email: 'user@example.invalid',
+        role: 'Member',
+        tenantName: 'Test Tenant',
+        workspaceName: 'Test Workspace',
+        expiresAt: '2026-07-13T00:00:00Z'
+      });
+      fixture.detectChanges();
+
+      const form = getForm(fixture);
+      form.form.setValue({
+        displayName: 'Test User',
+        password: 'Password123',
+        confirmPassword: 'Password123'
+      });
+      form.submit();
+
+      // Assert: The token is submitted in the accept request body
+      const acceptRequest = httpMock.expectOne('/api/invites/accept');
+      expect(acceptRequest.request.body).toEqual({
+        token: 'memory-only-token',
+        displayName: 'Test User',
+        password: 'Password123'
+      });
+
+      // The token is in the request body, not the URL
+      expect(acceptRequest.request.url).toBe('/api/invites/accept');
+      expect(acceptRequest.request.urlWithParams).not.toContain('token=');
+      expect(acceptRequest.request.urlWithParams).not.toContain('memory-only-token');
+
+      acceptRequest.flush({ ok: true });
+      httpMock.expectOne('/api/auth/me').flush({
+        userId: 'user-a',
+        displayName: 'Test User',
+        email: 'user@example.invalid',
+        systemRole: 'User',
+        status: 'Active',
+        capabilities: ['workspace:view'],
+        currentWorkspace: { id: 'workspace-a', name: 'Workspace A' },
+        workspaces: [{ id: 'workspace-a', name: 'Workspace A' }]
+      });
+      httpMock.expectOne('/api/tenants/current').flush({
+        tenantId: 'tenant-a',
+        tenantSlug: 'tenant-a',
+        isAvailable: true,
+        isPlatformScope: false,
+        displayName: 'Tenant A',
+        status: 'Active',
+        currentUserRole: 'Member',
+        appMode: 'SaaS',
+        allowTenantSwitching: true
+      });
+
+      httpMock.verify();
+    });
   });
 });

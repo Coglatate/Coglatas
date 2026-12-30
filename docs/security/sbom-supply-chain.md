@@ -38,6 +38,10 @@ The source lane then requires packages from all material dependency families:
 
 The trusted image lane builds the production Dockerfile with the Syncfusion license supplied only through a BuildKit secret mount. It records the resulting Docker content-addressed image ID, requires the Debian runtime package `curl` in both SBOM formats, and independently checks that `/app/Coglatas.Web.dll` and `/app/Coglatas.Web.deps.json` exist in the final image.
 
+The runtime image upgrades Ubuntu's `passwd` package to at least `1:4.17.4-2ubuntu3.2` and fails the build if that floor is unavailable, addressing CVE-2026-150246.
+
+Both runtime recipes enforce this floor. The PR-only mirror fallback prioritizes the canonical Ubuntu security archive before its alternate mirror to reduce exposure to delayed security-index synchronization. If the fallback still yields an older package, the PR build clears the cached indexes, refreshes the signed canonical sources, retries the upgrade once, and enforces the same version floor. Production builds retain canonical sources, and no build accepts an older package.
+
 A dynamically generated fake secret marker must not appear in either SBOM. The trusted image lane also rejects the protected Syncfusion license value if it appears in either generated JSON document. Build secrets are never passed as Docker build arguments.
 
 ## Reproducibility policy

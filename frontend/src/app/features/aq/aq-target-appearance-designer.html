@@ -1,0 +1,110 @@
+<section class="appearance-designer" [attr.aria-label]="editor().heading" [attr.lang]="i18n.localeTag()">
+  <h3>{{ editor().heading }}</h3>
+  <div class="appearance-layout">
+    <div class="appearance-properties">
+      <label [attr.lang]="i18n.localeTag()">{{ copy().draft }}
+        <select data-testid="aq-target-draft-theme" [disabled]="disabled()"
+          aria-describedby="aq-target-draft-theme-status"
+          (change)="presetChanged.emit($any($event.target).value)">
+          <option value="" [selected]="!preset()">{{ copy().carry }}</option>
+          <option value="custom" [selected]="preset() === 'custom'">{{ copy().custom }}</option>
+          @for (option of themeOptions; track option) {
+            <option [value]="option" [selected]="preset() === option">{{ copy()[option] }}</option>
+          }
+        </select>
+      </label>
+      <p id="aq-target-draft-theme-status" role="status" [attr.lang]="i18n.localeTag()">
+        {{ copy()[draftStatus()] }}
+      </p>
+      @if (preset() === 'custom') {
+        <fieldset class="appearance-custom" [disabled]="disabled()">
+          <legend>{{ copy().customPreview }}</legend>
+          @for (role of customThemeColors; track role) {
+            <label>{{ copy()[role] }}
+              <input type="color" [value]="custom()[role]" #color (input)="customChanged.emit({ key: role, value: color.value })">
+            </label>
+          }
+          <label>{{ copy().mode }}
+            <select #mode (change)="customChanged.emit({ key: 'mode', value: $any(mode.value) })">
+              <option value="light" [selected]="custom().mode === 'light'">{{ copy().light }}</option>
+              <option value="dark" [selected]="custom().mode === 'dark'">{{ copy().dark }}</option>
+            </select>
+          </label>
+          <label>{{ copy().font }}
+            <select #font (change)="customChanged.emit({ key: 'font', value: $any(font.value) })">
+              @for (item of customThemeFonts; track item) {
+                <option [value]="item" [selected]="custom().font === item">{{ copy()[item] }}</option>
+              }
+            </select>
+          </label>
+          <label>{{ copy().radius }}
+            <select #radius (change)="customChanged.emit({ key: 'radius', value: $any(radius.value) })">
+              @for (item of customThemeRadii; track item) {
+                <option [value]="item" [selected]="custom().radius === item">{{ copy()[item] }}</option>
+              }
+            </select>
+          </label>
+          <label>{{ copy().spacing }}
+            <select #spacing (change)="customChanged.emit({ key: 'spacing', value: $any(spacing.value) })">
+              @for (item of customThemeSpacings; track item) {
+                <option [value]="item" [selected]="custom().spacing === item">{{ copy()[item] }}</option>
+              }
+            </select>
+          </label>
+        </fieldset>
+      }
+      @if (contrastFailures().length) {
+        <div class="appearance-contrast" role="status">
+          <p>{{ editor().contrast }}</p>
+          <ul>
+            @for (issue of contrastFailures(); track issue.from + issue.to) {
+              <li>{{ copy()[issue.from] }} · {{ copy()[issue.to] }} ({{ issue.minimum }}:1)</li>
+            }
+          </ul>
+        </div>
+      }
+      @if (needsSave()) {
+        <button type="button" data-testid="aq-save-appearance-draft" [disabled]="disabled() || contrastFailures().length > 0" (click)="saved.emit()">
+          {{ editor().save }}
+        </button>
+      }
+    </div>
+    <div class="appearance-comparison">
+      @if (previewAvailable()) {
+        <div>
+          <h4>{{ editor().draftPreview }}</h4>
+          <div class="aq-panel appearance-preview" [aqSurveyTheme]="draftPreview()" data-testid="aq-draft-theme-preview">
+            <ng-container [ngTemplateOutlet]="previewSample" />
+          </div>
+        </div>
+      }
+      <div>
+        <h4>{{ copy().pinned }}</h4>
+        @if (pinned(); as current) {
+          @if (current === 'loading' || current === 'unavailable') {
+            <p role="status">
+              {{ current === 'loading' ? copy().appearanceLoading : copy().appearanceUnavailable }}
+            </p>
+          } @else {
+            <div class="aq-panel appearance-preview" [aqSurveyTheme]="current.theme" data-testid="aq-pinned-target-appearance">
+              @if (!current.theme) { <p>{{ copy().defaultAppearance }}</p> }
+              <ng-container [ngTemplateOutlet]="previewSample" />
+            </div>
+          }
+        }
+      </div>
+    </div>
+  </div>
+  @if (showAssets()) {
+    <section class="appearance-assets" [attr.aria-label]="editor().assets">
+      <h4>{{ editor().assets }}</h4>
+      <ng-content />
+    </section>
+  }
+</section>
+
+<ng-template #previewSample>
+  <p>{{ editor().previewQuestion }}</p>
+  <p class="appearance-answer">{{ editor().previewAnswer }}</p>
+  <button class="aq-primary" type="button" disabled>{{ copy().sample }}</button>
+</ng-template>

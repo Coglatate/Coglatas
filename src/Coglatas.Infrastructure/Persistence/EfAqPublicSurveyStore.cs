@@ -5,6 +5,7 @@ using System.Text.Json;
 using Coglatas.Application.Common.Interfaces;
 using Coglatas.Application.Forms.PublicSurveys;
 using Coglatas.Application.SurveyFeedback;
+using Coglatas.Application.Workspaces;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
@@ -12,16 +13,18 @@ using Npgsql;
 
 namespace Coglatas.Infrastructure.Persistence;
 
-public sealed class EfAqPublicSurveyStore(
+public sealed partial class EfAqPublicSurveyStore(
     AppDbContext context,
     ICurrentTenantAccessor currentTenant,
     IAqPublicProjectionCodec codec,
     IClock clock,
-    ISurveyFeedbackInvalidation invalidation) : IAqPublicSurveyStore
+    ISurveyFeedbackInvalidation invalidation,
+    IFileRepository files,
+    IWorkspaceAuthorizationService workspaceAuthorization) : IAqPublicSurveyStore, IAqWorkspacePublicSurveyStore
 {
     public Task<AqPublicProgram?> ReadProgramAsync(
-        string codeDigest, string? cursor, int pageSize, CancellationToken cancellationToken) =>
-        InPublicScopeAsync(codeDigest, isProgram: true, async (code, token) =>
+        string codeDigest, string? cursor, int pageSize, CancellationToken cancellationToken, AqProgramFilters? filters = null) =>
+        InPublicScopeAsync(codeDigest, PublicEntry.Program, async (code, token) =>
         {
             var eventId = code.EventId!.Value;
             var parent = await FindParentAsync(eventId, token);
@@ -43,8 +46,10 @@ public sealed class EfAqPublicSurveyStore(
                             presentation.ProjectId == parent.ProjectId && target.EventId == eventId &&
                             target.PresentationId == presentation.Id && campaign.EventId == eventId &&
                             target.FormDefinitionId == campaign.FormDefinitionId && definition.DeletedAt == null &&
-                            definition.Purpose == FormPurpose.Survey && schema.SurveyTargetId == target.Id &&
+                            definition.Purpose == FormPurpose.Survey && definition.Status != FormStatus.Archived && schema.SurveyTargetId == target.Id &&
                             schema.FormDefinitionId == definition.Id && campaign.IsPublished &&
+                            ((schema.BranchSnapshotJson == null && schema.PublicBranchGraphVersionId == null) ||
+                             (schema.BranchSnapshotJson != null && schema.PublicBranchGraphVersionId != null)) &&
                             targetCode.EventId == null && targetCode.RevokedAtUtc == null &&
                             targetCode.ProtectedReprintValue != null
                         select new
@@ -58,10 +63,37 @@ public sealed class EfAqPublicSurveyStore(
                             EntryDigest = targetCode.CodeDigest
                         };
 
+            var fields = settings.ProgramFields;
+            var filterScope = AqPublicSurveyService.Hash(JsonSerializer.Serialize(new { fields, filters }));
+            var availableFilters = new List<string>(3);
+            if (fields.HasFlag(SurveyProgramFields.Title)) availableFilters.Add("search");
+            if (fields.HasFlag(SurveyProgramFields.Venue)) availableFilters.Add("venue");
+            if (fields.HasFlag(SurveyProgramFields.Time)) availableFilters.Add("time");
+
+            if (filters?.Search is { } search)
+            {
+                var pattern = ProgramFilterPattern(search);
+                query = fields.HasFlag(SurveyProgramFields.Title)
+                    ? query.Where(row => EF.Functions.ILike(row.Title, pattern, "\\"))
+                    : query.Where(_ => false);
+            }
+            if (filters?.Venue is { } venue)
+            {
+                var pattern = ProgramFilterPattern(venue);
+                query = fields.HasFlag(SurveyProgramFields.Venue)
+                    ? query.Where(row => row.Venue != null && EF.Functions.ILike(row.Venue, pattern, "\\"))
+                    : query.Where(_ => false);
+            }
+            if (filters?.FromUtc is { } from)
+                query = fields.HasFlag(SurveyProgramFields.Time) ? query.Where(row => row.StartsAtUtc >= from) : query.Where(_ => false);
+            if (filters?.UntilUtc is { } until)
+                query = fields.HasFlag(SurveyProgramFields.Time) ? query.Where(row => row.StartsAtUtc < until) : query.Where(_ => false);
+
             if (cursor is not null)
             {
                 var decoded = codec.UnprotectCursor(cursor);
-                if (decoded is null || decoded.EventId != eventId || decoded.CodeId != code.Id)
+                if (decoded is null || decoded.EventId != eventId || decoded.CodeId != code.Id ||
+                    (decoded.FilterScope is not null || filters is not null) && decoded.FilterScope != filterScope)
                 {
                     throw new AqInvalidProgramCursorException();
                 }
@@ -74,7 +106,6 @@ public sealed class EfAqPublicSurveyStore(
                 .Take(pageSize + 1).ToArrayAsync(token);
             var visible = rows.Take(pageSize).ToArray();
             var zone = TimeZoneInfo.FindSystemTimeZoneById(settings.TimeZoneId);
-            var fields = settings.ProgramFields;
             var presenterNames = fields.HasFlag(SurveyProgramFields.PresenterNames)
                 ? await ReadProgramPresenterNamesAsync(visible.Select(row => row.PresentationId).ToArray(),
                     parent.WorkspaceId, token)
@@ -101,13 +132,17 @@ public sealed class EfAqPublicSurveyStore(
 
             var last = visible.LastOrDefault();
             var next = rows.Length > pageSize && last is not null
-                ? codec.ProtectCursor(new AqProgramCursor(eventId, code.Id, last.StartsAtUtc, last.PresentationId))
+                ? codec.ProtectCursor(new AqProgramCursor(eventId, code.Id, last.StartsAtUtc, last.PresentationId, filterScope))
                 : null;
             return new AqPublicProgram(
                 fields.HasFlag(SurveyProgramFields.Title) ? parent.EventTitle : null,
                 fields.HasFlag(SurveyProgramFields.TimeZone) ? settings.TimeZoneId : null,
-                projected, next);
+                projected, next, availableFilters);
         }, cancellationToken);
+
+    private static string ProgramFilterPattern(string value) =>
+        "%" + value.Replace("\\", "\\\\", StringComparison.Ordinal)
+            .Replace("%", "\\%", StringComparison.Ordinal).Replace("_", "\\_", StringComparison.Ordinal) + "%";
 
     private async Task<Dictionary<Guid, string[]>> ReadProgramPresenterNamesAsync(
         Guid[] presentationIds, Guid workspaceId, CancellationToken token)
@@ -131,8 +166,15 @@ public sealed class EfAqPublicSurveyStore(
 
     public Task<AqPublicSurveyTarget?> ReadTargetAsync(
         string codeDigest, AqPublicSession? session, CancellationToken cancellationToken) =>
-        InPublicScopeAsync(codeDigest, isProgram: false,
-            (code, token) => FindTargetAsync(code, session, lockIdentity: false, token), cancellationToken);
+        InPublicScopeAsync(codeDigest, PublicEntry.EventSurvey, async (code, token) =>
+        {
+            var survey = await FindTargetAsync(code, session, lockIdentity: false, token);
+            if (survey is null)
+                return null;
+
+            var header = await FindAuthorizedHeaderAsync(CurrentEventHeaders(code, survey), code.TenantId, token);
+            return header is null ? survey : survey with { HeaderImage = ToPublicHeader(header) };
+        }, cancellationToken);
 
     public async Task<AqPublicCommandResult> SubmitAsync(
         string codeDigest,
@@ -143,13 +185,13 @@ public sealed class EfAqPublicSurveyStore(
     {
         try
         {
-            var result = await InPublicScopeAsync<AqPublicCommandResult>(codeDigest, isProgram: false, async (code, token) =>
+            var result = await InPublicScopeAsync<AqPublicCommandResult>(codeDigest, PublicEntry.EventSurvey, async (code, token) =>
             {
-                // Hold current public admission rows through the receipt and
-                // submission commit. Shared row locks allow concurrent distinct
-                // intents while excluding reception/publication/revocation writes.
+                // Rotation updates the code before the target. Take the shared
+                // code authority before serializing campaign and target capacity.
                 await using var transaction = await context.Database.BeginTransactionAsync(token);
                 await LockSubmissionAuthorityAsync(code, token);
+                await LockResponseCapacityAsync(code, token);
                 var target = await FindTargetAsync(code, session, lockIdentity: true, token);
                 if (target is null)
                 {
@@ -205,15 +247,21 @@ public sealed class EfAqPublicSurveyStore(
         error.SqlState is PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.DeadlockDetected;
 
     private async Task<T?> InPublicScopeAsync<T>(
-        string codeDigest, bool isProgram,
+        string codeDigest, PublicEntry entry,
         Func<PublicCodeBinding, CancellationToken, Task<T?>> use,
         CancellationToken cancellationToken) where T : class
     {
         // The globally unique high-entropy digest is the only pretenant lookup.
         // Never lift filters on submissions, memberships or tenant resources.
-        var code = await context.Set<SurveyPublicCode>().IgnoreQueryFilters().AsNoTracking()
-            .Where(row => row.CodeDigest == codeDigest && row.RevokedAtUtc == null &&
-                (isProgram ? row.EventId != null : row.SurveyTargetId != null))
+        var candidates = context.Set<SurveyPublicCode>().IgnoreQueryFilters().AsNoTracking()
+            .Where(row => row.CodeDigest == codeDigest && row.RevokedAtUtc == null);
+        var code = await (entry switch
+            {
+                PublicEntry.Program => candidates.Where(row => row.EventId != null),
+                PublicEntry.EventSurvey => candidates.Where(row => row.SurveyTargetId != null),
+                PublicEntry.WorkspaceSurvey => candidates.Where(row => row.WorkspaceSurveyPublicationId != null),
+                _ => throw new ArgumentOutOfRangeException(nameof(entry))
+            })
             .Select(row => new PublicCodeBinding(row.Id, row.TenantId, row.EventId, row.SurveyTargetId))
             .SingleOrDefaultAsync(cancellationToken);
         if (code is null || currentTenant.IsPlatformScope ||
@@ -290,8 +338,11 @@ public sealed class EfAqPublicSurveyStore(
                             where target.Id == code.SurveyTargetId && target.EventId == campaign.EventId &&
                                 target.EventId == presentation.EventId && schema.SurveyTargetId == target.Id &&
                                 schema.FormDefinitionId == target.FormDefinitionId &&
+                                ((schema.BranchSnapshotJson == null && schema.PublicBranchGraphVersionId == null) ||
+                                 (schema.BranchSnapshotJson != null && schema.PublicBranchGraphVersionId != null)) &&
                                 target.FormDefinitionId == campaign.FormDefinitionId &&
-                                campaign.IsPublished && definition.DeletedAt == null && definition.Purpose == FormPurpose.Survey
+                                campaign.IsPublished && definition.DeletedAt == null &&
+                                definition.Purpose == FormPurpose.Survey && definition.Status != FormStatus.Archived
                             select new PublicTargetRow(target, campaign, settings, schema, definition, presentation.ProjectId))
             .SingleOrDefaultAsync(token);
         if (picked is null)
@@ -312,9 +363,43 @@ public sealed class EfAqPublicSurveyStore(
         {
             return null;
         }
+        PublishedSurveyComponentSnapshots? components = null;
+        if (picked.Schema.BranchSnapshotJson is not null)
+        {
+            components = await ReadBranchComponentsAsync(picked.Schema, token);
+            if (components is null)
+                return null;
+        }
+
         var accountEligible = await IsAccountEligibleAsync(session, lockIdentity, token);
         return new AqPublicSurveyTarget(picked.Target, picked.Schema, picked.Settings, picked.Campaign,
-            picked.Definition, fields.OfType<FormFieldDefinition>().ToArray(), accountEligible, parent.CanReceive);
+            picked.Definition, fields.OfType<FormFieldDefinition>().ToArray(), accountEligible, parent.CanReceive,
+            components, code.Id, parent.WorkspaceId);
+    }
+
+    private async Task<PublishedSurveyComponentSnapshots?> ReadBranchComponentsAsync(
+        PublishedSurveySchema schema, CancellationToken token)
+    {
+        var components = await (from common in context.Set<FormVersion>().AsNoTracking()
+                                from additional in context.Set<TargetQuestionSetVersion>().AsNoTracking()
+                                where common.Id == schema.FormVersionId && common.TenantId == schema.TenantId &&
+                                    common.FormDefinitionId == schema.FormDefinitionId &&
+                                    additional.Id == schema.TargetQuestionSetVersionId && additional.TenantId == schema.TenantId &&
+                                    additional.SurveyTargetId == schema.SurveyTargetId
+                                select new PublishedSurveyComponentSnapshots(common.SnapshotJson, additional.SnapshotJson))
+            .SingleOrDefaultAsync(token);
+        if (components is null)
+            return null;
+
+        try
+        {
+            return schema.ReadSubmissionBranchSnapshot(components) is null ? null : components;
+        }
+        catch (Exception error) when (error is ArgumentException or JsonException or InvalidOperationException)
+        {
+            // A corrupted branch publication cannot fall back to a different question path.
+            return null;
+        }
     }
 
     private async Task<bool> IsAccountEligibleAsync(AqPublicSession? account, bool lockIdentity, CancellationToken token)
@@ -349,6 +434,23 @@ public sealed class EfAqPublicSurveyStore(
                       select user.Id).AnyAsync(token);
     }
 
+    private async Task LockResponseCapacityAsync(PublicCodeBinding code, CancellationToken token)
+    {
+        await context.Database.ExecuteSqlAsync($"""
+            SELECT 1 FROM survey_campaigns AS campaign
+            JOIN survey_targets AS target
+                ON target."CampaignId" = campaign."Id" AND target."TenantId" = campaign."TenantId"
+            WHERE target."Id" = {code.SurveyTargetId} AND target."TenantId" = {code.TenantId}
+            FOR NO KEY UPDATE OF campaign
+            """, token);
+
+        await context.Database.ExecuteSqlAsync($"""
+            SELECT 1 FROM survey_targets AS target
+            WHERE target."Id" = {code.SurveyTargetId} AND target."TenantId" = {code.TenantId}
+            FOR NO KEY UPDATE OF target
+            """, token);
+    }
+
     private async Task LockSubmissionAuthorityAsync(PublicCodeBinding code, CancellationToken token)
     {
         await context.Database.ExecuteSqlInterpolatedAsync($"""
@@ -371,7 +473,7 @@ public sealed class EfAqPublicSurveyStore(
                 ON workspace."Id" = project."WorkspaceId" AND workspace."TenantId" = code."TenantId"
             JOIN tenants AS tenant ON tenant."Id" = code."TenantId"
             WHERE code."Id" = {code.Id} AND code."TenantId" = {code.TenantId}
-            FOR SHARE OF code, target, campaign, presentation, form, settings, activity, project, workspace, tenant
+            FOR SHARE OF code, presentation, form, settings, activity, project, workspace, tenant
             """, token);
 
         // A Project may have a Group parent. The locked Project row keeps
@@ -398,6 +500,7 @@ public sealed class EfAqPublicSurveyStore(
             .SingleAsync(token);
     }
 
+    private enum PublicEntry { Program, EventSurvey, WorkspaceSurvey }
     private sealed record PublicCodeBinding(Guid Id, Guid TenantId, Guid? EventId, Guid? SurveyTargetId);
     private sealed record PublicParent(string EventTitle, Guid ProjectId, Guid WorkspaceId, bool CanReceive);
     private sealed record PublicTargetRow(
@@ -409,7 +512,7 @@ public sealed class EfAqPublicSurveyStore(
         AqPublicWritePlan plan)
     {
         var submission = FormSubmission.SubmitSurvey(
-            target.Definition, target.Target, target.Schema, plan.Answers, plan.SubmittedAt);
+            target.Definition, target.Target, target.Schema, plan.Answers, plan.SubmittedAt, target.Components);
         var identity = SurveyRespondentIdentity.Create(
             submission, target.Target, target.Settings, plan.RespondentName, plan.AccountUserId is not null,
             plan.AccountUserId, plan.SubmittedAt);
@@ -423,6 +526,7 @@ public sealed class EfAqPublicSurveyStore(
             Action = "AqPublicSurveySubmitted",
             EntityType = nameof(FormSubmission),
             EntityId = submission.Id,
+            MetadataJson = """{"responseCapacityAccounting":"v1"}""",
             CreatedAt = plan.SubmittedAt
         });
         if (identity is not null)

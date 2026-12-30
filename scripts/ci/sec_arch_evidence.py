@@ -28,6 +28,11 @@ SEC17_FILE_TRX_RELATIVE = Path("artifacts/sec17-file-policy/sec17-file-policy.tr
 PREFIX = "Coglatas.Tests.SecurityArchitecture."
 REPLAY_PREFIX = "Coglatas.Tests.PostgreSql.OutboxReplayPostgreSqlTests."
 CATALOG = {
+    "SharedRegistrationHttpTests": {
+        "SharedLinkSupportsTwoSeparateCookieSessionsAndCurrentManagerSettings": 1,
+        "FreshSessionTenantBrowserRegistersWithScopedHintAndReceivesCookiesOnlyOnSuccess": 1,
+        "SharedSchoolNatAdmitsTwentyFourDistinctConcurrentAccountsWithinLinkCapacity": 1,
+    },
     "SecurityArchitectureApiInventoryTests": {
         "ActualComposedHostInventoryPreservesAnonymousAndProtectedMetadataWithoutAcceptance": 1,
     },
@@ -67,6 +72,7 @@ CATALOG = {
     "SecurityArchitectureRlsSourceReferenceTests": {
         "FreshMigratedCatalogueIndependentlyBindsEveryNativeSourceAndUnavailableDirectOperation": 1,
         "ActualNativeGuardFunctionAndConstraintMutationsInvalidateRetainedSourceIdentity": 1,
+        "CombinedPublicationAndExportCataloguePreservesEachMigrationBoundary": 1,
     },
     "SecurityArchitectureRlsSurveyFixtureTests": {
         "SeedBuildsSeparateValidSurveyAndOrdinaryFormGraphs": 1,
@@ -151,6 +157,7 @@ CATALOG = {
         "StructurallyBoundSyntheticLinkHasExplicitMetadataOnlyPassingCount": 1,
         "SevenSyntheticExecutionLinksCannotApproveFortyOneMappings": 1,
         "UnsupportedEvidenceSchemaCannotRetainPassingLinkCredit": 3,
+        "MissingStaleOrRepeatedExecutionReceiptsDoNotQualify": 3,
         "InvalidStructuralBindingsCannotKeepSelfReportedPassingLinkCredit": 8,
     },
     "SecurityArchitectureOwnerReviewTests": {

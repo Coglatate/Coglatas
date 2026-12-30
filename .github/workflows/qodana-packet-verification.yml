@@ -18,7 +18,7 @@ jobs:
     timeout-minutes: 120
     services:
       postgres:
-        image: postgres:18-alpine
+        image: postgres:19-alpine
         env:
           POSTGRES_DB: coglatas_ci
           POSTGRES_USER: coglatas_ci
@@ -61,7 +61,7 @@ jobs:
       - name: Install historical baseline SDK 10.0.401
         uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6
         with:
-          dotnet-version: '11.0.100'
+          dotnet-version: '11.0.101'
 
       - name: Initialize revision evidence
         run: |
