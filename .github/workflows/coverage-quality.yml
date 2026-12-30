@@ -661,9 +661,14 @@ jobs:
 
       - name: Generate frontend coverage before scanner credentials
         run: |
-          npm --prefix frontend run test:coverage
+          npm --prefix frontend run test:coverage -- --reporters=json --output-file "$RUNNER_TEMP/angular-product-tests.json"
           test -s frontend/coverage/frontend/lcov.info
           sha256sum -- frontend/coverage/frontend/lcov.info
+
+      - name: Bind original Angular coverage to this run
+        if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+        continue-on-error: true
+        run: python3 -B scripts/ci/product_coverage.py capture
 
       - name: Retain original frontend coverage
         if: always()
@@ -770,6 +775,16 @@ jobs:
                     'productionBinariesUnchanged': True}
           (folder / 'binary-provenance.json').write_text(json.dumps(record, indent=2) + '\n', encoding='utf-8')
           PY
+
+      - name: Report product coverage on the tested tree
+        if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+        continue-on-error: true
+        run: |
+          if ! python3 -B scripts/ci/product_coverage.py report; then
+            echo "::warning::BLOCKED product coverage evidence. No coverage decision."
+            echo "BLOCKED product coverage evidence" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
 
       - name: Retain .NET coverage and source receipt
         if: always()
