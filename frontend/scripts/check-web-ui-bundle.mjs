@@ -3,7 +3,8 @@ import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const retiredVendor = /syncfusion|\bej2-[\w-]+|\bejs-(?:grid|gantt)\b/iu;
+// Webpack can embed absolute workspace paths in Storybook module identifiers.
+const retiredVendor = /@syncfusion(?:[\/\\]|%2f)|(?:^|[\/\\])syncfusion(?:[\/\\]|$)|\bsyncfusion[-_]license\b|\bSyncfusion\s+Essential\b|\bej2-[\w-]+|\bejs-(?:grid|gantt)\b/iu;
 const inspectable = /\.(?:[cm]?js|css|html|map|txt|json)$/iu;
 const chartStylesheet = 'dhtmlx-chart.css';
 const dhtmlxMarker = 'dhtmlx-schedule-renderer';

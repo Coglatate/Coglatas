@@ -26,6 +26,13 @@ test('accepts a lazy chart and the verified MIT notice', async () => {
   });
 });
 
+test('accepts Storybook identifiers derived from a workspace name', async () => {
+  await withBundle(async (output) => {
+    await writeFile(join(output, 'webpack.js'), 'var C_repo_Coglatas_syncfusion_terminal_frontend_module = {};');
+    assert.equal((await verifyWebUiBundle(output, { storybook: true })).checkedFiles, 6);
+  });
+});
+
 test('rejects a retired vendor directory even without a stylesheet', async () => {
   await withBundle(async (output) => {
     await mkdir(join(output, 'assets/vendor/syncfusion'), { recursive: true });
