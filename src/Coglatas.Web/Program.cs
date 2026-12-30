@@ -205,6 +205,9 @@ if (tenancyOptions.SeedOnStartup ||
         await BrowserSmokeNotificationFixtureSeed.EnsureRevocableProjectAccessAsync(
             dbContext,
             defaultTenant.Id);
+        await BrowserSmokeNotificationFixtureSeed.EnsureScheduleProjectGeneralAsync(
+            dbContext,
+            defaultTenant.Id);
     }
 
     if (demoDatasetSeedEnabled)
