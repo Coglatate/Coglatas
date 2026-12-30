@@ -1764,7 +1764,7 @@ public sealed class TaskV1CoreConcurrencyPostgreSqlTests
                 SizeBytes = 1,
                 Status = FileObjectStatus.Active
             };
-            var attachment = SourceAttachment(graph.Tenant.Id, graph.Workspace.Id, graph.User.Id, file, "mismatch.txt");
+            var attachment = CreateSourceAttachment(graph.Tenant.Id, graph.Workspace.Id, graph.User.Id, file, "mismatch.txt");
             setup.Db.AddRange(otherWorkspace, file, attachment);
             await setup.Db.SaveChangesAsync();
             attachmentId = attachment.Id;
@@ -1785,10 +1785,10 @@ public sealed class TaskV1CoreConcurrencyPostgreSqlTests
         await using (var setup = harness.CreateScope())
         {
             var otherProjectFile = new FileObject { TenantId = graph.Tenant.Id, WorkspaceId = graph.Workspace.Id, ProjectId = graph.OtherProject.Id, UploadedByUserId = graph.User.Id, OriginalFileName = "project-b.txt", StorageKey = $"test/{Guid.NewGuid():N}", ContentType = "text/plain", SizeBytes = 1, Status = FileObjectStatus.Active };
-            var otherProjectAttachment = SourceAttachment(graph.Tenant.Id, graph.Workspace.Id, graph.User.Id, otherProjectFile, "project-b.txt");
+            var otherProjectAttachment = CreateSourceAttachment(graph.Tenant.Id, graph.Workspace.Id, graph.User.Id, otherProjectFile, "project-b.txt");
             var otherWorkspace = new Workspace { TenantId = graph.Tenant.Id, Name = "Isolated workspace", Slug = $"isolated-workspace-{Guid.NewGuid():N}", CreatedByUserId = graph.OtherWorkspaceUser.Id };
             var otherWorkspaceFile = new FileObject { TenantId = graph.Tenant.Id, WorkspaceId = otherWorkspace.Id, UploadedByUserId = graph.OtherWorkspaceUser.Id, OriginalFileName = "workspace-b.txt", StorageKey = $"test/{Guid.NewGuid():N}", ContentType = "text/plain", SizeBytes = 1, Status = FileObjectStatus.Active };
-            var otherWorkspaceAttachment = SourceAttachment(graph.Tenant.Id, otherWorkspace.Id, graph.OtherWorkspaceUser.Id, otherWorkspaceFile, "workspace-b.txt");
+            var otherWorkspaceAttachment = CreateSourceAttachment(graph.Tenant.Id, otherWorkspace.Id, graph.OtherWorkspaceUser.Id, otherWorkspaceFile, "workspace-b.txt");
             setup.Db.AddRange(otherProjectFile, otherProjectAttachment, otherWorkspace, otherWorkspaceFile, otherWorkspaceAttachment);
             await setup.Db.SaveChangesAsync();
             otherProjectAttachmentId = otherProjectAttachment.Id;
@@ -1827,7 +1827,7 @@ public sealed class TaskV1CoreConcurrencyPostgreSqlTests
         return group.Id;
     }
 
-    private static Attachment SourceAttachment(Guid tenantId, Guid workspaceId, Guid userId, FileObject file, string fileName) => new()
+    private static Attachment CreateSourceAttachment(Guid tenantId, Guid workspaceId, Guid userId, FileObject file, string fileName) => new()
     {
         TenantId = tenantId,
         FileObjectId = file.Id,
@@ -1866,7 +1866,16 @@ public sealed class TaskV1CoreConcurrencyPostgreSqlTests
         await using var verify = harness.CreateScope();
         await AssertTaskMutationSequenceAsync(verify.Db, before, graph.Task.Id, []);
         Assert.Empty(await verify.Db.Attachments.Where(value => value.OwnerType == AttachmentOwnerType.TaskItem && value.OwnerId == graph.Task.Id && !value.DeletedAt.HasValue).ToListAsync());
-        Assert.Equal(sourceBefore, await harness.SnapshotAttachmentAsync(attachmentId));
+        var sourceAfter = await harness.SnapshotAttachmentAsync(attachmentId);
+        Assert.Equal(sourceBefore.FileObjectId, sourceAfter.FileObjectId);
+        Assert.Equal(sourceBefore.WorkspaceId, sourceAfter.WorkspaceId);
+        Assert.Equal(sourceBefore.ScanStatus, sourceAfter.ScanStatus);
+        Assert.Equal(sourceBefore.DeletedAt, sourceAfter.DeletedAt);
+        Assert.Equal(sourceBefore.FileStatus, sourceAfter.FileStatus);
+        Assert.Equal(sourceBefore.FileDeletedAt, sourceAfter.FileDeletedAt);
+        Assert.Equal(sourceBefore.FileWorkspaceId, sourceAfter.FileWorkspaceId);
+        Assert.Equal(sourceBefore.FileProjectId, sourceAfter.FileProjectId);
+        Assert.Equal(sourceBefore, sourceAfter);
     }
 
     private static TaskUpdateDetailsRequest Details(
@@ -2333,7 +2342,7 @@ public sealed class TaskV1CoreConcurrencyPostgreSqlTests
                 SizeBytes = 1,
                 Status = FileObjectStatus.Active
             };
-            var attachment = SourceAttachment(Graph.OtherTenant.Id, workspace.Id, Graph.OtherTenantUser.Id, file, "tenant-secret.txt");
+            var attachment = CreateSourceAttachment(Graph.OtherTenant.Id, workspace.Id, Graph.OtherTenantUser.Id, file, "tenant-secret.txt");
             db.AddRange(workspace, file, attachment);
             await db.SaveChangesAsync();
             return attachment.Id;
