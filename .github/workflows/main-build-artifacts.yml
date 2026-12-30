@@ -167,6 +167,18 @@ jobs:
           retention-days: 1
           compression-level: 3
 
+      - name: Upload standalone OpenAPI contract
+        continue-on-error: true
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: main-openapi-contract
+          path: |
+            ${{ runner.temp }}/main-dotnet-build/source-sha
+            ${{ runner.temp }}/main-dotnet-build/openapi/coglatas-openapi.json
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 3
+
   main-frontend-build:
     name: Main Frontend producer
     concurrency:
