@@ -13,6 +13,19 @@ const config: StorybookConfig = {
   "framework": "@storybook/angular",
   "core": {
     "disableTelemetry": true
-  }
+  },
+  webpackFinal: async (config) => {
+    for (const plugin of config.plugins ?? []) {
+      if (plugin && typeof plugin === 'object' && plugin.constructor.name === 'HtmlWebpackPlugin') {
+        // Temporary mitigation for GHSA-8hjf-fpv2-qp3w: skip vulnerable HTML minification in Storybook.
+        const htmlWebpackPlugin = plugin as { options?: { minify?: boolean } };
+        if (htmlWebpackPlugin.options) {
+          htmlWebpackPlugin.options.minify = false;
+        }
+      }
+    }
+
+    return config;
+  },
 };
 export default config;
