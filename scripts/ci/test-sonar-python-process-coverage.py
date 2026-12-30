@@ -247,7 +247,7 @@ class PythonProcessCoverageTests(unittest.TestCase):
         subject = (ROOT / 'scripts/ci/run-synthetic-logical-recovery-ci.py').resolve()
         with mock.patch.dict(os.environ, {'SONAR_PYTHON_SOURCE_ROOT': ROOT.as_posix()}):
             config = coverage.Coverage(config_file=str(CONFIG))
-        self.assertEqual(config.get_option('run:include').count(str(subject)), 1)
+        self.assertEqual(config.get_option('run:include').count(subject.as_posix()), 1)
         cases = unittest.TestLoader().discover(str(ROOT / 'tests/ci'),
                                                pattern='test_synthetic_logical_recovery_ci.py')
         self.assertGreater(cases.countTestCases(), 10)
@@ -502,7 +502,7 @@ class PythonProcessCoverageTests(unittest.TestCase):
             ('scripts/security/process-zap-report.py', 'tests/ci/test_security_zap_attribution.py',
              19, 'load_attribution', 'load_forbidden_values'),
             ('scripts/performance/db-ci.py', 'tests/ci/test_performance_db_ci.py',
-             26, 'gate_decision', 'resolve_build'),
+             27, 'gate_decision', 'resolve_build'),
         ]
         with tempfile.TemporaryDirectory() as directory:
             folder = Path(directory)

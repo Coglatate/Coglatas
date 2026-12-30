@@ -74,8 +74,11 @@
         "migration_issue": null
       },
       "prerequisites": [
-        "frontend-build"
-      ]
+        "frontend-execution"
+      ],
+      "conditional_prerequisites": {
+        "frontend-execution": "${{ !cancelled() }}"
+      }
     },
     {
       "gate_id": "GOV-GATE-SECURITY-001",
