@@ -253,13 +253,14 @@ public sealed class TaskExecutionScopeRepository(AppDbContext dbContext) : ITask
             .ThenBy(attachment => attachment.Id)
             .ToListAsync(cancellationToken);
 
-    public async Task<IReadOnlyList<IntegrationAccount>> ListActiveIntegrationAccountsAsync(
+    public async Task<IReadOnlyList<TaskExecutionAccountOption>> ListActiveIntegrationAccountsAsync(
         CancellationToken cancellationToken = default) =>
         await dbContext.Set<IntegrationAccount>()
             .AsNoTracking()
             .Where(account => account.DeletedAt == null && account.Status != IntegrationAccountStatus.Deleted)
             .OrderBy(account => account.DisplayName)
             .ThenBy(account => account.Id)
+            .Select(account => new TaskExecutionAccountOption(account.Id, account.DisplayName))
             .ToListAsync(cancellationToken);
 
     private async Task<bool> ItemIdentitiesBelongToPolicyScopeAsync(

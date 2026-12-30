@@ -42,6 +42,6 @@ public interface ITaskExecutionScopeRepository
         Guid taskItemId,
         CancellationToken cancellationToken = default);
 
-    Task<IReadOnlyList<IntegrationAccount>> ListActiveIntegrationAccountsAsync(
+    Task<IReadOnlyList<TaskExecutionAccountOption>> ListActiveIntegrationAccountsAsync(
         CancellationToken cancellationToken = default);
 }
