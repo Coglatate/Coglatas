@@ -110,6 +110,12 @@ public sealed class StudentRecordService(
         }
 
         var requestedFields = NormalizeRequestedFields(request.Fields);
+        if (decisionAt is null)
+        {
+            await AuditExportDenialAsync(userId, record, null, "issue", "scope_mismatch", requestedFields, null, cancellationToken);
+            return Result<StudentRecordExportGrantResponse>.Failure("Student record export not found.");
+        }
+
         if (!IsValidExportReason(request.Reason))
         {
             await AuditExportDenialAsync(userId, record, null, "issue", ReasonDenialCode(request.Reason), requestedFields, null, cancellationToken);
@@ -123,7 +129,7 @@ public sealed class StudentRecordService(
             return Result<StudentRecordExportGrantResponse>.Failure("You are not allowed to export this student record.");
         }
 
-        var now = decisionAt!.Value;
+        var now = decisionAt.Value;
         var grant = new ExportPackageGrant
         {
             TenantId = record.TenantId,
@@ -167,7 +173,7 @@ public sealed class StudentRecordService(
             return Result<StudentRecordExportPackageResponse>.Failure(validation.Result.Error!);
         }
 
-        var now = clock.UtcNow;
+        var now = validation.DecisionAtUtc;
         validation.Grant!.BuiltAt = now;
         validation.Grant.ReauthorizedAt = now;
         validation.Grant.BuildAuthorizationState = "authorized";
@@ -192,7 +198,7 @@ public sealed class StudentRecordService(
             return Result<StudentRecordExportPackageResponse>.Failure(validation.Result.Error!);
         }
 
-        var now = clock.UtcNow;
+        var now = validation.DecisionAtUtc;
         validation.Grant!.DownloadedAt = now;
         validation.Grant.ReauthorizedAt = now;
         validation.Grant.DownloadAuthorizationState = "authorized";
@@ -344,7 +350,7 @@ public sealed class StudentRecordService(
             return ExportGrantValidation.Failure("Student record export not found.");
         }
 
-        return ExportGrantValidation.Success(userId, grant, record, decision);
+        return ExportGrantValidation.Success(userId, grant, record, decision, decisionAt!.Value);
     }
 
     private async Task AuditExportGrantBoundaryDenialAsync(
@@ -916,20 +922,22 @@ public sealed class StudentRecordService(
         Guid UserId,
         ExportPackageGrant? Grant,
         StudentRecord? Record,
-        StudentRecordExportAuthorization? Decision)
+        StudentRecordExportAuthorization? Decision,
+        DateTimeOffset DecisionAtUtc)
     {
         public static ExportGrantValidation Success(
             Guid userId,
             ExportPackageGrant grant,
             StudentRecord record,
-            StudentRecordExportAuthorization decision)
+            StudentRecordExportAuthorization decision,
+            DateTimeOffset decisionAtUtc)
         {
-            return new ExportGrantValidation(Result.Success(), userId, grant, record, decision);
+            return new ExportGrantValidation(Result.Success(), userId, grant, record, decision, decisionAtUtc);
         }
 
         public static ExportGrantValidation Failure(string error)
         {
-            return new ExportGrantValidation(Result.Failure(error), Guid.Empty, null, null, null);
+            return new ExportGrantValidation(Result.Failure(error), Guid.Empty, null, null, null, default);
         }
     }
 }

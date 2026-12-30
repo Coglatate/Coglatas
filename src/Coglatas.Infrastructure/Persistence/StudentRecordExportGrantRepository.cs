@@ -57,8 +57,9 @@ public sealed class StudentRecordExportGrantRepository(AppDbContext dbContext) :
                 AND s."AccountGeneration" = u."SessionGeneration" AND s."RevokedAt" IS NULL
             JOIN tenants t ON t."Id" = {tenant} AND t."Status" = 'Active' AND t."DeletedAt" IS NULL
             JOIN tenant_users tu ON tu."TenantId" = t."Id" AND tu."UserId" = u."Id" AND tu."Status" = 'Active'
-            JOIN workspaces w ON w."TenantId" = t."Id"
-            JOIN workspace_members wm ON wm."TenantId" = t."Id" AND wm."WorkspaceId" = w."Id" AND wm."UserId" = u."Id"
+            JOIN workspaces w ON w."TenantId" = t."Id" AND w."DeletedAt" IS NULL AND w."Status" IN ('Active', 'Archived')
+            JOIN workspace_members wm ON wm."TenantId" = t."Id" AND wm."WorkspaceId" = w."Id"
+                AND wm."UserId" = u."Id" AND wm."Status" = 'Active'
             JOIN student_records r ON r."TenantId" = t."Id" AND r."WorkspaceId" = w."Id" AND r."Id" = {studentRecordId}
             WHERE u."Id" = {user} AND u."Status" = 'Active' AND u."DeletedAt" IS NULL
             FOR SHARE OF u, s, t, tu, w, wm, r
