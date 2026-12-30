@@ -1161,6 +1161,8 @@ test.describe('MVP-A P0 Angular frontend smoke', () => {
   });
 
   test('keeps Announcement publish validation and preserved failures accessible at 320px', async ({ page }, testInfo) => {
+    // This flow runs full-page axe scans at five dialog widths and after submission.
+    test.setTimeout(60_000);
     await page.setViewportSize({ width: 320, height: 800 });
     const workspace: WorkspaceContextFixture = {
       id: '38000000-0000-4000-8000-000000000001',
@@ -1319,11 +1321,12 @@ test.describe('MVP-A P0 Angular frontend smoke', () => {
       const scrollable = await dialogContent.evaluate(element => element.scrollHeight > element.clientHeight);
       if (width === 320) expect(scrollable).toBe(true);
       if (scrollable) {
-        // Reset synchronously so PageDown does not race a preceding native scroll animation.
+        // Reset the resized region without starting an animated keyboard scroll.
         await dialogContent.evaluate(element => element.scrollTo({ top: 0, behavior: 'instant' }));
-        await page.keyboard.press('PageDown');
+        await expect.poll(() => dialogContent.evaluate(element => element.scrollTop)).toBe(0);
+        await dialogContent.press('PageDown');
         await expect.poll(() => dialogContent.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
-        await page.keyboard.press('Home');
+        await dialogContent.press('Home');
         await expect.poll(() => dialogContent.evaluate(element => element.scrollTop)).toBe(0);
       }
       const footer = await dialog.locator('.coglatas-dialog__actions').boundingBox();
