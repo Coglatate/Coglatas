@@ -1,12 +1,7 @@
+import type { PageNumberResponseDto as PagedResponseDto } from '../../core/api/page-response.dto';
 import { TaskPriority } from './projects.types';
 
-export interface PagedResponseDto<T> {
-  readonly items?: readonly T[];
-  readonly page?: unknown;
-  readonly pageSize?: unknown;
-  readonly totalCount?: unknown;
-  readonly hasMore?: unknown;
-}
+export type { PageNumberResponseDto as PagedResponseDto } from '../../core/api/page-response.dto';
 
 export interface ProjectUiPermissionDto {
   readonly canCreateTask?: unknown;

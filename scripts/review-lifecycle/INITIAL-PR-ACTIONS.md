@@ -13,10 +13,14 @@ collecting bounded open-PR inventory with before/after counts. A second read
 looks at one page of 100 newest open PRs and checks up to seven nondraft PRs
 also present in the inventory. It prioritizes the current window, then the
 four preceding windows, newest first. It also checks up to one historical
-PR from the band. The historical start key moves by one issue number each
-full rotation, wrapping at the band's end. This reaches every key in a stable
-full band over 32 complete rotations. Arrival or departure of PRs in earlier
-bands does not move the current band's bounds.
+PR. In two out of every three windows, it uses the fixed band. The start key
+moves by one issue number each full band rotation. Each offset remains
+reachable within 96 band rotations under a stable inventory and uninterrupted
+execution. Earlier bands do not move the current band's bounds. Every third
+window instead advances one index through the complete sorted inventory,
+including PR numbers above 8192. An inventory of N stable PRs is covered in
+3N consecutive windows when observations succeed. A PR already selected as
+recent is observed there and the historical slot advances to the next candidate.
 
 The precheck requires 240 REST requests and 118 GraphQL points remaining.
 The REST bound includes two main checks, the rate check, up to 20 inventory
@@ -30,13 +34,13 @@ An in-flight request can take additional time.
 
 The artifact records the window, exclusive lower and inclusive upper bounds,
 inventory digest and observed count, recent lookback bounds and selected items,
-recent slot overflow and page truncation, historical starting key and selection,
+recent slot overflow and page truncation, historical rotation mode, starting key for fixed bands, and selection,
 still-unchecked in-band count, and the observed count beyond the rotation
 limit. Empty bands are valid. A delayed or skipped execution does not confirm
 observation for the missed window. There is no persistent deduplication or
 delivery guarantee. The catch-up window can expire or repeatedly overflow.
-Membership churn can change which PRs are observed, and PR numbers above the
-limit are outside historical rotation.
+Membership churn can move the inventory index. The fixed-band observation
+remains a backstop for PRs at or below the fixed-band limit.
 Each item uses bounded label and review pagination. Equal
 inventory counts cannot prove a snapshot was atomic. Scheduled writes still need
 durable cursor/checkpoint handling, measured coverage under arrival churn, and

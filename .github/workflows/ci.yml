@@ -338,6 +338,22 @@ jobs:
           compression-level: 3
           retention-days: 1
 
+      - name: Upload same-run actor runtime and producer stamp
+        if: github.event_name == 'merge_group'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: pr-actor-runtime
+          path: |
+            ${{ runner.temp }}/pr-functional-runtime/source-sha
+            ${{ runner.temp }}/pr-functional-runtime/pr-head-sha
+            ${{ runner.temp }}/pr-functional-runtime/dotnet-build-sha
+            ${{ runner.temp }}/pr-functional-runtime/runtime-image-name
+            ${{ runner.temp }}/pr-functional-runtime/runtime-image-id
+            ${{ runner.temp }}/pr-functional-runtime/runtime-image.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
   functional-run:
     name: PR Fast Functional domains
     permissions:
@@ -393,7 +409,7 @@ jobs:
         timeout-minutes: 6
         continue-on-error: true
         with:
-          name: pr-functional-runtime
+          name: pr-actor-runtime
           path: ${{ runner.temp }}/actor-inputs
       - name: Retry same-run canonical PR runtime download
         id: actor-runtime-retry
@@ -401,7 +417,7 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         timeout-minutes: 6
         with:
-          name: pr-functional-runtime
+          name: pr-actor-runtime
           path: ${{ runner.temp }}/actor-retry-inputs
       - name: Select successful actor runtime download
         env:
@@ -416,7 +432,7 @@ jobs:
           name: frontend-build-artifacts
           path: ${{ env.ACTOR_ARTIFACT_ROOT }}
       - name: Restore exact producer runtime without rebuilding
-        run: bash scripts/ci/restore-main-build-artifacts.sh "$ACTOR_ARTIFACT_ROOT" "$GITHUB_SHA" "$GITHUB_WORKSPACE"
+        run: bash scripts/ci/restore-main-build-artifacts.sh "$ACTOR_ARTIFACT_ROOT" "$GITHUB_SHA" "$GITHUB_WORKSPACE" --actor-image-only
       - name: Prepare immutable browser image
         run: docker pull mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
       - name: Require the fixed real-browser actor journey
