@@ -4,72 +4,219 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  actions: read
 
 jobs:
-  focused-source-controls:
-    name: Verify focused QE source controls
+  coverage-build-identity:
+    name: Compare retained native coverage build bytes
     if: github.event_name == 'workflow_dispatch' && github.repository == 'Coglatate/Coglatas' && github.ref == 'refs/heads/qualification/qe-native-frontend-lanes-20261230'
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    env:
-      ACCESSIBILITY_SHA: 6ecec2e16039fc499f3565ce89ad493976b1fdcb
-      ACCESSIBILITY_TREE: 6ad4d4f12347e808bd6004a006e2392e9749b783
-      IMPACT_SHA: dac23fe3692f1a86699a556989178f3b249c7ccc
-      IMPACT_TREE: df6389d8758320fb349449d5659627c0f0c592ed
+    timeout-minutes: 12
     steps:
-      - name: Checkout accessibility recovery
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          ref: ${{ env.ACCESSIBILITY_SHA }}
-          path: accessibility
-          persist-credentials: false
-      - name: Checkout current-Main test impact projection
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          ref: ${{ env.IMPACT_SHA }}
-          path: test-impact
-          persist-credentials: false
-      - name: Verify workflow and tested source identities
+      - name: Verify and compare the two shared backend trial builds
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
-          printf 'workflowRef=%s\nworkflowRevision=%s\nrunId=%s\nattempt=%s\njob=%s\n' \
-            "$GITHUB_WORKFLOW_REF" "$GITHUB_WORKFLOW_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_JOB"
-          verify_source() {
-            local checkout="$1" revision="$2" tree="$3" status
-            test "$(git -C "$checkout" rev-parse HEAD)" = "$revision"
-            test "$(git -C "$checkout" rev-parse 'HEAD^{tree}')" = "$tree"
-            status="$(git -C "$checkout" status --porcelain)"
-            test -z "$status"
-            printf 'source=%s testedRevision=%s testedTree=%s\n' "$checkout" "$revision" "$tree"
-          }
-          verify_source accessibility "$ACCESSIBILITY_SHA" "$ACCESSIBILITY_TREE"
-          verify_source test-impact "$IMPACT_SHA" "$IMPACT_TREE"
-          git --version
+          printf 'workflowRef=%s\nworkflowRevision=%s\nrunId=%s\nattempt=%s\n' \
+            "$GITHUB_WORKFLOW_REF" "$GITHUB_WORKFLOW_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
           python3 --version
-      - name: Execute both focused Linux suites
-        shell: bash
-        run: |
-          set -euo pipefail
+          python3 -B - <<'PY'
+          import hashlib
+          import json
+          import os
+          import re
+          import shutil
+          import subprocess
+          import tarfile
+          import tempfile
+          import time
+          from collections import Counter
+          from pathlib import Path
+          from threading import Timer
+          from zipfile import ZipFile
 
-          run_suite() {
-            local checkout="$1" script="$2" expected="$3" output native=0
-            output="$(cd "$checkout" && python3 -B "$script" -v 2>&1)" || native=$?
-            printf 'source=%s suite=%s nativeExit=%s\n%s\n' "$checkout" "$script" "$native" "$output"
-            if (( native != 0 )); then
-              return "$native"
-            fi
-            if [[ "${output##*$'\n'}" != OK ]] ||
-                ! grep -Eqx "Ran $expected tests in [0-9]+([.][0-9]+)?s" <<<"$output" ||
-                [[ "$(grep -c ' \.\.\. ok$' <<<"$output")" != "$expected" ]]; then
-              printf 'Unexpected unittest result for %s\n' "$script" >&2
-              return 1
-            fi
+          REPO = "repos/Coglatate/Coglatas/actions"
+          REPO_ID = 1261244608
+          SOURCE = "870dc5cd2ce3147cd27fb883d000cd8407e0709d"
+          TREE = "7b94900e670e4aca814a3bcbc8d449056c7ba175"
+          PREFIX = "tests/Coglatas.Tests/bin/Release/net11.0/"
+          MARKER = "artifacts/ci/dotnet-build-sha"
+          CHUNK = 1024 * 1024
+          MAX_TAR_BYTES = 6 * 1024 ** 3
+          INPUTS = (
+              (52672834167, 18207319851, 763582900,
+               "3075a3131b0623c1d8a7d39c093a1249db74076cfffca21ae42c3c70956d34f9",
+               "fcc1b371b8af5600fa8044543d768e2525b91e94b716bc3b11c8babb7e9d720d"),
+              (52679724295, 18210952621, 763582805,
+               "00621167d68611c7f494d1aa0289a338bb5e5f94e9ac225a6c28670846798f58",
+               "4bec09ed1b8fb50b81409c2cc94f8f1381d8b32e641e71c30508f60131d115a9"),
+          )
+          REQUIRED = {
+              "Coglatas.Tests.dll", "Coglatas.Tests.pdb", "Coglatas.Tests.deps.json",
+              "Coglatas.Tests.runtimeconfig.json", "CoverletSourceRootsMapping_Coglatas.Tests",
           }
 
-          failed=0
-          run_suite accessibility scripts/ci/test-mvp-a-required-a11y-tests.py 7 || failed=1
-          run_suite test-impact scripts/ci/test-compare-test-impact.py 9 || failed=1
-          exit "$failed"
+          def require(condition, message):
+              if not condition:
+                  raise ValueError(message)
+
+          def api(endpoint):
+              result = subprocess.run(["gh", "api", f"{REPO}/{endpoint}"],
+                                      capture_output=True, check=True, timeout=20)
+              return json.loads(result.stdout)
+
+          def download(artifact_id, location, size, expected_sha):
+              require(shutil.disk_usage(location.parent).free > size + CHUNK,
+                      "Insufficient disk for one build ZIP")
+              digest, received = hashlib.sha256(), 0
+              endpoint = f"{REPO}/artifacts/{artifact_id}/zip"
+              with subprocess.Popen(["gh", "api", endpoint],
+                                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as proc:
+                  kill = Timer(180, proc.kill)
+                  kill.start()
+                  try:
+                      with location.open("xb") as target:
+                          while chunk := proc.stdout.read(CHUNK):
+                              received += len(chunk)
+                              require(received <= size, "Build ZIP exceeded its pinned size")
+                              digest.update(chunk)
+                              target.write(chunk)
+                      require(proc.wait() == 0, "Build ZIP transfer failed or timed out")
+                  finally:
+                      kill.cancel()
+                      if proc.poll() is None:
+                          proc.kill()
+              require(received == size and digest.hexdigest() == expected_sha,
+                      "Build ZIP size or SHA-256 differs")
+
+          class TarDigestReader:
+              def __init__(self, stream, limit):
+                  self.stream = stream
+                  self.limit = limit
+                  self.count = 0
+                  self.digest = hashlib.sha256()
+                  self.deadline = time.monotonic() + 90
+
+              def read(self, size):
+                  require(0 < size <= CHUNK and time.monotonic() < self.deadline,
+                          "TAR read exceeded diagnostic limits")
+                  block = self.stream.read(size)
+                  self.count += len(block)
+                  require(self.count <= self.limit, "TAR exceeded its verified member size")
+                  self.digest.update(block)
+                  return block
+
+          def file_family(relative):
+              path = relative.lower()
+              name = path.rsplit("/", 1)[-1]
+              if name.endswith(".dll"):
+                  return "dll"
+              if name.endswith(".pdb"):
+                  return "pdb"
+              if name.startswith("coverletsourcerootsmapping_"):
+                  return "coverage_mapping"
+              if (path.startswith("runtimes/") or
+                      name.endswith((".json", ".config", ".exe", ".dylib", ".so")) or
+                      re.search(r"\.so(?:\.[0-9]+)+$", name) or name in {"testhost", "coglatas.tests"}):
+                  return "runtime"
+              return None
+
+          def hash_member(stream):
+              digest = hashlib.sha256()
+              while block := stream.read(CHUNK):
+                  digest.update(block)
+              return digest.hexdigest()
+
+          def read_build(location, expected_sha):
+              manifest, marker, selected_bytes = {}, None, 0
+              with ZipFile(location) as archive:
+                  info, = archive.infolist()
+                  require(info.filename == "backend-trial-build.tar" and
+                          0 < info.file_size <= MAX_TAR_BYTES, "Unexpected build ZIP contents")
+                  with archive.open(info) as tar_stream:
+                      reader = TarDigestReader(tar_stream, info.file_size)
+                      with tarfile.open(fileobj=reader, mode="r|", bufsize=CHUNK) as tar:
+                          for member in tar:
+                              if member.name == MARKER:
+                                  require(marker is None and member.isreg() and member.size == 41,
+                                          "Invalid archive source marker")
+                                  with tar.extractfile(member) as stream:
+                                      marker = stream.read().decode("ascii")
+                              if member.isdir() or not member.name.startswith(PREFIX):
+                                  continue
+                              relative = member.name[len(PREFIX):]
+                              family = file_family(relative)
+                              if family is None:
+                                  continue
+                              require(re.fullmatch(r"[A-Za-z0-9._+@/() -]{1,512}", relative) and
+                                      all(part not in {"", ".", ".."} for part in relative.split("/")),
+                                      "Unexpected selected output path")
+                              require(relative not in manifest and member.isreg() and 0 <= member.size <= 128 * CHUNK,
+                                      "Duplicate, nonregular or oversized selected output")
+                              selected_bytes += member.size
+                              require(len(manifest) < 2000 and selected_bytes <= 2 * 1024 ** 3,
+                                      "Selected output inventory exceeds the diagnostic bounds")
+                              with tar.extractfile(member) as stream:
+                                  manifest[relative] = (family, member.size, hash_member(stream))
+                      while reader.read(CHUNK):
+                          pass
+                      require(reader.count == info.file_size and reader.digest.hexdigest() == expected_sha,
+                              "Build TAR size or receipt SHA-256 differs")
+              require(marker == SOURCE + "\n" and REQUIRED <= manifest.keys(),
+                      "Expected source marker or native test runtime files are missing")
+              return manifest, selected_bytes, reader.count
+
+          def capture(run_id, artifact_id, size, zip_sha, tar_sha):
+              start = time.monotonic()
+              run = api(f"runs/{run_id}")
+              require((run["id"], run["run_attempt"], run["status"], run["head_sha"], run["event"], run["path"]) ==
+                      (run_id, 1, "completed", SOURCE, "workflow_dispatch", ".github/workflows/backend-shard-trial.yml"),
+                      "Coverage producer run identity differs")
+              asset = api(f"artifacts/{artifact_id}")
+              require((asset["id"], asset["name"], asset["size_in_bytes"], asset["digest"], asset["expired"]) ==
+                      (artifact_id, "shared-backend-trial-build", size, "sha256:" + zip_sha, False),
+                      "Build artifact metadata differs")
+              origin = asset["workflow_run"]
+              require((origin["id"], origin["repository_id"], origin["head_repository_id"], origin["head_sha"]) ==
+                      (run_id, REPO_ID, REPO_ID, SOURCE), "Build artifact run identity differs")
+              with tempfile.TemporaryDirectory(prefix="qe-build-identity-", dir=os.environ["RUNNER_TEMP"]) as directory:
+                  location = Path(directory) / "build.zip"
+                  download(artifact_id, location, size, zip_sha)
+                  manifest, selected_bytes, tar_bytes = read_build(location, tar_sha)
+              print(json.dumps({"producerRunId": run_id, "producerAttempt": 1, "artifactId": artifact_id,
+                                "zipSha256": zip_sha, "tarSha256": tar_sha, "zipBytes": size,
+                                "tarBytes": tar_bytes, "selectedFiles": len(manifest),
+                                "selectedBytes": selected_bytes,
+                                "selectedFileFamilies": Counter(item[0] for item in manifest.values()),
+                                "coreIdentities": {name: manifest[name] for name in sorted(REQUIRED)},
+                                "elapsedSeconds": round(time.monotonic() - start, 2)}), flush=True)
+              return manifest
+
+          def manifest_sha(manifest):
+              return hashlib.sha256(json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+          def main():
+              first, second = (capture(*record) for record in INPUTS)
+              paths = sorted(first.keys() | second.keys())
+              changed = [path for path in paths if first.get(path) != second.get(path)]
+              counts = {}
+              for family in ("dll", "pdb", "runtime", "coverage_mapping"):
+                  selected = [path for path in changed if (first.get(path) or second[path])[0] == family]
+                  counts[family] = len(selected)
+              print(json.dumps({
+                  "source": SOURCE, "tree": TREE, "selectedDirectory": PREFIX,
+                  "verdict": "BYTE_DIFFERENCES_IN_SCOPE" if changed else "BYTE_IDENTICAL_IN_SCOPE",
+                  "firstManifestSha256": manifest_sha(first), "repeatManifestSha256": manifest_sha(second),
+                  "onlyFirst": len(first.keys() - second.keys()), "onlyRepeat": len(second.keys() - first.keys()),
+                  "differingFileCount": len(changed), "differencesByFamily": counts,
+                  "firstTwentyDifferences": [
+                      {"path": path, "first": first.get(path), "repeat": second.get(path)} for path in changed[:20]
+                  ],
+              }), flush=True)
+
+          if __name__ == "__main__":
+              main()
+          PY
