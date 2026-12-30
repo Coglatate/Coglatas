@@ -33,3 +33,25 @@ export function validateBaseline(current, prior, isAncestor) {
   assert.ok(isAncestor(prior.revision,current.revision),'Baseline revision is outside candidate history');
   assert.ok(Array.isArray(prior.api) && prior.api.length && Array.isArray(prior.findings),'Incomplete baseline findings');
 }
+
+export function observationFiles(dir, missing) {
+  const names=['inventory.json','summary.json','edges.jsonl','history.json'];
+  if (!missing.includes('compilations')) names.push('compilations.json');
+  if (!missing.includes('backend')) names.push('compiler-inputs.json','stewardship.json');
+  return reportInputs(dir,names);
+}
+
+export function validateObservation(dir, revision=git('rev-parse','HEAD'), analyzer=comparisonInputs()) {
+  const inputs=json(join(dir,'observation-inputs.json'));
+  const summary=json(join(dir,'summary.json'));
+  assert.equal(summary.revision,revision,'Stale summary');
+  assert.equal(inputs.revision,revision,'Stale observation inputs');
+  assert.equal(inputs.comparisonInputs,analyzer,'Analyzer or configuration changed since observation');
+  assert.deepEqual(inputs.files,observationFiles(dir,summary.missing),'Observation files changed');
+  return inputs;
+}
+
+export function contractInputs(dir, catalog) {
+  return {observation:reportInputs(dir,['observation-inputs.json']),
+    catalog:digest(readFileSync(catalog))};
+}

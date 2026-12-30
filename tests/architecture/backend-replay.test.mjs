@@ -4,7 +4,7 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {mkdtempSync,rmSync,writeFileSync} from 'node:fs';
 import {fingerprint,validateCompiler} from '../../tools/architecture/backend/replay.mjs';
-import {reportInputs} from '../../tools/architecture/evidence.mjs';
+import {reportInputs,observationFiles,validateObservation,contractInputs} from '../../tools/architecture/evidence.mjs';
 
 test('evaluated source, configuration and reference closure invalidates as one unit',()=>{
   const project='App.csproj', manifest=join('obj/Debug/net11.0/architecture.inputs');
@@ -54,4 +54,26 @@ test('compiler replay rejects stale, truncated and mixed sidecars even with matc
   rows[2].revision='old';
   seal();
   assert.throws(()=>validateCompiler(dir,expected),/stale compiler rows/);
+});
+
+test('current projections reject stale input sets and same-count edge or catalog replacement',t=>{
+  const dir=mkdtempSync(join(tmpdir(),'observation-proof-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const write=(file,value)=>writeFileSync(join(dir,file),JSON.stringify(value));
+  const missing=[];
+  const catalog=join(dir,'contract-inventory.json');
+  for(const file of ['inventory.json','history.json','compilations.json','compiler-inputs.json',
+      'stewardship.json','contract-inventory.json','edges.jsonl']) write(file,{revision:'current'});
+  write('summary.json',{revision:'current',missing});
+  write('observation-inputs.json',{revision:'current',comparisonInputs:'tool',files:observationFiles(dir,missing)});
+  const inputs=contractInputs(dir,catalog);
+  validateObservation(dir,'current','tool');
+  assert.throws(()=>validateObservation(dir,'new','tool'),/Stale summary/);
+  for (const file of ['edges.jsonl','inventory.json','history.json','stewardship.json','compiler-inputs.json']) {
+    write(file,{revision:'replacement'});
+    assert.throws(()=>validateObservation(dir,'current','tool'),/Observation files changed/);
+    write(file,{revision:'current'});
+  }
+  write('contract-inventory.json',{revision:'replacement'});
+  assert.notDeepEqual(inputs,contractInputs(dir,catalog));
 });

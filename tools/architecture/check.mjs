@@ -6,19 +6,14 @@ import {evaluate,regression} from './rules.mjs';
 import {inventory} from './identity.mjs';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
-import {comparisonInputs,compilationMatches,reportInputs,validateBaseline} from './evidence.mjs';
+import {validateObservation,compilationMatches,reportInputs,validateBaseline} from './evidence.mjs';
 
 const [dir,date,baseline] = process.argv.slice(2);
 const report=json(join(dir,'inventory.json'));
 const summary=json(join(dir,'summary.json'));
-const inputs=json(join(dir,'observation-inputs.json'));
-const currentInputs=comparisonInputs();
+const inputs=validateObservation(dir);
+const currentInputs=inputs.comparisonInputs;
 if (!summary.missing.includes('backend')) validateCompiler(dir);
-assert.equal(inputs.revision,report.revision,'Stale observation inputs');
-assert.equal(inputs.comparisonInputs,currentInputs,'Analyzer or configuration changed since observation');
-const reportFiles=['inventory.json','summary.json','edges.jsonl'];
-if (!summary.missing.includes('compilations')) reportFiles.push('compilations.json');
-assert.deepEqual(inputs.files,reportInputs(dir,reportFiles),'Observation files changed');
 
 const edges=[], packages=new Set(), bindings=[];
 const expectedBindings=['ProjectActivationService.cs -> Coglatas.Application.Projects.IProjectAuthorizationService.CanManageProject'];

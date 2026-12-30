@@ -1,3 +1,4 @@
+import {validateObservation,contractInputs} from '../evidence.mjs';
 import {validateCompiler} from '../backend/replay.mjs';
 // Advisory projection. Run from the repository root with the observer's combined evidence.
 import {mkdirSync, writeFileSync} from 'node:fs';
@@ -36,6 +37,7 @@ const testPaths = tracked.filter(p =>
   /^(tests\/.*\.cs|frontend\/.*\.spec\.ts|tools\/projectide-preview\/test.*\.py)$/.test(p));
 await preload([...files, ...frontend, ...testPaths]);
 const compilations = load('compilations');
+validateObservation(input);
 validateCompiler(input);
 if (compilations.length !== 5 || !compilations.every(c => c.publicTypes.length && !c.errors.length) ||
     !stewardship.length) throw Error('Missing backend evidence');
@@ -202,6 +204,7 @@ function save(name, value) {
   writeFileSync(join(output, name + '.json'), JSON.stringify(value, null, 2) + '\n');
 }
 save('contract-inventory', {revision, records});
+save('contract-inputs', contractInputs(input,join(output,'contract-inventory.json')));
 save('contract-migration-map', {revision, migrations});
 save('contract-ownership', {revision, proposals: migrations.map(({id, currentOwner, proposedOwner, decision}) =>
   ({id, currentOwner, proposedOwner, decision}))});
