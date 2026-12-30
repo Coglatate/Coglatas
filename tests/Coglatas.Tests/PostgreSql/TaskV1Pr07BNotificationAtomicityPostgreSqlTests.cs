@@ -316,6 +316,7 @@ public sealed class TaskV1Pr07BNotificationAtomicityPostgreSqlTests
 
         var before = await harness.SnapshotAsync();
         var commentBefore = await harness.LoadCommentSnapshotAsync(comment.Id);
+        Assert.Equal("important comment", commentBefore.Body);
         var stateVersionBefore = await harness.LoadNotificationUserStateVersionAsync(harness.Graph.Recipient.Id);
 
         await using (var sameValue = harness.CreateScope())
