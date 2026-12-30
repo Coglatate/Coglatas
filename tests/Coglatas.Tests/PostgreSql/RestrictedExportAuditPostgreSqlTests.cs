@@ -109,6 +109,82 @@ public sealed class RestrictedExportAuditPostgreSqlTests
         });
 
     [PostgreSqlFact]
+    public Task MissingWorkspaceMembershipConcealsEvenAnInvalidReasonAndAuditsDenial() =>
+        WithFixture(async f =>
+        {
+            await using (var db = f.Open())
+            {
+                db.WorkspaceMembers.Remove(await db.WorkspaceMembers.SingleAsync());
+                await db.SaveChangesAsync();
+                var service = f.Service(db);
+                var invalid = Request with { Reason = null };
+                var missing = await service.RequestRestrictedExportAsync(Guid.NewGuid(), invalid);
+                var denied = await service.RequestRestrictedExportAsync(f.Record.Id, invalid);
+                Assert.False(denied.IsSuccess);
+                Assert.Equal(missing.Error, denied.Error);
+            }
+            await using var reader = f.Open();
+            Assert.False(await reader.ExportPackageGrants.AnyAsync());
+            Assert.True(await reader.AuditLogs.AnyAsync(a => a.Action == "export_package.grant_issue_denied"));
+        });
+
+    [PostgreSqlFact]
+    public Task RejectedIssueAuditFailureAndCallerRollbackCannotLeakPartialEffects() =>
+        WithFixture(async f =>
+        {
+            await using (var db = f.Open())
+            {
+                db.ChangeTracker.Tracked += (_, args) =>
+                {
+                    if (args.Entry.Entity is AuditLog { Action: "export_package.grant_issue_denied" })
+                        throw new InvalidOperationException("Synthetic denial audit staging failure.");
+                };
+                await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                    f.Service(db).RequestRestrictedExportAsync(f.Record.Id, Request with { Reason = null }));
+            }
+            await using (var db = f.Open())
+            await using (var caller = await db.Database.BeginTransactionAsync())
+            {
+                await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+                    await f.Service(db).RequestRestrictedExportAsync(f.Record.Id, Request));
+                Assert.Same(caller, db.Database.CurrentTransaction);
+                await caller.RollbackAsync();
+            }
+            await using var reader = f.Open();
+            Assert.False(await reader.ExportPackageGrants.AnyAsync());
+            Assert.False(await reader.AuditLogs.AnyAsync());
+            Assert.False(await reader.SecurityEvents.AnyAsync());
+        });
+
+    [PostgreSqlFact]
+    public Task RecheckPreviouslyTrackedSessionAndGrantAfterCommittedRevocation() =>
+        WithFixture(async f =>
+        {
+            var id = await f.IssueAsync();
+            await f.BuildAsync(id);
+            await using var export = f.Open();
+            await export.ExportPackageGrants.LoadAsync();
+            await export.Sessions.LoadAsync();
+            await using (var revoke = f.Open())
+            {
+                var session = await revoke.Sessions.SingleAsync();
+                session.RevokedAt = DateTimeOffset.UtcNow;
+                await revoke.SaveChangesAsync();
+                Assert.False((await f.Service(export).DownloadRestrictedExportAsync(id)).IsSuccess);
+
+                session.RevokedAt = null;
+                var grant = await revoke.ExportPackageGrants.SingleAsync();
+                grant.RevokedAt = DateTimeOffset.UtcNow;
+                await revoke.SaveChangesAsync();
+                Assert.False((await f.Service(export).DownloadRestrictedExportAsync(id)).IsSuccess);
+            }
+            await using var reader = f.Open();
+            Assert.Null((await reader.ExportPackageGrants.SingleAsync()).DownloadedAt);
+            Assert.False(await reader.AuditLogs.AnyAsync(a => a.Action == "export_package.grant_used"));
+            Assert.True(await reader.AuditLogs.AnyAsync(a => a.EntityId == id && a.Action == "export_package.grant_revoked"));
+        });
+
+    [PostgreSqlFact]
     public Task CommittedFieldRevocationWinsAgainstWaitingDownloadEvenWithTrackedAuthority() =>
         WithFixture(async f =>
         {
