@@ -58,6 +58,34 @@ class JournalTests(unittest.TestCase):
         self.assertEqual(update['path'], PATH)
         self.assertEqual(json.loads(base64.b64decode(update['contents'])), {'version': 1, 'records': []})
 
+    def test_completed_operation_cannot_replay_after_quota_windows_expire(self):
+        store = Store()
+        limits = {900: 1, 3600: 4, 86400: 12}
+        head = reserve(store, '1' * 64, '2' * 64, 40, 5000, limits)
+        finish(store, head, '1' * 64, 'verified')
+        verified = store.read()
+
+        with self.assertRaisesRegex(ValueError, 'already has a reservation'):
+            reserve(store, '1' * 64, '2' * 64, 40, 100000, limits)
+        self.assertEqual(store.read(), verified)
+
+    def test_lost_reservation_response_after_commit_blocks_next_run(self):
+        class LostResponseAfterCommit(Store):
+            def compare_and_swap(self, head, document):
+                super().compare_and_swap(head, document)
+                raise RuntimeError('lost response after commit')
+
+        store = LostResponseAfterCommit()
+        limits = {900: 1, 3600: 4, 86400: 12}
+        with self.assertRaisesRegex(RuntimeError, 'lost response after commit'):
+            reserve(store, '1' * 64, '2' * 64, 40, 5000, limits)
+
+        restarted = Store()
+        restarted.head, restarted.document = store.read()
+        with self.assertRaisesRegex(ValueError, 'unresolved'):
+            reserve(restarted, '3' * 64, '2' * 64, 41, 100000, limits)
+        self.assertEqual(restarted.read(), store.read())
+
     def test_reader_pins_file_to_observed_oid(self):
         def request(args):
             endpoint = args[0]

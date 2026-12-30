@@ -378,7 +378,8 @@ def native_observations(args: argparse.Namespace, run: re.Match[str],
     return result
 
 
-def collect(args: argparse.Namespace) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+def evaluate_native(args: argparse.Namespace) -> argparse.Namespace:
+    """Bind the exact release inputs and evaluate the existing SEC-10 policy."""
     digest, run = validate_context(args)
     now = gate._utc_now(args.now)
     hashes: dict[str, str] = {}
@@ -424,6 +425,20 @@ def collect(args: argparse.Namespace) -> tuple[dict[str, Any], dict[str, Any], d
         documents['grypeVersion'], documents['grypeDb'], documents['trivyReport'],
         documents['trivyVersion'], documents['vulnerabilityPolicy'], trivy_digest=image_id,
     )
+    return argparse.Namespace(digest=digest, run=run, hashes=hashes, documents=documents,
+                              graph=graph, image_id=image_id, normalized=normalized, summary=summary)
+
+
+def check_native(args: argparse.Namespace) -> int:
+    result = evaluate_native(args)
+    require(result.summary.get('decision') in ('pass', 'block'), 'NATIVE_DECISION_INVALID')
+    return 0 if result.summary['decision'] == 'pass' else 1
+
+
+def collect(args: argparse.Namespace) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+    native = evaluate_native(args)
+    digest, run, hashes, documents = native.digest, native.run, native.hashes, native.documents
+    graph, image_id, normalized, summary = native.graph, native.image_id, native.normalized, native.summary
     observations = native_observations(args, run, hashes)
     controls = [{
         'control': control,
@@ -575,6 +590,7 @@ def build_parser() -> argparse.ArgumentParser:
     output = parser.add_mutually_exclusive_group(required=True)
     output.add_argument('--out-directory')
     output.add_argument('--verify-directory')
+    output.add_argument('--check-native', action='store_true')
     parser.add_argument('--functional-manifest')
     parser.add_argument('--tier-b-run-identity')
     parser.add_argument('--schemathesis-metadata', action='append', default=[])
@@ -592,6 +608,8 @@ def build_parser() -> argparse.ArgumentParser:
 def main() -> int:
     try:
         args = build_parser().parse_args()
+        if args.check_native:
+            return check_native(args)
         return verify_record(args) if args.verify_directory else command(args)
     except (AdvisoryError, gate.GateError, release.ReleaseEvidenceError, OSError) as error:
         code = error.code if isinstance(error, AdvisoryError) else 'ADVISORY_INPUT_OR_OUTPUT_INVALID'

@@ -140,12 +140,28 @@ class ActionsInitialTests(unittest.TestCase):
              patch.object(actions.select_review_batch, 'collect', return_value=inventory), \
              patch.object(actions, 'recent_candidates', return_value=([9000], {})), \
              patch.object(actions, 'plan', return_value={'status': 'planned'}):
-            for cycle in range(32):
+            for cycle in range(96):
                 result = actions.observe_window(self.api, self.registry, self.sha, 1 + cycle * 256)
                 self.assertEqual(len(result['numbers']), 2)
                 self.assertEqual(result['recentNumbers'], [9000])
-                covered.update(result['historicalNumbers'])
+                if result['historicalRotation'] == 'fixed-band':
+                    covered.update(result['historicalNumbers'])
         self.assertEqual(covered, set(range(33, 65)))
+
+    def test_inventory_windows_cover_prs_above_fixed_band_ceiling(self):
+        inventory = [9, 35, 9000, 10001]
+        covered = set()
+        with patch.object(actions, 'sufficient_budget', return_value=True), \
+             patch.object(actions.select_review_batch, 'collect', return_value=inventory), \
+             patch.object(actions, 'recent_candidates', return_value=([35], {})), \
+             patch.object(actions, 'plan', return_value={'status': 'planned'}):
+            for window in range(2, 3 * len(inventory), 3):
+                result = actions.observe_window(self.api, self.registry, self.sha, window)
+                self.assertEqual(result['historicalRotation'], 'inventory')
+                self.assertIsNone(result['historicalAfterExclusive'])
+                self.assertEqual(len(result['historicalNumbers']), 1)
+                covered.update(result['numbers'])
+        self.assertEqual(covered, set(inventory))
 
     def test_scheduled_quota_defers_before_listing_and_reports_exact_window(self):
         with patch.object(actions, 'sufficient_budget', return_value=False), \
