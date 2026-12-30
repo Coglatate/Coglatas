@@ -1,0 +1,139 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Synthetic read-only catalog connector",
+    "version": "1.0.0"
+  },
+  "servers": [
+    {
+      "url": "https://catalog.example.invalid"
+    }
+  ],
+  "paths": {
+    "/v1/items": {
+      "get": {
+        "operationId": "ListItems",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of catalog items.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogPage"
+                },
+                "examples": {
+                  "first": {
+                    "value": {
+                      "items": [
+                        {
+                          "id": "retained",
+                          "label": null
+                        },
+                        {
+                          "id": "omitted"
+                        }
+                      ],
+                      "nextCursor": "page-two"
+                    }
+                  },
+                  "last": {
+                    "value": {
+                      "items": [
+                        {
+                          "id": "final",
+                          "label": "Final item"
+                        }
+                      ],
+                      "nextCursor": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Catalog read limit reached.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogError"
+                },
+                "examples": {
+                  "limited": {
+                    "value": {
+                      "code": "rate_limited"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "CatalogPage": {
+        "type": "object",
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CatalogItem"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "CatalogItem": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "description": "An absent label is unspecified. An explicit null means the catalog cleared it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "CatalogError": {
+        "type": "object",
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

@@ -7,6 +7,9 @@ on:
       - "scripts/ci/route-main-ci-changes.sh"
       - "scripts/ci/test-route-main-ci-changes.sh"
       - "scripts/ci/*verification-timing*.mjs"
+      - "scripts/ci/*summarize-ci-diagnostics.py"
+      - "scripts/ci/*summarize-qodana-guard*.mjs"
+      - "scripts/ci/ci_safe_xml.py"
       - "scripts/ci/check-nuget-lock-policy.py"
       - "scripts/ci/test-nuget-lock-policy.py"
       - "scripts/ci/install-grype.sh"
@@ -25,6 +28,9 @@ on:
       - "scripts/ci/route-main-ci-changes.sh"
       - "scripts/ci/test-route-main-ci-changes.sh"
       - "scripts/ci/*verification-timing*.mjs"
+      - "scripts/ci/*summarize-ci-diagnostics.py"
+      - "scripts/ci/*summarize-qodana-guard*.mjs"
+      - "scripts/ci/ci_safe_xml.py"
       - "scripts/ci/check-nuget-lock-policy.py"
       - "scripts/ci/test-nuget-lock-policy.py"
       - "scripts/ci/install-grype.sh"
@@ -71,6 +77,11 @@ jobs:
           node --test
           scripts/ci/collect-verification-timing.node-test.mjs
           scripts/ci/report-verification-timing.node-test.mjs
+
+      - name: Validate CI diagnostic summaries with local fixtures
+        run: |
+          node --test scripts/ci/summarize-qodana-guard.node-test.mjs
+          python3 -B scripts/ci/test-summarize-ci-diagnostics.py
 
       - name: Validate NuGet locked restore policy and negative mutations
         run: |

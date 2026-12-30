@@ -6,13 +6,7 @@ import {
   FileViewModel,
 } from './files.types';
 
-export interface PagedResponseDto<T> {
-  readonly items?: readonly T[];
-  readonly page?: unknown;
-  readonly pageSize?: unknown;
-  readonly totalCount?: unknown;
-  readonly hasMore?: unknown;
-}
+export type { PageNumberResponseDto as PagedResponseDto } from '../../core/api/page-response.dto';
 
 export interface FileListItemDto {
   readonly id?: unknown;

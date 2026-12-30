@@ -23,6 +23,13 @@ function listFromPages(pages, key) {
   if (pages.some(page => page.total_count !== rows.length)) {
     throw new Error(`Incomplete or changing native ${key} inventory.`);
   }
+  const ids = new Set();
+  for (const row of rows) {
+    const id = row?.id;
+    if (!Number.isSafeInteger(id) || id < 1) throw new Error(`Invalid native ${key} ID.`);
+    if (ids.has(id)) throw new Error(`Found a duplicate native ${key} ID across inventory rows.`);
+    ids.add(id);
+  }
   return rows;
 }
 
@@ -92,6 +99,14 @@ export function collectVerificationTiming({ repository, tier, sha, triggeredAt, 
           createdAt: row.created_at, startedAt: row.started_at, completedAt: row.completed_at };
         if (stepClasses !== undefined) {
           if (!Array.isArray(row.steps)) throw new Error(`Missing native steps for runner job ${row.id}.`);
+          const numbers = new Set();
+          for (const step of row.steps) {
+            const number = step?.number;
+            if (!Number.isSafeInteger(number) || number < 1 || numbers.has(number)) {
+              throw new Error(`Invalid or duplicate native step number for runner job ${row.id}.`);
+            }
+            numbers.add(number);
+          }
           job.timedSteps = row.steps.filter(step => Object.hasOwn(stepClasses, step.name) &&
             terminalJob.has(step.conclusion)).map(step => {
             const timed = { number: step.number, kind: stepClasses[step.name],
@@ -113,6 +128,9 @@ export function collectVerificationTiming({ repository, tier, sha, triggeredAt, 
     const receipts = listFromPages(read(`${path}/artifacts?per_page=100`, true), 'artifacts');
     if (receipts.some(row => row.workflow_run?.id !== id || row.workflow_run.head_sha !== sha)) {
       throw new Error(`Artifact inventory for run ${id} does not match the exact candidate.`);
+    }
+    if (receipts.some(row => typeof row.expired !== 'boolean')) {
+      throw new Error(`Unknown artifact expiration state for run ${id}.`);
     }
     artifacts.push(...receipts.filter(row => row.expired === false)
       .map(row => ({ id: row.id, runId: id, sizeBytes: row.size_in_bytes })));
