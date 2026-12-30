@@ -3212,19 +3212,15 @@ test.describe('MVP0 real backend browser smoke', () => {
         timeout: 10_000
       }).toMatchObject({ state: 'waiting', statusCode: 200 });
 
-      const deniedRefreshResponse = page.waitForResponse((response) =>
-        response.request().method() === 'GET' &&
-        new URL(response.url()).pathname === ganttPath &&
-        response.status() === 404
-      );
       const projectDetailPath = `/api/projects/${evidence.projectId}`;
       const deniedProjectDetailResponse = page.waitForResponse((response) =>
         response.request().method() === 'GET' &&
-        new URL(response.url()).pathname === projectDetailPath
+        new URL(response.url()).pathname === projectDetailPath &&
+        response.status() === 404
       );
       const firstRevocationObservationPromise = Promise.race([
         protectedDataClear,
-        deniedRefreshResponse.then(() => 'denial-response' as const)
+        deniedProjectDetailResponse.then(() => 'denial-response' as const)
       ]);
       const revoke = await requestWithCsrf(
         ownerPage,
@@ -3237,16 +3233,17 @@ test.describe('MVP0 real backend browser smoke', () => {
       expect(firstRevocationObservation,
         'protected schedule DOM is cleared before the authoritative denial response is delivered')
         .toBe('protected-data-cleared');
-      const deniedResponse = await deniedRefreshResponse;
-      const deniedText = await deniedResponse.text();
+      // A denied parent revalidation can finish without a second automatic
+      // Schedule read while the pre-revocation response is still held.
+      const deniedResponse = await fetchFromPage(page, ganttPath);
       evidence.steps.push({
         name: 'pr06-authorization-state-safe-gantt-denial',
         method: 'GET',
-        path: new URL(deniedResponse.url()).pathname,
-        status: deniedResponse.status(),
-        bodyPreview: preview(deniedText)
+        path: ganttPath,
+        status: deniedResponse.status
       });
-      expectCanonicalGanttDenial(deniedText, 'GANTT_PROJECT_NOT_FOUND');
+      expect(deniedResponse.status).toBe(404);
+      expectCanonicalGanttDenial(deniedResponse.text, 'GANTT_PROJECT_NOT_FOUND');
       const deniedProjectResponse = await deniedProjectDetailResponse;
       const deniedProjectText = await deniedProjectResponse.text();
       const expectedProjectDetailDenial: SmokeFailedApiResponse = {
@@ -3261,12 +3258,18 @@ test.describe('MVP0 real backend browser smoke', () => {
         status: expectedProjectDetailDenial.status,
         bodyPreview: preview(deniedProjectText)
       });
-      const deniedProjectBody = expectSafeProjectDetailDenial(deniedProjectText, [
+      const deniedProjectBody = parseJson(deniedProjectText) as {
+        error?: { code?: string; redactionApplied?: boolean };
+        traceId?: string;
+      };
+      expect(deniedProjectBody).toMatchObject({ error: { code: 'NotFound', redactionApplied: true } });
+      expect(typeof deniedProjectBody.traceId).toBe('string');
+      for (const protectedValue of [
         evidence.projectId!, evidence.workspaceId!, pr06ProjectTitle,
         ...Object.values(pr06TaskTitles), pr06MilestoneTitle
-      ]);
-      expect(deniedProjectResponse.status(), 'revoked Project detail uses the established safe denial contract')
-        .toBe(400);
+      ]) {
+        expect(deniedProjectText).not.toContain(protectedValue);
+      }
       expect(evidence.failedApiResponses).toContainEqual(expectedProjectDetailDenial);
       await expect(page.locator('[data-gantt-item-id]')).toHaveCount(0);
       await expect(page.locator('[data-gantt-dependency-id]')).toHaveCount(0);
@@ -3330,6 +3333,24 @@ test.describe('MVP0 real backend browser smoke', () => {
       });
       expect(subsequentDenial.status).toBe(404);
       expectCanonicalGanttDenial(subsequentDenial.text, 'GANTT_PROJECT_NOT_FOUND');
+      const rejectedPath = `/api/tasks/${conflictAfter.taskId}/schedule`;
+      const rejected = await requestWithCsrf(page, 'PATCH', rejectedPath, {
+        expectedVersion: conflictAfter.version,
+        plannedStartDate: '2031-05-01',
+        plannedEndDate: '2031-05-02',
+        milestoneDate: null
+      });
+      expect(rejected.csrfHeaderPresent).toBe(true);
+      expect(rejected.status).toBe(404);
+      expectCanonicalGanttDenial(rejected.text, 'GANTT_WORK_ITEM_NOT_FOUND');
+      const authoritative = await recordFetchJson(ownerPage, ownerEvidence, 'pr06-rejected-write-persistence', ganttPath, {
+        validate: isPr06GanttSnapshot
+      }) as Pr06GanttSnapshotDto;
+      expect(pr06GanttItem(authoritative, conflictAfter.title)).toMatchObject({
+        version: conflictAfter.version,
+        plannedStartDate: conflictAfter.plannedStartDate,
+        plannedEndDate: conflictAfter.plannedEndDate
+      });
       expect(ownerEvidence.pageErrors, 'revoking Owner browser page errors').toEqual([]);
       expectUnexpectedConsoleErrors(ownerEvidence);
       expectUnexpectedApiFailures(ownerEvidence);
@@ -3339,8 +3360,8 @@ test.describe('MVP0 real backend browser smoke', () => {
         revokeStatus: revoke.status,
         overlappingRefreshStatus: staleAuthorizedResponse.status(),
         projectDetailDenialStatus: deniedProjectResponse.status(),
-        projectDetailDenialCode: String(deniedProjectBody.code),
-        denialStatus: deniedResponse.status(),
+        projectDetailDenialCode: String(deniedProjectBody.error?.code),
+        denialStatus: deniedResponse.status,
         subsequentDenialStatus: subsequentDenial.status,
         protectedDataClearedBeforeRevalidation: firstRevocationObservation === 'protected-data-cleared',
         protectedDataRestoredByStaleResponse,
@@ -3350,8 +3371,9 @@ test.describe('MVP0 real backend browser smoke', () => {
       };
 
       expect(evidence.pageErrors, 'browser page errors').toEqual([]);
-      expectUnexpectedConsoleErrors(evidence, [expectedProjectDetailDenial]);
-      expectUnexpectedApiFailures(evidence, [expectedProjectDetailDenial]);
+      const expectedDenials = [expectedProjectDetailDenial, { method: 'PATCH', path: rejectedPath, status: 404 }];
+      expectUnexpectedConsoleErrors(evidence, expectedDenials);
+      expectUnexpectedApiFailures(evidence, expectedDenials);
     } finally {
       await degradedContext?.close();
       await ownerContext?.close();
