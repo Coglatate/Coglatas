@@ -272,7 +272,7 @@ public sealed class GlobalExceptionHandlingMiddlewareTests
     public async Task RequestAbortCancellationPropagatesWithoutWritingAnErrorResponse()
     {
         using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
         var cancellationToken = cancellation.Token;
         var middleware = new GlobalExceptionHandlingMiddleware(
             _ => throw new OperationCanceledException(cancellationToken),

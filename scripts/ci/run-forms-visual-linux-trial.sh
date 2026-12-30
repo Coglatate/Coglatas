@@ -15,7 +15,13 @@ for theme in light dark; do
     test -s "$COGLATAS_FORMS_VISUAL_SNAPSHOTS/forms-editor-$theme-$width.png"
   done
 done
-wc -c "$COGLATAS_FORMS_VISUAL_SNAPSHOTS"/*.png
+(
+  cd "$COGLATAS_FORMS_VISUAL_SNAPSHOTS"
+  references=(forms-editor-light-1280.png forms-editor-light-360.png
+    forms-editor-dark-1280.png forms-editor-dark-360.png)
+  wc -c "${references[@]}"
+  sha256sum "${references[@]}"
+)
 "${visual[@]}" --update-snapshots=none --output "$work/replay"
 
 negative_status=0

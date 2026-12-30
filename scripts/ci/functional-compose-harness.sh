@@ -311,6 +311,25 @@ verify_mobile_runtime() {
   node scripts/ci/verify-mobile-runtime.mjs "$1"
 }
 
+pull_migration_image() {
+  local output status
+  if output="$(timeout --kill-after=5s 120s "${compose[@]}" pull --policy missing --quiet migrate 2>&1)"; then
+    return 0
+  else
+    status=$?
+  fi
+  if [[ "$status" != 1 || "$output" != *"received unexpected HTTP status: 503 Service Unavailable"* ]]; then
+    printf 'Migration image pull failed without a retryable HTTP 503.\n' >&2
+    return 1
+  fi
+  printf 'Migration image pull attempt 1 received HTTP 503; retrying once.\n' >&2
+  sleep 2
+  if ! timeout --kill-after=5s 120s "${compose[@]}" pull --policy missing --quiet migrate >/dev/null 2>&1; then
+    printf 'Migration image pull attempt 2 failed.\n' >&2
+    return 1
+  fi
+}
+
 run_harness() {
   local project_name compose_files timeout_seconds suite_status setup_started
   local -a suite_args=(run --rm)
@@ -346,7 +365,8 @@ run_harness() {
   fi
   "${compose[@]}" up --detach postgres || setup_failure start-postgres "PostgreSQL failed to start."
   wait_for_healthy postgres "$timeout_seconds" || setup_failure postgres-readiness "PostgreSQL did not become healthy: $last_wait_state"
-  "${compose[@]}" up --detach migrate || setup_failure apply-migrations "Migration service failed to start."
+  pull_migration_image || setup_failure apply-migrations "Migration image could not be acquired."
+  "${compose[@]}" up --detach --pull never migrate || setup_failure apply-migrations "Migration service failed to start."
   wait_for_completed migrate "$timeout_seconds" || setup_failure migration-head "Migration head did not complete successfully: $last_wait_state"
   if [[ "${COGLATAS_REUSE_PREBUILT_APP_IMAGE:-}" == "1" ]]; then
     acceptance_compose_up no-build --detach --no-deps app || setup_failure start-application "Application failed to start."
@@ -493,7 +513,7 @@ self_test() {
   # Exercise the actual harness boundary: image/runtime preparation is setup,
   # whereas an executed suite's nonzero result remains a product test failure.
   local runtime_case runtime_temp runtime_status
-  for runtime_case in fetch-failure product-failure success; do
+  for runtime_case in migration-pull-recovered migration-pull-repeated migration-pull-permanent fetch-failure product-failure success; do
     runtime_temp="$(mktemp -d)"
     set +e
     (
@@ -505,7 +525,26 @@ self_test() {
       runtime_test_compose() {
         shift 4 # The fixed synthetic project and default Compose file.
         case "$*" in
-          'config --quiet'|'build app'|'up --detach postgres'|'up --detach migrate'|'up --detach --no-deps --no-build app') return 0 ;;
+          'config --quiet'|'build app'|'up --detach postgres'|'up --detach --no-deps --no-build app') return 0 ;;
+          'pull --policy missing --quiet migrate')
+            local calls=0
+            if [[ -f "$runtime_temp/pull-count" ]]; then
+              calls="$(< "$runtime_temp/pull-count")"
+            fi
+            printf '%s\n' "$((calls + 1))" > "$runtime_temp/pull-count"
+            if [[ "$runtime_case" == migration-pull-permanent ]]; then
+              printf 'Synthetic authentication error PRIVATE_PULL_DETAIL\n' >&2
+              return 1
+            fi
+            if [[ "$runtime_case" == migration-pull-repeated ]] ||
+               [[ "$runtime_case" == migration-pull-recovered && "$calls" == 0 ]]; then
+              printf 'received unexpected HTTP status: 503 Service Unavailable PRIVATE_PULL_DETAIL\n' >&2
+              return 1
+            fi ;;
+          'up --detach --pull never migrate')
+            if [[ "$runtime_case" == migration-pull-recovered ]]; then
+              printf 'migrate\n' >> "$runtime_temp/calls"
+            fi ;;
           'run --rm --no-deps --entrypoint /bin/true real-backend-playwright')
             printf 'prepare\n' >> "$runtime_temp/calls"
             [[ "$runtime_case" != fetch-failure ]] ;;
@@ -515,6 +554,8 @@ self_test() {
           *) return 97 ;;
         esac
       }
+      timeout() { [[ "$1 $2" == "--kill-after=5s 120s" ]] || return 98; shift 2; "$@"; }
+      sleep() { [[ "$*" == 2 ]]; }
       docker() { [[ "$*" == info ]]; }
       wait_for_healthy() { :; }
       wait_for_completed() { :; }
@@ -526,6 +567,18 @@ self_test() {
     set -e
     if ! {
       case "$runtime_case" in
+        migration-pull-recovered)
+          [[ "$runtime_status" == 0 && "$(< "$runtime_temp/pull-count")" == 2 &&
+             "$(< "$runtime_temp/calls")" == $'migrate\nprepare\nsuite\ncleanup' ]] &&
+            grep -Fq 'attempt 1 received HTTP 503' "$runtime_temp/output" &&
+            ! grep -Fq 'PRIVATE_PULL_DETAIL' "$runtime_temp/output" ;;
+        migration-pull-repeated|migration-pull-permanent)
+          local expected_pulls=1
+          if [[ "$runtime_case" == migration-pull-repeated ]]; then expected_pulls=2; fi
+          [[ "$runtime_status" == 1 && "$(< "$runtime_temp/pull-count")" == "$expected_pulls" &&
+             "$(< "$runtime_temp/calls")" == cleanup ]] &&
+            grep -Fq '[INFRA/SETUP FAILURE] phase=apply-migrations:' "$runtime_temp/output" &&
+            ! grep -Eq 'PRIVATE_PULL_DETAIL|\[PRODUCT TEST FAILURE\]' "$runtime_temp/output" ;;
         fetch-failure)
           [[ "$runtime_status" == 1 && "$(< "$runtime_temp/calls")" == $'prepare\ncleanup' ]] &&
             grep -Fq '[INFRA/SETUP FAILURE] phase=prepare-browser:' "$runtime_temp/output" &&
@@ -541,11 +594,11 @@ self_test() {
     }; then
       printf 'Runtime classification control failed: %s (exit %s).\n' "$runtime_case" "$runtime_status" >&2
       cat "$runtime_temp/output" >&2
-      rm -f "$runtime_temp/calls" "$runtime_temp/output"
+      rm -f "$runtime_temp/calls" "$runtime_temp/output" "$runtime_temp/pull-count"
       rmdir "$runtime_temp"
       return 1
     fi
-    rm -f "$runtime_temp/calls" "$runtime_temp/output"
+    rm -f "$runtime_temp/calls" "$runtime_temp/output" "$runtime_temp/pull-count"
     rmdir "$runtime_temp"
   done
   printf 'Functional Compose harness self-test passed.\n'

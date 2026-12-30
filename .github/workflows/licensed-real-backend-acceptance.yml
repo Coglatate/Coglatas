@@ -156,10 +156,34 @@ jobs:
         if: inputs.suite != 'roster' && inputs.suite != 'logical-recovery' && !(github.event_name == 'push' && github.ref == 'refs/heads/test/fci04-ui07-roster-20261027')
         run: docker network prune --force
 
+      - name: Verify synthetic recovery command and receipt controls
+        if: steps.logical_recovery_admission.outputs.admitted == 'true'
+        run: node --test tests/ci/synthetic-logical-recovery.node-test.mjs
+
+      - name: Set up the pinned SDK for synthetic recovery tool cache
+        if: steps.logical_recovery_admission.outputs.admitted == 'true'
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6
+        with:
+          global-json-file: global.json
+
+      - name: Restore pinned synthetic recovery tools on the hosted runner
+        id: logical_recovery_tools
+        if: steps.logical_recovery_admission.outputs.admitted == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          cache="$(mktemp -d "$RUNNER_TEMP/coglatas-recovery-tool-cache.XXXXXXXX")"
+          mkdir -m 700 "$cache/packages"
+          DOTNET_CLI_HOME="$cache/home" NUGET_PACKAGES="$cache/packages" NUGET_HTTP_CACHE_PATH="$cache/http" \
+            timeout --signal=KILL 180s dotnet tool restore
+          printf 'packages=%s\n' "$cache/packages" >> "$GITHUB_OUTPUT"
+
       - name: Run isolated synthetic logical recovery mechanism
         id: logical_recovery
         if: steps.logical_recovery_admission.outputs.admitted == 'true'
         env:
+          COGLATAS_RECOVERY_TOOL_CACHE: ${{ steps.logical_recovery_tools.outputs.packages }}
           COGLATAS_LOGICAL_RECOVERY_SELECTED: "1"
           COGLATAS_RECOVERY_REUSE_MAIN_ARTIFACTS: ${{ inputs.reuse_main_artifacts && 'true' || 'false' }}
           COGLATAS_RECOVERY_SOURCE_TREE: ${{ steps.logical_recovery_admission.outputs.source_tree }}

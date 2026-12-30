@@ -283,7 +283,7 @@ public sealed class InviteTokenUrlExposureSecurityTests
             throw new NotImplementedException();
         }
 
-        public Task<Result> ChangePasswordAsync(ChangePasswordRequest request, CancellationToken cancellationToken = default)
+        public Task<Result<LoginResponse>> ChangePasswordAsync(ChangePasswordRequest request, CancellationToken cancellationToken = default)
         {
             throw new NotImplementedException();
         }

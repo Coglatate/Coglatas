@@ -32,7 +32,7 @@ SHA = "a" * 40
 INVALID_STATES = ("failure", "cancelled", "skipped", "", "unknown")
 INVALID_FLAGS = ("", "unknown", "TRUE", "false ", None)
 GUARDS = {
-    "build-test": ("dotnet-build", "Require successful build producer", (
+    "backend-execution": ("dotnet-build", "Require successful build producer", (
         "backend", "backend_ef", "backend_tests",
         "backend_pr07b", "backend_pr07c", "backend_pr07d",
     )),
@@ -40,7 +40,7 @@ GUARDS = {
         "frontend", "frontend_build", "frontend_unit", "frontend_architecture",
         "frontend_license_guard", "frontend_storybook", "frontend_playwright",
     )),
-    "security-scan": ("dotnet-build", "Require successful build producer", (
+    "security-execution": ("dotnet-build", "Require successful build producer", (
         "security", "security_dotnet", "security_compose", "security_image",
         "avmig_contract", "avmig_selftests",
     )),
@@ -132,19 +132,19 @@ class ProducerGateTests(WorkflowBashTests):
         # Functional reuse can need a build without unit tests; a manifest can
         # need one security lane without the live scanner/contract lanes.
         for context, selected in {
-            "build-test": ("backend",),
+            "backend-execution": ("backend",),
             "frontend-test": ("frontend", "frontend_build"),
-            "security-scan": ("security", "security_dotnet"),
+            "security-execution": ("security", "security_dotnet"),
         }.items():
             with self.subTest(context=context, selected=selected):
                 values = self.guard_inputs(context, "false") | {f"ROUTE_{flag.upper()}": "true" for flag in selected}
                 self.assert_exit(workflow_step(CI, context, GUARDS[context][1]), values, success=True)
 
     def test_pr07_selection_requires_the_backend_and_test_producer_routes(self) -> None:
-        step = workflow_step(CI, "build-test", GUARDS["build-test"][1])
+        step = workflow_step(CI, "backend-execution", GUARDS["backend-execution"][1])
         for flag in ("ROUTE_BACKEND_PR07B", "ROUTE_BACKEND_PR07C", "ROUTE_BACKEND_PR07D"):
             with self.subTest(flag=flag):
-                values = self.guard_inputs("build-test", "false") | {
+                values = self.guard_inputs("backend-execution", "false") | {
                     flag: "true", "ROUTE_BACKEND": "true", "ROUTE_BACKEND_TESTS": "true",
                 }
                 self.assert_exit(step, values, success=True)
@@ -183,6 +183,43 @@ class ProducerGateTests(WorkflowBashTests):
                                           json.dumps(job["steps"][1:])))
                 consumed -= {"backend_test_scope", "backend_test_filter"}
                 self.assertEqual(set(flags), consumed)
+
+
+class ExecutionVerdictTests(WorkflowBashTests):
+    lanes = (("backend-execution", "build-test", "backend"),
+             ("security-execution", "security-scan", "security"))
+
+    def test_only_successful_execution_for_this_candidate_can_pass(self) -> None:
+        observed = {"EXECUTION_RESULT": "success", "COMPLETED_SHA": SHA}
+        for _, gate, lane in self.lanes:
+            step = workflow_step(CI, gate, f"Require completed {lane} validation for this candidate")
+            with self.subTest(gate=gate):
+                self.assert_exit(step, observed, success=True)
+            for result in (*INVALID_STATES, None):
+                with self.subTest(gate=gate, result=result):
+                    self.assert_exit(step, observed | {"EXECUTION_RESULT": result}, success=False)
+            for completed_sha in ("b" * 40, "", None):
+                with self.subTest(gate=gate, completed_sha=completed_sha):
+                    self.assert_exit(step, observed | {"COMPLETED_SHA": completed_sha}, success=False)
+
+    def test_receipt_is_emitted_after_validation_and_bound_to_the_verdict(self) -> None:
+        jobs = workflow_jobs(CI)
+        for producer, gate, _ in self.lanes:
+            with self.subTest(producer=producer, gate=gate):
+                execution = jobs[producer]
+                self.assertEqual("dotnet-build", execution["needs"])
+                receipt = execution["steps"][-1]
+                self.assertEqual("complete", receipt["id"])
+                self.assertNotIn("if", receipt)
+                self.assertNotIn("continue-on-error", receipt)
+                output = self.work / "outputs"
+                output.unlink(missing_ok=True)
+                self.assert_exit(receipt, {}, success=True)
+                self.assertEqual(f"sha={SHA}\n", output.read_text())
+                self.assertEqual({"completed_sha": "${{ steps.complete.outputs.sha }}"}, execution["outputs"])
+                self.assertEqual({"EXECUTION_RESULT": f"${{{{ needs.{producer}.result }}}}",
+                                  "COMPLETED_SHA": f"${{{{ needs.{producer}.outputs.completed_sha }}}}"},
+                                 jobs[gate]["steps"][0]["env"])
 
 
 class FunctionalGateTests(WorkflowBashTests):
@@ -534,7 +571,7 @@ raise SystemExit(int(os.environ["SCANNER_EXIT"]))
                 "PATH": str(self.bin) + os.pathsep + os.environ["PATH"]}
 
     def scans(self):
-        for workflow, job in ((PUBLICATION, "publication-readiness"), (CI, "security-scan")):
+        for workflow, job in ((PUBLICATION, "publication-readiness"), (CI, "security-execution")):
             yield workflow_step(workflow, job, "Scan PR diff or current ref history with Gitleaks")
 
     def test_both_scanners_cover_all_group_members_and_propagate_command_outcomes(self) -> None:
@@ -601,6 +638,32 @@ raise SystemExit(int(os.environ["SCANNER_EXIT"]))
             }, step["env"])
             self.assertNotIn("if", step)
             self.assertNotIn("continue-on-error", step)
+
+
+class CanonicalArtifactOwnershipTests(unittest.TestCase):
+    def test_canonical_artifacts_have_one_required_publisher(self) -> None:
+        expected_owners = {
+            "dotnet-release-build": "dotnet-build",
+            "security-openapi-build": "dotnet-build",
+            "frontend-build-artifacts": "frontend-build",
+            "pr-functional-runtime": "functional-runtime",
+            "sec06-zap-evidence": "security-execution",
+        }
+        uploads = {name: [] for name in expected_owners}
+        for job_id, job in workflow_jobs(CI).items():
+            for step in job.get("steps", []):
+                if not step.get("uses", "").startswith("actions/upload-artifact@"):
+                    continue
+                name = step["with"]["name"]
+                if name in uploads:
+                    uploads[name].append((job_id, step))
+
+        for name, owner in expected_owners.items():
+            with self.subTest(artifact=name):
+                self.assertEqual([owner], [job_id for job_id, _ in uploads[name]])
+                step = uploads[name][0][1]
+                self.assertEqual("error", step["with"]["if-no-files-found"])
+                self.assertIs(step.get("continue-on-error", False), False)
 
 
 class RequiredContextContractTests(unittest.TestCase):

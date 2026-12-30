@@ -61,7 +61,8 @@ attach("dotnet-counters", "collect", "--duration", "00:00:00:04", "--counters",
        "CoglatasSyntheticMeter", "--format", "csv", "-o", counter)
 with counter.open(encoding="utf-8-sig") as source:
     samples = [row for row in csv.reader(source) if any("pilot.ready" in part for part in row)]
-print("Gauge verdict:", "observed" if samples and all(float(row[-1]) == 1 for row in samples) else "inconclusive")
+gauge_observed = bool(samples) and all(float(row[-1]) == 1 for row in samples)
+print("Gauge verdict:", "observed" if gauge_observed else "inconclusive")
 print(f"Gauge samples: {len(samples)}", flush=True)
 
 trace = results / "synthetic.nettrace"
@@ -72,7 +73,8 @@ trace_result = subprocess.run(
     [str(dotnet), "run", "--file", str(trace_reader), "--", str(trace)],
     cwd=repo, env={**os.environ, "DOTNET_CLI_TELEMETRY_OPTOUT": "1"}, timeout=90, check=False,
 )
-print("Trace verdict:", "observed" if trace_result.returncode == 0 else "inconclusive", flush=True)
+trace_observed = trace_result.returncode == 0
+print("Trace verdict:", "observed" if trace_observed else "inconclusive", flush=True)
 
 dump = results / "synthetic.dmp"
 attach("dotnet-dump", "collect", "--type", "Triage", "-o", dump)
@@ -80,3 +82,6 @@ run("dotnet-dump", "analyze", dump, "-c", "clrthreads", "-c", "exit")
 for file in (counter, trace, dump):
     print(f"{file.name}: {file.stat().st_size} bytes")
 print("Local evidence:", results)
+
+if not (gauge_observed and trace_observed):
+    raise SystemExit("Required synthetic diagnostic signals were inconclusive.")

@@ -5,6 +5,11 @@ if (!snapshotDir) {
   throw new Error('Set COGLATAS_FORMS_VISUAL_SNAPSHOTS to the local baseline directory.');
 }
 
+const browserName = process.env.COGLATAS_FORMS_ACCESSIBILITY_BROWSER ?? 'chromium';
+if (browserName !== 'chromium' && browserName !== 'firefox' && browserName !== 'webkit') {
+  throw new Error('Expected chromium, firefox, or webkit.');
+}
+
 export default defineConfig({
   testMatch: 'forms-editor.spec.ts',
   snapshotDir,
@@ -13,7 +18,7 @@ export default defineConfig({
   retries: 0,
   use: {
     baseURL: 'http://127.0.0.1:4178',
-    browserName: 'chromium',
+    browserName,
     deviceScaleFactor: 1,
     locale: 'en-US',
     timezoneId: 'UTC',

@@ -8,6 +8,7 @@ cd "$repo_root"
 
 # shellcheck source=scripts/ci/parallel-lane-lib.sh
 source scripts/ci/parallel-lane-lib.sh
+CI_PARALLEL_STREAM=1
 
 runtime_root="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/coglatas-security-runtime.XXXXXXXX")"
 trap 'rm -rf -- "$runtime_root"' EXIT
@@ -22,11 +23,12 @@ run_runtime_lane() {
 
   local failed=true
   cleanup() {
+    local status="$1"
     COGLATAS_SECURITY_RUNTIME_FAILED="$failed" \
       bash scripts/ci/run-security-runtime-smoke.sh cleanup || true
-    printf 'Security runtime lane %s: elapsed_seconds=%d failed=%s\n' "$kind" "$((SECONDS - started))" "$failed"
+    printf 'Security runtime lane %s: elapsed_seconds=%d failed=%s exit_code=%d\n' "$kind" "$((SECONDS - started))" "$failed" "$status" || true
   }
-  trap cleanup EXIT
+  trap 'cleanup "$?"' EXIT
 
   bash scripts/ci/run-security-runtime-smoke.sh prepare
   bash scripts/ci/run-security-runtime-smoke.sh sec03
@@ -49,7 +51,7 @@ run_runtime_lane() {
   esac
 
   failed=false
-  cleanup
+  cleanup 0
   trap - EXIT
 }
 

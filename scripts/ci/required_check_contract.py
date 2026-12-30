@@ -139,7 +139,9 @@ def load_required_check_registry(registry_path: Path = REGISTRY_PATH, policy_pat
         conditional = item.get("conditional_prerequisites", {})
         if not isinstance(conditional, dict) or any(
             key not in prerequisites or not isinstance(value, str)
-            or not re.fullmatch(r"(?:github\.event_name == '(?:pull_request|merge_group)' && )?needs\.[A-Za-z0-9_.-]+\.outputs\.[A-Za-z0-9_.-]+ == 'true'", value)
+            or (value != "${{ !cancelled() }}" and not re.fullmatch(
+                r"(?:github\.event_name == '(?:pull_request|merge_group)' && )?needs\.[A-Za-z0-9_.-]+\.outputs\.[A-Za-z0-9_.-]+ == 'true'", value
+            ))
             for key, value in conditional.items()
         ):
             raise RuntimeError(f"{label}: conditional prerequisite contract is invalid")

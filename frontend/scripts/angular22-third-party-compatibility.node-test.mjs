@@ -6,26 +6,26 @@ const angularJson = JSON.parse(await readFile(new URL('../angular.json', import.
   frontendPackageLock = JSON.parse(await readFile(new URL('../package-lock.json', import.meta.url), 'utf8')),
   coglatasPackageJson = JSON.parse(await readFile(new URL('../../coglatas-frontend/package.json', import.meta.url), 'utf8')),
   coglatasPackageLock = JSON.parse(await readFile(new URL('../../coglatas-frontend/package-lock.json', import.meta.url), 'utf8')),
+  qualifiedLucideVersions = ['1.94.0', '1.95.0', '1.96.0'],
   expectedDependencies = {
-    '@lucide/angular': '1.94.0',
+    '@lucide/angular': qualifiedLucideVersions[0],
     // This major update is explicitly part of the coordinated .NET 11 migration PR.
     '@microsoft/signalr': '11.0.0',
     '@syncfusion/ej2-angular-gantt': '34.2.8',
     '@syncfusion/ej2-angular-grids': '36.1.28',
-    '@syncfusion/ej2-angular-inputs': '35.2.17',
-    '@syncfusion/ej2-angular-popups': '36.1.28',
     'ag-grid-angular': '37.0.0',
     'ag-grid-community': '37.0.0',
     rxjs: '7.8.2',
     tslib: '2.9.1',
     'zone.js': '0.16.4',
   },
-  qualifiedJsdomRanges = Object.freeze({ '30.1.3': '^30.1.3', '31.0.0': '^31.0.0', '31.0.1': '^31.0.0', '31.2.0': '^31.0.0' }),
+  qualifiedJsdomRanges = Object.freeze({ '30.1.3': '^30.1.3', '31.0.0': '^31.0.0', '31.0.1': '^31.0.0', '31.2.0': '^31.0.0', '31.3.0': '^31.0.0' }),
+  qualifiedStorybookVersions = ['11.0.7', '11.1.0'],
   expectedDevDependencies = {
     '@angular-devkit/build-angular': '22.3.2',
-    '@storybook/angular': '11.0.7',
+    '@storybook/angular': qualifiedStorybookVersions[0],
     jsdom: '30.1.3',
-    storybook: '11.0.7',
+    storybook: qualifiedStorybookVersions[0],
     vitest: '5.1.2',
   },
   packageJson = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
@@ -64,7 +64,11 @@ void test('keeps the reviewed Angular 22 third-party versions pinned in manifest
     for (const [name, version] of Object.entries(expected)) {
       // Keep each accepted dependency candidate exact (no semver ranges).
       // Explicitly reviewed jsdom candidates retain exact manifest and lockfile matching.
-      const permitted = name === 'jsdom' ? Object.keys(qualifiedJsdomRanges) : [version];
+      let permitted = [version];
+      if (name === '@lucide/angular') permitted = qualifiedLucideVersions;
+      if (name === '@syncfusion/ej2-angular-grids') permitted = ['36.1.28', '36.1.31'];
+      if (name === 'jsdom') permitted = Object.keys(qualifiedJsdomRanges);
+      if (name === 'storybook' || name === '@storybook/angular') permitted = qualifiedStorybookVersions;
       const manifestVersion = packageJson[dependencyType][name];
       assert.ok(permitted.includes(manifestVersion),
         `${name} drifted outside the explicitly reviewed version candidates`);
@@ -80,8 +84,9 @@ void test('keeps the reviewed Angular 22 third-party versions pinned in manifest
 });
 
 
-test('keeps the coordinated Storybook 11.0.7 dependency graph pinned in both workspaces', () => {
-  const version = '11.0.7';
+test('keeps the coordinated Storybook dependency graph pinned in both workspaces', () => {
+  const version = packageJson.devDependencies.storybook;
+  assert.ok(qualifiedStorybookVersions.includes(version), 'Storybook version must be explicitly qualified');
   const core = ['storybook', '@storybook/angular'];
   const addons = ['@storybook/addon-a11y', '@storybook/addon-docs', '@storybook/addon-onboarding'];
   for (const [workspace, manifest, lockfile, direct] of [
@@ -155,12 +160,11 @@ void test('retains one explicitly qualified jsdom version across both Angular wo
 
 void test('denies unreviewed nested Syncfusion installers with a package-wide fallback', () => {
   assert.equal(Object.hasOwn(packageJson.allowScripts, '@syncfusion/ej2-angular-base@36.1.28'), false);
-  for (const dependent of ['@syncfusion/ej2-angular-grids', '@syncfusion/ej2-angular-inputs']) {
-    const nested = frontendPackageLock.packages[`node_modules/${dependent}/node_modules/@syncfusion/ej2-angular-base`];
-    const expectedBaseVersion = dependent === '@syncfusion/ej2-angular-grids' ? '36.1.28' : '35.2.12';
-    assert.equal(nested?.version, expectedBaseVersion, `${dependent} must pin the newly proposed base version`);
-    assert.equal(nested?.hasInstallScript, true, `${dependent} base script must remain observable`);
-  }
+  const nestedGridBase = frontendPackageLock.packages[
+    'node_modules/@syncfusion/ej2-angular-grids/node_modules/@syncfusion/ej2-angular-base'
+  ];
+  assert.equal(nestedGridBase?.version, '36.1.28', 'the retained Grid must pin its reviewed nested base version');
+  assert.equal(nestedGridBase?.hasInstallScript, true, 'the retained Grid base script must remain observable');
   assert.equal(Object.hasOwn(packageJson.allowScripts, '@syncfusion/ej2-angular-base@35.2.15'), false,
     'the approved component patch must not independently authorize a base installer');
   assert.equal(packageJson.allowScripts['@syncfusion/ej2-angular-base'], false,
@@ -178,9 +182,10 @@ void test('denies unreviewed nested Syncfusion installers with a package-wide fa
 });
 
 void test('pins the qualified Angular 22 CDK and sibling CLI/DevKit package integrity', () => {
-  assert.equal(packageJson.dependencies['@angular/cdk'], '22.3.4');
-  assert.equal(frontendPackageLock.packages[''].dependencies['@angular/cdk'], '22.3.4');
-  assert.equal(frontendPackageLock.packages['node_modules/@angular/cdk'].version, '22.3.4');
+  const cdkVersion = packageJson.dependencies['@angular/cdk'];
+  assert.ok(['22.3.4', '22.3.5'].includes(cdkVersion), 'Unreviewed Angular CDK version');
+  assert.equal(frontendPackageLock.packages[''].dependencies['@angular/cdk'], cdkVersion);
+  assert.equal(frontendPackageLock.packages['node_modules/@angular/cdk'].version, cdkVersion);
   assert.match(frontendPackageLock.packages['node_modules/@angular/cdk'].integrity ?? '', /^sha512-/u);
   for (const [name, version] of Object.entries({
     '@angular-devkit/architect': '0.2203.2',
@@ -197,14 +202,13 @@ void test('pins the qualified Angular 22 CDK and sibling CLI/DevKit package inte
   }
 });
 
-void test('denies the Popups nested Syncfusion 36.1.28 base install script', () => {
-  const node = frontendPackageLock.packages[
-    'node_modules/@syncfusion/ej2-angular-popups/node_modules/@syncfusion/ej2-angular-base'
-  ];
-  assert.equal(node?.version, '36.1.28');
-  assert.equal(Object.hasOwn(packageJson.allowScripts, '@syncfusion/ej2-angular-base@36.1.28'), false);
-  assert.equal(node?.hasInstallScript, true);
-  assert.equal(packageJson.allowScripts['@syncfusion/ej2-angular-base'], false);
+void test('keeps retired Angular Inputs and Popups wrappers out of the lock', () => {
+  for (const name of ['@syncfusion/ej2-angular-inputs', '@syncfusion/ej2-angular-popups']) {
+    assert.equal(packageJson.dependencies[name], undefined, `${name} manifest dependency`);
+    assert.equal(frontendPackageLock.packages[''].dependencies[name], undefined, `${name} lockfile dependency`);
+    assert.ok(Object.keys(frontendPackageLock.packages).every((path) => !path.endsWith(`/node_modules/${name}`) && path !== `node_modules/${name}`),
+      `${name} must not be restored through another dependency`);
+  }
 });
 
 test('keeps the sibling Storybook documentation workspace on Compodoc 2.x', () => {

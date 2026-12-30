@@ -44,6 +44,48 @@ public sealed class SharedRegistrationLinkTests
         Assert.False(revoked.TryChangeSettings(revoked.VersionNo, 10, 10, Now));
     }
 
+    [Theory]
+    [InlineData(-1, true)]
+    [InlineData(0, false)]
+    [InlineData(1, false)]
+    public void ExpiryUsesTheSameInstantAcrossOffsetsAndDoesNotConsumeCapacityOnDenial(
+        long ticksFromExpiry, bool expected)
+    {
+        // One day after issuance crosses from February 29 into March in UTC.
+        var issued = new DateTimeOffset(2028, 2, 29, 0, 0, 0, TimeSpan.Zero);
+        var expiry = new DateTimeOffset(2028, 3, 1, 0, 0, 0, TimeSpan.Zero);
+        var link = Assert.IsType<SharedRegistrationLink>(SharedRegistrationLink.Create(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), new string('A', 64), 2, 1,
+            issued.ToOffset(TimeSpan.FromHours(9))));
+
+        Assert.Equal(expiry, link.ExpiresAtUtc);
+        Assert.Equal(TimeSpan.Zero, link.ExpiresAtUtc.Offset);
+        var attempt = expiry.AddTicks(ticksFromExpiry);
+        Assert.Equal(expected, link.CanRegister(attempt));
+        Assert.Equal(expected, link.TryConsume(attempt.ToOffset(TimeSpan.FromHours(-8))));
+        Assert.Equal(expected ? 1 : 0, link.RegistrationCount);
+        Assert.Equal(expected ? 2L : 1L, link.VersionNo);
+    }
+
+    [Fact]
+    public void ExpiryDistinguishesTheTwoInstantsInARepeatedLocalHour()
+    {
+        var issued = new DateTimeOffset(2026, 10, 31, 6, 0, 0, TimeSpan.Zero);
+        var expiry = new DateTimeOffset(2026, 11, 1, 6, 0, 0, TimeSpan.Zero);
+        var firstOccurrence = new DateTimeOffset(2026, 11, 1, 1, 30, 0, TimeSpan.FromHours(-4));
+        var secondOccurrence = new DateTimeOffset(2026, 11, 1, 1, 30, 0, TimeSpan.FromHours(-5));
+        var link = Assert.IsType<SharedRegistrationLink>(SharedRegistrationLink.Create(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), new string('A', 64), 2, 1, issued));
+
+        Assert.Equal(expiry, link.ExpiresAtUtc);
+        Assert.True(link.CanRegister(firstOccurrence));
+        Assert.True(link.TryConsume(firstOccurrence));
+        Assert.False(link.CanRegister(secondOccurrence));
+        Assert.False(link.TryConsume(secondOccurrence));
+        Assert.Equal(1, link.RegistrationCount);
+        Assert.Equal(2L, link.VersionNo);
+    }
+
     [Fact]
     public void OwnSurveyPolicyIsOptInAndVersionedWithoutResettingCapacity()
     {

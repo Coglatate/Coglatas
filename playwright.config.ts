@@ -1,7 +1,7 @@
 /// <reference types="node" />
 
 import { defineConfig, devices } from "@playwright/test";
-import { assertStaticEvidenceInvocation, readReporterContext } from './tests/ui/frontend-execution-evidence.mjs';
+import { assertStaticEvidenceInvocation, readReporterContext, staticBrowserWorkers } from './tests/ui/frontend-execution-evidence.mjs';
 
 const port = Number(process.env.PLAYWRIGHT_PORT ?? 4173);
 const baseURL = process.env.PLAYWRIGHT_BASE_URL ?? `http://127.0.0.1:${port}`;
@@ -110,7 +110,7 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
-  workers: 1,
+  workers: frontendExecutionEvidence ? staticBrowserWorkers() : 1,
   grepInvert: supersededAngularSmokes,
   // The public deployment gate intentionally emits no trace, video, screenshot,
   // HTML, or JUnit artifact. Browser-network artifacts can contain session or

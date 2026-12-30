@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { chromium, expect, webkit } from '@playwright/test';
+import { dismissButtonFailurePhase, isSharePanelFailurePhase, observeDismissClick, observeHostDetach, observeManagerIssue, observeTemplateSave, validShareAccessEvidence } from './shared-registration-browser-evidence.mjs';
 
 function requireStatus(response, expected, label) {
   if (response.status() !== expected) throw new Error(label + ' returned an unexpected HTTP status.');
@@ -71,28 +72,34 @@ async function seedSharedLearnerTemplate(page, workspaceId, checkpoint) {
     versionId: requiredString(template, 'versionId', 'default-template publication') };
 }
 
-async function configureSharedLearnerDefault(page, workspaceId, mode, template, checkpoint) {
+async function configureSharedLearnerDefault(page, workspaceId, mode, template, checkpoint, hostDetach) {
   const policy = '/api/v1/core/forms/survey-template-defaults/workspace/' + workspaceId;
   for (let attempt = 0; attempt < 3; attempt++) {
     let dispatched = false;
-    const observeMutation = request => {
-      if (request.method() === 'PUT' && new URL(request.url()).pathname === policy) dispatched = true;
-    };
-    page.on('request', observeMutation);
+    const observation = observeTemplateSave(page, {
+      path: policy, workspaceId, hostDetachReported: hostDetach?.reported,
+      onDispatch() {
+        dispatched = true;
+        checkpoint('workspace-default-template-save-dispatched');
+      },
+      onTransportFailure(kind, templateSaveAbortEvidence) {
+        if (dispatched) checkpoint('workspace-default-template-save-request-failed', kind, { templateSaveAbortEvidence });
+      },
+    });
     try {
-      await saveSharedLearnerDefault(page, policy, workspaceId, mode, template, checkpoint);
+      await saveSharedLearnerDefault(page, policy, workspaceId, mode, template, checkpoint, hostDetach);
       return;
     } catch (error) {
       // Reauthorization can clear the editor's settings or template selection independently.
       // Start over with a fresh read only if a save never reached the network.
       if (dispatched || attempt === 2) throw error;
     } finally {
-      page.off('request', observeMutation);
+      observation.stop();
     }
   }
 }
 
-async function saveSharedLearnerDefault(page, policy, workspaceId, mode, template, checkpoint) {
+async function saveSharedLearnerDefault(page, policy, workspaceId, mode, template, checkpoint, hostDetach) {
   checkpoint('workspace-default-template-open');
   await page.goto('/app/workspaces/' + workspaceId + '/survey-templates', { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('link', { name: 'Browse templates', exact: true })).toBeVisible({ timeout: 30_000 });
@@ -118,6 +125,7 @@ async function saveSharedLearnerDefault(page, policy, workspaceId, mode, templat
   const save = settings.getByRole('button', { name: 'Save default template', exact: true });
   await expect(save).toBeEnabled({ timeout: 15_000 });
   checkpoint('workspace-default-template-save-actionability');
+  await hostDetach?.arm();
   await save.click({ trial: true });
   checkpoint('workspace-default-template-save-command');
   const [saved] = await Promise.all([observe(page, 'PUT', policy), save.click({ timeout: 10_000 })]);
@@ -202,14 +210,10 @@ async function answerOwnSurvey(browser, options, survey) {
 
 // Use the same issued URL in separate real browser contexts, not a mocked registration endpoint.
 // Never persist storage state, traces, screenshots, token-bearing URLs or credentials.
-async function issueFromMembers(page, open, panel, path, checkpoint) {
+async function issueFromMembers(page, open, panel, path, checkpoint, observation, hostDetach) {
   const save = panel.getByTestId('shared-registration-save');
   for (let attempt = 0; attempt < 3; attempt++) {
-    let dispatched = false;
-    const trackIssue = request => {
-      if (request.method() === 'POST' && new URL(request.url()).pathname === path) dispatched = true;
-    };
-    page.on('request', trackIssue);
+    let failedOperation;
     try {
       checkpoint('manager-open');
       await expect(open).toBeEnabled({ timeout: 30_000 });
@@ -223,16 +227,30 @@ async function issueFromMembers(page, open, panel, path, checkpoint) {
       await expect(authoring).not.toBeChecked();
       await authoring.check();
       checkpoint('manager-issue-actionability');
+      await hostDetach?.arm();
       await save.click({ trial: true, timeout: 5_000 });
       checkpoint('manager-issue-command');
-      const [issued] = await Promise.all([observe(page, 'POST', path), save.click({ timeout: 5_000 })]);
+      const [issued] = await Promise.all([
+        observe(page, 'POST', path).catch(error => {
+          failedOperation ??= 'response';
+          throw error;
+        }),
+        save.click({ timeout: 5_000 }).catch(error => {
+          failedOperation ??= 'click';
+          throw error;
+        }),
+      ]);
       return issued;
     } catch (error) {
       // The manager panel can close during session reauthorization. Never repeat an issued POST.
-      if (dispatched) checkpoint('manager-issue-dispatched');
-      if (dispatched || attempt === 2 || !(await open.isVisible())) throw error;
-    } finally {
-      page.off('request', trackIssue);
+      const failurePhase = observation.failurePhase();
+      if (failurePhase === 'manager-issue-transport-failed')
+        checkpoint(failurePhase, observation.failureKind(), { issueAbortEvidence: observation.abortEvidence() });
+      else if (failurePhase && failedOperation === 'click') checkpoint('manager-issue-dispatched-click');
+      else if (failurePhase === 'manager-issue-dispatched' && failedOperation === 'response') {
+        checkpoint('manager-issue-dispatched-response');
+      } else if (failurePhase) checkpoint(failurePhase);
+      if (failurePhase || attempt === 2 || !(await open.isVisible())) throw error;
     }
   }
 }
@@ -250,8 +268,14 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
   ]) {
     const browser = await profile.engine.launch();
     let phase = 'manager';
+    let hostDetach;
+    let observation;
+    let dismissEvidence;
     onPhase(profile.name, phase);
-    const checkpoint = next => { phase = next; onPhase(profile.name, phase); };
+    const checkpoint = (next, transportFailure, diagnostics) => {
+      phase = next;
+      onPhase(profile.name, phase, transportFailure, diagnostics);
+    };
     try {
       const options = { baseURL, viewport: profile.viewport, extraHTTPHeaders: { 'X-Tenant-Slug': 'default' } };
       const manager = await browser.newContext({ ...options, storageState });
@@ -260,16 +284,23 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
       page.setDefaultTimeout(30_000);
       checkpoint('workspace-template-source-csrf');
       const template = await seedSharedLearnerTemplate(page, workspaceId, checkpoint);
-      await configureSharedLearnerDefault(page, workspaceId,
-        profile.name === 'chromium-desktop' ? 'Default' : 'Required', template, checkpoint);
+      const templateHostDetach = await observeHostDetach(page, 'app-aq-default-template-settings');
+      try {
+        await configureSharedLearnerDefault(page, workspaceId,
+          profile.name === 'chromium-desktop' ? 'Default' : 'Required', template, checkpoint, templateHostDetach);
+      } finally {
+        templateHostDetach?.stop();
+      }
       phase = 'manager';
       onPhase(profile.name, phase);
-      await page.goto('/app/workspaces/' + workspaceId + '/members', { waitUntil: 'domcontentloaded' });
       const open = page.getByTestId('shared-registration-open');
       const panel = page.getByTestId('shared-registration-links');
       const save = panel.getByTestId('shared-registration-save');
       const authoring = panel.getByRole('checkbox', { name: 'Allow new members to create and publish their own surveys' });
-      const issued = await issueFromMembers(page, open, panel, path, checkpoint);
+      hostDetach = await observeHostDetach(page, 'app-shared-registration-links');
+      observation = observeManagerIssue(page, path, hostDetach?.reported, new URL(baseURL).origin);
+      await page.goto('/app/workspaces/' + workspaceId + '/members', { waitUntil: 'domcontentloaded' });
+      const issued = await issueFromMembers(page, open, panel, path, checkpoint, observation, hostDetach);
       checkpoint('manager-share-response');
       requireStatus(issued, 201, 'shared browser issuance');
       const data = (await readJson(issued, 'shared browser issuance')).data;
@@ -285,19 +316,39 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
       if (parsed.origin !== new URL(baseURL).origin || parsed.pathname !== '/app/register/invite' ||
           parsed.search || parsed.hash !== '#shared=' + token)
         throw new Error('Invalid shared URL projection.');
-      checkpoint('manager-share-qr');
+      observation.beginShareAccessObservation();
+      checkpoint('manager-share-qr-projection');
       if (data.share) {
         if (data.share.url !== sharedUrl) throw new Error('QR and shared URL differ.');
         const image = panel.getByTestId('shared-registration-qr');
+        checkpoint('manager-share-qr-visible');
         await expect(image).toBeVisible();
+        checkpoint('manager-share-qr-decoded');
         await expect.poll(() => image.evaluate(node => node.complete && node.naturalWidth > 0)).toBe(true);
       } else if (['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname)) {
         throw new Error('Approved loopback issuance lacked QR material.');
       }
-      checkpoint('manager-share-dismiss');
-      await panel.getByTestId('shared-registration-dismiss').click();
+      checkpoint('manager-share-dismiss-click');
+      const dismiss = panel.getByTestId('shared-registration-dismiss');
+      const dismissObserver = await observeDismissClick(page);
+      try {
+        await dismiss.click();
+      } catch (error) {
+        observation.stop();
+        const failurePhase = await dismissButtonFailurePhase(dismiss);
+        dismissEvidence = await dismissObserver?.evaluate(observer => observer.read()).catch(() => undefined);
+        checkpoint(failurePhase, undefined, { dismissEvidence });
+        throw error;
+      } finally {
+        await dismissObserver?.evaluate(observer => observer.stop()).catch(() => {});
+        await dismissObserver?.dispose().catch(() => {});
+      }
+      checkpoint('manager-share-dismiss-url');
       await expect(urlInput).toHaveCount(0);
+      checkpoint('manager-share-dismiss-qr');
       await expect(panel.getByTestId('shared-registration-qr')).toHaveCount(0);
+      observation.stop();
+      hostDetach?.stop();
 
       phase = 'separate-browser-registrations';
       onPhase(profile.name, phase);
@@ -402,12 +453,18 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
       phase = 'manager-settings';
       onPhase(profile.name, phase);
       await page.goto('/app/workspaces/' + workspaceId + '/members', { waitUntil: 'domcontentloaded' });
+      checkpoint('manager-settings-open-enabled');
       await expect(open).toBeEnabled();
+      checkpoint('manager-settings-open-click');
       await open.click();
+      checkpoint('manager-settings-share-url-absent');
       await expect(urlInput).toHaveCount(0);
+      checkpoint('manager-settings-share-qr-absent');
       await expect(panel.getByTestId('shared-registration-qr')).toHaveCount(0);
       const row = panel.getByTestId('shared-registration-row-' + linkId);
+      checkpoint('manager-settings-row-ready');
       await expect(row).toContainText('Registered: 3 / 3');
+      checkpoint('manager-settings-edit');
       await row.getByTestId('shared-registration-edit').click();
       await expect(row.getByTestId('shared-registration-edit')).toBeDisabled();
       await expect(row.getByTestId('shared-registration-revoke')).toBeDisabled();
@@ -415,11 +472,13 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
       await authoring.uncheck();
       await panel.locator('input[name="limit"]').fill('4');
       await panel.locator('input[name="days"]').fill('10');
+      checkpoint('manager-settings-save');
       const update = page.waitForResponse(response => response.request().method() === 'PATCH' &&
         new URL(response.url()).pathname === path + '/' + linkId);
       await save.click();
       requireStatus(await update, 200, 'shared browser settings');
       await expect(row).toContainText('Registered: 3 / 4');
+      checkpoint('manager-settings-revoke');
       await row.getByTestId('shared-registration-revoke').click();
       const revocation = page.waitForResponse(response => response.request().method() === 'POST' &&
         new URL(response.url()).pathname === path + '/' + linkId + '/revoke');
@@ -430,6 +489,7 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
       await expect(row.getByTestId('shared-registration-revoke')).toBeDisabled();
       await register('mbj02-shared-' + randomUUID() + '@example.test', 404);
 
+      checkpoint('manager-settings-metadata');
       const listing = await api.get(path + '?page=1&pageSize=25');
       requireStatus(listing, 200, 'shared registration metadata');
       const metadata = await readJson(listing, 'shared registration metadata');
@@ -446,8 +506,17 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
         existingAccountReentered: true });
       await manager.close();
     } catch {
+      if (isSharePanelFailurePhase(phase)) {
+        const accessSnapshot = observation?.shareAccessEvidence();
+        const shareAccessEvidence = validShareAccessEvidence(phase, accessSnapshot) ? accessSnapshot : undefined;
+        const sharePanelEvidence = await hostDetach?.sampleSharePanel();
+        if (sharePanelEvidence || shareAccessEvidence)
+          checkpoint(phase, undefined, { dismissEvidence, sharePanelEvidence, shareAccessEvidence });
+      }
       throw new Error('Shared registration browser journey failed in ' + profile.name + ' at ' + phase + '.');
     } finally {
+      observation?.stop();
+      hostDetach?.stop();
       await browser.close();
     }
   }

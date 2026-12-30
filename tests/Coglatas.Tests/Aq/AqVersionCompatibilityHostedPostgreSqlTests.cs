@@ -997,6 +997,12 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
             using var editorPublish = await SendAsync(host.Client, HttpMethod.Post, versions,
                 new { expectedVersionNo = survey.Definition.VersionNo, expectedDraftRevision = 3, action = "publish" });
             Assert.Equal(HttpStatusCode.NotFound, editorPublish.StatusCode);
+            Assert.Equal(1, await db.Set<FormVersion>().CountAsync(version => version.FormDefinitionId == survey.Definition.Id));
+            Assert.False(await db.Set<AuditLog>().AnyAsync(entry => entry.Action == "aq.form.version.publish"));
+            Assert.Equal(3, (await GetDataAsync(host.Client, commonDraftRoute)).GetProperty("revision").GetInt64());
+            Assert.Equal(original.GetProperty("schemaDigest").GetString(),
+                (await GetDataAsync(guest, publicRoute)).GetProperty("schemaDigest").GetString());
+
             await GrantCapabilityAsync(database, host, project, "survey.manage");
 
             using var unreviewedPublish = await SendAsync(host.Client, HttpMethod.Post, versions,
@@ -1012,6 +1018,10 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
             Assert.Equal(["First change", "Second change"], reviewed.GetProperty("fields").EnumerateArray()
                 .Select(field => field.GetProperty("label").GetString()));
             Assert.Equal(4, (await GetDataAsync(host.Client, commonDraftRoute)).GetProperty("revision").GetInt64());
+            Assert.Equal(2, await db.Set<FormVersion>().CountAsync(version => version.FormDefinitionId == survey.Definition.Id));
+            var publicationAudit = await db.Set<AuditLog>().SingleAsync(entry => entry.Action == "aq.form.version.publish");
+            Assert.Equal(id, publicationAudit.EntityId);
+            Assert.Equal(host.Actor.Id, publicationAudit.ActorUserId);
         });
 
     [PostgreSqlFact]
