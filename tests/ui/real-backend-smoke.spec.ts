@@ -2456,6 +2456,117 @@ test.describe('MVP0 real backend browser smoke', () => {
     }
   });
 
+  test('TASK-V1-PR06 replays versioned DHTMLX pointer edits at the PostgreSQL Schedule limit', async ({ page }, testInfo) => {
+    test.setTimeout(180_000);
+    const evidence: SmokeEvidence = {
+      baseURL: String(testInfo.project.use.baseURL ?? ''),
+      email: pr05ManagerEmail,
+      steps: [],
+      pageErrors: [],
+      consoleErrors: [],
+      failedApiResponses: []
+    };
+    page.on('pageerror', error => evidence.pageErrors.push(error.message));
+    const shift = (date: string, days: number) =>
+      new Date(Date.parse(date) + days * 86_400_000).toISOString().slice(0, 10);
+    await loginAndVerifySession(page, evidence, { email: pr05ManagerEmail, password: smokePassword });
+    const projects = await recordFetchJson(page, evidence, 'pointer-projects', '/api/projects?page=1&pageSize=100', {
+      validate: isPagedResponse
+    }) as { items: { id: string; title: string }[] };
+    const project = projects.items.find(item => item.title === pr06ProjectTitle);
+    expect(project).toBeDefined();
+    const ganttPath = `/api/projects/${project!.id}/gantt`;
+    const initial = waitForSuccessfulApiResponse(page, 'GET', ganttPath);
+    await page.goto(`/app/projects/${project!.id}`);
+    const before = await recordOkJson(await initial, evidence, 'pointer-before', isPr06GanttSnapshot) as Pr06GanttSnapshotDto;
+    expect(before.totalItems).toBe(500);
+    expect(before.dependencies).toHaveLength(2000);
+    expect(before.milestones).toHaveLength(1);
+    expect(before.scheduledItems.filter(item => item.parentTaskId !== null).length).toBeGreaterThan(450);
+    const task = pr06GanttItem(before, pr06TaskTitles.predecessor);
+    expect(task.scheduleEditPermissions.canEditSchedule).toBe(true);
+
+    const chart = page.getByTestId('dhtmlx-schedule-renderer');
+    const bar = chart.locator(`.gantt_task_line[task_id="${task.taskId}"]`);
+    const activateStart = performance.now();
+    await page.getByRole('tab', { name: 'Schedule', exact: true }).click();
+    await expect(bar).toBeVisible({ timeout: 90_000 });
+    const firstBarMs = Math.round(performance.now() - activateStart);
+    expect(await chart.locator('.gantt_task_line[task_id]').count()).toBeLessThan(before.totalItems);
+    const taskPath = `/api/tasks/${task.taskId}/schedule`;
+    const writes: string[] = [];
+    page.on('request', request => {
+      if (request.method() === 'PATCH' && /^\/api\/tasks\/[^/]+\/schedule$/u.test(new URL(request.url()).pathname)) {
+        writes.push(new URL(request.url()).pathname);
+      }
+    });
+
+    async function startPointer(edge: 'middle' | 'end'): Promise<void> {
+      await bar.scrollIntoViewIfNeeded();
+      const box = await bar.boundingBox();
+      expect(box).not.toBeNull();
+      const day = await chart.locator('.gantt_scale_cell').first().boundingBox();
+      expect(day).not.toBeNull();
+      const x = box!.x + (edge === 'middle' ? box!.width / 2 : box!.width - 3);
+      const y = box!.y + box!.height / 2;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await expect(chart).toHaveAttribute('data-pointer-active', 'true');
+      await page.mouse.move(x + day!.width, y, { steps: 5 });
+    }
+
+    await startPointer('middle');
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    await expect(chart).toHaveAttribute('data-pointer-active', 'false');
+    expect(writes).toEqual([]);
+
+    const movedResponse = waitForApiResponse(page, 'PATCH', taskPath);
+    const movedSnapshot = waitForSuccessfulApiResponse(page, 'GET', ganttPath);
+    await startPointer('middle');
+    await page.mouse.up();
+    const move = await movedResponse;
+    expect(move.status()).toBe(200);
+    const movedDates = {
+      plannedStartDate: shift(task.plannedStartDate!, 1),
+      plannedEndDate: shift(task.plannedEndDate!, 1)
+    };
+    expect(move.request().postDataJSON()).toMatchObject({
+      expectedVersion: task.version,
+      ...movedDates
+    });
+    const afterMove = await recordOkJson(await movedSnapshot, evidence, 'pointer-after-move', isPr06GanttSnapshot) as Pr06GanttSnapshotDto;
+    const moved = pr06GanttItem(afterMove, task.title);
+    expect(moved).toMatchObject({ ...movedDates, version: task.version + 1 });
+
+    const resizedResponse = waitForApiResponse(page, 'PATCH', taskPath);
+    const resizedSnapshot = waitForSuccessfulApiResponse(page, 'GET', ganttPath);
+    await startPointer('end');
+    await page.mouse.up();
+    const resize = await resizedResponse;
+    expect(resize.status()).toBe(200);
+    expect(resize.request().postDataJSON()).toMatchObject({
+      expectedVersion: moved.version,
+      plannedStartDate: moved.plannedStartDate,
+      plannedEndDate: shift(moved.plannedEndDate!, 1)
+    });
+    const afterResize = await recordOkJson(await resizedSnapshot, evidence, 'pointer-after-resize', isPr06GanttSnapshot) as Pr06GanttSnapshotDto;
+    const resized = pr06GanttItem(afterResize, task.title);
+    expect(resized).toMatchObject({
+      version: moved.version + 1,
+      plannedStartDate: moved.plannedStartDate,
+      plannedEndDate: shift(moved.plannedEndDate!, 1)
+    });
+    expect(writes).toEqual([taskPath, taskPath]);
+    const linkIdentity = ({ dependencyId, predecessorTaskId, successorTaskId, version, type }: Pr06GanttDependencyDto) =>
+      [dependencyId, predecessorTaskId, successorTaskId, version, type].join('/');
+    expect(afterResize.dependencies.map(linkIdentity).sort()).toEqual(before.dependencies.map(linkIdentity).sort());
+    expect(afterResize.milestones).toEqual(before.milestones);
+    expect(evidence.pageErrors).toEqual([]);
+    console.log(JSON.stringify({ firstBarMs, items: afterResize.totalItems, dependencies: afterResize.dependencies.length,
+      move: move.status(), resize: resize.status(), writes: writes.length }));
+  });
+
   test('TASK-V1-PR06 exercises canonical Gantt commands, rollback, degradation, and revocation through PostgreSQL', async ({ page, browser }, testInfo) => {
     const evidence: Pr06GanttEvidence = {
       baseURL: String(testInfo.project.use.baseURL ?? ''),

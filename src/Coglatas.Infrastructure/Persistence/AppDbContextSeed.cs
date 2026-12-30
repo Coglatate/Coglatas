@@ -2046,6 +2046,54 @@ public static class AppDbContextSeed
 
         _ = unscheduled;
         _ = dependencySuccessor;
+
+        // This qualification ref runs only the large-project browser scenario.
+        // With the seven ordinary fixture items and two links this reaches the
+        // existing canonical snapshot limits without exceeding either one.
+        const int extraTaskCount = 493;
+        var leaves = new List<TaskItem>();
+        TaskItem? workloadParent = null;
+        for (var index = 0; index < extraTaskCount; index++)
+        {
+            var isParent = index % 20 == 0;
+            var start = today.AddDays(1 + index % 18);
+            var task = await TaskAsync(
+                $"PR06 workload {index:D3}",
+                7000L + index * 1000L,
+                todo,
+                isParent ? null : start,
+                isParent ? null : start.AddDays(3),
+                0);
+
+            if (isParent)
+            {
+                workloadParent = task;
+            }
+            else
+            {
+                task.ParentTaskItemId = workloadParent!.Id;
+                leaves.Add(task);
+            }
+        }
+
+        const int extraLinkCount = 1998;
+        var workloadLinks = new List<TaskDependency>(extraLinkCount);
+        for (var distance = 1; workloadLinks.Count < extraLinkCount; distance++)
+        {
+            for (var index = distance; index < leaves.Count && workloadLinks.Count < extraLinkCount; index++)
+            {
+                workloadLinks.Add(new TaskDependency
+                {
+                    TenantId = tenantId,
+                    ProjectId = project.Id,
+                    PredecessorTaskItemId = leaves[index - distance].Id,
+                    SuccessorTaskItemId = leaves[index].Id,
+                    DependencyType = TaskDependencyType.FinishToStart
+                });
+            }
+        }
+
+        await dbContext.TaskDependencies.AddRangeAsync(workloadLinks, cancellationToken);
     }
 
     public static async Task EnsureBootstrapAdminAsync(

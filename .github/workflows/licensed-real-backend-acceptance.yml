@@ -223,7 +223,7 @@ jobs:
         if: inputs.suite == 'schedule'
         shell: bash
         env:
-          COGLATAS_REAL_BACKEND_SMOKE_GREP: TASK-V1-PR06 exercises canonical Gantt commands, rollback, degradation, and revocation through PostgreSQL
+          COGLATAS_REAL_BACKEND_SMOKE_GREP: TASK-V1-PR06 replays versioned DHTMLX pointer edits at the PostgreSQL Schedule limit
           COGLATAS_REAL_BACKEND_SMOKE_SCOPE: Schedule renderer qualification
         run: |
           set -euo pipefail
