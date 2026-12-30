@@ -18,6 +18,7 @@ from thread_attention_canary import LabelPostFailure
 WINDOW_SECONDS = 900
 ROTATION_BANDS = 256
 BAND_WIDTH = 32
+INVENTORY_ROTATION_INTERVAL = 3
 OBSERVATION_LIMIT = 3
 HISTORICAL_LIMIT = 1
 RECENT_LIMIT = 7
@@ -145,10 +146,16 @@ def observe_window(api, registry, main_sha, window, read_native=native.read_snap
     after = lower + cycle * HISTORICAL_LIMIT % BAND_WIDTH
     ordered = [number for number in in_band if number > after]
     ordered.extend(number for number in in_band if number <= after)
+    rotation = 'fixed-band'
+    if window % INVENTORY_ROTATION_INTERVAL == INVENTORY_ROTATION_INTERVAL - 1 and inventory:
+        rotation = 'inventory'
+        index = (window // INVENTORY_ROTATION_INTERVAL) % len(inventory)
+        ordered = inventory[index:] + inventory[:index]
     historical = [number for number in ordered if number not in recent][:HISTORICAL_LIMIT]
     selected = recent + historical
     return {**evidence, **lookback, 'status': 'observed', 'numbers': selected, 'recentNumbers': recent,
-            'historicalNumbers': historical, 'historicalAfterExclusive': after,
+            'historicalNumbers': historical, 'historicalRotation': rotation,
+            'historicalAfterExclusive': after if rotation == 'fixed-band' else None,
             'inventorySha256': digest(inventory), 'openPRsObserved': len(inventory),
             'aboveRotationLimit': sum(number > ROTATION_BANDS * BAND_WIDTH for number in inventory),
             'remainingInBand': len(set(in_band) - set(selected)),

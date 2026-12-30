@@ -247,7 +247,7 @@ class PythonProcessCoverageTests(unittest.TestCase):
         subject = (ROOT / 'scripts/ci/run-synthetic-logical-recovery-ci.py').resolve()
         with mock.patch.dict(os.environ, {'SONAR_PYTHON_SOURCE_ROOT': ROOT.as_posix()}):
             config = coverage.Coverage(config_file=str(CONFIG))
-        self.assertEqual(config.get_option('run:include').count(str(subject)), 1)
+        self.assertEqual(config.get_option('run:include').count(subject.as_posix()), 1)
         cases = unittest.TestLoader().discover(str(ROOT / 'tests/ci'),
                                                pattern='test_synthetic_logical_recovery_ci.py')
         self.assertGreater(cases.countTestCases(), 10)
