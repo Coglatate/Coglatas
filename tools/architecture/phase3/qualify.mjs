@@ -20,6 +20,7 @@ const raw=p=>read(join(dir,p));
 const load=p=>json(join(dir,p+'.json'));
 const lines=p=>raw(p+'.jsonl').trim().split('\n').map(JSON.parse);
 const summary=load('summary'), input=load('inventory'), tables=load('stewardship');
+const history=load('history');
 assert.deepEqual([...summary.diagnostics,...summary.missing,...input.gaps],[]);
 assert.equal(summary.revision,input.revision);
 const originalRevision='11107b849502fbbac4c4f3519f390df5ecf5b78a';
@@ -32,6 +33,7 @@ if (current) {
   assert.equal(git('rev-parse','HEAD'),summary.revision,'Use the checkout that produced the observation');
   assert.equal(git('status','--porcelain'),'','Use a clean checkout for current qualification');
   assert.equal(observed.length,summary.edges,'Observation edge count changed');
+  assert.equal(history.last,summary.revision,'History and observation revisions differ');
 }
 const lineage=current?{
   mode:'current',revision:summary.revision,node:process.version,
@@ -39,7 +41,6 @@ const lineage=current?{
   inputs:Object.fromEntries(['summary.json','inventory.json','history.json','stewardship.json','edges.jsonl','symbols.jsonl']
     .map(path=>[path,digest(raw(path))]).concat([['contract-inventory.json',digest(read(contracts))]])),
 }: {originalRevision,originalDigest};
-save('source-delta.json',delta??lineage);
 const {ids,ownership}=inventory(input);
 const {edges,rows,fixes}=reconcile(observed,lines('symbols'),ownership,
   Object.fromEntries(tables.map(r=>[r.table,r.proposedOwner])));
@@ -74,7 +75,7 @@ const afterResolution=performance.now();
 const summaries=project(edges,ids,save);
 save('comparison.json',summaries);
 const afterProjection=performance.now();
-const modules=assess(input,load('history'),edges,tables,save);
+const modules=assess(input,history,edges,tables,save);
 const candidates=compare(edges,ids,tables,ownership);
 save('candidates.json',candidates);
 const compact=Object.fromEntries(Object.entries(candidates).map(([id,{nodes,changed,...rest}])=>
@@ -102,5 +103,6 @@ for (const [name,drop] of Object.entries({none:()=>false,...tests,
 save('ablations.json',ablations);
 save('overview.json',{revision:summary.revision,resolution,candidates:compact,
   modules:count(modules,'decision'),projections:summaries});
+save('source-delta.json',delta??lineage);
 console.log(JSON.stringify({resolution,candidates:compact,validationAndResolutionMs:afterResolution-start,
   projectionMs:afterProjection-afterResolution,totalMs:performance.now()-start,peakKiB:process.resourceUsage().maxRSS}));
