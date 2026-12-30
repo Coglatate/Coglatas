@@ -88,6 +88,43 @@ class CoverageTests(unittest.TestCase):
             "differingBranchPoints": 2,
         })
 
+    def test_private_register_retains_all_deltas_without_masking_failed_hit_parity(self):
+        control = self.write_points("control", sequence=(2, 0, 3), branches=(3, 5))
+        first = self.write_points("first", sequence=(0, 2, 1), branches=(2, 3))
+        second = self.write_points("second", sequence=(0, 0, 2), branches=(4, 1))
+        records = []
+        with self.assertRaisesRegex(ValueError, "2 changed hit states") as failure:
+            MODULE.compare_coverage_shards(
+                control, [first, second], self.root, {"src/App/Logic.cs"},
+                include_visit_counts=True, record_difference=records.append,
+            )
+        self.assertNotIn("App.Logic::Run", str(failure.exception))
+        self.assertEqual([item["difference"] for item in records],
+                         ["control-only", "shards-only", "count-increase", "count-decrease"])
+        self.assertEqual(records[0]["coordinates"], {
+            "sl": 1, "sc": 1, "el": 1, "ec": 8, "ordinal": 0, "uspid": 1,
+        })
+        self.assertEqual(records[2], {
+            "kind": "BranchPoint", "module": "App", "class": "App.Logic",
+            "method": "App.Logic::Run()", "source": "src/App/Logic.cs",
+            "coordinates": {"sl": 2, "offset": 0, "offsetend": 1, "path": 0, "ordinal": 0},
+            "controlVisits": 3, "shardVisits": [2, 4], "combinedVisits": 6,
+            "difference": "count-increase", "cause": "UNRESOLVED",
+        })
+
+    def test_private_register_requires_complete_lane_inventories_before_any_output(self):
+        control = self.write_points("control", sequence=(1,), branches=(1,))
+        first = self.write_points("first", sequence=(2,), branches=(1,))
+        second = self.write_points("second", sequence=(1,), branches=())
+        records = []
+        for include_counts, message in ((False, "requires complete"), (True, "Incomplete native")):
+            with self.assertRaisesRegex(ValueError, message):
+                MODULE.compare_coverage_shards(
+                    control, [first, second], self.root, {"src/App/Logic.cs"},
+                    include_visit_counts=include_counts, record_difference=records.append,
+                )
+            self.assertEqual(records, [])
+
     def test_repeated_identity_in_one_shard_cannot_inflate_native_counts(self):
         control = self.write_points("control", sequence=(2,), branches=(1,))
         first = self.write_points("first", sequence=(1,), branches=(1,))

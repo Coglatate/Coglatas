@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+from collections.abc import Callable
 import hashlib
 from heapq import nsmallest
 import json
@@ -15,6 +16,10 @@ from pathlib import Path
 from ci_safe_xml import parse_xml_file
 
 ROOT = Path(__file__).resolve().parents[2]
+POINT_FIELDS = {
+    "SequencePoint": ("sl", "sc", "el", "ec", "ordinal", "uspid"),
+    "BranchPoint": ("sl", "offset", "offsetend", "path", "ordinal"),
+}
 
 
 def _production_file_ids(module: ET.Element, root: Path, report_root: str | None = None) -> dict[str, str]:
@@ -100,10 +105,7 @@ def native_production_points(
         for cls in module.findall("./Classes/Class"):
             for method in cls.findall("./Methods/Method"):
                 file_ref = method.find("FileRef")
-                for tag, attributes in (
-                    ("SequencePoint", ("sl", "sc", "el", "ec", "ordinal", "uspid")),
-                    ("BranchPoint", ("sl", "offset", "offsetend", "path", "ordinal")),
-                ):
+                for tag, attributes in POINT_FIELDS.items():
                     for point in method.findall(f"./{tag}s/{tag}"):
                         uid = point.get("fileid") or (file_ref.get("uid") if file_ref is not None else None)
                         if uid not in known_ids:
@@ -124,20 +126,42 @@ def native_production_points(
     return points
 
 
+def native_visit_difference(key: tuple, control: int, shards: list[int]) -> dict:
+    """Describe an observed delta, without attributing a cause to the collector."""
+    kind, module, owner, method, source, *coordinates = key
+    total = sum(shards)
+    if control == total or control < 0 or len(shards) < 2 or min(shards) < 0:
+        raise ValueError("Expected unequal nonnegative control and combined shard visits")
+    return {
+        "kind": kind, "module": module, "class": owner, "method": method, "source": source,
+        "coordinates": dict(zip(POINT_FIELDS[kind], coordinates, strict=True)),
+        "controlVisits": control, "shardVisits": list(shards), "combinedVisits": total,
+        "difference": ("shards-only" if not control else "control-only" if not total
+                       else "count-increase" if total > control else "count-decrease"),
+        "cause": "UNRESOLVED",
+    }
+
+
 def compare_coverage_shards(
     control: Path, shards: list[Path], root: Path, tracked: set[str], *,
     report_root: str | None = None, include_visit_counts: bool = False,
+    record_difference: Callable[[dict], None] | None = None,
 ) -> dict:
+    if record_difference is not None and not include_visit_counts:
+        raise ValueError("A discrepancy register requires complete visit counts")
     if len(shards) < 2 or len({path.resolve() for path in [control, *shards]}) != len(shards) + 1:
         raise ValueError("Supply distinct reports for the control and at least two shards")
     expected = native_production_points(control, root, tracked, report_root=report_root)
     observed = {}
+    lane_visits = []
     for report in shards:
         points = native_production_points(report, root, tracked, report_root=report_root)
         # A union can hide a point omitted by just one collector. Missing visits
         # are unknown, even if another shard already accounts for the total.
         if include_visit_counts and points.keys() != expected.keys():
             raise ValueError("Incomplete native point inventory for visit counts")
+        if record_difference is not None:
+            lane_visits.append(points)
         for key, visits in points.items():
             observed[key] = observed.get(key, 0) + visits
         del points
@@ -151,6 +175,9 @@ def compare_coverage_shards(
         elif control_visits != shard_visits:
             count_differences[key[0]] += 1
             changed += bool(control_visits) != bool(shard_visits)
+            # Private offline sink only. Preserve failure semantics and bounded CI output.
+            if record_difference is not None:
+                record_difference(native_visit_difference(key, control_visits, [lane[key] for lane in lane_visits]))
     extra = len(observed) - len(expected) + missing
 
     visit_counts = {
