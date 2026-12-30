@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { chromium, expect, webkit } from '@playwright/test';
-import { dismissButtonFailurePhase, isSharePanelFailurePhase, observeDismissClick, observeHostDetach, observeManagerIssue, observeTemplateSave } from './shared-registration-browser-evidence.mjs';
+import { dismissButtonFailurePhase, isSharePanelFailurePhase, observeDismissClick, observeHostDetach, observeManagerIssue, observeTemplateSave, validShareAccessEvidence } from './shared-registration-browser-evidence.mjs';
 
 function requireStatus(response, expected, label) {
   if (response.status() !== expected) throw new Error(label + ' returned an unexpected HTTP status.');
@@ -269,6 +269,7 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
     const browser = await profile.engine.launch();
     let phase = 'manager';
     let hostDetach;
+    let observation;
     let dismissEvidence;
     onPhase(profile.name, phase);
     const checkpoint = (next, transportFailure, diagnostics) => {
@@ -297,14 +298,9 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
       const save = panel.getByTestId('shared-registration-save');
       const authoring = panel.getByRole('checkbox', { name: 'Allow new members to create and publish their own surveys' });
       hostDetach = await observeHostDetach(page, 'app-shared-registration-links');
-      const observation = observeManagerIssue(page, path, hostDetach?.reported);
-      let issued;
-      try {
-        await page.goto('/app/workspaces/' + workspaceId + '/members', { waitUntil: 'domcontentloaded' });
-        issued = await issueFromMembers(page, open, panel, path, checkpoint, observation, hostDetach);
-      } finally {
-        observation.stop();
-      }
+      observation = observeManagerIssue(page, path, hostDetach?.reported, new URL(baseURL).origin);
+      await page.goto('/app/workspaces/' + workspaceId + '/members', { waitUntil: 'domcontentloaded' });
+      const issued = await issueFromMembers(page, open, panel, path, checkpoint, observation, hostDetach);
       checkpoint('manager-share-response');
       requireStatus(issued, 201, 'shared browser issuance');
       const data = (await readJson(issued, 'shared browser issuance')).data;
@@ -320,6 +316,7 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
       if (parsed.origin !== new URL(baseURL).origin || parsed.pathname !== '/app/register/invite' ||
           parsed.search || parsed.hash !== '#shared=' + token)
         throw new Error('Invalid shared URL projection.');
+      observation.beginShareAccessObservation();
       checkpoint('manager-share-qr-projection');
       if (data.share) {
         if (data.share.url !== sharedUrl) throw new Error('QR and shared URL differ.');
@@ -337,6 +334,7 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
       try {
         await dismiss.click();
       } catch (error) {
+        observation.stop();
         const failurePhase = await dismissButtonFailurePhase(dismiss);
         dismissEvidence = await dismissObserver?.evaluate(observer => observer.read()).catch(() => undefined);
         checkpoint(failurePhase, undefined, { dismissEvidence });
@@ -349,6 +347,7 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
       await expect(urlInput).toHaveCount(0);
       checkpoint('manager-share-dismiss-qr');
       await expect(panel.getByTestId('shared-registration-qr')).toHaveCount(0);
+      observation.stop();
       hostDetach?.stop();
 
       phase = 'separate-browser-registrations';
@@ -508,11 +507,15 @@ export async function verifySharedRegistrationBrowser({ api, workspaceId, baseUR
       await manager.close();
     } catch {
       if (isSharePanelFailurePhase(phase)) {
+        const accessSnapshot = observation?.shareAccessEvidence();
+        const shareAccessEvidence = validShareAccessEvidence(phase, accessSnapshot) ? accessSnapshot : undefined;
         const sharePanelEvidence = await hostDetach?.sampleSharePanel();
-        if (sharePanelEvidence) checkpoint(phase, undefined, { dismissEvidence, sharePanelEvidence });
+        if (sharePanelEvidence || shareAccessEvidence)
+          checkpoint(phase, undefined, { dismissEvidence, sharePanelEvidence, shareAccessEvidence });
       }
       throw new Error('Shared registration browser journey failed in ' + profile.name + ' at ' + phase + '.');
     } finally {
+      observation?.stop();
       hostDetach?.stop();
       await browser.close();
     }

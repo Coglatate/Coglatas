@@ -78,7 +78,11 @@ public sealed record CreateWorkspaceRequest(string Name, string? Description, st
 
 public sealed record WorkspaceCapabilitiesResponse(bool CanCreate);
 
-public sealed record UpdateWorkspaceRequest(string? Name, string? Description, string? Icon, WorkspaceStatus? Status);
+public sealed record UpdateWorkspaceRequest(
+    string? Name = null,
+    string? Description = null,
+    string? Icon = null,
+    WorkspaceStatus? Status = null);
 
 /// <summary>
 /// Ordinary Workspace member projection. This contract is intentionally data-minimized:
