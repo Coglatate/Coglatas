@@ -231,6 +231,7 @@ jobs:
           exercises mandatory authenticated MVP0 flows through ASP.NET Core backend
           creates and activates a Workspace through the delegated real-backend capability
           exercises administrative Grid actors and Invite mutation through PostgreSQL
+          TASK-V1-PR04 exercises canonical My Tasks scopes, relationships, filters, paging, and UI against PostgreSQL
           TASK-V1-PR03C uses the real backend for task detail, mutations, revocation, and File grant reauthorization
           EOF
           COGLATAS_REAL_BACKEND_SMOKE_GREP="$(paste -sd'|' "$RUNNER_TEMP/grid-required-tests.txt")" \
