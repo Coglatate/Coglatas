@@ -502,7 +502,7 @@ class PythonProcessCoverageTests(unittest.TestCase):
             ('scripts/security/process-zap-report.py', 'tests/ci/test_security_zap_attribution.py',
              19, 'load_attribution', 'load_forbidden_values'),
             ('scripts/performance/db-ci.py', 'tests/ci/test_performance_db_ci.py',
-             26, 'gate_decision', 'resolve_build'),
+             27, 'gate_decision', 'resolve_build'),
         ]
         with tempfile.TemporaryDirectory() as directory:
             folder = Path(directory)
