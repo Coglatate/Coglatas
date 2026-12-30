@@ -127,14 +127,16 @@ class RegistryTests(unittest.TestCase):
 
 
 class StaticTopologyTests(unittest.TestCase):
-    def test_real_backend_cancellation_contract_rejects_gate_or_producer_condition_drift(self) -> None:
+    def test_real_cancellation_contract_rejects_gate_or_producer_condition_drift(self) -> None:
         workflow = ".github/workflows/ci.yml"
         text = (guard.ROOT / workflow).read_text(encoding="utf-8")
-        registry = registry_for_contexts("build-test")
+        registry = registry_for_contexts("build-test", "security-scan")
         self.assertEqual([], guard.required_check_errors(workflow, text, registry))
         for job, old, new in (
             ("backend-execution", "${{ !cancelled() }}", "${{ always() }}"),
             ("build-test", "${{ always() }}", "${{ !cancelled() }}"),
+            ("security-execution", "${{ !cancelled() }}", "${{ always() }}"),
+            ("security-scan", "${{ always() }}", "${{ !cancelled() }}"),
         ):
             with self.subTest(job=job):
                 prefix, block = text.split(f"\n  {job}:\n", 1)
