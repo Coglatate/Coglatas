@@ -63,7 +63,8 @@ for (const [name,candidate] of Object.entries(cases)) test(name+' isolated consu
     '</packageSource><packageSource key="nuget"><package pattern="*"/></packageSource></packageSourceMapping></configuration>');
   for (const file of candidate.tests) copyFileSync(join(tests,file+'.cs'),join(consumer,file.split('/').at(-1)+'.cs'));
   if (name==='SourceCodec') cpSync(join(tests,'ProjectIde/Fixtures'),join(consumer,'ProjectIde/Fixtures'),{recursive:true});
-  function exercise(version, lock) {
+  let expectedCases;
+  function exercise(round, version, lock) {
     const projectFile=join(consumer,'Consumer.csproj');
     const lockFile=join(consumer,'packages.lock.json');
     writeFileSync(projectFile,'<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup>'+properties+
@@ -77,18 +78,24 @@ for (const [name,candidate] of Object.entries(cases)) test(name+' isolated consu
     if (lock) assert.deepEqual(pinned,lock);
     assert.equal(JSON.parse(pinned).dependencies['net11.0'][id].resolved,version);
     run(consumer,'clean','--verbosity','quiet');
-    run(consumer,'test','--no-restore','--logger','trx;LogFileName=consumer.trx');
-    const result=readFileSync(join(consumer,'TestResults/consumer.trx'),'utf8');
+    const report=round+'.trx';
+    run(consumer,'test','--no-restore','--logger','trx;LogFileName='+report);
+    const result=readFileSync(join(consumer,'TestResults',report),'utf8');
     const counts=result.match(/<Counters total="(\d+)" executed="(\d+)" passed="(\d+)"/);
     assert.ok(counts && Number(counts[1])>0 && counts[1]===counts[2] && counts[1]===counts[3]);
+    const names=Array.from(result.matchAll(/<UnitTestResult\b[^>]*\btestName="([^"]+)"/g),m=>m[1]).sort();
+    assert.equal(names.length,Number(counts[1]));
+    assert.ok(names.length >= (name==='Interaction'?23:63));
+    if (round==='baseline') expectedCases=names;
+    else assert.deepEqual(names,expectedCases);
     const dll=id+'.dll';
     assert.deepEqual(readFileSync(join(consumer,'bin/Debug/net11.0',dll)),
       readFileSync(join(root,'packages',id.toLowerCase(),version,'lib/net11.0',dll)));
-    console.log({id,version,tests:Number(counts[1]),rollback:Boolean(lock)});
+    console.log({id,version,round,tests:names.length,rollback:Boolean(lock)});
     return pinned;
   }
 
-  const originalLock=exercise(previous);
-  exercise(candidateVersion);
-  exercise(previous,originalLock);
+  const originalLock=exercise('baseline',previous);
+  exercise('candidate',candidateVersion);
+  exercise('rollback',previous,originalLock);
 });
