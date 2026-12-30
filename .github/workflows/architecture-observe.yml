@@ -30,7 +30,7 @@ jobs:
     timeout-minutes: 15
     services:
       postgres:
-        image: postgres:19.0@sha256:a3b48114862b375a73475637947e96ac529f8833eb805f85e9b3c7257e5f03e8 # PostgreSQL 18.7
+        image: postgres:19.0@sha256:a3b48114862b375a73475637947e96ac529f8833eb805f85e9b3c7257e5f03e8 # PostgreSQL 19.0
         env:
           POSTGRES_DB: coglatas_ci
           POSTGRES_USER: coglatas_ci
@@ -101,6 +101,20 @@ jobs:
           node -e 'if (!require(process.argv[1]).reused) process.exit(1)' "$root/warm/replay.json"
           diff -qr --exclude=replay.json "$root/full" "$root/warm"
           echo "Clean and reused outputs match"
+          # Require the same-revision comparison to run the real public type ratchet.
+          node tools/architecture/check.mjs "$root/warm" "$(date -u +%F)" "$root/full/findings.json"
+          node --input-type=module - "$root/warm/findings.json" <<'NODE'
+          import {readFileSync} from 'node:fs';
+          import assert from 'node:assert/strict';
+          import {regression} from './tools/architecture/rules.mjs';
+          const report=JSON.parse(readFileSync(process.argv[2],'utf8'));
+          assert.ok(report.apiCompared && report.complete);
+          const original=report.findings;
+          const selected=original.find(f=>f.id==='ARCH-004' && !f.waived);
+          assert.ok(selected);
+          assert.deepEqual(regression(original,original.filter(f=>f!==selected)),[selected]);
+          console.log('Controlled diagnostic detected by the ratchet',selected.id,selected.fingerprint);
+          NODE
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         if: always()
         with:
@@ -108,6 +122,7 @@ jobs:
           path: |
             ${{ runner.temp }}/architecture/*.time
             ${{ runner.temp }}/architecture/*/replay.json
+            ${{ runner.temp }}/architecture/warm/findings.json
             ${{ runner.temp }}/architecture/full/*.json
             ${{ runner.temp }}/architecture/full/contracts/*.json
             ${{ runner.temp }}/architecture/full/projections/*.json
@@ -151,13 +166,13 @@ jobs:
             const trxSha256=crypto.createHash("sha256").update(fs.readFileSync(dir+"/activation.trx")).digest("hex")
             fs.writeFileSync(dir+"/receipt.json",JSON.stringify({sourceRevision:process.env.GITHUB_SHA,exitCode:0,trxSha256}))' "$out"
           dotnet test tests/Coglatas.Tests --no-restore --no-build \
-            --filter 'FullyQualifiedName~TaskAccountProjectionPostgreSqlTests|FullyQualifiedName~TaskDetailsRoleLoss|FullyQualifiedName~TaskV1CoreConcurrencyPostgreSqlTests|FullyQualifiedName~TaskV1Pr07BNotificationAtomicityPostgreSqlTests|FullyQualifiedName~ProjectActivationAuthorityHostedHttpTests|FullyQualifiedName~ProjectCreateCommitOrder_|FullyQualifiedName~ProjectCreateClock_|FullyQualifiedName~RestrictedExportAuditPostgreSqlTests|FullyQualifiedName~Wpc02D|FullyQualifiedName~CoglatasUiCanonicalChangeJournalPostgreSqlTests|FullyQualifiedName~FutureRetentionCanDeleteParentAndCascadeWithoutAnOrdinaryDeletionApi|FullyQualifiedName~RetainedRepairBoundaryAndLatestSchemaSurviveARealMigrationRoundTrip' \
+            --filter 'FullyQualifiedName~TenantExportScalarProjectionPostgreSqlTests|FullyQualifiedName~ActualAuditPackageAdaptersPersistZipAndRecheckCurrentAuthorityBeforeStorage|FullyQualifiedName~TaskAccountProjectionPostgreSqlTests|FullyQualifiedName~TaskDetailsRoleLoss|FullyQualifiedName~TaskV1CoreConcurrencyPostgreSqlTests|FullyQualifiedName~TaskV1Pr07BNotificationAtomicityPostgreSqlTests|FullyQualifiedName~ProjectActivationAuthorityHostedHttpTests|FullyQualifiedName~ProjectCreateCommitOrder_|FullyQualifiedName~ProjectCreateClock_|FullyQualifiedName~RestrictedExportAuditPostgreSqlTests|FullyQualifiedName~Wpc02D|FullyQualifiedName~CoglatasUiCanonicalChangeJournalPostgreSqlTests|FullyQualifiedName~FutureRetentionCanDeleteParentAndCascadeWithoutAnOrdinaryDeletionApi|FullyQualifiedName~RetainedRepairBoundaryAndLatestSchemaSurviveARealMigrationRoundTrip' \
             --logger 'console;verbosity=normal' --logger 'trx;LogFileName=provider.trx' --results-directory "$RUNNER_TEMP/provider"
-          bash scripts/ci/verify-trx-results.sh "$RUNNER_TEMP/provider/provider.trx" --minimum-total 105 --required-tests tests/architecture/phase3-provider-tests.txt
+          bash scripts/ci/verify-trx-results.sh "$RUNNER_TEMP/provider/provider.trx" --minimum-total 107 --required-tests tests/architecture/phase3-provider-tests.txt
           dotnet test tests/Coglatas.Tests --no-restore --no-build \
-            --filter 'FullyQualifiedName~TaskDetailHttpContractUsesCanonicalRoutesSafeErrorsAndBoundedAggregate|FullyQualifiedName~TaskDeadlinePatchIsServerAuthoritativeAndSeparateFromPlannedSchedule' \
+            --filter 'FullyQualifiedName~TenantExportJobTests|FullyQualifiedName~TenantExportServiceAuthorizationTests|FullyQualifiedName~AuditPackageExportServiceTests|FullyQualifiedName~TaskDetailHttpContractUsesCanonicalRoutesSafeErrorsAndBoundedAggregate|FullyQualifiedName~TaskDeadlinePatchIsServerAuthoritativeAndSeparateFromPlannedSchedule' \
             --logger 'trx;LogFileName=synthetic.trx' --results-directory "$RUNNER_TEMP/tenant"
-          bash scripts/ci/verify-trx-results.sh "$RUNNER_TEMP/tenant/synthetic.trx" --minimum-total 2
+          bash scripts/ci/verify-trx-results.sh "$RUNNER_TEMP/tenant/synthetic.trx" --minimum-total 5 --required-tests tests/architecture/phase3-consumers.txt
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         if: success()
         with:

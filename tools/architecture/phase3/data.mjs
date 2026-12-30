@@ -12,7 +12,7 @@ import { writePolicy } from './write-policies.mjs';
 // A count-preserving target, scope or location change also requires review.
 const baseline = {
   relationships: 'd2c2553533df8e257368a7411ee4eb6b10f10c15013a260b0dcaa3e01cbe4734',
-  sites: '7d8a09542dfc6bf8ea6cdd3b1e519f337ea1a2dbd40a749ff78622aa0c016caf',
+  sites: '53030cd8e912fc2425656fbb94283c72678f91f24d25b84ccad3c3bce1ef322b',
   migrations: 'f95874818b89c6fa68fcb5048357e651478cf4bdc675f94478b54ebbada17ad9',
   resources: 'd80a9371138ac2154efcf12e5afe3053c5e6bb395e511c1ef8c2bb86e2f7d8af',
 };

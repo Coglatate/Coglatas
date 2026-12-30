@@ -60,7 +60,7 @@ record('AppDbContext',
   pg + 'TaskV1PostgreSqlAcceptanceTests',
   'Route legacy default provisioning through a Task-owned operation. Keep activation and compatibility distinct.');
 
-record('AuditPackageExportService', '224:QueueAsync 225:QueueAsync', coordinate,
+record('AuditPackageExportService', '218:QueueAsync 219:QueueAsync', coordinate,
   'AuditPackageExportService.QueueAsync:120-240', 'AuditPackageExportsController:32',
   'CapabilityKeys.AuditExport plus artifact-version access',
   'File placeholder, job and audit in one SaveChangesAsync. Byte production is later.',
