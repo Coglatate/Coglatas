@@ -8,7 +8,10 @@ from copy import deepcopy
 from pathlib import Path
 from unittest.mock import patch
 
-from issue_migration import GitHub, MAX_ITEMS, MINIMUM, REPOSITORY, REPOSITORY_ID, build_plan, execute, main, resume_cursor, verify_plan
+from issue_migration import (
+    GitHub, MAX_ITEMS, MINIMUM, REPOSITORY, REPOSITORY_ID, TRUSTED_REVISION_PAUSE,
+    build_plan, execute, main, resume_cursor, verify_plan,
+)
 from preflight_item import prestate
 from provision_minimum import fingerprint
 from validate import LABEL_DIR, read_json
@@ -334,9 +337,67 @@ class IssueMigrationTests(unittest.TestCase):
                             stop['requested'] = True
                 result = execute(self.plan, REGISTRY, DISPOSITIONS, self.api, self.plan['planSha256'],
                                  0, 2, emit, lambda: stop['requested'])
-                self.assertEqual(result['status'], 'interrupted')
                 self.assertEqual(self.api.writes, [])
-                self.assertEqual(self.events[-1]['event'], 'write-not-attempted')
+                if drift == 'revision':
+                    self.assertEqual(result['status'], 'partial')
+                    self.assertEqual(result['stopReason'], TRUSTED_REVISION_PAUSE)
+                    self.assertEqual(self.events[-2]['event'], 'write-not-attempted')
+                    self.assertEqual(resume_cursor(receipt(self.events), self.plan, self.plan['planSha256']), 0)
+                else:
+                    self.assertEqual(result['status'], 'interrupted')
+                    self.assertEqual(self.events[-1]['event'], 'write-not-attempted')
+                    with self.assertRaises(ValueError):
+                        resume_cursor(receipt(self.events), self.plan, self.plan['planSha256'])
+
+    def test_revision_pause_preserves_verified_and_skipped_prefix_and_resumes_unattempted_item(self):
+        items = self.items + [item(3)]
+        self.plan = build_plan(source(items), selection(1, 2, 3), REGISTRY, DISPOSITIONS)
+        self.api = FakeGitHub(items)
+        self.api.items[1]['labels'].append({'name': 'human-change'})
+        revision = self.api.revision
+
+        def moving_main():
+            if self.api.writes:
+                raise ValueError('dirty or main revision changed')
+            return revision()
+
+        self.api.revision = moving_main
+        result = self.apply()
+        self.assertEqual((result['status'], result['stopReason']), ('partial', TRUSTED_REVISION_PAUSE))
+        self.assertEqual((result['skipped'], result['applied'], result['resumeAfter']), (1, 1, 2))
+        self.assertEqual(self.api.writes, [2])
+        records = [{'recordedAtUtc': '2026-12-24T12:03:00+00:00', 'runId': None, **row}
+                   for row in receipt(self.events)]
+        cursor = resume_cursor(records, self.plan, self.plan['planSha256'])
+        self.assertEqual(cursor, 2)
+        self.api.main_revision = 'b' * 40
+        self.api.revision = revision
+        self.events = []
+        self.assertEqual(self.apply(after=cursor)['status'], 'complete')
+        self.assertEqual(self.api.writes, [2, 3])
+        self.assertEqual(records[-2]['event'], 'write-not-attempted')
+
+    def test_revision_pause_rejects_unproven_or_tampered_tails(self):
+        revisions = iter(['a' * 40, 'b' * 40])
+        self.api.revision = lambda: next(revisions)
+        self.assertEqual(self.apply()['stopReason'], TRUSTED_REVISION_PAUSE)
+        records = receipt(self.events)
+        for index, field, value in (
+                (1, 'number', 2), (1, 'number', True), (1, 'nodeId', 'other'),
+                (1, 'beforeLabels', []), (1, 'intendedAdditions', ['status: needs-triage']),
+                (2, 'number', 2), (2, 'event', 'write-outcome-uncertain'), (2, 'attempted', True),
+                (3, 'resumeAfter', 1), (3, 'stopReason', 'operator-stop'), (3, 'planSha256', '0' * 64)):
+            with self.subTest(index=index, field=field, value=value):
+                altered = deepcopy(records)
+                altered[index][field] = value
+                with self.assertRaises(ValueError):
+                    resume_cursor(altered, self.plan, self.plan['planSha256'])
+        uncertain = {**records[2], 'event': 'postcondition-drift'}
+        for altered in (records[:-1], records[:2] + records[-1:],
+                        records[:2] + [uncertain] + records[2:]):
+            with self.assertRaises(ValueError):
+                resume_cursor(altered, self.plan, self.plan['planSha256'])
+        self.assertEqual(self.api.writes, [])
 
     def test_intent_callback_cannot_change_approved_plan(self):
         def emit(entry):

@@ -9,9 +9,7 @@ import {
   AnnouncementViewModel,
 } from './announcements.types';
 
-export interface PagedResponseDto<T> {
-  readonly items?: readonly T[];
-}
+export type { ItemsResponseDto as PagedResponseDto } from '../../core/api/page-response.dto';
 
 export interface AnnouncementActionLinkDto {
   readonly label?: unknown;
