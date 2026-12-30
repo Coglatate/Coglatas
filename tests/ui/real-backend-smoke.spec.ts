@@ -2456,7 +2456,7 @@ test.describe('MVP0 real backend browser smoke', () => {
     }
   });
 
-  test('TASK-V1-PR06 replays versioned DHTMLX pointer edits at the PostgreSQL Schedule limit', async ({ page }, testInfo) => {
+  test('TASK-V1-PR06 replays versioned DHTMLX pointer edits at the PostgreSQL Schedule limit', async ({ page, browser }, testInfo) => {
     test.setTimeout(180_000);
     const evidence: SmokeEvidence = {
       baseURL: String(testInfo.project.use.baseURL ?? ''),
@@ -2492,7 +2492,14 @@ test.describe('MVP0 real backend browser smoke', () => {
     await page.getByRole('tab', { name: 'Schedule', exact: true }).click();
     await expect(bar).toBeVisible({ timeout: 90_000 });
     const firstBarMs = Math.round(performance.now() - activateStart);
-    expect(await chart.locator('.gantt_task_line[task_id]').count()).toBeLessThan(before.totalItems);
+    const mountedBars = chart.locator('.gantt_task_line[task_id]');
+    expect(await mountedBars.count()).toBeLessThan(before.totalItems);
+    const firstMountedId = await mountedBars.first().getAttribute('task_id');
+    await chart.hover();
+    await page.mouse.wheel(0, 640);
+    await expect.poll(() => mountedBars.first().getAttribute('task_id')).not.toBe(firstMountedId);
+    await page.mouse.wheel(0, -640);
+    await expect(bar).toBeVisible();
     const taskPath = `/api/tasks/${task.taskId}/schedule`;
     const writes: string[] = [];
     page.on('request', request => {
@@ -2562,9 +2569,44 @@ test.describe('MVP0 real backend browser smoke', () => {
       [dependencyId, predecessorTaskId, successorTaskId, version, type].join('/');
     expect(afterResize.dependencies.map(linkIdentity).sort()).toEqual(before.dependencies.map(linkIdentity).sort());
     expect(afterResize.milestones).toEqual(before.milestones);
+    const unaffectedScheduledLeafState = (snapshot: Pr06GanttSnapshotDto) => snapshot.scheduledItems
+      .filter(item => item.taskId !== task.taskId && !item.progressIsDerived)
+      .map(item => [item.taskId, item.version, item.plannedStartDate, item.plannedEndDate].join('/')).sort();
+    expect(unaffectedScheduledLeafState(afterResize)).toEqual(unaffectedScheduledLeafState(before));
+
+    const separate = await browser.newContext({ baseURL: evidence.baseURL });
+    try {
+      const actor = await separate.newPage();
+      const viewerEvidence: SmokeEvidence = { ...evidence, email: pr06ViewerEmail, steps: [] };
+      await loginAndVerifySession(actor, viewerEvidence, { email: pr06ViewerEmail, password: `${smokePassword}:recipient` });
+      expect((await actor.request.get(ganttPath)).status()).toBe(200);
+      const forbidden = await requestWithCsrf(actor, 'PATCH', taskPath, {
+        expectedVersion: resized.version, plannedStartDate: resized.plannedStartDate,
+        plannedEndDate: shift(resized.plannedEndDate!, 1), milestoneDate: null
+      });
+      expect(forbidden.csrfHeaderPresent).toBe(true);
+      expect(forbidden.status).toBe(403);
+    } finally {
+      await separate.close();
+    }
+    const stale = await requestWithCsrf(page, 'PATCH', taskPath, {
+      expectedVersion: task.version, plannedStartDate: task.plannedStartDate,
+      plannedEndDate: task.plannedEndDate, milestoneDate: null
+    });
+    expect(stale.status).toBe(409);
+    const invalid = await requestWithCsrf(page, 'PATCH', taskPath, {
+      expectedVersion: resized.version, plannedStartDate: resized.plannedEndDate,
+      plannedEndDate: resized.plannedStartDate, milestoneDate: null
+    });
+    expect(invalid.status).toBe(400);
+    const persisted = await recordFetchJson(page, evidence, 'pointer-after-rejections', ganttPath, {
+      validate: isPr06GanttSnapshot
+    }) as Pr06GanttSnapshotDto;
+    expect(pr06GanttItem(persisted, task.title)).toEqual(resized);
     expect(evidence.pageErrors).toEqual([]);
     console.log(JSON.stringify({ firstBarMs, items: afterResize.totalItems, dependencies: afterResize.dependencies.length,
-      move: move.status(), resize: resize.status(), writes: writes.length }));
+      move: move.status(), resize: resize.status(), writes: writes.length,
+      forbidden: 403, stale: stale.status, invalid: invalid.status }));
   });
 
   test('TASK-V1-PR06 exercises canonical Gantt commands, rollback, degradation, and revocation through PostgreSQL', async ({ page, browser }, testInfo) => {
