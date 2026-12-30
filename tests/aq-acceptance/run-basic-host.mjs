@@ -141,6 +141,7 @@ try {
         + (item.checkpoint === undefined ? '' : '; checkpoint: ' + item.checkpoint)
         + (item.httpStatus === undefined ? '' : '; workspace draft HTTP: ' + item.httpStatus)
         + (item.activation === undefined ? '' : '; event activation: ' + JSON.stringify(item.activation))
-        + (item.archiveActivation === undefined ? '' : '; group archive activation: ' + JSON.stringify(item.archiveActivation)));
+        + (item.archiveActivation === undefined ? '' : '; group archive activation: ' + JSON.stringify(item.archiveActivation))
+        + (item.restoreActivation === undefined ? '' : '; group restore activation: ' + JSON.stringify(item.restoreActivation)));
   }
 }

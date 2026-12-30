@@ -1,9 +1,12 @@
 // Passed directly to page.evaluateHandle; this callback has no external dependencies.
-export function observeGroupArchiveDialog(root = document) {
-  const hosts = root.querySelectorAll('app-aq-project-form-lifecycle');
-  if (hosts.length !== 1) return null;
-  const host = hosts[0];
-  const button = host.querySelector(':scope > button[aria-haspopup="dialog"]');
+export function observeGroupLifecycleDialog(action, root = document) {
+  const hostSelector = 'app-aq-project-form-lifecycle';
+  const focused = action === 'restore' ? root.activeElement : null;
+  const hosts = action === 'restore' ? [] : root.querySelectorAll(hostSelector);
+  if (action === 'restore' && !focused?.matches('details[open] li > button[aria-haspopup="dialog"]')) return null;
+  const host = action === 'restore' ? focused.closest(hostSelector) : hosts.length === 1 ? hosts[0] : null;
+  if (!host) return null;
+  const button = focused ?? host.querySelector(':scope > button[aria-haspopup="dialog"]');
   const dialog = host.querySelector(':scope > dialog[aria-labelledby]');
   if (!button || !dialog || dialog.open) return null;
 

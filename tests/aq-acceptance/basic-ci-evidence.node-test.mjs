@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { browserFailureSummary, validatedBrowserFailureSummary, projects, suites, requiredCases, selectSyntheticProject, suitesForProfile, verifyBrowserReceipt, verifyPlaywrightReport } from './basic-ci-evidence.mjs';
-import { observeGroupArchiveDialog } from './group-archive-observation.mjs';
+import { observeGroupLifecycleDialog } from './group-archive-observation.mjs';
 
 function report(suite) {
   return {
@@ -194,7 +194,19 @@ test('reports only fixed Group archive dialog phases on cross-tenant failures', 
   assert.equal(browserFailureSummary('cross-tenant', r).failures[0].checkpoint, undefined);
 });
 
-test('observes the original Group archive action and preserves a transient named dialog', () => {
+test('does not substitute an Archive button for an unavailable focused Restore button', () => {
+  const unrelated = { matches: () => false };
+  const outsideLifecycle = { matches: () => true, closest: () => null };
+  for (const activeElement of [null, unrelated, outsideLifecycle]) {
+    assert.equal(observeGroupLifecycleDialog('restore', { activeElement }), null);
+  }
+});
+
+for (const action of ['archive', 'restore']) {
+  test(`observes the selected Group ${action} action and preserves a transient named dialog`, () => assertGroupDialogObservation(action));
+}
+
+function assertGroupDialogObservation(action) {
   const heading = { nodeName: 'H3' };
   const headingAdded = { type: 'childList', addedNodes: [heading], removedNodes: [] };
   const headingRemoved = { type: 'childList', addedNodes: [], removedNodes: [heading] };
@@ -220,9 +232,16 @@ test('observes the original Group archive action and preserves a transient named
       open: false, isConnected: true,
       querySelector: () => showingHeading ? heading : null,
     };
-    const host = { querySelector: selector => selector.startsWith(':scope > button') ? button : dialog };
+    const host = { querySelector: selector => {
+      if (!selector.startsWith(':scope > button')) return dialog;
+      assert.equal(action, 'archive', 'Restore must observe the focused nested button');
+      return button;
+    } };
+    button.matches = selector => selector === 'details[open] li > button[aria-haspopup="dialog"]';
+    button.closest = selector => selector === 'app-aq-project-form-lifecycle' ? host : null;
     const root = {
       querySelectorAll: () => [host],
+      activeElement: button,
       defaultView: { MutationObserver: class {
         observe(target, options) {
           assert.equal(target, dialog);
@@ -233,7 +252,7 @@ test('observes the original Group archive action and preserves a transient named
         disconnect() { disconnected = true; }
       } },
     };
-    const observation = observeGroupArchiveDialog(root);
+    const observation = observeGroupLifecycleDialog(action, root);
     pending = [headingAdded, opened, closed, headingRemoved]; // Before the trusted click.
     listener({ isTrusted: phase !== 'untrusted' });
     if (phase === 'transient') pending = [headingAdded, opened, closed, headingRemoved];
@@ -250,47 +269,60 @@ test('observes the original Group archive action and preserves a transient named
     assert.equal(disconnected, true);
     assert.equal(listener, undefined);
   }
-});
+}
 
-test('publishes only finite first-attempt Group archive dialog failure evidence', () => {
+for (const action of ['archive', 'restore']) {
+  test(`publishes only finite first-attempt Group ${action} dialog failure evidence`, () => assertGroupDialogFailureEvidence(action));
+}
+
+function assertGroupDialogFailureEvidence(action) {
   const r = report('cross-tenant');
   const item = r.suites[0].specs[0];
   const result = item.tests[0].results[0];
-  const phase = 'group-survey-archive-dialog-open';
+  const phase = `group-survey-${action}-dialog-open`;
+  const field = action + 'Activation';
+  const other = action === 'archive' ? 'restore' : 'archive';
   const checkpoint = { type: 'aq-journey-checkpoint', description: phase };
   const activation = { clickReceived: true, dialogAppeared: true, dialogClosed: true, dialogDetached: false };
-  const annotation = { type: 'aq-group-archive-observation', description: JSON.stringify(activation) };
+  const annotation = { type: `aq-group-${action}-observation`, description: JSON.stringify(activation) };
   Object.assign(result, { status: 'failed', annotations: [checkpoint, annotation] });
   item.tests[0].status = 'unexpected';
   const summary = () => browserFailureSummary('cross-tenant', r);
   const valid = summary();
-  assert.deepEqual(valid.failures[0].archiveActivation, activation);
+  assert.deepEqual(valid.failures[0][field], activation);
   assert.deepEqual(validatedBrowserFailureSummary(valid, 'cross-tenant'), valid);
+  assert.equal(validatedBrowserFailureSummary(valid, 'basic'), null);
+  annotation.type = `aq-group-${other}-observation`;
+  assert.equal(summary().failures[0][field], undefined);
+  annotation.type = `aq-group-${action}-observation`;
+  const forgedPhase = structuredClone(valid);
+  forgedPhase.failures[0].checkpoint = `group-survey-${other}-dialog-open`;
+  assert.equal(validatedBrowserFailureSummary(forgedPhase, 'cross-tenant'), null);
 
   for (const invalid of [{ ...activation, label: 'PRIVATE_TEXT' }, { ...activation, dialogClosed: 'true' },
     { ...activation, clickReceived: false }, { ...activation, dialogAppeared: false }]) {
     annotation.description = JSON.stringify(invalid);
-    assert.equal(summary().failures[0].archiveActivation, undefined);
+    assert.equal(summary().failures[0][field], undefined);
     const forged = structuredClone(valid);
-    forged.failures[0].archiveActivation = invalid;
+    forged.failures[0][field] = invalid;
     assert.equal(validatedBrowserFailureSummary(forged, 'cross-tenant'), null);
   }
   annotation.description = JSON.stringify(activation);
   for (const change of [{ retry: 1 }, { status: 'skipped' }]) {
     const original = { ...result };
     Object.assign(result, change);
-    assert.equal(summary().failures[0].archiveActivation, undefined);
+    assert.equal(summary().failures[0][field], undefined);
     Object.assign(result, original);
   }
-  checkpoint.description = 'group-survey-archive-confirm-focus';
-  assert.equal(summary().failures[0].archiveActivation, undefined);
+  checkpoint.description = action === 'archive' ? 'group-survey-archive-confirm-focus' : 'group-survey-restore';
+  assert.equal(summary().failures[0][field], undefined);
   valid.failures[0].checkpoint = checkpoint.description;
   assert.equal(validatedBrowserFailureSummary(valid, 'cross-tenant'), null);
   checkpoint.description = phase;
   result.status = 'passed';
   item.tests[0].status = 'expected';
   assert.deepEqual(summary().failures, []);
-});
+}
 
 test('accepts only fixed Workspace lifecycle and Event first-use diagnostics', () => {
   for (const [suite, profile, checkpoint, file] of [

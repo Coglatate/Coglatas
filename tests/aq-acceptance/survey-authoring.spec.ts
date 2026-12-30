@@ -4,7 +4,7 @@ import { inflateSync } from 'node:zlib';
 import { devices, expect, test, type APIRequestContext, type Browser, type ElementHandle, type Locator, type Page, type Request, type Response, type WebSocket } from '@playwright/test';
 import { loginViaApi } from '../functional/helpers/auth';
 import { csrfAwareRequest } from '../functional/helpers/csrf';
-import { observeGroupArchiveDialog } from './group-archive-observation.mjs';
+import { observeGroupLifecycleDialog } from './group-archive-observation.mjs';
 
 const core = '/api/v1/core';
 const formPath = core + '/forms';
@@ -723,7 +723,7 @@ test('authors and publishes a generic survey and Event common survey through the
   checkpoint('group-survey-archive-dialog-open');
   const groupArchiveReview = lifecycle.getByRole('dialog', { name: archiveName + ' · ' + groupTitle, exact: true });
   const archiveObservation = testInfo.retry === 0
-    ? await page.evaluateHandle(observeGroupArchiveDialog).catch(() => null) : null;
+    ? await page.evaluateHandle(observeGroupLifecycleDialog).catch(() => null) : null;
   let archiveOpenFailed = false;
   try {
     await page.keyboard.press('Enter');
@@ -800,9 +800,25 @@ test('authors and publishes a generic survey and Event common survey through the
     checkpoint('group-survey-restore-focus-' + state);
     throw cause;
   }
-  await page.keyboard.press('Enter');
+  checkpoint('group-survey-restore-dialog-open');
+  const restoreObservation = testInfo.retry === 0
+    ? await page.evaluateHandle(observeGroupLifecycleDialog, 'restore').catch(() => null) : null;
   const groupRestoreReview = lifecycle.getByRole('dialog', { name: restoreName + ' · ' + groupTitle, exact: true });
-  await expect(groupRestoreReview).toBeVisible();
+  let restoreOpenFailed = false;
+  try {
+    await page.keyboard.press('Enter');
+    await expect(groupRestoreReview).toBeVisible();
+  } catch (cause) {
+    restoreOpenFailed = true;
+    throw cause;
+  } finally {
+    const observation = await restoreObservation?.evaluate(control => control?.finish()).catch(() => undefined);
+    await restoreObservation?.dispose().catch(() => {});
+    if (restoreOpenFailed && observation) {
+      testInfo.annotations.push({ type: 'aq-group-restore-observation', description: JSON.stringify(observation) });
+    }
+  }
+  checkpoint('group-survey-restore');
   await expect(groupRestoreReview.getByRole('button', { name: 'キャンセル', exact: true })).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(groupRestoreReview.getByRole('button', { name: restoreName, exact: true })).toBeFocused();
