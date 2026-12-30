@@ -104,3 +104,59 @@ test('native shard comparison preserves audited skips and isolates repeatable ob
     rmSync(fixture, { recursive: true, force: true });
   }
 });
+
+test('downloaded shard receipts require nonempty discovery and consistent outcomes', () => {
+  const root = mkdtempSync(join(tmpdir(), 'coglatas-downloaded-rosters-'));
+  try {
+    const env = { ...process.env, CANDIDATE_SHA: 'a'.repeat(40), GITHUB_RUN_ID: '123', GITHUB_RUN_ATTEMPT: '1', FRONTEND_SHA: 'b'.repeat(64) };
+    const provenance = [env.CANDIDATE_SHA, '123', '1', 'b'.repeat(64), process.platform, 2];
+    const lanes = ['full', 'shard-1', 'shard-2'];
+    for (const lane of lanes) mkdirSync(join(root, lane));
+    const trial = (rosters, status = 'passed', expectedStatus = 'passed', change = () => {}) => {
+      lanes.forEach((lane, index) => {
+        const records = rosters[index].map(title => {
+          const file = 'angular-smoke.spec.ts';
+          const projectId = 'chromium-desktop';
+          const id = JSON.stringify([projectId, file, [], title, 1, 1]);
+          return { id, file, projectId, title };
+        });
+        const discovery = records.map(({ id, ...details }) => [id, { ...details, expectedStatus }]);
+        const cases = records.map(({ id }) => [id, {
+          expectedStatus, status: status === 'passed' ? 'expected' : 'skipped', results: [{ retry: 0, status }],
+        }]);
+        for (const [, execution] of cases) change(execution);
+        writeFileSync(join(root, lane, 'evidence.json'), JSON.stringify({
+          provenance, lane, elapsedMs: 10, discovery, cases,
+        }));
+      });
+      const run = spawnSync(process.execPath,
+        [join(scriptRoot, 'qualify-playwright-shard-browser-parity.mjs'), 'compare', root],
+        { cwd: root, env, encoding: 'utf8', timeout: 15_000 });
+      assert.ifError(run.error);
+      return run;
+    };
+    const balanced = [['one', 'two'], ['one'], ['two']];
+    const valid = trial(balanced);
+    assert.equal(valid.status, 0, valid.stderr);
+    assert.match(valid.stdout, /"full":2,"shards":\[1,1\]/);
+    const rejected = (run, reason) => {
+      assert.equal(run.status, 1, run.stdout + run.stderr);
+      assert.match(run.stderr, reason);
+    };
+    rejected(trial([[], [], []]), /Empty browser discovery/);
+    rejected(trial([['one'], ['one'], []]), /Empty browser discovery/);
+    rejected(trial(balanced, 'skipped'), /Execution contradicts the expected disposition/);
+    rejected(trial(balanced, 'passed', 'skipped'), /Execution contradicts the expected disposition/);
+    rejected(trial(balanced, 'skipped', 'skipped'), /No browser case executed successfully/);
+    rejected(trial(balanced, 'passed', 'passed', execution => {
+      execution.status = 'skipped';
+    }), /Execution contradicts the expected disposition/);
+    rejected(trial(balanced, 'passed', 'passed', execution => {
+      execution.results = { 0: execution.results[0], length: 1 };
+    }), /Expected a browser result array/);
+    env.FRONTEND_SHA = 'c'.repeat(64);
+    rejected(trial(balanced), /Unexpected frontend digest/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
