@@ -59,7 +59,7 @@ public sealed class ArtifactEvidenceManifestService(
             return Failure("ArtifactVersionNotFound", "The artifact version is not available.");
         }
 
-        if (request.Claims is null || request.Claims.Count is < 1 or > MaxClaims)
+        if (request.Claims is not { Count: >= 1 and <= MaxClaims })
         {
             return Failure("ValidationFailed", $"Claims must contain between 1 and {MaxClaims} items.");
         }
@@ -104,7 +104,7 @@ public sealed class ArtifactEvidenceManifestService(
                 return Failure("ValidationFailed", "Claim support/review status is invalid.");
             }
 
-            if (item.Evidence is null || item.Evidence.Count > MaxEvidencePerClaim)
+            if (item.Evidence is not { Count: <= MaxEvidencePerClaim })
             {
                 return Failure("ValidationFailed", $"Each claim may contain at most {MaxEvidencePerClaim} evidence items.");
             }
@@ -305,7 +305,7 @@ public sealed class ArtifactEvidenceManifestService(
         return currentUser.IsAuthenticated && currentUser.UserId.HasValue;
     }
 
-    private static bool TryParseEnum<TEnum>(string value, out TEnum parsed)
+    private static bool TryParseEnum<TEnum>(string? value, out TEnum parsed)
         where TEnum : struct, Enum =>
         Enum.TryParse(value?.Trim(), ignoreCase: true, out parsed) && Enum.IsDefined(parsed);
 
