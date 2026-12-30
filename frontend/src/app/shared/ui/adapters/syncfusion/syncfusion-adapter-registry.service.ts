@@ -35,8 +35,6 @@ export class CoglatasSyncfusionAdapterRegistry {
 
   private isRolledOut(adapter: CoglatasComplexAdapterName): boolean {
     switch (adapter) {
-      case 'data-grid':
-        return this.flags.syncfusionGridEnabled();
       case 'file-uploader':
         return this.flags.syncfusionUploaderEnabled();
       default:

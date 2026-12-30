@@ -22,30 +22,20 @@ for (const script of initialScripts) {
   }
 }
 
-const bundleFiles = await readdir(outputRoot);
-const lazyScripts = bundleFiles.filter((file) => file.endsWith('.js') && !initialScripts.includes(file));
-const syncfusionChunk = await Promise.any(lazyScripts.map(async (file) => {
+const bundleFiles = (await readdir(outputRoot)).filter((file) => file.endsWith('.js'));
+let ganttChunk;
+for (const file of bundleFiles) {
   const contents = await readFile(join(outputRoot, file), 'utf8');
-  if (contents.includes('ejs-grid')) {
-    return file;
+  if (contents.includes('app-syncfusion-data-grid') || contents.includes('coglatas-syncfusion-grid')) {
+    throw new Error(`Retired standalone Syncfusion Grid code entered the bundle: ${file}`);
   }
-  throw new Error('not the Syncfusion grid chunk');
-})).catch(() => null);
-
-if (!syncfusionChunk) {
-  throw new Error('Bundle analysis could not identify the lazy Syncfusion grid chunk.');
+  if (!initialScripts.includes(file) && contents.includes('ejs-gantt')) {
+    ganttChunk ??= file;
+  }
 }
-
-const ganttChunk = await Promise.any(lazyScripts.map(async (file) => {
-  const contents = await readFile(join(outputRoot, file), 'utf8');
-  if (contents.includes('ejs-gantt')) {
-    return file;
-  }
-  throw new Error('not the Syncfusion Gantt chunk');
-})).catch(() => null);
 
 if (!ganttChunk) {
   throw new Error('Bundle analysis could not identify the lazy Syncfusion Gantt chunk.');
 }
 
-console.log(`Verified ${initialScripts.length} initial chunks, lazy Syncfusion grid chunk ${syncfusionChunk}, and lazy Syncfusion Gantt chunk ${ganttChunk}; ${bundleFiles.filter((file) => file.endsWith('.js')).length} JavaScript bundles inspected.`);
+console.log(`Verified ${initialScripts.length} initial chunks and lazy Syncfusion Gantt chunk ${ganttChunk}; ${bundleFiles.length} JavaScript bundles inspected.`);

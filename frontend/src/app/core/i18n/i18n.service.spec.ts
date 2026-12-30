@@ -117,6 +117,5 @@ describe('I18nService', () => {
     expect(service.agGridLocaleText()['ariaRowToggleSelection']).toBe('行の選択を切り替え');
     expect(service.agGridLocaleText()['ariaSortableColumn']).toBe('Enterキーを押して並べ替え');
     expect(service.agGridLocaleText()['pageSizeSelectorLabel']).toBe('1ページあたりの件数');
-    expect(service.syncfusionLocale()).toBe('ja');
   });
 });

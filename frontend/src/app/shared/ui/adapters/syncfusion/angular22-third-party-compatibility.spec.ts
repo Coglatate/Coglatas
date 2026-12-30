@@ -2,24 +2,23 @@ import { ChangeDetectionStrategy, Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { LucideCircle } from '@lucide/angular';
-import { UploaderComponent, UploaderModule } from '@syncfusion/ej2-angular-inputs';
-import { DialogComponent, DialogModule } from '@syncfusion/ej2-angular-popups';
 import { firstValueFrom, map, of } from 'rxjs';
 
 import { SignalrRealtimeTransport } from '../../../../core/realtime/signalr-realtime.transport';
 import { AppDataGridComponent } from '../../../grid/app-data-grid/app-data-grid.component';
-import { SyncfusionDataGridComponent } from './syncfusion-data-grid.component';
+import { CoglatasDialogComponent } from '../../coglatas-dialog/coglatas-dialog.component';
+import { CoglatasFileUploaderComponent } from './coglatas-file-uploader.component';
 import { SYNCFUSION_GANTT_THEME_ASSETS, SyncfusionGanttComponent } from './syncfusion-gantt.component';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-angular22-third-party-compat-host',
-  imports: [DialogModule, LucideCircle, UploaderModule],
+  imports: [CoglatasDialogComponent, CoglatasFileUploaderComponent, LucideCircle],
   standalone: true,
   template: `
     <svg lucideCircle aria-hidden="true" data-testid="lucide-circle"></svg>
-    <ejs-uploader [autoUpload]="false" [multiple]="true" />
-    <ejs-dialog [showCloseIcon]="true" [visible]="false" />
+    <app-coglatas-file-uploader [multiple]="true" />
+    <app-coglatas-dialog [open]="true" title="Compatibility check" />
   `,
 })
 // eslint-disable-next-line @typescript-eslint/no-extraneous-class -- Angular TestBed requires a template host type even when it has no class logic.
@@ -28,7 +27,7 @@ class Angular22ThirdPartyCompatibilityHostComponent {}
 describe('Angular 22 third-party compatibility', () => {
   afterEach(() => TestBed.resetTestingModule());
 
-  it('instantiates the current Syncfusion Inputs and Popups Angular wrappers with Lucide', async () => {
+  it('renders the native uploader and shared CDK dialog alongside Lucide', async () => {
     await TestBed.configureTestingModule({
       imports: [Angular22ThirdPartyCompatibilityHostComponent],
     }).compileComponents();
@@ -38,19 +37,20 @@ describe('Angular 22 third-party compatibility', () => {
     await fixture.whenStable();
 
     {
-      const dialog = fixture.debugElement.query(By.directive(DialogComponent)).injector.get(DialogComponent),
-        icon = fixture.debugElement.query(By.directive(LucideCircle)).injector.get(LucideCircle),
-        uploader = fixture.debugElement.query(By.directive(UploaderComponent)).injector.get(UploaderComponent);
+      const icon = fixture.debugElement.query(By.directive(LucideCircle)).injector.get(LucideCircle);
+      const host = fixture.nativeElement as HTMLElement;
+      const dialog = host.querySelector('[role="dialog"]');
+      const uploader = host.querySelector<HTMLInputElement>('[data-adapter="native-fallback"] input[type="file"]');
 
-      expect(uploader).toBeInstanceOf(UploaderComponent);
-      expect(dialog).toBeInstanceOf(DialogComponent);
+      expect(uploader?.multiple).toBe(true);
+      expect(dialog?.getAttribute('aria-modal')).toBe('true');
+      expect(dialog?.textContent).toContain('Compatibility check');
       expect(icon).toBeInstanceOf(LucideCircle);
     }
   });
 
-  it('loads the production Gantt, Syncfusion Grid, and AG Grid Angular integration classes', () => {
+  it('loads the Syncfusion Gantt and AG Grid Angular integration classes', () => {
     expect(SyncfusionGanttComponent).toBeDefined();
-    expect(SyncfusionDataGridComponent).toBeDefined();
     expect(AppDataGridComponent).toBeDefined();
     expect(SYNCFUSION_GANTT_THEME_ASSETS).toContain('assets/vendor/syncfusion/popups/material3.css');
   });

@@ -277,12 +277,9 @@ const ENGLISH_TRANSLATIONS = {
   'common.working': 'Working…',
   'common.retry': 'Retry',
   'common.removeFilter': 'Remove filter {{label}}: {{value}}',
-  'grid.loading': 'Loading {{label}}.',
   'grid.permissionDenied': 'Permission denied.',
-  'grid.empty': 'No rows are available.',
   'grid.pageLimit': 'max {{count}}',
   'grid.noActions': 'No actions',
-  'grid.loadError': 'The data grid could not be loaded. Disable the rollout flag to use the retained fallback.',
   'api.requestFailed': 'The request could not be completed.',
   'api.authenticationRequired': 'Authentication is required.',
   'api.permissionDenied': 'You do not have permission to perform this action.',
@@ -838,12 +835,9 @@ const JAPANESE_TRANSLATIONS: Record<BaseTranslationKey, string> = {
   'common.working': '処理中…',
   'common.retry': '再試行',
   'common.removeFilter': 'フィルターを削除: {{label}}: {{value}}',
-  'grid.loading': '{{label}}を読み込み中です。',
   'grid.permissionDenied': '権限がありません。',
-  'grid.empty': '表示する行がありません。',
   'grid.pageLimit': '最大 {{count}} 件',
   'grid.noActions': '操作はありません',
-  'grid.loadError': 'データグリッドを読み込めませんでした。既存の表示方式を使用するには、ロールアウト設定を無効にしてください。',
   'api.requestFailed': 'リクエストを完了できませんでした。',
   'api.authenticationRequired': '認証が必要です。',
   'api.permissionDenied': 'この操作を行う権限がありません。',
@@ -1143,52 +1137,6 @@ const TRANSLATIONS: Record<AppLocale, Readonly<Partial<Record<TranslationKey, st
   ja: JAPANESE_TRANSLATIONS
 };
 
-/**
- * Keep vendor locale text beside the application translations. Syncfusion
- * components are lazy-loaded, so the adapter applies this object only when it
- * is actually rendered instead of pulling the vendor runtime into the shell.
- */
-export const SYNCFUSION_JAPANESE_LOCALE = {
-  ja: {
-    grid: {
-      EmptyRecord: '表示するレコードがありません',
-      True: 'はい',
-      False: 'いいえ',
-      InvalidFilterMessage: 'フィルター条件が正しくありません',
-      Search: '検索',
-      ClearButton: 'クリア',
-      FilterButton: '絞り込み',
-      SelectAll: 'すべて選択',
-      Blanks: '空白',
-      NoResult: '一致する項目がありません',
-      SortAscending: '昇順',
-      SortDescending: '降順',
-      ColumnMenu: '列メニュー',
-      Columnchooser: '列',
-      FirstPage: '最初のページ',
-      LastPage: '最後のページ',
-      PreviousPage: '前のページ',
-      NextPage: '次のページ',
-      SelectAllCheckbox: 'すべて選択',
-      SelectRow: '行を選択'
-    },
-    pager: {
-      currentPageInfo: '{0} / {1} ページ',
-      totalItemsInfo: '({0} 件)',
-      totalItemInfo: '({0} 件)',
-      firstPageTooltip: '最初のページ',
-      lastPageTooltip: '最後のページ',
-      nextPageTooltip: '次のページ',
-      previousPageTooltip: '前のページ',
-      nextPagerTooltip: '次のページセット',
-      previousPagerTooltip: '前のページセット',
-      pagerDropDown: '1ページあたりの件数',
-      pagerAllDropDown: 'すべての項目',
-      All: 'すべて'
-    }
-  }
-} as const;
-
 const AG_GRID_JAPANESE_LOCALE_TEXT: Readonly<Record<string, string>> = {
   selectAll: 'すべて選択',
   selectAllSearchResults: '検索結果をすべて選択',
@@ -1391,10 +1339,6 @@ export class I18nService {
 
   agGridLocaleText(): Readonly<Record<string, string>> {
     return this.locale() === 'ja' ? AG_GRID_JAPANESE_LOCALE_TEXT : {};
-  }
-
-  syncfusionLocale(): 'en-US' | 'ja' {
-    return this.locale() === 'ja' ? 'ja' : 'en-US';
   }
 
   apiErrorMessage(
