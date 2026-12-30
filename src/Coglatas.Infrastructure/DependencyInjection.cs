@@ -74,6 +74,7 @@ public static class DependencyInjection
         services.AddScoped<IProjectVisibilityService, ProjectVisibilityService>();
         services.AddScoped<IProjectActivationWorkflowStore, ProjectActivationWorkflowStore>();
         services.AddScoped<IProjectActivationUnitOfWork, ProjectActivationUnitOfWork>();
+        services.AddScoped<ITaskDetailsTransaction, TaskDetailsTransaction>();
         services.AddScoped<IConfiguredProjectTaskWorkflowSource, ConfiguredProjectTaskWorkflowSource>();
         services.AddScoped<IProjectKanbanRepository, ProjectKanbanRepository>();
         services.AddScoped<IProjectKanbanService, ProjectKanbanService>();

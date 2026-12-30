@@ -316,6 +316,7 @@ public sealed class TaskV1Pr07BNotificationAtomicityPostgreSqlTests
 
         var before = await harness.SnapshotAsync();
         var commentBefore = await harness.LoadCommentSnapshotAsync(comment.Id);
+        Assert.Equal("important comment", commentBefore.Body);
         var stateVersionBefore = await harness.LoadNotificationUserStateVersionAsync(harness.Graph.Recipient.Id);
 
         await using (var sameValue = harness.CreateScope())
@@ -327,7 +328,11 @@ public sealed class TaskV1Pr07BNotificationAtomicityPostgreSqlTests
         }
 
         Assert.Equal(before, await harness.SnapshotAsync());
-        Assert.Equal(commentBefore, await harness.LoadCommentSnapshotAsync(comment.Id));
+        var afterSameValue = await harness.LoadCommentSnapshotAsync(comment.Id);
+        Assert.Equal(commentBefore.Version, afterSameValue.Version);
+        Assert.Equal(commentBefore.UpdatedAt, afterSameValue.UpdatedAt);
+        Assert.Equal(commentBefore.IsImportant, afterSameValue.IsImportant);
+        Assert.Equal(commentBefore, afterSameValue);
         Assert.Equal(stateVersionBefore, await harness.LoadNotificationUserStateVersionAsync(harness.Graph.Recipient.Id));
 
         await using (var emptyPatch = harness.CreateScope())
@@ -644,6 +649,7 @@ public sealed class TaskV1Pr07BNotificationAtomicityPostgreSqlTests
             services.AddScoped<ITaskWorkspaceTimeZoneResolver, UtcTimeZoneResolver>();
             services.AddScoped<ITaskNotificationRecipientPolicy, TaskNotificationRecipientPolicy>();
             services.AddScoped<ITaskNotificationProducer, TaskNotificationProducer>();
+            services.AddScoped<ITaskDetailsTransaction, TaskDetailsTransaction>();
             services.AddScoped<ITaskCommandService, TaskCommandService>();
             services.AddScoped<IProjectService, ProjectService>();
 

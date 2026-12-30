@@ -12,6 +12,7 @@ using Coglatas.Application.Common.Interfaces;
 using Coglatas.Application.Common.Tenancy;
 using Coglatas.Application.Files;
 using Coglatas.Application.Notifications;
+using Coglatas.Application.Projects;
 using Coglatas.Application.Workspaces;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
@@ -19,6 +20,7 @@ using Coglatas.Infrastructure.Audit;
 using Coglatas.Infrastructure.Files;
 using Coglatas.Infrastructure.Persistence;
 using Coglatas.Infrastructure.Security;
+using Coglatas.Tests.Projects;
 using Coglatas.Tests.SecurityArchitecture;
 using Coglatas.Web.Controllers;
 using Coglatas.Web.Extensions;
@@ -6552,6 +6554,8 @@ public sealed class HttpTenantIsolationTests
             services.AddScoped<IMessagingRepository, MessagingRepository>();
             services.AddScoped<IMessageFollowUpRepository, MessageFollowUpRepository>();
             services.AddScoped<IProjectRepository, ProjectRepository>();
+            // This synthetic InMemory host exercises HTTP validation and authorization only.
+            services.AddScoped<ITaskDetailsTransaction, TestTaskDetailsTransaction>();
             services.AddScoped<ITaskExecutionScopeRepository, TaskExecutionScopeRepository>();
             services.AddScoped<IEventRepository, EventRepository>();
             services.AddScoped<IFormRepository, FormRepository>();

@@ -1530,7 +1530,8 @@ public sealed partial class TaskCommandServiceTests
                 UnitOfWork,
                 new UtcTimeZoneResolver(),
                 taskNotifications: Notifications,
-                relationshipTargets: RelationshipTargets);
+                relationshipTargets: RelationshipTargets,
+                detailsTransaction: new TestTaskDetailsTransaction());
             Subresources = CreateSubresources();
         }
 

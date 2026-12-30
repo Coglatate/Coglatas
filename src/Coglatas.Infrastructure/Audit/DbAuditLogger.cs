@@ -97,6 +97,7 @@ public sealed class DbAuditLogger(AppDbContext dbContext, IClock clock, ICurrent
                     "ProjectExecutionScopeChanged" or
                     "TaskExecutionScopeOverrideSet" or
                     "TaskExecutionScopeOverrideCleared" or
+                    "TaskDetailsUpdated" or
                     "TaskExecutionRunRequested" or
                     "TaskExecutionRunQueued" or
                     "TaskExecutionRunStarted" or

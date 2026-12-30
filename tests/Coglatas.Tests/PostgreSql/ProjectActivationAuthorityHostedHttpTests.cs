@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Net;
 using Coglatas.Application.Common.Tenancy;
 using Coglatas.Application.Projects;
@@ -51,7 +50,7 @@ public sealed class ProjectActivationAuthorityHostedHttpTests
                 Task<HttpResponseMessage> ActivateAsync() => host.PostAsync(
                     $"/api/projects/{projectId}/activate", new ActivateProjectRequest(1));
 
-                await InstallBarrierAsync(database, activationFirst);
+                await ProjectWriteBarrier.InstallBarrierAsync(database, activationFirst);
                 await using var gate = new NpgsqlConnection(database);
                 await gate.OpenAsync();
                 await using var barrier = await gate.BeginTransactionAsync();
@@ -62,7 +61,7 @@ public sealed class ProjectActivationAuthorityHostedHttpTests
                 Task<int> writer;
                 try
                 {
-                    var activatingPid = await WaitForBlockedBackendAsync(database, gate.ProcessID, activation);
+                    var activatingPid = await ProjectWriteBarrier.WaitForBlockedBackendAsync(database, gate.ProcessID, activation);
                     writer = change switch
                     {
                         Change.DemoteManager => reader.ProjectMembers
@@ -76,7 +75,7 @@ public sealed class ProjectActivationAuthorityHostedHttpTests
                         _ => throw new ArgumentOutOfRangeException(nameof(change))
                     };
                     if (activationFirst)
-                        await WaitForBlockedBackendAsync(database, activatingPid, writer);
+                        await ProjectWriteBarrier.WaitForBlockedBackendAsync(database, activatingPid, writer);
                     else
                         Assert.Equal(1, await writer.WaitAsync(TimeSpan.FromSeconds(10)));
                 }
@@ -129,44 +128,5 @@ public sealed class ProjectActivationAuthorityHostedHttpTests
         });
         await db.SaveChangesAsync();
         return project.Id;
-    }
-
-    // Only the isolated fixture database has this trigger. The application, its
-    // transaction and the writer use separate backends. No elapsed delay decides order.
-    private static async Task InstallBarrierAsync(string database, bool activationFirst)
-    {
-        await PostgreSqlMigrationTestDatabase.ExecuteAsync(database, """
-            CREATE FUNCTION pause_activation() RETURNS trigger LANGUAGE plpgsql AS $$
-            BEGIN
-                PERFORM pg_advisory_xact_lock(3899, 3904);
-                RETURN NEW;
-            END;
-            $$
-            """);
-        await PostgreSqlMigrationTestDatabase.ExecuteAsync(database, activationFirst
-            ? """
-              CREATE CONSTRAINT TRIGGER pause_commit AFTER UPDATE ON projects
-              DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION pause_activation()
-              """
-            : """
-              CREATE TRIGGER pause_save BEFORE UPDATE ON projects
-              FOR EACH ROW EXECUTE FUNCTION pause_activation()
-              """);
-    }
-
-    private static async Task<int> WaitForBlockedBackendAsync(string database, int blocker, Task pending)
-    {
-        var timer = Stopwatch.StartNew();
-        while (!pending.IsCompleted && timer.Elapsed < TimeSpan.FromSeconds(15))
-        {
-            var waiting = await PostgreSqlMigrationTestDatabase.ScalarAsync<int>(database, """
-                SELECT COALESCE((SELECT pid FROM pg_stat_activity WHERE datname=current_database()
-                  AND wait_event_type='Lock' AND @blocker=ANY(pg_blocking_pids(pid)) LIMIT 1), 0)
-                """, ("blocker", blocker));
-            if (waiting != 0) return waiting;
-            await Task.Delay(25);
-        }
-
-        throw new TimeoutException("The expected activation lock wait was not observed.");
     }
 }
