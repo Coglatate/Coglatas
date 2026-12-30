@@ -13,6 +13,14 @@ only the original revision on the initial replay. For Main #3898, source-delta.j
 scope, path, confidence, type, status and evidence. SHA-256 over source,
 location, type, target, detail and scope plus a zero-based occurrence
 disambiguates coincident sites. Moving a line requires a new reconciliation.
+
+For a fresh qualification after changes to `main`, rebuild the compiler and
+observer inputs in a clean integration checkout. Run the same qualifier with
+`--current` before the input and output directory arguments. The current mode
+records the source revision, analyzer tree, Node version and input digests in
+`source-delta.json`. It validates the current capture and reruns every
+projection. The default command still requires the historical digest and the
+reviewed #3898 delta. Current mode supplies no historical equivalence claim.
 The historical observer deduplicated several backend observations at line
 granularity. The new stream cannot recover occurrences it never captured.
 

@@ -2,13 +2,18 @@ import assert from 'node:assert/strict';
 import {mkdirSync,writeFileSync} from 'node:fs';
 import {join,resolve} from 'node:path';
 import {read,json} from '../registry.mjs';
+import {git} from '../history.mjs';
 import {digest,reconcile,historicalGraph} from './resolution.mjs';
 import {analyze,project,exclusion} from './projections.mjs';
 import {inventory,assess,compare} from './modules.mjs';
 
 const start=performance.now();
-const [, , dir, out, contracts=join(dir,'contract-inventory.json')]=process.argv;
-assert.ok(dir && out && resolve(dir)!==resolve(out),'Use separate input and output directories');
+const args=process.argv.slice(2);
+const current=args[0]==='--current';
+if (current) args.shift();
+const [dir,out]=args;
+assert.ok(dir && out && args.length<=3 && resolve(dir)!==resolve(out),'Use separate input and output directories');
+const contracts=args[2]??join(dir,'contract-inventory.json');
 mkdirSync(out,{recursive:true});
 const save=(file,obj)=>writeFileSync(join(out,file),typeof obj==='string'?obj:JSON.stringify(obj,null,2)+'\n');
 const raw=p=>read(join(dir,p));
@@ -22,17 +27,29 @@ const originalDigest='d8d0fa8282acaeecf71b2d0814100a729dbb022041734e9a4fe1e30cb7
 const observed=lines('edges');
 assert.ok(observed.every(e=>e.revision===summary.revision));
 assert.ok(tables.every(t=>t.revision===summary.revision));
-const delta=historicalGraph(observed,originalRevision,originalDigest);
-save('source-delta.json',delta);
+const delta=current?null:historicalGraph(observed,originalRevision,originalDigest);
+if (current) {
+  assert.equal(git('rev-parse','HEAD'),summary.revision,'Use the checkout that produced the observation');
+  assert.equal(git('status','--porcelain'),'','Use a clean checkout for current qualification');
+  assert.equal(observed.length,summary.edges,'Observation edge count changed');
+}
+const lineage=current?{
+  mode:'current',revision:summary.revision,node:process.version,
+  analyzerTree:git('rev-parse','HEAD:tools/architecture'),
+  inputs:Object.fromEntries(['summary.json','inventory.json','history.json','stewardship.json','edges.jsonl','symbols.jsonl']
+    .map(path=>[path,digest(raw(path))]).concat([['contract-inventory.json',digest(read(contracts))]])),
+}: {originalRevision,originalDigest};
+save('source-delta.json',delta??lineage);
 const {ids,ownership}=inventory(input);
 const {edges,rows,fixes}=reconcile(observed,lines('symbols'),ownership,
   Object.fromEntries(tables.map(r=>[r.table,r.proposedOwner])));
 assert.equal(rows.length,summary.unresolved);
 assert.equal(fixes.length,summary.unassigned);
 const count=(a,field)=>Object.fromEntries(Object.entries(Object.groupBy(a,e=>e[field])).map(([k,g])=>[k,g.length]));
-const resolution={originalRevision,originalDigest,original:rows.length,classification:count(rows,'classification'),
+const counts=current?{observedUnresolved:rows.length}:{original:rows.length};
+const resolution={...lineage,...counts,classification:count(rows,'classification'),
   outcomes:count(rows,'resolution'),endpoints:count(fixes,'classification'),unknown:count(rows.filter(r=>r.resolution==='unresolved'),'classification')};
-save('unresolved-reconciliation.json',{originalRevision,originalDigest,rows});
+save('unresolved-reconciliation.json',{...lineage,rows});
 save('endpoint-resolution.json',fixes);
 save('unresolved-classification.json',resolution);
 const catalog=json(contracts);
