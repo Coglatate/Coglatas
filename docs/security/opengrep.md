@@ -125,3 +125,55 @@ for the minimal repair. The original scanner failure cannot be attributed
 exclusively to this reproduction. Require a successful combined candidate.
 The follow-up preserves native exit on failure, prints only allowlisted
 error categories and counts, and records a separate publication digest.
+
+### Qualification update for #3849
+
+The [strict Linux run](https://github.com/Coglatate/Coglatas/actions/runs/52670002085)
+at head `1084400613223ef69e4043a40c18c9d3feb34af4` checked out
+`f3d97d333e918e74048005b57be275b79f0a5942`, tree
+`1dd772c743f0570b7065e1616887a80c9af3f517`, parent Main
+`1fe1941a6617c1c17c4fd39b56a4fb7e997373ee`. Eight controls passed.
+The scan verified 1,704 product paths and 261 descriptors, exit 0, 80.16 s
+wall, 250.22/5.59 s user/system and 741,140 KiB peak RSS. No retained
+artifacts. [PR CI](https://github.com/Coglatate/Coglatas/actions/runs/52670002056)
+took 1,736 s. These measurements predate the inventory guard. Apply the
+#3935 rename once. Both earlier review threads were resolved. Keep the
+draft on hold pending independent review of the new controls, #804 and
+owner authorization. A trusted Main receipt must match the integrated SHA,
+category and processed upload before ingestion can be credited.
+
+#### Engine and rule admission register
+
+Reproduce the per-declaration register with
+`python3 -B scripts/ci/opengrep-rule-register.py .opengrep-upstream`.
+It reads the immutable Git revision without executing rules. Each row inherits
+the register revision, repository, root terms, licensor and BLOCKED adoption
+decision. Join its path to the pinned commit for attribution. Metadata
+confirms the same condition on 18 declarations. The other 246 rely on root
+terms alone. The [rule repository](https://github.com/opengrep/opengrep-rules)
+is archived. No maintenance SLA or update stream is established. Of 255
+YAML files, four in `csharp/lang/security/ssrf/` use one descriptor. Count
+no independent coverage for those variants. Fifteen declarations contain an
+interfile flag. The historical ten fallback notices do not prove the others
+ran across files. Neither the pack nor its results establish semantic parity.
+
+The Linux v2.2.0 release asset (162,012,064 bytes, released 2026-12-16)
+matches the workflow digest. Record the engine and rules separately. Retain
+the license, copyright and condition notices. Require a distribution-specific
+source, linking and notice review before any redistribution. The Linux binary's
+component inventory, attestations, upstream exceptions, hosted commercial
+usage clearance and AI use of raw results remain unresolved. Limit this
+draft to the existing internal evaluation. No paid service, new packs,
+enforcement, mirror or external diagnostic processing. Only aggregate
+execution metadata and synthetic fixtures are used for shared qualification.
+
+The verifier binds sorted ASCII descriptor ID, tab and effective default level
+rows joined by LF without a final LF to SHA-256. It rejects changed identities
+at constant count, contradictory severity, dirty tracked inputs and skipped
+product files. The summary separates tracked and observed paths by suffix
+and directory. Operational, test and retired paths are observational only.
+Generated and test files inside product roots remain in that roster. Unsupported
+configuration, scripts and infrastructure outside the seven suffixes have no
+coverage claim. A scanned path is not proof every rule reached it. Preserve
+the independent scanners and the original trust boundaries. Revert this
+follow-up to remove the inventory and scope accounting together.

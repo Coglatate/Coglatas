@@ -7,10 +7,13 @@ import subprocess
 import sys
 import traceback
 from collections import Counter
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 ENGINE = "2.2.0"
 RULES = "f1d2b562b414783763fd02a6ed2736eaed622efa"
+RULE_INVENTORY = "e9ca0086e32789ecfb638c8cdd37f5b443acbe0d60b1f1ca2209586e0dcd6161"
+LEVELS = {"INFO": "note", "WARNING": "warning", "ERROR": "error"}
+SUFFIXES = (".cs", ".js", ".ts", ".tsx", ".jsx", ".mjs", ".cjs")
 RULE_COUNT = 261  # Unique descriptors in the pinned pack after ID collisions.
 
 
@@ -21,19 +24,55 @@ def require(condition, reason):
 
 def product_files(tracked):
     files = {p for p in tracked if p.startswith(("src/", "frontend/src/", "frontend/public/"))
-             and p.endswith((".cs", ".js", ".ts", ".tsx", ".jsx", ".mjs", ".cjs"))}
+             and p.endswith(SUFFIXES)}
     for suffix in (".cs", ".ts", ".js"):
         require(any(p.endswith(suffix) for p in files), "missing product language")
     return files
 
 
-def validate(native, sarif, tracked, expected_rules=RULE_COUNT):
+def inventory_digest(levels):
+    rows = []
+    for key, level in levels.items():
+        require(re.fullmatch(r"[A-Za-z0-9_.-]+", key) and level in LEVELS.values(),
+                "invalid rule descriptor")
+        rows.append(f"{key}\t{level}")
+    return hashlib.sha256("\n".join(sorted(rows)).encode("ascii")).hexdigest()
+
+
+def scope_counts(tracked, scanned):
+    groups = {}
+    for path in sorted(tracked):
+        if not path.endswith(SUFFIXES):
+            continue
+        if path.startswith(("src/", "frontend/src/", "frontend/public/")):
+            family = "product"
+        elif path.startswith(("scripts/", ".github/")):
+            family = "operations"
+        elif path.startswith(("tests/", "test/")):
+            family = "tests"
+        elif path.startswith("coglatas-frontend/"):
+            family = "retired"
+        else:
+            family = "other"
+        key = family + PurePosixPath(path).suffix
+        counts = groups.setdefault(key, {"tracked": 0, "scanned": 0})
+        counts["tracked"] += 1
+        counts["scanned"] += int(path in scanned)
+    return groups
+
+
+def validate(native, sarif, tracked, expected_rules=RULE_COUNT, expected_inventory=RULE_INVENTORY):
     require(native["version"] == ENGINE and native["errors"] == [] and native["skipped_rules"] == [],
             "scanner errors, skipped rules or wrong version")
     require(isinstance(native["paths"]["scanned"], list) and isinstance(native["results"], list),
             "invalid native collections")
     scanned = set(native["paths"]["scanned"])
+    require(len(scanned) == len(native["paths"]["scanned"]) and all(
+        isinstance(path, str) and path for path in scanned), "invalid scanned paths")
     product = product_files(tracked)
+    skipped = native["paths"].get("skipped", [])
+    require(isinstance(skipped, list) and all(isinstance(item["path"], str)
+            and item["path"] not in product for item in skipped), "skipped product target")
     require(product <= scanned, f"missing {len(product - scanned)} product targets")
     run, = sarif["runs"]
     require(isinstance(run["results"], list), "invalid SARIF results")
@@ -43,11 +82,14 @@ def validate(native, sarif, tracked, expected_rules=RULE_COUNT):
             and driver["semanticVersion"] == ENGINE, "wrong SARIF producer")
     require(invocation["executionSuccessful"] is True and invocation["toolExecutionNotifications"] == []
             and invocation.get("toolConfigurationNotifications", []) == []
-            and invocation.get("exitCode", 0) == 0 and "exitSignalName" not in invocation
+            and type(invocation.get("exitCode", 0)) is int and invocation.get("exitCode", 0) == 0 and "exitSignalName" not in invocation
             and "exitSignalNumber" not in invocation and "processStartFailureMessage" not in invocation,
             "incomplete invocation")
     rules = {r["id"]: r for r in driver["rules"]}
     require(len(rules) == len(driver["rules"]) == expected_rules, "unexpected rule inventory")
+
+    levels = {key: rule["defaultConfiguration"]["level"] for key, rule in rules.items()}
+    require(inventory_digest(levels) == expected_inventory, "unexpected rule identity or severity")
 
     records = {}
     for row in native["results"]:
@@ -94,9 +136,11 @@ def validate(native, sarif, tracked, expected_rules=RULE_COUNT):
                 region[edge + suffix] = value
         require((region["startLine"], region["startColumn"]) <= (region["endLine"], region["endColumn"]),
                 "reversed location")
-        default = rules[rule_id].get("defaultConfiguration", {}).get("level", "warning")
+        default = levels[rule_id]
         level = finding.get("level", default)
         require(level in ("none", "note", "warning", "error"), "invalid SARIF level")
+        if row is not None:
+            require(LEVELS.get(row["extra"]["severity"]) == level, "conflicting native severity")
         result = {
             "ruleId": rule_id,
             "level": level,
@@ -138,6 +182,15 @@ def failure_counts(native):
     return dict(counts)
 
 
+def verify_clean_inputs():
+    # The rules checkout is nested and deliberately untracked by the product repo.
+    for root in (".", ".opengrep-upstream"):
+        require(not git("-C", root, "status", "--porcelain", "--untracked-files=no"),
+                "tracked inputs differ from checkout")
+    require(not git("-C", ".opengrep-upstream", "ls-files", "--others", "--",
+                    "csharp", "javascript", "typescript"), "untracked rule input")
+
+
 def main():
     directory = Path(os.environ["RUNNER_TEMP"]) / "opengrep-report"
     if sys.argv[1:] == ["--failure-summary"]:
@@ -145,15 +198,22 @@ def main():
         sys.exit(1)
     verify_revision(os.environ["GITHUB_SHA"], git("rev-parse", "HEAD"),
                     git("-C", ".opengrep-upstream", "rev-parse", "HEAD"))
-    tracked = set(git("ls-files", "-z").split("\0"))
+    verify_clean_inputs()
+    tree = git("rev-parse", "HEAD^{tree}")
+    tracked = set(git("ls-files", "-z").rstrip("\0").split("\0"))
     native = (directory / "scan.json").read_bytes()
     sarif = (directory / "native.sarif").read_bytes()
-    report = validate(json.loads(native), json.loads(sarif), tracked)
+    scan = json.loads(native)
+    report = validate(scan, json.loads(sarif), tracked)
+    report["runs"][0]["properties"].update(revision=os.environ["GITHUB_SHA"], tree=tree,
+                                          ruleInventorySha256=RULE_INVENTORY)
     publication = json.dumps(report).encode("utf-8")
     (directory / "results.sarif").write_bytes(publication)
     results = report["runs"][0]["results"]
     suppressed_count = sum("suppressions" in result for result in results)
     print(json.dumps({"revision": os.environ["GITHUB_SHA"], "engine": ENGINE, "rules": RULES,
+                      "tree": tree, "ruleInventorySha256": RULE_INVENTORY,
+                      "scope": scope_counts(tracked, set(scan["paths"]["scanned"])),
                       "productTargets": len(product_files(tracked)), "effectiveRules": RULE_COUNT,
                       "findings": len(results), "suppressedFindings": suppressed_count,
                       "jsonSha256": hashlib.sha256(native).hexdigest(),

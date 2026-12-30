@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from verify_opengrep import ENGINE, RULES, failure_counts, validate, verify_revision
+from verify_opengrep import ENGINE, RULES, failure_counts, inventory_digest, scope_counts, validate, verify_revision
 
 
 class ScanControls(unittest.TestCase):
@@ -15,20 +15,42 @@ class ScanControls(unittest.TestCase):
         self.native = {"version": ENGINE, "errors": [], "skipped_rules": [],
                        "paths": {"scanned": list(self.paths)}, "results": []}
         self.run = {"tool": {"driver": {"name": "Opengrep", "semanticVersion": ENGINE,
-                                        "rules": [{"id": "demo"}]}},
+                                        "rules": [{"id": "demo", "defaultConfiguration": {"level": "note"}}]}},
                     "invocations": [{"executionSuccessful": True, "toolExecutionNotifications": []}],
                     "results": []}
         self.sarif = {"version": "2.1.0", "runs": [self.run]}
 
     def check(self):
-        return validate(self.native, self.sarif, set(self.paths), expected_rules=1)
+        return validate(self.native, self.sarif, set(self.paths), expected_rules=1,
+                        expected_inventory=inventory_digest({"demo": "note"}))
 
     def test_clean(self):
         self.assertEqual([], self.check()["runs"][0]["results"])
 
+    def test_rule_substitution_without_count_change(self):
+        rule, = self.run["tool"]["driver"]["rules"]
+        rule["id"] = "different"
+        self.assertRaisesRegex(ValueError, "unexpected rule identity", self.check)
+        rule["id"] = "demo"
+        rule["defaultConfiguration"]["level"] = "warning"
+        self.assertRaisesRegex(ValueError, "unexpected rule identity", self.check)
+
+    def test_scope(self):
+        tracked = {*self.paths, "scripts/tool.mjs", "tests/sample.cs", "coglatas-frontend/x.ts", "ci.yml"}
+        counts = scope_counts(tracked, set(self.paths))
+        self.assertEqual({"tracked": 1, "scanned": 1}, counts["product.cs"])
+        self.assertEqual({"tracked": 1, "scanned": 0}, counts["operations.mjs"])
+        self.assertEqual({"product.cs", "product.ts", "product.js", "tests.cs", "operations.mjs", "retired.ts"},
+                         set(counts))
+        self.native["paths"]["skipped"] = [{"path": self.paths[0]}]
+        self.assertRaisesRegex(ValueError, "skipped product", self.check)
+        del self.native["paths"]["skipped"]
+        self.native["paths"]["scanned"].append(self.paths[0])
+        self.assertRaisesRegex(ValueError, "invalid scanned", self.check)
+
     def test_invocation_contradictions(self):
         invocation = self.run["invocations"][0]
-        for key, value in (("exitCode", 3), ("exitSignalName", "TERM"), ("exitSignalNumber", 9),
+        for key, value in (("exitCode", 3), ("exitCode", False), ("exitSignalName", "TERM"), ("exitSignalNumber", 9),
                            ("toolConfigurationNotifications", [{"level": "error"}]),
                            ("processStartFailureMessage", "failed")):
             with self.subTest(key=key):
@@ -75,18 +97,20 @@ class ScanControls(unittest.TestCase):
         fingerprint = finding["fingerprints"]["matchBasedId/v1"]
         region = finding["locations"][0]["physicalLocation"]["region"]
         row = {"check_id": "demo", "path": self.paths[0], "start": {"line": 1, "col": 2},
-               "end": {"line": 1, "col": 3}, "extra": {"is_ignored": False, "fingerprint": fingerprint}}
+               "end": {"line": 1, "col": 3}, "extra": {"severity": "INFO", "is_ignored": False, "fingerprint": fingerprint}}
         self.native["results"].append(row)
         self.assertRaises(ValueError, self.check)
         self.run["results"].append(finding)
         self.assertNotIn("PRIVATE", json.dumps(self.check()))
-        self.run["tool"]["driver"]["rules"][0]["defaultConfiguration"] = {"level": "note"}
         self.assertEqual("note", self.check()["runs"][0]["results"][0]["level"])
         finding["level"] = "error"
+        self.assertRaisesRegex(ValueError, "conflicting native severity", self.check)
+        row["extra"]["severity"] = "ERROR"
         self.assertEqual("error", self.check()["runs"][0]["results"][0]["level"])
         finding["level"] = "private"
         self.assertRaises(ValueError, self.check)
         del finding["level"]
+        row["extra"]["severity"] = "INFO"
         region["startColumn"] = row["start"]["col"] = 4
         self.assertRaises(ValueError, self.check)
         region["startColumn"] = row["start"]["col"] = 2
@@ -178,6 +202,17 @@ class ScanControls(unittest.TestCase):
             self.assertEqual("note", rule["defaultConfiguration"]["level"])
             self.assertEqual(report["results"][0]["extra"]["fingerprint"],
                              run["results"][0]["fingerprints"]["matchBasedId/v1"])
+            for web_path in ("frontend/src/control.ts", "frontend/public/control.js"):
+                (root / web_path).write_text('console.log("match");\nconsole.log("different");\n',
+                                             encoding="utf-8")
+            self.assertEqual(0, execute())
+            report = json.loads((root / "test.json").read_bytes())
+            self.assertEqual(sorted((path, 2 if path == source_path else 1,
+                                     "marker" if path == source_path else "web-marker") for path in fixture),
+                             sorted((row["path"].replace("\\", "/"), row["start"]["line"], row["check_id"])
+                                    for row in report["results"]))
+            for path, content in fixture.items():
+                (root / path).write_text(content, encoding="utf-8")
             suppressed_source = marker.replace('Console.WriteLine("match");',
                                                'Console.WriteLine("match"); // nosemgrep: marker')
             (root / source_path).write_text(suppressed_source, encoding="utf-8")
@@ -192,7 +227,8 @@ class ScanControls(unittest.TestCase):
             with self.subTest("Linux native output validation"):
                 if os.name == "nt":
                     self.skipTest("the Windows engine emits native separators outside the Linux publication contract")
-                publication = validate(report, sarif, tracked, expected_rules=2)
+                publication = validate(report, sarif, tracked, expected_rules=2,
+                                       expected_inventory=inventory_digest({"marker": "note", "web-marker": "note"}))
                 published, = publication["runs"][0]["results"]
                 self.assertEqual([{"kind": "inSource"}], published["suppressions"])
                 self.assertEqual(source_path, published["locations"][0]["physicalLocation"]["artifactLocation"]["uri"])
