@@ -38,6 +38,22 @@ public sealed class ProjectService(
             return Result<PagedResponse<ProjectResponse>>.Failure("Authentication is required.");
         }
 
+        // The page and its per-row UI permissions form a single authorized response.
+        return await projects.ReadProjectListSnapshotAsync(
+            token => ReadProjectListAsync(userId, query, token), cancellationToken);
+    }
+
+    private async Task<Result<PagedResponse<ProjectResponse>>> ReadProjectListAsync(
+        Guid userId, ProjectListQuery query, CancellationToken cancellationToken)
+    {
+        // Cookie validation precedes this transaction. Recheck its authority in the list snapshot.
+        if (currentUser.SessionId is { } sessionId && !await projects.IsProjectListSessionCurrentAsync(
+                userId, sessionId, currentUser.SystemRole, clock.UtcNow, cancellationToken))
+        {
+            return Result<PagedResponse<ProjectResponse>>.Failure(new ApplicationErrorDetail(
+                "AuthenticationRequired", "Authentication is required."));
+        }
+
         var databasePage = await projects.ListVisiblePageAsync(userId, query, cancellationToken);
         var items = databasePage?.Items ?? (query.WorkspaceId.HasValue
             ? await projects.ListVisibleInWorkspaceAsync(userId, query.WorkspaceId.Value, cancellationToken)

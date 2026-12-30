@@ -12,7 +12,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Coglatas.Tests.PostgreSql;
 
 [Trait("Scope", "WPC02C")]
-public sealed class Wpc02CCanonicalProjectCreatePostgreSqlTests
+public sealed partial class Wpc02CCanonicalProjectCreatePostgreSqlTests
 {
     [PostgreSqlFact]
     [Trait("Category", "PostgreSQLIntegration")]
@@ -368,7 +368,8 @@ public sealed class Wpc02CCanonicalProjectCreatePostgreSqlTests
         var options = new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(connectionString).Options;
         await using var db = new AppDbContext(options, currentTenant);
         var runId = Guid.NewGuid().ToString("N");
-        var now = new DateTimeOffset(2026, 8, 17, 10, 0, 0, TimeSpan.Zero);
+        // The final authorization check uses the database clock, including in this fixture.
+        var now = await db.Database.SqlQuery<DateTimeOffset>($"SELECT clock_timestamp() AS \"Value\"").SingleAsync();
 
         var tenant = new Tenant
         {

@@ -1,7 +1,8 @@
+import {validateObservation,contractInputs} from '../evidence.mjs';
 import {validateCompiler} from '../backend/replay.mjs';
 import assert from 'node:assert/strict';
 import {mkdirSync,writeFileSync} from 'node:fs';
-import {join,resolve} from 'node:path';
+import {dirname,join,resolve} from 'node:path';
 import {read,json} from '../registry.mjs';
 import {git} from '../history.mjs';
 import {digest,reconcile,historicalGraph} from './resolution.mjs';
@@ -31,7 +32,9 @@ assert.ok(observed.every(e=>e.revision===summary.revision));
 assert.ok(tables.every(t=>t.revision===summary.revision));
 const delta=current?null:historicalGraph(observed,originalRevision,originalDigest);
 if (current) {
+  validateObservation(dir);
   validateCompiler(dir);
+  assert.deepEqual(json(join(dirname(contracts),'contract-inputs.json')),contractInputs(dir,contracts),'Stale catalog');
   assert.equal(git('rev-parse','HEAD'),summary.revision,'Use the checkout that produced the observation');
   assert.equal(git('status','--porcelain'),'','Use a clean checkout for current qualification');
   assert.equal(observed.length,summary.edges,'Observation edge count changed');

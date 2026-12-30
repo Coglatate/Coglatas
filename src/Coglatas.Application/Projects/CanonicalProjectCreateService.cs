@@ -98,6 +98,41 @@ public sealed class CanonicalProjectCreateService(
         string? clientRequestIdentity,
         CancellationToken cancellationToken = default)
     {
+        if (!TryCurrentUser(out var actor))
+            return Failure("AuthenticationRequired", "Authentication is required.");
+        if (currentTenant is not { IsAvailable: true, IsPlatformScope: false } || currentTenant.TenantId == Guid.Empty)
+            return Failure("TenantMembershipRequired", "An active Tenant membership is required.");
+        if (createIdempotency is not IProjectCreateCommit coordinator)
+            return Failure("DependencyUnavailable", "Project creation is temporarily unavailable.");
+
+        var target = new ProjectCreateScope(currentTenant.TenantId, actor, currentUser.SessionId, workspaceId, request.GroupId);
+        // Keep the original paths across retries. A revoke/regrant cannot revive this request.
+        var initial = await coordinator.ReadAuthorityAsync(target, forCommit: false, cancellationToken);
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                return await CreateAttemptAsync(workspaceId, request, clientRequestIdentity, coordinator,
+                    target, initial, cancellationToken);
+            }
+            catch (ProjectCreateRetryException)
+            {
+                if (attempt >= 2)
+                    return Failure("ConcurrentModification", "Project creation conflicted with another change.");
+                await Task.Delay(TimeSpan.FromMilliseconds(20 << attempt), cancellationToken);
+            }
+        }
+    }
+
+    private async Task<Result<CanonicalProjectCreateResponse>> CreateAttemptAsync(
+        Guid workspaceId,
+        CanonicalCreateProjectRequest request,
+        string? clientRequestIdentity,
+        IProjectCreateCommit coordinator,
+        ProjectCreateScope target,
+        ProjectCreateAuthority initial,
+        CancellationToken cancellationToken)
+    {
         var scope = await ResolveWorkspaceCreateScopeAsync(workspaceId, cancellationToken);
         if (scope.Error is not null)
         {
@@ -108,11 +143,11 @@ public sealed class CanonicalProjectCreateService(
         var tenantId = scope.Value.TenantId;
         var workspaceMembership = scope.Value.WorkspaceMembership;
 
-        var normalizedTitle = request.Title?.Trim();
-        if (string.IsNullOrWhiteSpace(normalizedTitle))
+        if (string.IsNullOrWhiteSpace(request.Title))
         {
             return ValidationFailure("Project title is required.", "body.title");
         }
+        var normalizedTitle = request.Title.Trim();
         if (normalizedTitle.Length > 200)
         {
             return ValidationFailure("Project title must not exceed 200 characters.", "body.title");
@@ -240,7 +275,7 @@ public sealed class CanonicalProjectCreateService(
         IdempotentCreateResult<Project> idempotency;
         try
         {
-            idempotency = await createIdempotency.ExecuteAsync(
+            idempotency = await coordinator.ExecuteProjectAsync(
                 new CreateIdempotencyContext(
                     tenantId,
                     userId,
@@ -306,7 +341,17 @@ public sealed class CanonicalProjectCreateService(
                         ? committed
                         : null;
                 },
+                async (_, token) =>
+                {
+                    var final = await coordinator.ReadAuthorityAsync(target, forCommit: true, token);
+                    if (final.CheckAgainst(initial, visibility) is { } denial)
+                        throw new ProjectCreateDeniedException(denial);
+                },
                 cancellationToken);
+        }
+        catch (ProjectCreateDeniedException denied)
+        {
+            return Result<CanonicalProjectCreateResponse>.Failure(denied.Detail);
         }
         catch (RequiredOutboxStagingException)
         {
@@ -504,6 +549,11 @@ public sealed class CanonicalProjectCreateService(
 
     private static Result<CanonicalProjectCreateResponse> Failure(string code, string message, string? target = null) =>
         Result<CanonicalProjectCreateResponse>.Failure(new ApplicationErrorDetail(code, message, Target: target));
+
+    private sealed class ProjectCreateDeniedException(ApplicationErrorDetail detail) : Exception
+    {
+        public ApplicationErrorDetail Detail { get; } = detail;
+    }
 
     private sealed record WorkspaceCreateScope(
         Guid UserId,

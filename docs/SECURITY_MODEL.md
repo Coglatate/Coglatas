@@ -496,6 +496,12 @@ counts.
 
 ### WPC-02 Project security status
 
+Canonical Project creation now locks supporting PostgreSQL authority through
+commit and checks expiry against the database clock after required waits.
+The Project list uses one Repeatable Read snapshot through field and
+permission projection. See [writer participation and acceptance evidence](verification/project-authorization-commit.md)
+for the exact scope, retry limits and outstanding P0 gates.
+
 WPC-02A persists canonical Project Visibility and activation provenance. Legacy
 rows remain explicitly unclassified; authorization never infers a broader
 Visibility or activation history for them. WPC-02C provides the canonical,

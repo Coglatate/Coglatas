@@ -17,6 +17,12 @@ public interface IProjectRepository
     Task<bool> ReadCurrentAuthorizationAsync(Func<CancellationToken, Task<bool>> authorization,
         CancellationToken cancellationToken = default) => authorization(cancellationToken);
 
+    Task<T> ReadProjectListSnapshotAsync<T>(Func<CancellationToken, Task<T>> read,
+        CancellationToken cancellationToken = default) => read(cancellationToken);
+
+    Task<bool> IsProjectListSessionCurrentAsync(Guid userId, Guid sessionId, SystemRole? role,
+        DateTimeOffset nowUtc, CancellationToken cancellationToken = default) => Task.FromResult(false);
+
     Task<TaskDetailSummaryReadRow?> GetTaskDetailSummaryAsync(Guid projectId, Guid taskItemId, CancellationToken cancellationToken = default) =>
         Task.FromResult<TaskDetailSummaryReadRow?>(null);
     Task<PagedResponse<Project>?> ListVisiblePageAsync(Guid userId, ProjectListQuery query, CancellationToken cancellationToken = default) =>
