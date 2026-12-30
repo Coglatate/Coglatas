@@ -32,7 +32,9 @@ const watcher = require('@parcel/watcher');
 assert.equal(typeof watcher.subscribe, 'function');
 const lmdb = require('lmdb');
 assert.equal(typeof lmdb.open, 'function');
-const msgpackrExtract = require('msgpackr-extract');
+// Resolve the optional native extractor from its consumer for both lockfile layouts.
+const requireFromMsgpackr = createRequire(require.resolve('msgpackr'));
+const msgpackrExtract = requireFromMsgpackr('msgpackr-extract');
 assert.ok(msgpackrExtract != null);
 
 const angularVersion = execFileSync(bin('ng'), ['version'], {

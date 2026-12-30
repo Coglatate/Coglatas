@@ -18,8 +18,8 @@ for browser in chromium firefox webkit; do
     }
   node - "$work/$browser.json" <<'JS'
 const { stats } = require(process.argv[2]);
-if (stats.expected !== 2 || stats.unexpected || stats.skipped || stats.flaky) {
-  console.error('Expected both accessibility tests to pass on their first attempt.');
+if (stats.expected !== 3 || stats.unexpected || stats.skipped || stats.flaky) {
+  console.error('Expected all three accessibility tests to pass on their first attempt.');
   process.exitCode = 1;
 }
 console.log(JSON.stringify(stats));

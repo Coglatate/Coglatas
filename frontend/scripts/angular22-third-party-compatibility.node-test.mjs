@@ -27,6 +27,7 @@ const angularJson = JSON.parse(await readFile(new URL('../angular.json', import.
     storybook: qualifiedStorybookVersions[0],
     vitest: '5.1.2',
   },
+  storybookConfig = (await import(new URL('../.storybook/main.ts', import.meta.url))).default,
   packageJson = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
 
 // Node's test runner owns completion and reports callback failures.
@@ -227,6 +228,17 @@ test('retains the Angular Storybook browser builder and zone.js runtime', () => 
   assert.equal(buildStorybookTarget.options.browserTarget, 'frontend:storybook-browser');
   assert.equal(storybookTarget.options.compodoc, false);
   assert.equal(buildStorybookTarget.options.compodoc, false);
+});
+
+test('disables the vulnerable HTML minifier in Storybook', async () => {
+  const htmlPlugin = { constructor: { name: 'HtmlWebpackPlugin' }, options: { minify: true } };
+  const otherPlugin = { constructor: { name: 'OtherPlugin' }, options: { minify: true } };
+
+  const config = await storybookConfig.webpackFinal({ plugins: [htmlPlugin, otherPlugin] });
+
+  assert.equal(htmlPlugin.options.minify, false);
+  assert.equal(otherPlugin.options.minify, true);
+  assert.deepEqual(config.plugins, [htmlPlugin, otherPlugin]);
 });
 
 test('retains Syncfusion license and theme sanitation gates', async () => {
