@@ -12,9 +12,29 @@ public sealed class SharedRegistrationReplayTests
         from offsetMinutes in new[] { 0, -210, 345 }
         select new object[] { sequence.Name, offsetMinutes };
 
+    public static IEnumerable<object[]> StaleEditCases()
+    {
+        foreach (var sequence in Fixture.Sequences)
+        {
+            for (var index = 1; index < sequence.Actions.Length; index++)
+            {
+                if (sequence.Actions[index - 1].Version > 1)
+                    yield return [sequence.Name, index];
+            }
+        }
+    }
+
     [Theory]
     [MemberData(nameof(SequenceRepresentations))]
-    public void SharedRegistrationReplaysVersionedStateSequence(string sequenceName, int offsetMinutes)
+    public void SharedRegistrationReplaysVersionedStateSequence(string sequenceName, int offsetMinutes) =>
+        Replay(sequenceName, offsetMinutes, staleEditBeforeAction: null);
+
+    [Theory]
+    [MemberData(nameof(StaleEditCases))]
+    public void InsertingAStaleEditPreservesTheRestOfTheSequence(string sequenceName, int staleEditBeforeAction) =>
+        Replay(sequenceName, offsetMinutes: 0, staleEditBeforeAction);
+
+    private static void Replay(string sequenceName, int offsetMinutes, int? staleEditBeforeAction)
     {
         var sequence = Assert.Single(Fixture.Sequences, sequence => sequence.Name == sequenceName);
         var inputOffset = TimeSpan.FromMinutes(offsetMinutes);
@@ -30,6 +50,17 @@ public sealed class SharedRegistrationReplayTests
         {
             var action = sequence.Actions[index];
             var now = issuedAt.AddHours(action.ElapsedHours);
+            var context = $"Fixture v{Fixture.Version}, {sequenceName}, offset {inputOffset}, action {index + 1} ({action.Operation})";
+            if (index == staleEditBeforeAction)
+            {
+                var previous = sequence.Actions[index - 1];
+                var unchanged = Observe(link, accepted: false);
+                var editAccepted = link.TryChangeSettings(previous.Version - 1, Fixture.InitialLimit + 3, 3, now);
+                var afterEdit = Observe(link, editAccepted);
+                Assert.True(unchanged == afterEdit,
+                    $"{context}, inserted stale edit: expected {unchanged}, observed {afterEdit}.");
+            }
+
             var accepted = action.Operation switch
             {
                 "consume" => link.TryConsume(now),
@@ -37,8 +68,7 @@ public sealed class SharedRegistrationReplayTests
                 "revoke" => link.TryRevoke(action.ExpectedVersion, now),
                 _ => throw new InvalidDataException($"Unknown replay operation {action.Operation}."),
             };
-            var observed = new Observation(accepted, link.RegistrationCount, link.VersionNo, link.RegistrationLimit,
-                link.ExpiresAtUtc, link.RevokedAtUtc);
+            var observed = Observe(link, accepted);
             var expected = new Observation(action.Accepted, action.Count, action.Version, action.Limit,
                 Fixture.IssuedAtUtc.AddHours(action.ExpiryHour),
                 action.RevocationHour is { } revocationHour ? Fixture.IssuedAtUtc.AddHours(revocationHour) : null);
@@ -48,9 +78,12 @@ public sealed class SharedRegistrationReplayTests
                 Assert.True(expectedRevocation.EqualsExact(observedRevocation));
 
             Assert.True(expected == observed,
-                $"Fixture v{Fixture.Version}, {sequenceName}, offset {inputOffset}, action {index + 1} ({action.Operation}): expected {expected}; observed {observed}.");
+                $"{context}: expected {expected}; observed {observed}.");
         }
     }
+
+    private static Observation Observe(SharedRegistrationLink link, bool accepted) =>
+        new(accepted, link.RegistrationCount, link.VersionNo, link.RegistrationLimit, link.ExpiresAtUtc, link.RevokedAtUtc);
 
     private static ReplayFixture LoadFixture()
     {

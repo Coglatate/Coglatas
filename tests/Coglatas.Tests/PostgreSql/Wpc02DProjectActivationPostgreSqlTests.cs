@@ -1,3 +1,4 @@
+using System.Data.Common;
 using Coglatas.Application.Common.Interfaces;
 using Coglatas.Application.Common.Tenancy;
 using Coglatas.Application.Projects;
@@ -7,6 +8,7 @@ using Coglatas.Domain.Enums;
 using Coglatas.Infrastructure.Audit;
 using Coglatas.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 
 namespace Coglatas.Tests.PostgreSql;
 
@@ -245,31 +247,83 @@ public sealed class Wpc02DProjectActivationPostgreSqlTests
         await PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(connectionString, async database =>
         {
             var graph = await SeedPlanningProjectAsync(database, "concurrent");
-            await using var first = CreateActivationScope(database, graph, graph.OwnerUserId, canManage: true);
-            await using var second = CreateActivationScope(database, graph, graph.OwnerUserId, canManage: true);
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            var bothTransactionsReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var arrivals = 0;
+
+            Task WaitForBothTransactionsAsync(CancellationToken token)
+            {
+                if (Interlocked.Increment(ref arrivals) == 2)
+                {
+                    bothTransactionsReady.SetResult();
+                }
+
+                return bothTransactionsReady.Task.WaitAsync(token);
+            }
+
+            // Both transactions have read the original Project and membership
+            // state when they reach the management decision.
+            await using var first = CreateActivationScope(database, graph, graph.OwnerUserId, canManage: true,
+                beforeManagementDecision: WaitForBothTransactionsAsync);
+            await using var second = CreateActivationScope(database, graph, graph.OwnerUserId, canManage: true,
+                beforeManagementDecision: WaitForBothTransactionsAsync);
 
             var results = await Task.WhenAll(
-                first.Service.ActivateAsync(graph.ProjectId, expectedVersion: 1),
-                second.Service.ActivateAsync(graph.ProjectId, expectedVersion: 1));
+                first.Service.ActivateAsync(graph.ProjectId, expectedVersion: 1, deadline.Token),
+                second.Service.ActivateAsync(graph.ProjectId, expectedVersion: 1, deadline.Token));
 
             Assert.Equal(1, results.Count(result => result.IsSuccess));
             var rejected = Assert.Single(results, result => !result.IsSuccess);
             Assert.Equal("ConcurrentModification", rejected.ErrorDetail?.Code);
 
-            await using var verification = CreateTenantContext(database, graph);
-            var project = await verification.Projects.SingleAsync(item => item.Id == graph.ProjectId);
-            Assert.Equal(ProjectStatus.Active, project.Status);
-            Assert.Equal(ProjectActivationState.Activated, project.ActivationState);
-            Assert.Equal(1, await verification.TaskWorkflowDefinitions.CountAsync(item => item.ProjectId == graph.ProjectId));
-            Assert.Equal(6, await verification.TaskWorkflowStages.CountAsync(item => item.ProjectId == graph.ProjectId));
-            Assert.Equal(1, await verification.Conversations.CountAsync(item =>
-                item.ProjectId == graph.ProjectId &&
-                item.DefaultKind == ConversationDefaultKind.ProjectGeneral));
-            Assert.Equal(1, await verification.AuditLogs.CountAsync(item =>
-                item.Action == "ProjectActivated" && item.EntityId == graph.ProjectId));
-            Assert.Equal(1, await verification.OutboxEvents.CountAsync(item =>
-                item.EventType == "Projects.ProjectChanged.v1" && item.AggregateId == graph.ProjectId));
+            await AssertSingleActivationAsync(database, graph);
         });
+    }
+
+    [PostgreSqlFact]
+    [Trait("Category", "PostgreSQLIntegration")]
+    public async Task CommitFailureRollsBackEveryActivationEffectAndAllowsFreshAttempt()
+    {
+        var connectionString = PostgreSqlTestEnvironment.RequireConnectionString();
+        await PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(connectionString, async database =>
+        {
+            var graph = await SeedPlanningProjectAsync(database, "commit-failure");
+            var failFirstCommit = new FailFirstCommitInterceptor();
+            await using (var scope = CreateActivationScope(database, graph, graph.OwnerUserId, canManage: true,
+                transactionInterceptor: failFirstCommit))
+            {
+                var failed = await scope.Service.ActivateAsync(graph.ProjectId, expectedVersion: 1);
+
+                Assert.True(failFirstCommit.Executed);
+                Assert.False(failed.IsSuccess);
+                Assert.Equal("DependencyUnavailable", failed.ErrorDetail?.Code);
+                await AssertPlanningWithoutActivationSideEffectsAsync(database, graph);
+
+                var freshAttempt = await scope.Service.ActivateAsync(graph.ProjectId, expectedVersion: 1);
+                Assert.True(freshAttempt.IsSuccess, freshAttempt.Error);
+            }
+
+            await AssertSingleActivationAsync(database, graph);
+        });
+    }
+
+    private static async Task AssertSingleActivationAsync(string database, ActivationGraph graph)
+    {
+        await using var verification = CreateTenantContext(database, graph);
+        var project = await verification.Projects.SingleAsync(item => item.Id == graph.ProjectId);
+        Assert.Equal(ProjectStatus.Active, project.Status);
+        Assert.Equal(ProjectActivationState.Activated, project.ActivationState);
+        Assert.Equal(1, await verification.TaskWorkflowDefinitions.CountAsync(item => item.ProjectId == graph.ProjectId));
+        Assert.Equal(6, await verification.TaskWorkflowStages.CountAsync(item => item.ProjectId == graph.ProjectId));
+        var general = await verification.Conversations.SingleAsync(item =>
+            item.ProjectId == graph.ProjectId && item.DefaultKind == ConversationDefaultKind.ProjectGeneral);
+        Assert.Equal(2, await verification.ConversationMembers.CountAsync(item => item.ConversationId == general.Id));
+        Assert.Equal(1, await verification.AuditLogs.CountAsync(item =>
+            item.Action == "ProjectActivated" && item.EntityId == graph.ProjectId));
+        Assert.Equal(1, await verification.OutboxEvents.CountAsync(item =>
+            item.EventType == "Projects.ProjectChanged.v1" && item.AggregateId == graph.ProjectId));
+        Assert.Equal(2, await verification.OutboxEvents.CountAsync(item =>
+            item.EventType == "Security.AuthorizationStateChanged.v1"));
     }
 
     private static async Task AssertPlanningWithoutActivationSideEffectsAsync(
@@ -283,6 +337,7 @@ public sealed class Wpc02DProjectActivationPostgreSqlTests
         Assert.Null(project.ActivatedAtUtc);
         Assert.Null(project.ActivationVersion);
         Assert.Empty(await verification.TaskWorkflowDefinitions.Where(item => item.ProjectId == graph.ProjectId).ToListAsync());
+        Assert.Equal(0, await verification.TaskWorkflowStages.CountAsync(item => item.ProjectId == graph.ProjectId));
         Assert.Empty(await verification.Conversations.Where(item => item.ProjectId == graph.ProjectId).ToListAsync());
         Assert.Equal(0, await verification.AuditLogs.CountAsync(item =>
             item.Action == "ProjectActivated" && item.EntityId == graph.ProjectId));
@@ -377,11 +432,13 @@ public sealed class Wpc02DProjectActivationPostgreSqlTests
         string connectionString,
         ActivationGraph graph,
         Guid userId,
-        bool canManage)
+        bool canManage,
+        Func<CancellationToken, Task>? beforeManagementDecision = null,
+        DbTransactionInterceptor? transactionInterceptor = null)
     {
         var currentTenant = new CurrentTenantService();
         currentTenant.SetTenant(graph.TenantId, graph.TenantSlug);
-        var db = new AppDbContext(Options(connectionString), currentTenant);
+        var db = new AppDbContext(Options(connectionString, transactionInterceptor), currentTenant);
         var clock = new FixedClock(graph.Now);
         var currentUser = new TestCurrentUser(userId);
         var projectRepository = new ProjectRepository(db);
@@ -402,7 +459,7 @@ public sealed class Wpc02DProjectActivationPostgreSqlTests
             projectRepository,
             workspaceRepository,
             tenantRepository,
-            new FixedProjectAuthorizationService(canManage),
+            new FixedProjectAuthorizationService(canManage, beforeManagementDecision),
             general,
             workflow,
             new ProjectActivationUnitOfWork(db),
@@ -421,11 +478,20 @@ public sealed class Wpc02DProjectActivationPostgreSqlTests
         return new AppDbContext(Options(connectionString), currentTenant);
     }
 
-    private static DbContextOptions<AppDbContext> Options(string connectionString) =>
-        new DbContextOptionsBuilder<AppDbContext>()
+    private static DbContextOptions<AppDbContext> Options(
+        string connectionString,
+        DbTransactionInterceptor? transactionInterceptor = null)
+    {
+        var builder = new DbContextOptionsBuilder<AppDbContext>()
             .UseNpgsql(connectionString)
-            .AddInterceptors(new ProjectGovernanceSaveChangesInterceptor())
-            .Options;
+            .AddInterceptors(new ProjectGovernanceSaveChangesInterceptor());
+        if (transactionInterceptor is not null)
+        {
+            builder.AddInterceptors(transactionInterceptor);
+        }
+
+        return builder.Options;
+    }
 
     private static TaskWorkflowStage NewStage(
         ActivationGraph graph,
@@ -521,16 +587,51 @@ public sealed class Wpc02DProjectActivationPostgreSqlTests
         public bool IsAuthenticated => true;
     }
 
-    private sealed class FixedProjectAuthorizationService(bool canManage) : IProjectAuthorizationService
+    private sealed class FixedProjectAuthorizationService(
+        bool canManage,
+        Func<CancellationToken, Task>? beforeManagementDecision) : IProjectAuthorizationService
     {
         public Task<bool> CanViewProject(Guid userId, Guid projectId, CancellationToken cancellationToken = default) =>
             Task.FromResult(canManage);
 
-        public Task<bool> CanManageProject(Guid userId, Guid projectId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(canManage);
+        public async Task<bool> CanManageProject(
+            Guid userId,
+            Guid projectId,
+            CancellationToken cancellationToken = default)
+        {
+            if (beforeManagementDecision is not null)
+            {
+                await beforeManagementDecision(cancellationToken);
+            }
+
+            return canManage;
+        }
 
         public Task<bool> CanCreateProject(Guid userId, Guid workspaceId, Guid groupId, CancellationToken cancellationToken = default) =>
             Task.FromResult(false);
+    }
+
+    private sealed class FailFirstCommitInterceptor : DbTransactionInterceptor
+    {
+        public bool Executed { get; private set; }
+
+        public override async ValueTask<InterceptionResult> TransactionCommittingAsync(
+            DbTransaction transaction,
+            TransactionEventData eventData,
+            InterceptionResult result,
+            CancellationToken cancellationToken = default)
+        {
+            if (!Executed)
+            {
+                Executed = true;
+                await using var command = transaction.Connection!.CreateCommand();
+                command.Transaction = transaction;
+                command.CommandText = "SELECT 1 / 0";
+                await command.ExecuteNonQueryAsync(cancellationToken);
+            }
+
+            return result;
+        }
     }
 
     private sealed class ActivationScope(AppDbContext db, ProjectActivationService service) : IAsyncDisposable
