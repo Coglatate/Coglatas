@@ -1,5 +1,6 @@
 import { Component, EventEmitter, Input, Output, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, convertToParamMap } from '@angular/router';
 import { BehaviorSubject, of } from 'rxjs';
@@ -110,6 +111,23 @@ const queryAll = <T extends HTMLElement>(fixture: ComponentFixture<WorkspaceMemb
   Array.from((fixture.nativeElement as HTMLElement).querySelectorAll<T>(selector));
 
 describe('WorkspaceMembersPageComponent', () => {
+  it('uses the Community grid for Workspace Members', async () => {
+    await TestBed.configureTestingModule({
+      imports: [WorkspaceMembersPageComponent],
+      providers: [
+        { provide: ActivatedRoute, useValue: routeStub() },
+        { provide: COGLATAS_WORKSPACE_MEMBERS_MOCK, useValue: WORKSPACE_MEMBERS_SCENARIOS.default },
+      ],
+    }).compileComponents();
+
+    const fixture = TestBed.createComponent(WorkspaceMembersPageComponent);
+    fixture.detectChanges();
+
+    const grid = fixture.debugElement.query(By.directive(AppDataGridComponent));
+    expect(grid.nativeElement.querySelector('app-syncfusion-data-grid')).toBeNull();
+    expect(grid.nativeElement.querySelector('ag-grid-angular')).not.toBeNull();
+  });
+
   afterEach(() => {
     TestBed.resetTestingModule();
     window.localStorage.removeItem('coglatas.locale');

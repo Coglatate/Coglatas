@@ -20,6 +20,13 @@ Syncfusion Angular components. Syncfusion software is licensed separately.
   Environment. The license value must exist only as an environment secret named
   `SYNCFUSION_LICENSE`.
 
+## DHTMLX Gantt
+
+The optional desktop Project Schedule chart uses DHTMLX Gantt 10.1.2 under
+the MIT license. Application and Storybook distributions include the original
+[MIT notice](frontend/src/third-party/dhtmlx-gantt.MIT.txt) at
+`licenses/dhtmlx-gantt.MIT.txt`.
+
 Package manifests and lock files identify other npm and NuGet dependencies.
 This file is a notice, not a complete reproduction of every dependency license.
 Distributors remain responsible for reviewing and satisfying all applicable

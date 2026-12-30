@@ -17,7 +17,6 @@ export interface AppDataGridRowActivationEvent<TData> {
 }
 
 export type AppDataGridSelectionMode = 'none' | 'single' | 'multiple';
-export type AppDataGridMigrationTarget = 'workspace-members' | 'admin-audit-log' | 'files' | 'admin-invites';
 
 export interface AppDataGridPageChange {
   readonly page: number;
@@ -71,11 +70,7 @@ export interface AppDataGridColumnDef<TData> {
   readonly cellClass?: string | string[];
   readonly valueGetter?: (params: AppDataGridCellValueContext<TData>) => unknown;
   readonly valueFormatter?: (params: AppDataGridCellValueContext<TData>) => string;
-  /**
-   * Coglatas-owned action description. The Syncfusion adapter maps this to its
-   * own template while the retained AG Grid fallback continues to support the
-   * legacy cellRenderer callback during the rollback window.
-   */
+  /** Coglatas-owned action description. A feature-owned cell renderer can take precedence. */
   readonly actions?: (row: TData) => readonly AppDataGridRowAction<TData>[];
   /** Adapter-owned renderer token or callback. Feature code never imports a vendor renderer type. */
   readonly cellRenderer?: unknown;

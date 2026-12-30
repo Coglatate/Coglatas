@@ -2506,6 +2506,9 @@ test.describe('MVP0 real backend browser smoke', () => {
         'the PR06 revocation fixture is group-scoped so removing Project membership revokes view access'
       ).toMatch(/^(?!00000000-0000-0000-0000-000000000000$)[0-9a-f-]{36}$/i);
 
+      // The roster can redact email addresses. Match each seeded role to the
+      // independently authenticated account ID before relying on its permissions.
+      const seededProjectRoles = { owner: 0, manager: 1, viewer: 4 } as const;
       const members = await recordFetchJson(
         page,
         evidence,
@@ -2513,17 +2516,16 @@ test.describe('MVP0 real backend browser smoke', () => {
         `/api/projects/${evidence.projectId}/members`,
         {
           validate: (body) => Array.isArray(body) &&
-            body.some((member: unknown) => hasStringValue(member, 'email', pr05ManagerEmail)) &&
-            body.some((member: unknown) => hasStringValue(member, 'email', pr06ViewerEmail)) &&
-            body.some((member: unknown) => hasStringValue(member, 'email', smokeEmail))
+            body.every((member: unknown) => hasString(member, 'userId') &&
+              hasString(member, 'displayName') && hasString(member, 'email') && hasString(member, 'joinedAt')) &&
+            Object.values(seededProjectRoles).every((role) => body.filter((member) => member.role === role).length === 1)
         }
-      ) as Record<string, any>[];
-      const managerMember = members.find((member) => member.email === pr05ManagerEmail)!;
-      const viewerMember = members.find((member) => member.email === pr06ViewerEmail)!;
-      const ownerMember = members.find((member) => member.email === smokeEmail)!;
-      expect(String(managerMember.userId)).toBe(evidence.userId);
-      expect(String(viewerMember.userId)).not.toBe(evidence.userId);
-      expect(String(ownerMember.userId)).not.toBe(evidence.userId);
+      ) as { userId: string; role: number }[];
+      const managerMember = members.find((member) => member.role === seededProjectRoles.manager)!;
+      const viewerMember = members.find((member) => member.role === seededProjectRoles.viewer)!;
+      const ownerMember = members.find((member) => member.role === seededProjectRoles.owner)!;
+      expect(managerMember.userId).toBe(evidence.userId);
+      expect(new Set([managerMember.userId, viewerMember.userId, ownerMember.userId]).size).toBe(3);
 
       const ganttPath = `/api/projects/${evidence.projectId}/gantt`;
       const initialSnapshotResponse = waitForApiResponse(page, 'GET', ganttPath);
@@ -2722,7 +2724,7 @@ test.describe('MVP0 real backend browser smoke', () => {
         plannedStartDate: predecessorAfterSchedule.plannedStartDate,
         plannedEndDate: predecessorAfterSchedule.plannedEndDate
       }, 'manual schedule edits do not cascade to dependency neighbors').toEqual(predecessorDatesBefore);
-      await expect(pr06GanttItemLocator(page, scheduleTask.taskId)).toContainText('2031-03-01 to 2031-03-05');
+      await expect(pr06GanttItemLocator(page, scheduleTask.taskId)).toContainText('Mar 1, 2031 to Mar 5, 2031');
       await expectLogicalPr06GanttFocus(pr06GanttItemLocator(page, scheduleTask.taskId));
 
       const scheduleDetailAfter = await recordFetchJson(
@@ -3047,9 +3049,9 @@ test.describe('MVP0 real backend browser smoke', () => {
       await page.evaluate((taskId) => {
         const state = { transitions: [] as string[], observer: null as MutationObserver | null };
         const record = () => {
-          const text = document.querySelector(`[data-gantt-item-id="${taskId}"]`)?.textContent ?? '';
-          const dates = /(\d{4}-\d{2}-\d{2}) to (\d{4}-\d{2}-\d{2})/.exec(text);
-          const value = dates ? `${dates[1]} to ${dates[2]}` : '';
+          const item = document.querySelector('[data-gantt-item-id="' + taskId + '"]');
+          const dateLabel = Array.from(item?.querySelectorAll('dt') ?? []).find((label) => label.textContent.trim() === 'Dates');
+          const value = dateLabel?.nextElementSibling?.textContent.trim() ?? '';
           if (value && state.transitions.at(-1) !== value) {state.transitions.push(value);}
         };
         record();
@@ -3094,11 +3096,11 @@ test.describe('MVP0 real backend browser smoke', () => {
         state?.observer?.disconnect();
         return state?.transitions ?? [];
       });
-      const optimisticIndex = optimisticDateTransitions.indexOf('2031-05-01 to 2031-05-02');
+      const optimisticIndex = optimisticDateTransitions.indexOf('May 1, 2031 to May 2, 2031');
       expect(optimisticIndex, 'the stale command renders the optimistic dates before the backend responds').toBeGreaterThan(-1);
       expect(optimisticDateTransitions.slice(optimisticIndex + 1),
         'the real 409 rolls the schedule back to the authoritative concurrent dates')
-        .toContain('2031-04-01 to 2031-04-02');
+        .toContain('Apr 1, 2031 to Apr 2, 2031');
       evidence.staleConflict = {
         taskId: conflictBefore.taskId,
         staleVersion: conflictBefore.version,

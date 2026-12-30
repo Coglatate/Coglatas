@@ -3,6 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 
+import { AppDataGridComponent } from '../../../shared/grid/app-data-grid/app-data-grid.component';
 import { I18nService } from '../../../core/i18n/i18n.service';
 import { AuthSessionFacade, COGLATAS_AUTH_SESSION_MOCK, DEFAULT_AUTH_SESSION } from '../../../core/auth/auth-session.facade';
 import { COGLATAS_ACTIVE_WORKSPACE_MOCK } from '../../../core/workspace/active-workspace.facade';
@@ -134,6 +135,15 @@ const flushAuthorizedImage = (http: HttpTestingController): void => {
 };
 
 describe('FilesPageComponent', () => {
+  it('uses the Community grid for the authorized server page', async () => {
+    const { fixture } = await renderLiveFilesPage([backendFile]);
+
+    const grid = fixture.debugElement.query(By.directive(AppDataGridComponent));
+    expect(grid.nativeElement.querySelector('app-syncfusion-data-grid')).toBeNull();
+    expect(grid.componentInstance.pagination).toBe(false);
+    expect(grid.nativeElement.querySelector('ag-grid-angular')).not.toBeNull();
+  });
+
   it('expands only an authorized ready image and reuses its viewport and parent-owned URL', async () => {
     const { fixture, http, component, host, revoke } = await renderLiveImagePage();
     component.previewOverlay.set(false);
