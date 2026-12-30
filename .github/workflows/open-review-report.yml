@@ -1,0 +1,74 @@
+name: Open Review Report
+
+on:
+  pull_request:
+    paths:
+      - 'scripts/label-governance/report-open-reviews.py'
+      - 'scripts/label-governance/test_report_open_reviews.py'
+      - '.github/workflows/open-review-report.yml'
+  merge_group:
+    types: [checks_requested]
+  schedule:
+    - cron: '17 */12 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: open-review-report-${{ github.event.pull_request.number || github.event.merge_group.head_sha || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Test review reporting
+        run: python3 -B -m unittest discover -s scripts/label-governance -p 'test_report_open_reviews.py' -v
+
+  report:
+    needs: test
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Capture open review observations
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B scripts/label-governance/report-open-reviews.py --repo "$GITHUB_REPOSITORY" --output "$RUNNER_TEMP/open-review-report.json"
+      - name: Publish aggregate job summary
+        if: always()
+        env:
+          REPORT_PATH: ${{ runner.temp }}/open-review-report.json
+        run: |
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json, os
+          from pathlib import Path
+          path = Path(os.environ['REPORT_PATH'])
+          if not path.exists():
+              print('Open review report was not produced.')
+          else:
+              report = json.loads(path.read_text(encoding='utf-8'))
+              print('## Open review observations')
+              print(f"- Coverage: {report['coverage']}")
+              print(f"- Open PRs observed: {report['openPullRequestsObserved']}")
+              print(f"- Current review requests observed: {report['reviewRequestsObserved']}")
+              print(f"- Unresolved review threads observed: {report['unresolvedThreadsObserved']}")
+              print('- Counts are non-atomic and do not establish approval or policy compliance.')
+          PY
+      - name: Retain bounded report
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: open-review-report
+          path: ${{ runner.temp }}/open-review-report.json
+          if-no-files-found: warn
+          retention-days: 7

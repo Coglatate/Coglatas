@@ -148,6 +148,15 @@ def main():
         parser.error("--postgres requires COGLATAS_RUNNER_PILOT_POSTGRES")
     if args.linux_sigint and sys.platform != "linux":
         parser.error("--linux-sigint requires a Linux host")
+    verifier = REPO / "scripts/ci/verify-trx-results.sh"
+    try:
+        preflight = subprocess.run([args.bash, verifier.as_posix()], cwd=REPO,
+                                   capture_output=True, timeout=5, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        parser.error("--bash must point to an executable that can run the repository TRX verifier")
+    if preflight.returncode != 2 or b"--minimum-total" not in preflight.stderr:
+        parser.error("--bash could not run the repository TRX verifier; select a working Bash executable")
+
     root = Path(mkdtemp(prefix="coglatas-runner-pilot-3237-"))
     copyfile(REPO / "global.json", root / "global.json")
     results = root / "results"
@@ -229,7 +238,6 @@ def main():
        hang_marker=root / "v2-timeout.marker")
     mtp("v3-timeout", "--filter-trait", "Pilot=KnownFailure", "--timeout", "3s",
         hang_marker=root / "v3-timeout.marker")
-    verifier = REPO / "scripts/ci/verify-trx-results.sh"
     if args.linux_sigint:
         for runner, command in (
             ("v2", ["dotnet", "test", "v2/Pilot.csproj", "--no-build", "--filter", "Pilot=KnownFailure",

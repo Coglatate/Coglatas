@@ -42,6 +42,17 @@ HEAD, PostgreSQL availability, and exact totals.
 - Existing test files were inspected for coverage, but the backend audit does not claim a fresh passing test run.
 - Detailed regression recommendations are in `docs/BACKEND_LOGIC_AUDIT.md`.
 
+## Scheduled Forms verification
+
+Nightly Forms verification runs the bounded Forms TLC models and the pinned
+Linux Storybook visual and three-engine accessibility suites as independent
+jobs on the workflow revision. The existing manual trials use the same jobs.
+Use the workflow's native run and job records to verify the tested commit,
+attempt, outcomes and elapsed time. Functional Extended continues on its own
+schedule and retains its exact-Main artifact contract. The Nightly program
+tracks the six-hour wall-clock policy and remaining workload coverage in #3230
+and #3236.
+
 ## Test layers
 
 ### Unit and service tests

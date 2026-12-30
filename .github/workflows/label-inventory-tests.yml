@@ -1,0 +1,33 @@
+name: Label Inventory Tests
+
+on:
+  pull_request:
+    paths:
+      - 'scripts/label-governance/**'
+      - '.github/workflows/label-inventory-tests.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/label-governance/**'
+      - '.github/workflows/label-inventory-tests.yml'
+  merge_group:
+    types: [checks_requested]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: label-inventory-tests-${{ github.event.pull_request.number || github.event.merge_group.head_sha || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-inventory:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Test read-only inventory
+        run: python3 -B -m unittest discover -s scripts/label-governance -p 'test_*.py' -v

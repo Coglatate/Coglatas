@@ -12,6 +12,7 @@ common_args=(
   --disable-build-servers
   -m:1
   --verbosity normal
+  --logger "console;verbosity=normal"
   --collect "XPlat Code Coverage"
 )
 

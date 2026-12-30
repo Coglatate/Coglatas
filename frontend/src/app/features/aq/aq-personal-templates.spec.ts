@@ -136,6 +136,43 @@ describe('AQ personal template management', () => {
     expect(section.textContent).toContain('Workspace policy');
   });
 
+  it('preserves a pending defaults save through a same-scope library reload without exposing its controls', () => {
+    const path = defaultsPath + 'workspace/workspace-a';
+    const effective = { mode: 'disabled', scope: 'workspace', ...emptyPin };
+    const current = { mode: 'inherit', revision: 0, ...emptyPin, effective };
+    const response = new Subject<unknown>();
+    const refreshing = new Subject<unknown>();
+    let refresh = false;
+    const read = vi.fn((key: string, query?: Record<string, string>) => {
+      if (key === path) return of(current);
+      if (key === 'forms/workspace-access') return of({ canOpenCatalogue: true, canManageWorkspaceTemplates: true });
+      if (key === 'survey-templates' && refresh) return refreshing;
+      return backend(key, query);
+    });
+    const command = vi.fn(() => response);
+    const { click, root, fixture, authorizationRevision } = render(command, read);
+    click('Workspace');
+    click('Default survey template settings');
+    const host = root.querySelector('app-aq-default-template-settings')!;
+    host.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    expect(command).toHaveBeenCalledTimes(1);
+    refresh = true;
+    const search = root.querySelector<HTMLInputElement>('input[type="search"]')!;
+    search.value = 'different';
+    search.closest('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    fixture.detectChanges();
+    expect(root.querySelector('app-aq-default-template-settings')).toBe(host);
+    expect(host.querySelector('form')).toBeNull();
+    expect(response.observed).toBe(true);
+    response.next({ ...current, revision: 1 });
+    refreshing.next({ items: [] });
+    fixture.detectChanges();
+    expect(host.textContent).toContain('Default template settings saved.');
+    authorizationRevision.update(value => value + 1);
+    fixture.detectChanges();
+    expect(root.querySelector('app-aq-default-template-settings')).toBeNull();
+  });
+
   it('shows the Tenant requirement without allowing the Workspace to override it', () => {
     const command = vi.fn();
     const read = vi.fn((path: string, query?: Record<string, string>) => {

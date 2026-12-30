@@ -24,7 +24,18 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
             var first = new AqFormField("first", "First", "text", false, null, null);
             var second = new AqFormField("second", "Second", "text", false, null, null);
 
-            // Replay fixture v1. Each assertion reloads the saved draft through the public read path.
+            await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+            var draft = db.Set<SurveyQuestionDraft>().AsNoTracking().Where(row => row.FormDefinitionId == formId);
+            Assert.False(await draft.AnyAsync());
+            using (var missing = await SendAsync(host.Client, HttpMethod.Patch, route + "/questions",
+                       new AqUpdateDraftQuestionRequest(1, first)))
+            {
+                Assert.Equal(HttpStatusCode.Conflict, missing.StatusCode);
+            }
+
+            Assert.False(await draft.AnyAsync());
+
+            // Replay fixture v2. Each assertion reloads the saved draft through the public read path.
             await WriteAsync(host.Client, HttpMethod.Put, route,
                 new AqReplaceQuestionDraftRequest(0, [first, second]));
             await AssertDraft(1, ("first", "First", 1), ("second", "Second", 1));
@@ -38,8 +49,6 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 new AqReplaceQuestionDraftRequest(2, [second, edited]));
             await AssertDraft(3, ("second", "Second", 3), ("first", "Edited first", 3));
 
-            await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
-            var draft = db.Set<SurveyQuestionDraft>().AsNoTracking().Where(row => row.FormDefinitionId == formId);
             var before = await draft.SingleAsync();
             using (var stale = await SendAsync(host.Client, HttpMethod.Patch, route + "/questions",
                        new AqUpdateDraftQuestionRequest(2, first with { Label = "Stale edit" })))

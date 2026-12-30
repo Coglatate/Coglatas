@@ -197,6 +197,23 @@ public sealed class TaskSubresourceServiceTests
 
     [Fact]
     [Trait("Scope", "TaskV1PR07B")]
+    public async Task DirectMentionsPreserveOrderAfterMalformedMarkers()
+    {
+        var fixture = new Fixture();
+        var first = fixture.AddEligibleMentionUser();
+        var second = fixture.AddEligibleMentionUser();
+        var body = "@{" + $"@{{{first:D}}}@{{{Guid.Empty:D}}}@{{{second.ToString("D").ToUpperInvariant()}}}" +
+            $"@{{{first:D}}}@{{{second:N}}}";
+
+        var result = await fixture.Service.CreateCommentAsync(
+            fixture.Task.Id, new CreateTaskCommentRequest(body));
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal([first, second], Assert.Single(fixture.Notifications.Requests).ValidDirectMentionUserIds);
+    }
+
+    [Fact]
+    [Trait("Scope", "TaskV1PR07B")]
     public async Task UpdatedCommentRevalidatesMentionsAndUsesOneSignificantRequest()
     {
         var fixture = new Fixture();
