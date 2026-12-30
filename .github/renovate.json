@@ -168,7 +168,8 @@
         "npm"
       ],
       "matchPackageNames": [
-        "@playwright/test"
+        "@playwright/test",
+        "playwright-core"
       ],
       "matchFileNames": [
         "package.json"

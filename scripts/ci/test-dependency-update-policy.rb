@@ -146,7 +146,7 @@ def update_errors(config)
   playwright_npm = find_rule.call('Keep Playwright npm updates tied to the reviewed browser image')
   errors << 'Playwright npm updates must remain aligned with the qualified browser image' unless
     playwright_npm.is_a?(Hash) && playwright_npm['matchManagers'] == ['npm'] &&
-    playwright_npm['matchPackageNames'] == ['@playwright/test'] &&
+    playwright_npm['matchPackageNames'] == ['@playwright/test', 'playwright-core'] &&
     playwright_npm['matchFileNames'] == ['package.json'] &&
     playwright_npm['allowedVersions'] == '1.64.1' && playwright_npm['enabled'] != false
 
@@ -500,6 +500,7 @@ mutations = {
   'vulnerable Storybook checker override' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Hold Storybook checker override pending minimatch remediation' }['allowedVersions'] = '9.2.4' },
   'remove Storybook checker workspace' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Hold Storybook checker override pending minimatch remediation' }['matchFileNames'] = ['frontend/package.json'] },
   'unreviewed Playwright npm version' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Keep Playwright npm updates tied to the reviewed browser image' }['allowedVersions'] = '1.65.0' },
+  'allow independent Playwright core update' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Keep Playwright npm updates tied to the reviewed browser image' }['matchPackageNames'].delete('playwright-core') },
   'drop Playwright root package scope' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Keep Playwright npm updates tied to the reviewed browser image' }.delete('matchFileNames') },
   'unqualified minimatch override version' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Hold malformed npm minimatch override updates for lockfile repair' }['allowedVersions'] = '11.0.5' },
   'unqualified sonar glob version' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Hold Sonar glob updates that cannot produce installable locks' }['allowedVersions'] = '14.0.4' },
