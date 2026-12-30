@@ -22,7 +22,9 @@ Every test row carries a repository-relative `file`, a stable `id` scoped to
 that file, and `outcome` of `passed`, `failed`, or `skipped`. Set
 `complete` only for a complete first result with all files represented.
 Retain retry receipts independently from the first attempt. The summary
-keeps counts and selected paths local and does not include test IDs.
+reports a complete retry as `retry-only`, with its run and attempt and no
+missed-failure count. The summary keeps counts and selected paths local and
+does not include test IDs.
 
 Alternatively, replace `tests` with `vitestReport` and `sourceRoot`.
 `vitestReport` points to the producer's

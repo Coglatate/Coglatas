@@ -1,5 +1,8 @@
 import hashlib
+import json
 import runpy
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -58,6 +61,29 @@ class TestImpactTest(unittest.TestCase):
         full_suite["tests"].append(full_suite["tests"][0])
         with self.assertRaises(ValueError):
             compare(HEAD, [("M", FEATURE)], full_suite)
+
+    def test_passing_retry_cannot_establish_zero_missed_failures(self):
+        result = compare(HEAD, [("M", FEATURE)], receipt("passed", attempt=2))
+        self.assertEqual(result["comparison"], "retry-only")
+        self.assertEqual(result["runId"], 42)
+        self.assertEqual(result["attempt"], 2)
+        self.assertIsNone(result["observedMissedFailures"])
+
+    def test_cli_reports_retry_metadata_without_using_native_inventory(self):
+        full_suite = receipt(attempt=2, vitestReport="unused-retry-report.json")
+        del full_suite["tests"]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "receipt.json"
+            path.write_text(json.dumps(full_suite), encoding="utf-8")
+            process = subprocess.run(
+                [sys.executable, "-B", str(Path(__file__).with_name("compare-test-impact.py")),
+                 HEAD, HEAD, "--full-receipt", str(path)],
+                capture_output=True, text=True, check=True, timeout=15,
+            )
+        result = json.loads(process.stdout)
+        self.assertEqual(result["comparison"], "retry-only")
+        self.assertEqual(result["attempt"], 2)
+        self.assertIsNone(result["observedMissedFailures"])
 
     def test_vitest_adapter_projects_paths_names_and_outcomes(self):
         report = {"numTotalTests": 2, "testResults": [{

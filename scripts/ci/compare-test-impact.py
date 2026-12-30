@@ -81,6 +81,10 @@ def compare(head, changes, receipt):
         identity = {"runId": receipt["runId"]}
     else:
         raise ValueError("Invalid full-suite run identity.")
+    result.update(identity, producer=producer, attempt=attempt)
+    if attempt > 1:
+        result["comparison"] = "retry-only"
+        return result
     tests = receipt["tests"]
     if not isinstance(tests, list):
         raise ValueError("Invalid full-suite test inventory.")
@@ -101,8 +105,7 @@ def compare(head, changes, receipt):
         skipped_count += outcome == "skipped"
         if outcome != "skipped":
             executed_files.add(path)
-    result.update(identity, producer=producer, attempt=attempt, fullTestCount=len(observed), selectedTestCount=selected_count,
-                  skippedTestCount=skipped_count)
+    result.update(fullTestCount=len(observed), selectedTestCount=selected_count, skippedTestCount=skipped_count)
     if not executed_files or (selection is not None and not selection <= executed_files):
         result["comparison"] = "incomplete-execution"
         # A documented failure outside the selection still falsifies the pilot.
@@ -149,7 +152,7 @@ def main():
             if receipt.get("producer") == "local":
                 if "vitestReport" not in receipt or not SHA256.fullmatch(receipt.get("reportSha256", "")):
                     raise ValueError("Local receipts require a Vitest report and its exact digest.")
-            if (receipt.get("revision") == args.head and receipt.get("complete") is True
+            if (receipt.get("revision") == args.head and receipt.get("complete") is True and receipt.get("attempt") == 1
                     and "vitestReport" in receipt):
                 if "tests" in receipt:
                     raise ValueError("Only one test inventory may be provided.")
