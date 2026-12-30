@@ -129,11 +129,14 @@ function run(name, command, args) {
 }
 
 const outcome = test => {
+  assert.ok(Array.isArray(test.results), 'Expected a browser result array.');
   assert.equal(test.results.length, 1);
   const result = test.results[0];
   assert.equal(result.retry, 0);
   assert.ok(['passed', 'skipped'].includes(result.status));
-  assert.ok(['expected', 'skipped'].includes(test.status));
+  const disposition = result.status === 'passed' ? 'expected' : 'skipped';
+  assert.ok(result.status === test.expectedStatus && test.status === disposition,
+    'Execution contradicts the expected disposition.');
   return JSON.stringify([test.expectedStatus, result.status, test.status]);
 };
 
@@ -186,6 +189,8 @@ function compare(discovered, full, first, second) {
       throw new Error('Native browser roster or outcomes differ. Full and shard execution mismatch: ' + caseDigest);
     }
   }
+  assert.ok([...full.values()].some(test => test.results[0].status === 'passed'),
+    'No browser case executed successfully.');
   const digest = createHash('sha256').update(JSON.stringify([...full].map(([id, test]) =>
     [id, outcome(test)]).sort())).digest('hex');
   console.log(JSON.stringify({ discovery: discovered.size, full: full.size,
@@ -224,6 +229,7 @@ function readLane(root, lane) {
   assert.ok(Number.isSafeInteger(data.elapsedMs) && data.elapsedMs > 0);
   const discovered = new Map(data.discovery);
   const records = new Map(data.cases);
+  assert.ok(discovered.size > 0, 'Empty browser discovery.');
   assert.equal(discovered.size, data.discovery.length, 'Duplicate discovery identity.');
   assert.equal(records.size, data.cases.length, 'Duplicate execution identity.');
   assert.equal(records.size, discovered.size, 'Discovery and execution roster sizes differ.');
@@ -239,6 +245,7 @@ try {
     const [full, first, second] = lanes.map(lane => readLane(laneOrRoot, lane));
     const [source, runId, attempt, frontend, platform, laneWorkers] = full.provenance;
     assert.match(frontend, /^[a-f0-9]{64}$/);
+    if (provenance[3] !== undefined) assert.equal(frontend, provenance[3], 'Unexpected frontend digest.');
     assert.deepEqual([source, runId, attempt, platform, laneWorkers],
       [provenance[0], provenance[1], provenance[2], process.platform, workers]);
     for (const shard of [first, second]) {
