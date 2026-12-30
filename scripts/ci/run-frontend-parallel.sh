@@ -6,6 +6,7 @@ cd "$repo_root"
 
 # shellcheck source=scripts/ci/parallel-lane-lib.sh
 source scripts/ci/parallel-lane-lib.sh
+CI_PARALLEL_STREAM=1
 
 case "${COGLATAS_FRONTEND_EXECUTION_EVIDENCE:-0}" in
   1)

@@ -47,9 +47,17 @@ describe('SharedRegistrationLinksComponent', () => {
       issuedAtUtc: '2026-12-21T00:00:00Z', expiresAtUtc: '2026-12-28T00:00:00Z',
       revokedAtUtc: null, enableOwnSurveyAuthoring: false,
     };
-    http.expectOne({ method: 'POST', url: endpoint }).flush({
+    const issue = http.expectOne({ method: 'POST', url: endpoint });
+    fixture.componentRef.setInput('accessGranted', false);
+    fixture.detectChanges();
+    expect(issue.cancelled).toBe(false);
+    expect(control('shared-registration-save')).toBeNull();
+    issue.flush({
       data: { link, token, share: { url, pngBase64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB' } },
     });
+    fixture.detectChanges();
+    expect(element.querySelector('[data-testid="shared-registration-url"]')).toBeNull();
+    fixture.componentRef.setInput('accessGranted', true);
     fixture.detectChanges();
     expect(element.querySelector<HTMLInputElement>('[data-testid="shared-registration-url"]')?.value).toBe(url);
     expect(element.querySelector('[data-testid="shared-registration-qr"]')).not.toBeNull();

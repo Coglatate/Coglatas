@@ -214,8 +214,7 @@ describe('AQ workspace survey forms', () => {
     expect(editor.canPublishNextVersion()).toBe(false);
   });
 
-  it.each(['allow', 'changed revision', 'deny', 'replace actor'] as const)
-    ('keeps a pending link review only after an unchanged authorized recheck (%s)', outcome => {
+  it.each(['allow', 'changed revision', 'deny', 'replace actor'] as const)('keeps a pending link review only after an unchanged authorized recheck (%s)', outcome => {
       const form = { id: 'survey', title: 'Feedback', versionNo: 2, canReadHistory: true };
       const access = new Subject<typeof form>();
       let rechecking = false;

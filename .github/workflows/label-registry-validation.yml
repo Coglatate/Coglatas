@@ -1,0 +1,48 @@
+name: Label Registry Validation
+
+on:
+  pull_request:
+    paths:
+      - '.github/labels/**'
+      - 'scripts/label-registry/**'
+      - 'scripts/label-governance/verify-inventory.py'
+      - 'scripts/review-lifecycle/apply_initial_issue.py'
+      - 'scripts/review-lifecycle/issue_triage.py'
+      - '.github/workflows/label-registry-validation.yml'
+  push:
+    branches: [main]
+    paths:
+      - '.github/labels/**'
+      - 'scripts/label-registry/**'
+      - 'scripts/label-governance/verify-inventory.py'
+      - 'scripts/review-lifecycle/apply_initial_issue.py'
+      - 'scripts/review-lifecycle/issue_triage.py'
+      - '.github/workflows/label-registry-validation.yml'
+  merge_group:
+    types: [checks_requested]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: label-registry-validation-${{ github.event.pull_request.number || github.event.merge_group.head_sha || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6
+        with:
+          python-version: '3.12'
+      - name: Install registry validator
+        run: python -m pip install -r scripts/label-registry/requirements.txt
+      - name: Validate proposed definitions
+        run: python scripts/label-registry/validate.py
+      - name: Test validation invariants
+        run: python -B -m unittest discover -s scripts/label-registry -p 'test_*.py' -v

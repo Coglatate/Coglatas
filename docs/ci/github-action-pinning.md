@@ -11,7 +11,7 @@ Coglatas treats an Actions workflow as **protected** when at least one of these 
 - it binds a GitHub Environment;
 - it requests a GitHub token write permission.
 
-Protected workflows execute external Actions or external reusable workflows only by a reviewed, full 40-character commit SHA.
+Protected workflows execute external Actions or external reusable workflows only by a reviewed, full commit SHA (40 or 64 hexadecimal characters).
 
 The post-#657 repository model does not use `ci/governance`. Enforcement is part of the existing required `publication-readiness` check and is independent of the retired Governance aggregate.
 
@@ -24,6 +24,8 @@ The post-#657 repository model does not use `ci/governance`. Enforcement is part
 - human-readable upstream version/tag;
 - purpose;
 - whether use from a protected workflow is allowed.
+
+Path-scoped entries require their exact reviewed path and full commit SHA even in read-only workflows.
 
 Unknown external Action repositories fail validation even in an unprivileged helper workflow. This prevents an unreviewed third-party Action from appearing silently while allowing non-protected legacy workflows to migrate to immutable refs without forcing unrelated workflow rewrites into #627.
 

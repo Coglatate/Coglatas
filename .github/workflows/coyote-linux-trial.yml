@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/coyote-linux-trial.yml'
       - 'tests/ci/coyote-terminal-race.cs'
+      - 'tests/ci/coyote-terminal-race.packages.lock.json'
   workflow_dispatch:
 
 permissions:
@@ -30,8 +31,14 @@ jobs:
       - name: Compare barrier, scheduler and replay
         run: |
           set -euo pipefail
+          measure() {
+            local phase="$1"
+            shift
+            /usr/bin/time -f "coyote_phase=$phase elapsed_seconds=%e peak_rss_kib=%M exit_status=%x" "$@"
+          }
           work="$(mktemp -d "$RUNNER_TEMP/coyote-trial.XXXXXX")"
           cp tests/ci/coyote-terminal-race.cs "$work/Program.cs"
+          cp tests/ci/coyote-terminal-race.packages.lock.json "$work/packages.lock.json"
           cp global.json "$work/"
           cd "$work"
           cat > CoyotePilot.csproj <<'EOF'
@@ -49,21 +56,22 @@ jobs:
           EOF
           dotnet --version
           dotnet tool install Microsoft.Coyote.CLI --version 1.8.0 --framework net11.0 --tool-path "$work/tools"
-          dotnet restore
+          dotnet restore --locked-mode --source https://api.nuget.org/v3/index.json
           dotnet build --configuration Release --no-restore
           assembly="$work/bin/Release/net11.0/CoyotePilot.dll"
           coyote="$work/tools/coyote"
-          dotnet "$assembly"
-          "$coyote" rewrite "$assembly"
-          "$coyote" test "$assembly" --method AtomicCompletion --iterations 100 --seed 3241 --json-report --outdir "$work/positive"
+          measure explicit-barrier dotnet "$assembly"
+          measure rewrite "$coyote" rewrite "$assembly"
+          measure atomic "$coyote" test "$assembly" --method AtomicCompletion --iterations 100 --seed 3241 --json-report --outdir "$work/positive"
 
           negative_status=0
-          "$coyote" test "$assembly" --method DuplicateCompletion --iterations 100 --seed 3241 --json-report --outdir "$work/negative" || negative_status=$?
+          measure split-claim "$coyote" test "$assembly" --method DuplicateCompletion --iterations 100 --seed 3241 --json-report --outdir "$work/negative" || negative_status=$?
           test "$negative_status" -eq 2
           trace="$(find "$work/negative" -type f -name '*.trace' -print -quit)"
           test -n "$trace"
           replay_status=0
-          "$coyote" replay "$assembly" "$trace" --method DuplicateCompletion > "$work/replay.log" 2>&1 || replay_status=$?
+          measure replay "$coyote" replay "$assembly" "$trace" --method DuplicateCompletion > "$work/replay.log" 2>&1 || replay_status=$?
+          grep -E '^coyote_phase=replay elapsed_seconds=[0-9.]+ peak_rss_kib=[0-9]+ exit_status=2$' "$work/replay.log"
           test "$replay_status" -eq 2
           grep -F 'Expected one terminal notification, observed 2.' "$work/replay.log"
           python3 -B - <<'PY'

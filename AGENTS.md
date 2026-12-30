@@ -94,3 +94,9 @@ Add focused regression tests for behavior changes, especially authorization, ten
 - Do not modify generated files, lockfiles, migrations, snapshots, or deployment assets unless required.
 - Do not claim a feature is implemented based only on entities, routes, configuration, mocks, or archived plans. Verify the applicable controller, use case, persistence, UI, and tests. Label unexecuted conclusions as inferred or needing verification.
 - Keep patches scoped to the requested outcome.
+
+## Renovate CI Repair
+
+- Leave Renovate branches and pull requests bot-managed. For a failing Renovate check, compare its failure with current `main` and open focused repair pull requests against `main`, grouped by root cause.
+- Validate each repair against current `main` and the affected dependency candidate. Keep required checks and security gates active. For a version allowlist, retain the current pin and add only the candidate supported by compatibility evidence.
+- Land the prerequisite repairs on `main` first. Verify Renovate's refreshed candidates against their latest commits and continue repairing `main` until all affected Renovate pull requests pass their required checks.

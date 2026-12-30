@@ -32,15 +32,15 @@ SHA = "a" * 40
 INVALID_STATES = ("failure", "cancelled", "skipped", "", "unknown")
 INVALID_FLAGS = ("", "unknown", "TRUE", "false ", None)
 GUARDS = {
-    "build-test": ("dotnet-build", "Require successful build producer", (
+    "backend-execution": ("dotnet-build", "Require successful build producer", (
         "backend", "backend_ef", "backend_tests",
         "backend_pr07b", "backend_pr07c", "backend_pr07d",
     )),
-    "frontend-test": ("frontend-build", "Require successful frontend producer", (
+    "frontend-execution": ("frontend-build", "Require successful frontend producer", (
         "frontend", "frontend_build", "frontend_unit", "frontend_architecture",
         "frontend_license_guard", "frontend_storybook", "frontend_playwright",
     )),
-    "security-scan": ("dotnet-build", "Require successful build producer", (
+    "security-execution": ("dotnet-build", "Require successful build producer", (
         "security", "security_dotnet", "security_compose", "security_image",
         "avmig_contract", "avmig_selftests",
     )),
@@ -132,19 +132,19 @@ class ProducerGateTests(WorkflowBashTests):
         # Functional reuse can need a build without unit tests; a manifest can
         # need one security lane without the live scanner/contract lanes.
         for context, selected in {
-            "build-test": ("backend",),
-            "frontend-test": ("frontend", "frontend_build"),
-            "security-scan": ("security", "security_dotnet"),
+            "backend-execution": ("backend",),
+            "frontend-execution": ("frontend", "frontend_build"),
+            "security-execution": ("security", "security_dotnet"),
         }.items():
             with self.subTest(context=context, selected=selected):
                 values = self.guard_inputs(context, "false") | {f"ROUTE_{flag.upper()}": "true" for flag in selected}
                 self.assert_exit(workflow_step(CI, context, GUARDS[context][1]), values, success=True)
 
     def test_pr07_selection_requires_the_backend_and_test_producer_routes(self) -> None:
-        step = workflow_step(CI, "build-test", GUARDS["build-test"][1])
+        step = workflow_step(CI, "backend-execution", GUARDS["backend-execution"][1])
         for flag in ("ROUTE_BACKEND_PR07B", "ROUTE_BACKEND_PR07C", "ROUTE_BACKEND_PR07D"):
             with self.subTest(flag=flag):
-                values = self.guard_inputs("build-test", "false") | {
+                values = self.guard_inputs("backend-execution", "false") | {
                     flag: "true", "ROUTE_BACKEND": "true", "ROUTE_BACKEND_TESTS": "true",
                 }
                 self.assert_exit(step, values, success=True)
@@ -183,6 +183,48 @@ class ProducerGateTests(WorkflowBashTests):
                                           json.dumps(job["steps"][1:])))
                 consumed -= {"backend_test_scope", "backend_test_filter"}
                 self.assertEqual(set(flags), consumed)
+
+
+class ExecutionVerdictTests(WorkflowBashTests):
+    lanes = (("backend-execution", "build-test", "backend"),
+             ("frontend-execution", "frontend-test", "frontend"),
+             ("security-execution", "security-scan", "security"))
+
+    def test_only_successful_execution_for_this_candidate_can_pass(self) -> None:
+        observed = {"EXECUTION_RESULT": "success", "COMPLETED_SHA": SHA}
+        for _, gate, lane in self.lanes:
+            step = workflow_step(CI, gate, f"Require completed {lane} validation for this candidate")
+            with self.subTest(gate=gate):
+                self.assert_exit(step, observed, success=True)
+            for result in (*INVALID_STATES, None):
+                with self.subTest(gate=gate, result=result):
+                    self.assert_exit(step, observed | {"EXECUTION_RESULT": result}, success=False)
+            for completed_sha in ("b" * 40, "", None):
+                with self.subTest(gate=gate, completed_sha=completed_sha):
+                    self.assert_exit(step, observed | {"COMPLETED_SHA": completed_sha}, success=False)
+            for malformed in ("", "not-a-commit", "A" * 40):
+                with self.subTest(gate=gate, matching_malformed_sha=malformed):
+                    self.assert_exit(step, observed | {"GITHUB_SHA": malformed, "COMPLETED_SHA": malformed},
+                                     success=False)
+
+    def test_receipt_is_emitted_after_validation_and_bound_to_the_verdict(self) -> None:
+        jobs = workflow_jobs(CI)
+        for producer, gate, _ in self.lanes:
+            with self.subTest(producer=producer, gate=gate):
+                execution = jobs[producer]
+                self.assertEqual(GUARDS[producer][0], execution["needs"])
+                receipt = execution["steps"][-1]
+                self.assertEqual("complete", receipt["id"])
+                self.assertNotIn("if", receipt)
+                self.assertNotIn("continue-on-error", receipt)
+                output = self.work / "outputs"
+                output.unlink(missing_ok=True)
+                self.assert_exit(receipt, {}, success=True)
+                self.assertEqual(f"sha={SHA}\n", output.read_text())
+                self.assertEqual({"completed_sha": "${{ steps.complete.outputs.sha }}"}, execution["outputs"])
+                self.assertEqual({"EXECUTION_RESULT": f"${{{{ needs.{producer}.result }}}}",
+                                  "COMPLETED_SHA": f"${{{{ needs.{producer}.outputs.completed_sha }}}}"},
+                                 jobs[gate]["steps"][0]["env"])
 
 
 class FunctionalGateTests(WorkflowBashTests):
@@ -363,7 +405,7 @@ class FunctionalGateTests(WorkflowBashTests):
         self.assertEqual("6", first["timeout-minutes"])
         self.assertEqual("6", retry["timeout-minutes"])
         self.assertEqual(first["uses"], retry["uses"])
-        self.assertEqual("pr-functional-runtime", first["with"]["name"])
+        self.assertEqual("pr-actor-runtime", first["with"]["name"])
         self.assertEqual(first["with"]["name"], retry["with"]["name"])
         self.assertEqual("${{ runner.temp }}/actor-inputs", first["with"]["path"])
         self.assertEqual("${{ runner.temp }}/actor-retry-inputs", retry["with"]["path"])
@@ -376,8 +418,17 @@ class FunctionalGateTests(WorkflowBashTests):
         self.assertIn('test -n "$ACTOR_INPUT_DIRECTORY"', select["run"])
         self.assertEqual("${{ env.ACTOR_ARTIFACT_ROOT }}", frontend["with"]["path"])
         self.assertIn('"$ACTOR_ARTIFACT_ROOT" "$GITHUB_SHA"', restore["run"])
+        self.assertIn("--actor-image-only", restore["run"])
         self.assertNotIn("if", journey)
         self.assertEqual("error", receipt["with"]["if-no-files-found"])
+        producer = workflow_step(CI, "functional-runtime", "Upload same-run actor runtime and producer stamp")
+        self.assertEqual("github.event_name == 'merge_group'", producer["if"])
+        self.assertEqual(first["with"]["name"], producer["with"]["name"])
+        self.assertEqual(
+            ["source-sha", "pr-head-sha", "dotnet-build-sha", "runtime-image-name", "runtime-image-id",
+             "runtime-image.tar.gz"],
+            [path.rsplit("/", 1)[1] for path in producer["with"]["path"].splitlines()],
+        )
 
 
 class PerformanceGateTests(WorkflowBashTests):
@@ -525,7 +576,7 @@ raise SystemExit(int(os.environ["SCANNER_EXIT"]))
                 "PATH": str(self.bin) + os.pathsep + os.environ["PATH"]}
 
     def scans(self):
-        for workflow, job in ((PUBLICATION, "publication-readiness"), (CI, "security-scan")):
+        for workflow, job in ((PUBLICATION, "publication-readiness"), (CI, "security-execution")):
             yield workflow_step(workflow, job, "Scan PR diff or current ref history with Gitleaks")
 
     def test_both_scanners_cover_all_group_members_and_propagate_command_outcomes(self) -> None:
@@ -601,7 +652,7 @@ class CanonicalArtifactOwnershipTests(unittest.TestCase):
             "security-openapi-build": "dotnet-build",
             "frontend-build-artifacts": "frontend-build",
             "pr-functional-runtime": "functional-runtime",
-            "sec06-zap-evidence": "security-scan",
+            "sec06-zap-evidence": "security-execution",
         }
         uploads = {name: [] for name in expected_owners}
         for job_id, job in workflow_jobs(CI).items():

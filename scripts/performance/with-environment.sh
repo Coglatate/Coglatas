@@ -166,6 +166,20 @@ if ! compose --profile tooling pull --policy missing performance-browser; then
 fi
 echo "PERF-02: performance-browser image prepared"
 
+# Pull the pinned migration image before startup so transient registry failures
+# do not discard the entire performance run. Persistent failures remain fatal.
+for attempt in 1 2 3; do
+  if compose pull --policy missing migrate; then
+    break
+  fi
+  if (( attempt == 3 )); then
+    echo "PERF-02: migration image preparation failed after three attempts" >&2
+    exit 2
+  fi
+  echo "PERF-02: migration image pull failed; retrying" >&2
+  sleep $((attempt * 5))
+done
+
 if [[ "$REUSE_PREBUILT_APP" == "true" ]]; then
   docker image inspect "$COGLATAS_APP_IMAGE" >/dev/null
   compose up -d --no-build postgres migrate app

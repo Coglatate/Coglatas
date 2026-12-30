@@ -21,6 +21,8 @@ export class WorkspaceMemberManagementFacade {
   private readonly accessState = signal<{ workspaceId: string | null; status: MemberManagementStatus; canAddMember: boolean }>({ workspaceId: null, status: 'idle', canAddMember: false });
   private readonly editorState = signal<WorkspaceMemberEditor | null>(null);
   readonly access = this.accessState.asReadonly();
+  private readonly registrationRefreshState = signal(false);
+  readonly retainRegistrationHost = this.registrationRefreshState.asReadonly();
   readonly editor = this.editorState.asReadonly();
   private readonly savedState = signal(false);
   readonly saved = this.savedState.asReadonly();
@@ -183,16 +185,23 @@ export class WorkspaceMemberManagementFacade {
     const workspaceId = this.workspaceId;
     if (!workspaceId || this.scenario) return;
     const generation = this.generation;
+    const previous = this.accessState();
+    this.registrationRefreshState.set(previous.workspaceId === workspaceId &&
+      (previous.canAddMember || (previous.status === 'loading' && this.registrationRefreshState())));
     this.cancel('access');
     this.accessState.set({ workspaceId, status: 'loading', canAddMember: false });
     this.replace('access', this.http.get<unknown>(this.base(workspaceId) + '/management/options', { withCredentials: true }).subscribe({
       next: (body) => {
         if (generation !== this.generation || workspaceId !== this.workspaceId) return;
         const options = parseOptions(body, workspaceId, null);
+        this.registrationRefreshState.set(false);
         this.accessState.set({ workspaceId, status: options ? 'ready' : 'error', canAddMember: options?.canAddMember ?? false });
       },
       error: (error: unknown) => {
-        if (generation === this.generation && workspaceId === this.workspaceId) this.accessState.set({ workspaceId, status: isDenied(error) ? 'denied' : 'error', canAddMember: false });
+        if (generation === this.generation && workspaceId === this.workspaceId) {
+          this.registrationRefreshState.set(false);
+          this.accessState.set({ workspaceId, status: isDenied(error) ? 'denied' : 'error', canAddMember: false });
+        }
       },
     }));
   }
@@ -208,6 +217,7 @@ export class WorkspaceMemberManagementFacade {
     this.generation++;
     this.closeEditor();
     for (const key of this.requests.keys()) this.cancel(key);
+    this.registrationRefreshState.set(false);
     this.accessState.set({ workspaceId: null, status: 'idle', canAddMember: false });
     this.savedState.set(false);
     if (reason !== 'authorization') {

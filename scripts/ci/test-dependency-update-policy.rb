@@ -135,10 +135,25 @@ def update_errors(config)
     npm_updates['postUpdateOptions'] == ['npmInstallTwice']
 
 
+  checker = find_rule.call('Hold Storybook checker override pending minimatch remediation')
+  errors << 'Storybook checker overrides must remain pinned until the vulnerable minimatch graph is remediated' unless
+    checker.is_a?(Hash) && checker['matchManagers'] == ['npm'] &&
+    checker['matchPackageNames'] == ['fork-ts-checker-webpack-plugin'] &&
+    checker['matchFileNames'] == ['frontend/package.json', 'coglatas-frontend/package.json'] &&
+    checker['allowedVersions'] == '9.1.0' && checker['enabled'] != false &&
+    !checker.key?('matchUpdateTypes') && !checker.key?('matchDepTypes')
+
+  extractor = find_rule.call('Keep msgpackr-extract on its reviewed lifecycle version')
+  errors << 'msgpackr-extract updates must retain the exact reviewed frontend lifecycle version' unless
+    extractor.is_a?(Hash) && extractor['matchManagers'] == ['npm'] &&
+    extractor['matchPackageNames'] == ['msgpackr-extract'] &&
+    extractor['matchFileNames'] == ['frontend/package.json', 'coglatas-frontend/package.json'] &&
+    extractor['allowedVersions'] == '3.0.4' && !extractor.key?('matchUpdateTypes')
+
   playwright_npm = find_rule.call('Keep Playwright npm updates tied to the reviewed browser image')
   errors << 'Playwright npm updates must remain aligned with the qualified browser image' unless
     playwright_npm.is_a?(Hash) && playwright_npm['matchManagers'] == ['npm'] &&
-    playwright_npm['matchPackageNames'] == ['@playwright/test'] &&
+    playwright_npm['matchPackageNames'] == ['@playwright/test', 'playwright-core'] &&
     playwright_npm['matchFileNames'] == ['package.json'] &&
     playwright_npm['allowedVersions'] == '1.64.1' && playwright_npm['enabled'] != false
 
@@ -194,7 +209,7 @@ def update_errors(config)
   errors << 'Only proven broken Angular tooling patches may be excluded; future fixes remain eligible' unless
     angular_build.is_a?(Hash) && angular_build['matchManagers'] == ['npm'] &&
     angular_build['matchPackageNames'] == ['@angular/build', '@angular-devkit/build-angular', '@angular/cli'] &&
-    angular_build['allowedVersions'] == '!/^22\\.2\\.[5-7]$/' &&
+    angular_build['allowedVersions'] == '!/^22\\.(2\\.[5-7]|3\\.1)$/' &&
     !angular_build.key?('enabled') && !angular_build.key?('matchUpdateTypes')
 
   stylelint = find_rule.call('Hold Stylelint 18 and SCSS preset 18 until coordinated migration')
@@ -209,9 +224,82 @@ def update_errors(config)
     gantt['matchPackageNames'] == ['@syncfusion/ej2-angular-gantt'] &&
     gantt['allowedVersions'] == '/^34\./'
 
+  postgres = find_rule.call('Keep PostgreSQL images on the qualified 19.x major')
+  errors << 'PostgreSQL 20 requires a coordinated database migration, not a CI-only image change' unless
+    postgres.is_a?(Hash) && postgres['matchDatasources'] == ['docker'] &&
+    postgres['matchPackageNames'] == ['postgres', 'library/postgres', 'docker.io/library/postgres'] &&
+    postgres['allowedVersions'] == '/^19([.-]|$)/' && !postgres.key?('matchUpdateTypes') &&
+    !postgres.key?('enabled')
+
+  toolchain = find_rule.call('Coordinate SDK, runtime and Renovate tool constraints behind owner approval')
+  errors << 'SDK, runtime and artifact tool constraints must share a reviewed update group' unless
+    toolchain.is_a?(Hash) && toolchain['matchPackageNames'] ==
+      ['dotnet', 'dotnet-sdk', 'mcr.microsoft.com/dotnet/sdk', 'mcr.microsoft.com/dotnet/aspnet'] &&
+    toolchain['matchUpdateTypes'] == ['minor', 'patch'] && !toolchain.key?('matchManagers') &&
+    toolchain['dependencyDashboardApproval'] == true &&
+    toolchain['groupName'] == 'Coordinated .NET toolchain candidates' &&
+    toolchain['groupSlug'] == 'dotnet-toolchain-coordinated' &&
+    !toolchain.key?('enabled') && rules.index(toolchain) > rules.index(action_dotnet)
+
+  pinned_third_party = find_rule.call('Separate exact-pinned Angular third-party dependencies from routine npm updates')
+  errors << 'Exact-pinned Angular third-party dependencies need separate owner review' unless
+    pinned_third_party.is_a?(Hash) && pinned_third_party['matchManagers'] == ['npm'] &&
+    pinned_third_party['matchPackageNames'] == %w[
+      @microsoft/signalr @syncfusion/ej2-angular-gantt @syncfusion/ej2-angular-grids
+      @syncfusion/ej2-angular-inputs @syncfusion/ej2-angular-popups ag-grid-angular
+      ag-grid-community rxjs tslib zone.js jsdom fork-ts-checker-webpack-plugin
+    ] && pinned_third_party['matchUpdateTypes'] == ['minor', 'patch'] &&
+    pinned_third_party['dependencyDashboardApproval'] == true &&
+    pinned_third_party['groupName'] == 'ANG22 third-party reviewed candidates' &&
+    pinned_third_party['groupSlug'] == 'ang22-third-party-reviewed' &&
+    !pinned_third_party.key?('enabled') && rules.index(pinned_third_party) > rules.index(npm_updates)
+
+  candidate = find_rule.call('Exclude Angular 22.3.1 tooling with invalid native dependency trees')
+  errors << 'Exclude Angular 22.3.1 tooling with invalid native dependency trees must remain narrowly scoped to the observed failing version' unless
+    candidate.is_a?(Hash) && candidate['matchManagers'] == ['npm'] &&
+    candidate['matchPackageNames'] == ['@angular-devkit/core'] &&
+    candidate['allowedVersions'] == '!/^22\\.3\\.1$/' &&
+    !candidate.key?('matchFileNames') &&
+    !candidate.key?('enabled') && !candidate.key?('matchUpdateTypes')
+
+  candidate = find_rule.call('Exclude Angular architect 0.2203.1 pending coordinated tooling repair')
+  errors << 'Exclude Angular architect 0.2203.1 pending coordinated tooling repair must remain narrowly scoped to the observed failing version' unless
+    candidate.is_a?(Hash) && candidate['matchManagers'] == ['npm'] &&
+    candidate['matchPackageNames'] == ['@angular-devkit/architect'] &&
+    candidate['allowedVersions'] == '!/^0\\.2203\\.1$/' &&
+    !candidate.key?('matchFileNames') &&
+    !candidate.key?('enabled') && !candidate.key?('matchUpdateTypes')
+
+  # Apply a seven-day cooldown to the four Semgrep findings. MCR does not
+  # expose Renovate-supported Docker release timestamps; keep that narrow
+  # exception owner-approved rather than permanently blocking SDK/image parity.
+  [playwright, postgres, toolchain, pinned_third_party].each do |rule|
+    errors << 'Reviewed dependency rules must enforce a seven-day release age' unless
+      rule.is_a?(Hash) && rule['minimumReleaseAge'] == '7 days' &&
+      rule['minimumReleaseAgeBehaviour'] == 'timestamp-required'
+  end
+
+  mcr_age = find_rule.call('Keep timestamp-less Microsoft .NET container updates owner-reviewed')
+  errors << 'Only owner-reviewed Microsoft .NET Docker updates may lack a release timestamp' unless
+    mcr_age.is_a?(Hash) && mcr_age['matchDatasources'] == ['docker'] &&
+    mcr_age['matchPackageNames'] == ['mcr.microsoft.com/dotnet/sdk', 'mcr.microsoft.com/dotnet/aspnet'] &&
+    mcr_age['matchUpdateTypes'] == ['minor', 'patch'] &&
+    mcr_age['dependencyDashboardApproval'] == true &&
+    mcr_age['minimumReleaseAge'] == '7 days' &&
+    mcr_age['minimumReleaseAgeBehaviour'] == 'timestamp-optional' &&
+    !mcr_age.key?('enabled') && !mcr_age.key?('matchManagers') &&
+    toolchain.is_a?(Hash) && rules.index(mcr_age) > rules.index(toolchain)
+
+  # Renovate publishes these legacy labels. Any eventual migration needs a
+  # separately reviewed compatibility change.
+  default_labels = config['labels']
+  errors << 'Renovate dependency PRs must preserve the legacy dependencies label' unless
+    default_labels.is_a?(Array) && default_labels.include?('dependencies')
+
   alerts = config.fetch('vulnerabilityAlerts', {})
   errors << 'Renovate vulnerability alert remediation must remain enabled' unless
-    alerts.is_a?(Hash) && alerts.fetch('labels', []).include?('security') &&
+    alerts.is_a?(Hash) && alerts['labels'].is_a?(Array) &&
+    %w[dependencies security].all? { |label| alerts['labels'].include?(label) } &&
     alerts['prConcurrentLimit'].is_a?(Integer) && alerts['prConcurrentLimit'].positive?
 
   errors
@@ -367,6 +455,25 @@ errors = update_errors(config) + storybook_alignment_errors + image_errors({}, s
 abort(errors.join("\n")) unless errors.empty?
 
 mutations = {
+  'reallow observed failing candidate 1' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Exclude Angular 22.3.1 tooling with invalid native dependency trees' }.delete('allowedVersions') },
+  'broaden failed candidate exclusion 1' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Exclude Angular 22.3.1 tooling with invalid native dependency trees' }['allowedVersions'] = '<1' },
+  'reallow observed failing candidate 2' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Exclude Angular architect 0.2203.1 pending coordinated tooling repair' }.delete('allowedVersions') },
+  'broaden failed candidate exclusion 2' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Exclude Angular architect 0.2203.1 pending coordinated tooling repair' }['allowedVersions'] = '<1' },
+  'remove Playwright release age' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Playwright Docker image must match the root Playwright lockfile' }.delete('minimumReleaseAge') },
+  'remove PostgreSQL release age' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Keep PostgreSQL images on the qualified 19.x major' }.delete('minimumReleaseAge') },
+  'remove coordinated toolchain release age' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Coordinate SDK, runtime and Renovate tool constraints behind owner approval' }.delete('minimumReleaseAge') },
+  'remove Angular third-party release age' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Separate exact-pinned Angular third-party dependencies from routine npm updates' }.delete('minimumReleaseAge') },
+  'shorten PostgreSQL release age' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Keep PostgreSQL images on the qualified 19.x major' }['minimumReleaseAge'] = '1 day' },
+  'allow timestamp-less Angular releases' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Separate exact-pinned Angular third-party dependencies from routine npm updates' }['minimumReleaseAgeBehaviour'] = 'timestamp-optional' },
+  'broaden timestamp-less MCR exception' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Keep timestamp-less Microsoft .NET container updates owner-reviewed' }['matchPackageNames'] << 'postgres' },
+  'bypass MCR owner approval' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Keep timestamp-less Microsoft .NET container updates owner-reviewed' }['dependencyDashboardApproval'] = false },
+  'remove MCR release age' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Keep timestamp-less Microsoft .NET container updates owner-reviewed' }.delete('minimumReleaseAge') },
+  'block timestamp-less MCR candidates' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Keep timestamp-less Microsoft .NET container updates owner-reviewed' }['minimumReleaseAgeBehaviour'] = 'timestamp-required' },
+  'allow PostgreSQL 20 in routine CI' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Keep PostgreSQL images on the qualified 19.x major' }['allowedVersions'] = '/^20/' },
+  'split the coordinated SDK group' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Coordinate SDK, runtime and Renovate tool constraints behind owner approval' }['matchPackageNames'].delete('dotnet-sdk') },
+  'bypass toolchain owner approval' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Coordinate SDK, runtime and Renovate tool constraints behind owner approval' }['dependencyDashboardApproval'] = false },
+  'put exact-pinned jsdom back in routine npm updates' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Separate exact-pinned Angular third-party dependencies from routine npm updates' }['matchPackageNames'].delete('jsdom') },
+  'bypass Angular third-party owner review' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Separate exact-pinned Angular third-party dependencies from routine npm updates' }['dependencyDashboardApproval'] = false },
   'drop reviewed managers' => ->(x) { x['extends'] = [] },
   'disable dashboard' => ->(x) { x['dependencyDashboard'] = false },
   'enable automerge' => ->(x) { x['automerge'] = true },
@@ -376,6 +483,9 @@ mutations = {
   'unreviewed Node 28' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Retain approved Node 26 LTS for container images' }['allowedVersions'] = '/^28/' },
   'unreviewed Playwright image' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Playwright Docker image must match the root Playwright lockfile' }['enabled'] = true },
   'disable security alert PRs' => ->(x) { x['vulnerabilityAlerts']['prConcurrentLimit'] = 0 },
+  'drop legacy dependency label from routine updates' => ->(x) { x['labels'].delete('dependencies') },
+  'drop legacy dependency label from security updates' => ->(x) { x['vulnerabilityAlerts']['labels'].delete('dependencies') },
+  'drop legacy security label from security updates' => ->(x) { x['vulnerabilityAlerts']['labels'].delete('security') },
   'bypass reviewed Actions SHA gate' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Update GitHub Actions pins together' }['dependencyDashboardApproval'] = false },
   're-enable reviewed Actions via later group rule' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Update GitHub Actions pins together' }['enabled'] = true },
   'unsanctioned npm CLI proposal' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Keep coordinated npm CLI updates out of routine dependency PRs' }['enabled'] = true },
@@ -394,7 +504,12 @@ mutations = {
   'broaden broken-version exclusion to unrelated packages' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Exclude Angular 22.2.5-22.2.7 tooling with invalid optional peer trees' }['matchPackageNames'] << '@angular/core' },
   'disable all Angular build updates' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Exclude Angular 22.2.5-22.2.7 tooling with invalid optional peer trees' }['enabled'] = false },
   'disable npm double-install workaround' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Group compatible npm updates per review' }.delete('postUpdateOptions') },
+  'vulnerable Storybook checker override' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Hold Storybook checker override pending minimatch remediation' }['allowedVersions'] = '9.2.4' },
+  'remove Storybook checker workspace' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Hold Storybook checker override pending minimatch remediation' }['matchFileNames'] = ['frontend/package.json'] },
+  'unreviewed native extractor version' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Keep msgpackr-extract on its reviewed lifecycle version' }['allowedVersions'] = '3.0.7' },
+  'drop native extractor workspace scope' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Keep msgpackr-extract on its reviewed lifecycle version' }['matchFileNames'] = ['frontend/package.json'] },
   'unreviewed Playwright npm version' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Keep Playwright npm updates tied to the reviewed browser image' }['allowedVersions'] = '1.65.0' },
+  'allow independent Playwright core update' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Keep Playwright npm updates tied to the reviewed browser image' }['matchPackageNames'].delete('playwright-core') },
   'drop Playwright root package scope' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Keep Playwright npm updates tied to the reviewed browser image' }.delete('matchFileNames') },
   'unqualified minimatch override version' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Hold malformed npm minimatch override updates for lockfile repair' }['allowedVersions'] = '11.0.5' },
   'unqualified sonar glob version' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Hold Sonar glob updates that cannot produce installable locks' }['allowedVersions'] = '14.0.4' },
