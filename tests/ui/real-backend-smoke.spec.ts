@@ -2724,7 +2724,7 @@ test.describe('MVP0 real backend browser smoke', () => {
         plannedStartDate: predecessorAfterSchedule.plannedStartDate,
         plannedEndDate: predecessorAfterSchedule.plannedEndDate
       }, 'manual schedule edits do not cascade to dependency neighbors').toEqual(predecessorDatesBefore);
-      await expect(pr06GanttItemLocator(page, scheduleTask.taskId)).toContainText('2031-03-01 to 2031-03-05');
+      await expect(pr06GanttItemLocator(page, scheduleTask.taskId)).toContainText('Mar 1, 2031 to Mar 5, 2031');
       await expectLogicalPr06GanttFocus(pr06GanttItemLocator(page, scheduleTask.taskId));
 
       const scheduleDetailAfter = await recordFetchJson(
