@@ -8,6 +8,7 @@ cd "$repo_root"
 
 # shellcheck source=scripts/ci/parallel-lane-lib.sh
 source scripts/ci/parallel-lane-lib.sh
+CI_PARALLEL_STREAM=1
 
 runtime_root="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/coglatas-security-runtime.XXXXXXXX")"
 trap 'rm -rf -- "$runtime_root"' EXIT

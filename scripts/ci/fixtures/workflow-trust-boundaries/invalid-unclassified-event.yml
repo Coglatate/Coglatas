@@ -1,7 +1,7 @@
 name: invalid unclassified event
 on:
-  issues:
-    types: [opened]
+  discussion:
+    types: [created]
 permissions: {}
 jobs:
   inspect:

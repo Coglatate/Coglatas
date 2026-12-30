@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "status": "active",
+  "enabled": true,
+  "repository": "Coglatate/Coglatas",
+  "repositoryId": 1261244608,
+  "event": "issues",
+  "actions": ["typed", "untyped"],
+  "labels": ["type: bug", "type: feature"],
+  "requirements": ["trusted-event-identity", "current-main-revision", "fresh-native-evidence", "durable-write-intent", "active-registry-ownership", "targeted-addition-only"]
+}

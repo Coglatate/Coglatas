@@ -12,7 +12,9 @@ const baselinePath = path.join(toolRoot, 'baseline.json');
 const enforce = process.argv.includes('--enforce');
 const updateBaseline = process.argv.includes('--update-baseline');
 const verbose = process.argv.includes('--verbose');
-const baselineVersion = 1;
+const baselineVersion = 1,
+  emptyCount = 0,
+  nativeSchemaVersion = 1;
 const baselineStrategy = 'rule-count';
 
 if (enforce && updateBaseline) {
@@ -111,6 +113,26 @@ const eslintTargets = [
   'frontend/**/*.html'
 ];
 const eslintResults = await eslint.lintFiles(eslintTargets);
+// Preserve native ESLint messages as the authoritative ratchet denominator.
+await writeFile(
+  path.join(artifactsRoot, 'eslint-native.json'),
+  JSON.stringify({
+    files: eslintResults.map((result) => ({
+      messages: result.messages.map((message) => ({
+        fatal: message.fatal === true,
+        ruleId: message.ruleId ?? null,
+        severity: message.severity
+      })),
+      path: path.relative(repoRoot, result.filePath).split(path.sep).join('/')
+    })),
+    schema: nativeSchemaVersion
+  }),
+  'utf8'
+);
+
+if (eslintResults.length === emptyCount) {
+  throw new Error('ESLint returned no analyzed files; inspection cannot qualify.');
+}
 const stylish = await eslint.loadFormatter('stylish');
 const stylishOutput = stylish.format(eslintResults);
 if (verbose && stylishOutput) {
@@ -151,13 +173,18 @@ const stylelintResult = await stylelint.lint({
 if (verbose && stylelintResult.report) {
   console.log(stylelintResult.report);
 }
+if (stylelintResult.results.length === emptyCount || !stylelintResult.results.some((result) => !result.ignored)) {
+  throw new Error('Stylelint returned no analyzed files; inspection cannot qualify.');
+}
 const serializableStylelintResults = stylelintResult.results.map((result) => ({
-  source: result.source,
-  warnings: result.warnings,
-  deprecations: result.deprecations,
-  invalidOptionWarnings: result.invalidOptionWarnings,
-  parseErrors: result.parseErrors
-}));
+    source: result.source,
+    warnings: result.warnings,
+    deprecations: result.deprecations,
+    invalidOptionWarnings: result.invalidOptionWarnings,
+    parseErrors: result.parseErrors
+  })),
+  stylelintFatalCount = stylelintResult.results.reduce((count, result) =>
+    count + (result.invalidOptionWarnings?.length ?? emptyCount) + (result.parseErrors?.length ?? emptyCount), emptyCount);
 await writeFile(
   path.join(artifactsRoot, 'stylelint.json'),
   JSON.stringify(serializableStylelintResults, null, 2),
@@ -194,11 +221,14 @@ await writeFile(
   path.join(artifactsRoot, 'summary.json'),
   JSON.stringify(
     {
-      mode: updateBaseline ? 'baseline-update' : enforce ? 'enforce' : 'inventory',
-      eslintFindings: eslintFindingCount,
+      baselineRegressionRules: regressionGroupCount,
       eslintFatalErrors: eslintFatalCount,
-      stylelintFindings: stylelintFindingCount,
-      baselineRegressionRules: regressionGroupCount
+      eslintFiles: eslintResults.length,
+      eslintFindings: eslintFindingCount,
+      mode: updateBaseline ? 'baseline-update' : enforce ? 'enforce' : 'inventory',
+      stylelintFatalErrors: stylelintFatalCount,
+      stylelintFiles: stylelintResult.results.filter((result) => !result.ignored).length,
+      stylelintFindings: stylelintFindingCount
     },
     null,
     2
@@ -212,8 +242,8 @@ console.log(
     `mode=${updateBaseline ? 'baseline-update' : enforce ? 'enforce' : 'inventory'}`
 );
 
-if (eslintFatalCount > 0) {
-  console.error(`ESLint reported ${eslintFatalCount} fatal parser/configuration error(s).`);
+if (eslintFatalCount > emptyCount || stylelintFatalCount > emptyCount) {
+  console.error(`Fatal inspection errors: ESLint=${eslintFatalCount}, Stylelint=${stylelintFatalCount}.`);
   process.exitCode = 2;
 } else if (enforce && regressionGroupCount > 0) {
   printRegressions('ESLint', eslintRegressions);

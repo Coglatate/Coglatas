@@ -265,6 +265,21 @@ void test('reference comparator distinguishes timing differences from execution 
   assert.deepEqual(result, compareObservations(reference, candidate, expected));
 });
 
+void test('reference comparator accepts both frontend job identities with exact metadata', () => {
+  const { reference, candidate, expected } = referencePair();
+  candidate.jobKey = 'frontend-execution';
+  assert.throws(() => compareObservations(reference, candidate, expected));
+
+  expected.candidate.jobKey = 'frontend-execution';
+  assert.equal(compareObservations(reference, candidate, expected).status, 'same_source_same_execution_shape');
+
+  reference.jobKey = expected.reference.jobKey = 'frontend-execution';
+  assert.equal(compareObservations(reference, candidate, expected).status, 'same_source_same_execution_shape');
+
+  candidate.jobKey = expected.candidate.jobKey = 'unrelated-job';
+  assert.throws(() => compareObservations(reference, candidate, expected));
+});
+
 void test('reference comparator refuses stale metadata and reuse of one execution', () => {
   const { reference, candidate, expected } = referencePair();
   assert.throws(() => compareObservations(reference, candidate, { ...expected, candidate: metadata }));

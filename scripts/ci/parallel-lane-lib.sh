@@ -5,6 +5,8 @@ set -Eeuo pipefail
 declare -a CI_PARALLEL_NAMES=()
 declare -a CI_PARALLEL_PIDS=()
 declare -a CI_PARALLEL_LOGS=()
+declare -a CI_PARALLEL_STREAM_PIDS=()
+declare -a CI_PARALLEL_STREAM_DIRS=()
 CI_PARALLEL_EVIDENCE_DIR=""
 CI_PARALLEL_EVIDENCE_HELPER=""
 
@@ -85,6 +87,48 @@ ci_parallel_start() {
   local root="${CI_PARALLEL_LOG_DIR:-${RUNNER_TEMP:-/tmp}/coglatas-parallel}"
   mkdir -p "$root"
   local log="$root/${name}.log"
+  local output="$log" stream_pid="" stream_dir=""
+  if [[ "${CI_PARALLEL_STREAM:-0}" == 1 ]]; then
+    stream_dir="$(mktemp -d "$root/${name}.stream.XXXXXXXX")"
+    output="$stream_dir/output.fifo"
+    mkfifo "$output"
+    python3 -u -c 'import os
+import select
+import sys
+import time
+lane, path = sys.argv[1:]
+interval = int(os.environ.get("CI_PARALLEL_HEARTBEAT_SECONDS", "30"))
+if interval < 1:
+    raise SystemExit("CI_PARALLEL_HEARTBEAT_SECONDS must be positive")
+started = time.monotonic()
+next_heartbeat = started + interval
+pending = b""
+print(f"[{lane}] started", flush=True)
+with open(path, "w", encoding="utf-8") as log:
+    while True:
+        ready, _, _ = select.select([sys.stdin.buffer], [], [], max(0, next_heartbeat - time.monotonic()))
+        if ready:
+            chunk = os.read(sys.stdin.fileno(), 65536)
+            if not chunk:
+                if pending:
+                    line = pending.decode("utf-8", errors="replace")
+                    log.write(line)
+                    print(f"[{lane}] {line}", flush=True)
+                break
+            pending += chunk
+            lines = pending.split(b"\n")
+            pending = lines.pop()
+            for raw_line in lines:
+                line = raw_line.decode("utf-8", errors="replace")
+                log.write(line + "\n")
+                print(f"[{lane}] {line}", flush=True)
+            log.flush()
+        if time.monotonic() >= next_heartbeat:
+            print(f"[{lane}] running (elapsed {int(time.monotonic() - started)}s)", flush=True)
+            next_heartbeat = time.monotonic() + interval
+' "$name" "$log" <"$output" &
+    stream_pid="$!"
+  fi
 
   (
     set -Eeuo pipefail
@@ -93,11 +137,13 @@ ci_parallel_start() {
     else
       "$@"
     fi
-  ) >"$log" 2>&1 &
+  ) >"$output" 2>&1 &
 
   CI_PARALLEL_NAMES+=("$name")
   CI_PARALLEL_PIDS+=("$!")
   CI_PARALLEL_LOGS+=("$log")
+  CI_PARALLEL_STREAM_PIDS+=("$stream_pid")
+  CI_PARALLEL_STREAM_DIRS+=("$stream_dir")
 }
 
 ci_parallel_wait() {
@@ -125,6 +171,14 @@ ci_parallel_wait() {
       failed=1
     fi
     statuses+=("$rc")
+    if [[ -n "${CI_PARALLEL_STREAM_PIDS[$i]}" ]]; then
+      if ! wait "${CI_PARALLEL_STREAM_PIDS[$i]}"; then
+        echo "::error::Failed to stream ${CI_PARALLEL_NAMES[$i]} output."
+        failed=1
+      fi
+      rm -f -- "${CI_PARALLEL_STREAM_DIRS[$i]}/output.fifo"
+      rmdir -- "${CI_PARALLEL_STREAM_DIRS[$i]}"
+    fi
   done
 
   if [[ -n "$CI_PARALLEL_EVIDENCE_DIR" ]]; then
@@ -135,9 +189,13 @@ ci_parallel_wait() {
   fi
 
   for i in "${!CI_PARALLEL_NAMES[@]}"; do
-    echo "::group::${CI_PARALLEL_NAMES[$i]} (exit ${statuses[$i]})"
-    cat "${CI_PARALLEL_LOGS[$i]}" || true
-    echo "::endgroup::"
+    if [[ "${CI_PARALLEL_STREAM:-0}" == 1 ]]; then
+      echo "${CI_PARALLEL_NAMES[$i]} (exit ${statuses[$i]})"
+    else
+      echo "::group::${CI_PARALLEL_NAMES[$i]} (exit ${statuses[$i]})"
+      cat "${CI_PARALLEL_LOGS[$i]}" || true
+      echo "::endgroup::"
+    fi
   done
 
   if ((failed != 0)); then

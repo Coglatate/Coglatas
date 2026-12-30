@@ -48,6 +48,32 @@ theorem answeredResponses (responses : List Selection) :
     cases answer : selection.hasAnswer <;>
       simp [tally, indicator, answer, hypothesis]
 
+inductive Choice where
+  | a | b | c
+
+def Selection.includes (selection : Selection) : Choice → Bool
+  | .a => selection.a
+  | .b => selection.b
+  | .c => selection.c
+
+def Counts.forChoice (counts : Counts) : Choice → Nat
+  | .a => counts.a
+  | .b => counts.b
+  | .c => counts.c
+
+theorem optionCount (responses : List Selection) (choice : Choice) :
+    (tally responses).forChoice choice =
+      (responses.filter (fun selection => selection.includes choice)).length := by
+  induction responses with
+  | nil => cases choice <;> rfl
+  | cons selection rest hypothesis =>
+    have step : (tally (selection :: rest)).forChoice choice =
+        (tally rest).forChoice choice + indicator (selection.includes choice) := by
+      cases choice <;> rfl
+    rw [step, hypothesis]
+    cases selected : selection.includes choice <;>
+      simp [List.filter, selected, indicator]
+
 example : tally [] = ⟨0, 0, 0, 0⟩ := by decide
 -- The Alloy denominator witness accepts an omitted response and a response selecting A and B.
 example : tally [⟨false, false, false⟩, ⟨true, true, false⟩] = ⟨1, 1, 0, 1⟩ := by decide
@@ -56,5 +82,6 @@ example : tally [⟨true, true, false⟩, ⟨false, true, false⟩,
 
 #print axioms totalSelections
 #print axioms answeredResponses
+#print axioms optionCount
 
 end FormsMultipleChoiceTally

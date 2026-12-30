@@ -1,10 +1,13 @@
 using System.Transactions;
 using System.Runtime.CompilerServices;
 using Coglatas.Application.Common.Interfaces;
+using Coglatas.Application.Common.Tenancy;
+using Coglatas.Application.Realtime;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 
@@ -102,6 +105,61 @@ public sealed class SessionRepository(AppDbContext dbContext) : ISessionReposito
         }
 
         return false;
+    }
+
+    public async Task StagePasswordChangeInvalidationsAsync(
+        Guid userId, IClock clock, CancellationToken cancellationToken = default)
+    {
+        if (userId == Guid.Empty)
+        {
+            throw new RequiredOutboxStagingException();
+        }
+
+        var transaction = dbContext.Database.CurrentTransaction;
+        if (dbContext.Database.IsRelational() && transaction is null)
+        {
+            throw new InvalidOperationException("Password change invalidation requires the account transaction.");
+        }
+
+        // Session IDs are account-wide. Hub admission requires a TenantUser row,
+        // so discover routes by this account alone, including suspended memberships
+        // that may still have an open browser. Never trust a route from the request.
+        var tenantIds = await dbContext.TenantUsers.IgnoreQueryFilters().AsNoTracking()
+            .Where(member => member.UserId == userId &&
+                member.Tenant != null && member.Tenant.Status == TenantStatus.Active && member.Tenant.DeletedAt == null)
+            .Select(member => member.TenantId)
+            .Distinct().OrderBy(id => id)
+            .ToArrayAsync(cancellationToken);
+
+        // An account without a routable tenant cannot establish a Hub subscription.
+        // Its global session generation still rotates and all prior cookies expire.
+        if (tenantIds.Length == 0)
+        {
+            return;
+        }
+
+        var options = (DbContextOptions<AppDbContext>)dbContext.GetService<IDbContextOptions>();
+        foreach (var tenantId in tenantIds)
+        {
+            var route = new CurrentTenantService();
+            route.SetTenant(tenantId, "password-change");
+            await using var events = new AppDbContext(options, route);
+            if (transaction is not null)
+            {
+                events.Database.SetDbConnection(dbContext.Database.GetDbConnection(), contextOwnsConnection: false);
+                await events.Database.UseTransactionAsync(transaction.GetDbTransaction(), cancellationToken);
+            }
+
+            // Use the regular tenant write policy and safe envelope validation.
+            // Neither the caller's scope nor its tracked writes are switched.
+            var outbox = new TransactionalOutbox(new OutboxEventRepository(events), route, clock);
+            var publisher = new AuthorizationStateChangePublisher(outbox, route, clock);
+            await publisher.PublishAsync(tenantId, userId, "account", null, "sessionsRevoked", cancellationToken);
+            if (await events.SaveChangesAsync(cancellationToken) != 1)
+            {
+                throw new RequiredOutboxStagingException();
+            }
+        }
     }
 
     public async Task<int> RevokeUserSessionsAsync(Guid userId, DateTimeOffset revokedAt, Guid? exceptSessionId = null, CancellationToken cancellationToken = default)

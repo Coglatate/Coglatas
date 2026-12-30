@@ -47,6 +47,36 @@ test('collects all attempts and pages without counting skipped jobs or expired a
   assert.deepEqual(report.retainedArtifacts, { count: 1, bytes: 40 });
 });
 
+test('rejects a duplicate skipped job across otherwise count-matching pages', () => {
+  const skipped = { ...row, id: 15, runner_id: null, conclusion: 'skipped' };
+  const responses = nativeResponses().set(firstPath, [
+    { total_count: 3, jobs: [row, skipped] },
+    { total_count: 3, jobs: [skipped] },
+  ]);
+  assert.throws(() => collectVerificationTiming(inputs, key => responses.get(key)), /duplicate native jobs/);
+});
+
+test('rejects a duplicate expired artifact across otherwise count-matching pages', () => {
+  const expired = { id: 18, size_in_bytes: 80, expired: true, workflow_run: artifactRun };
+  const responses = nativeResponses().set(`${path}/artifacts?per_page=100`, [
+    { total_count: 3, artifacts: [{ ...expired, id: 17, expired: false }, expired] },
+    { total_count: 3, artifacts: [expired] },
+  ]);
+  assert.throws(() => collectVerificationTiming(inputs, key => responses.get(key)), /duplicate native artifacts/);
+});
+
+test('requires a native ID even for a job without a runner or an expired artifact', () => {
+  const responses = nativeResponses().set(firstPath, [
+    { total_count: 1, jobs: [{ ...row, id: undefined, runner_id: null, conclusion: 'skipped' }] },
+  ]);
+  assert.throws(() => collectVerificationTiming(inputs, key => responses.get(key)), /Invalid native jobs ID/);
+
+  const invalidArtifact = nativeResponses().set(`${path}/artifacts?per_page=100`, [
+    { total_count: 1, artifacts: [{ id: 0, expired: true, workflow_run: artifactRun }] },
+  ]);
+  assert.throws(() => collectVerificationTiming(inputs, key => invalidArtifact.get(key)), /Invalid native artifacts ID/);
+});
+
 test('a merge queue capture requires a native merge_group event', () => {
   const responses = nativeResponses();
   const request = { ...inputs, tier: 'merge-queue' };
@@ -57,12 +87,19 @@ test('a merge queue capture requires a native merge_group event', () => {
   assert.equal(reportVerificationTiming(capture).targetSeconds, null);
 });
 
-test('keeps scheduled, manual and protected events out of the Push cohort', () => {
-  for (const event of ['schedule', 'workflow_dispatch', 'merge_group']) {
+test('admits only native push and pull request events to a Push cohort', () => {
+  for (const event of ['schedule', 'workflow_dispatch', 'merge_group', 'workflow_run', undefined]) {
     const responses = nativeResponses().set(path, { ...run, event });
     assert.throws(() => collectVerificationTiming(inputs, key => responses.get(key)),
       /cannot contribute to Push timing/);
   }
+});
+
+test('includes native push alongside pull request validation', () => {
+  const responses = nativeResponses().set(path, { ...run, event: 'push' });
+  const capture = collectVerificationTiming(inputs, key => responses.get(key));
+  assert.equal(capture.runs[0].event, 'push');
+  assert.equal(reportVerificationTiming(capture).targetSeconds, 1800);
 });
 
 test('Nightly and Weekly captures require a scheduled event', () => {
@@ -198,4 +235,60 @@ test('rejects a workflow creation timestamp changed on the snapshot reread', () 
     checked = true;
     return run;
   }), /creation timestamp changed during capture/);
+});
+
+test('binds explicit cache observations to completed native dependency steps', () => {
+  const responses = nativeResponses();
+  const name = 'Restore locked dependencies';
+  responses.set(firstPath, [{ total_count: 1, jobs: [{
+    ...row, steps: [{ name, number: 3, conclusion: 'success', started_at: start, completed_at: end }],
+  }] }]);
+  const secondPath = `${path}/attempts/2/jobs?per_page=100`;
+  responses.get(secondPath)[0].jobs[0].steps = [];
+  const observation = { runId: 7, attempt: 1, jobId: 13, stepNumber: 3, outcome: 'exact-hit' };
+  const request = { ...inputs, stepClasses: { [name]: 'dependency-setup' },
+    cacheObservations: { sourceSha: sha, steps: [observation] } };
+  const capture = options => collectVerificationTiming(options, key => responses.get(key));
+  assert.deepEqual(reportVerificationTiming(capture(request)).runnerUsage.cacheSetup,
+    { 'exact-hit': { count: 1, runnerSeconds: 120 } });
+  assert.equal(capture({ ...request, cacheObservations: undefined }).jobs[0].timedSteps[0].cacheOutcome, undefined);
+  for (const steps of [[observation, observation], [{ ...observation, attempt: 2 }],
+    [{ ...observation, stepNumber: 99 }], [{ ...observation, outcome: 'fast' }]]) {
+    assert.throws(() => capture({ ...request, cacheObservations: { sourceSha: sha, steps } }), /cache/i);
+  }
+  assert.throws(() => capture({ ...request, cacheObservations: { sourceSha: 'b'.repeat(40), steps: [observation] } }), /cache/i);
+  assert.throws(() => capture({ ...request, stepClasses: { [name]: 'artifact-transfer' } }), /cache/i);
+});
+
+test('rejects ambiguous native step identities before timing filters can credit a cache hit', () => {
+  const responses = nativeResponses();
+  const setup = { name: 'Restore', number: 3, conclusion: 'success', started_at: start, completed_at: end };
+  const secondPath = `${path}/attempts/2/jobs?per_page=100`;
+  responses.get(secondPath)[0].jobs[0].steps = [setup];
+  const observation = { runId: 7, attempt: 1, jobId: 13, stepNumber: 3, outcome: 'exact-hit' };
+  const capture = steps => {
+    responses.set(firstPath, [{ total_count: 1, jobs: [{ ...row, steps }] }]);
+    return collectVerificationTiming({ ...inputs, stepClasses: { Restore: 'dependency-setup' },
+      cacheObservations: { sourceSha: sha, steps: [observation] } }, key => responses.get(key));
+  };
+  // Each job has its own step numbering. Only job 13 may receive this hit.
+  const valid = capture([setup, { ...setup, number: 4, name: 'Unclassified' }]);
+  assert.equal(valid.jobs[0].timedSteps[0].cacheOutcome, 'exact-hit');
+  assert.equal(valid.jobs[1].timedSteps[0].cacheOutcome, undefined);
+  for (const shadow of [
+    { ...setup, name: 'Unclassified' },
+    { ...setup, conclusion: 'skipped', started_at: null, completed_at: null },
+    { ...setup, number: 0, name: 'Unclassified' },
+  ]) {
+    assert.throws(() => capture([setup, shadow]), /native step number/);
+    assert.throws(() => capture([shadow, setup]), /native step number/);
+  }
+});
+
+test('does not silently discard artifacts whose expiration state is unknown', () => {
+  for (const expired of [undefined, null, 'false', 0]) {
+    const responses = nativeResponses();
+    responses.get(`${path}/artifacts?per_page=100`)[0].artifacts[1].expired = expired;
+    assert.throws(() => collectVerificationTiming(inputs, key => responses.get(key)), /expiration state/);
+  }
 });

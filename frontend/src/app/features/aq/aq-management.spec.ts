@@ -129,6 +129,31 @@ describe('AqManagement workspace navigation', () => {
     expect(read).toHaveBeenCalledWith('forms', { eventId: 'event' });
   });
 
+  it('keeps the authorized create form mounted and submits during a same-scope catalogue refresh', async () => {
+    read.mockImplementation(readDefault);
+    eventScope.mockReturnValue(of({ id: 'event', projectId: 'project', relatedScope: { workspaceId: 'workspace' } }));
+    command.mockReturnValue(new Subject());
+    const harness = await RouterTestingHarness.create('/manage/event/evaluation-forms');
+    const root = harness.routeNativeElement!;
+    const form = root.querySelector<HTMLSelectElement>('[data-testid="aq-standard-template"]')!.closest('form')!;
+    const title = form.querySelector<HTMLInputElement>('input[type="text"]')!;
+    title.value = 'Event research';
+    title.dispatchEvent(new Event('input'));
+    const pending = new Subject<{ items: []; createOwners: [] }>();
+    read.mockImplementation(path => path === 'forms' ? pending : readDefault(path));
+    durableEvents$.next({ aggregateType: 'Workspace', aggregateId: 'workspace', eventType: 'Forms.SurveyCatalogueInvalidated.v1' });
+    harness.detectChanges();
+    expect(root.querySelector('[data-testid="aq-standard-template"]')!.closest('form')).toBe(form);
+    form.requestSubmit();
+    expect(command).toHaveBeenCalledWith('POST', 'forms', {
+      owner: { scopeType: 'project', scopeId: 'project' }, purpose: 'survey', title: 'Event research',
+    });
+    clearSelectedQr('authorization');
+    pending.next({ items: [], createOwners: [] });
+    harness.detectChanges();
+    expect(root.querySelector('[data-testid="aq-standard-template"]')).toBeNull();
+  });
+
   it('creates an Event Survey with the selected authorized Group owner', async () => {
     read.mockImplementation(path => path === 'forms' ? of({
       items: [],
@@ -248,8 +273,9 @@ describe('AqManagement workspace navigation', () => {
   it('keeps a restore review open across unrelated catalogue updates and returns focus when its revision changes', async () => {
     const row = { id: 'archived', title: 'Research form', lifecycleRevision: 'old-revision' };
     let archived = [row];
+    let pendingArchive: Subject<{ items: typeof row[] }> | undefined;
     read.mockImplementation((path, params) => path === 'forms' && params?.['state'] === 'archived'
-      ? of({ items: archived }) : readDefault(path));
+      ? pendingArchive ?? of({ items: archived }) : readDefault(path));
     TestBed.inject(I18nService).setLocale('en');
     eventScope.mockReturnValue(of({ id: 'event', projectId: 'project', relatedScope: { workspaceId: 'workspace' } }));
     const harness = await RouterTestingHarness.create('/manage/event/evaluation-forms');
@@ -274,6 +300,13 @@ describe('AqManagement workspace navigation', () => {
     expect(document.activeElement).toBe(confirm);
     expect(command).not.toHaveBeenCalled();
 
+    const staleArchive = new Subject<{ items: typeof row[] }>();
+    pendingArchive = staleArchive;
+    durableEvents$.next({ aggregateType: 'Workspace', aggregateId: 'workspace', eventType: 'Forms.SurveyCatalogueInvalidated.v1' });
+    harness.detectChanges();
+    expect(dialog.open).toBe(true);
+
+    pendingArchive = undefined;
     archived = [{ ...row, lifecycleRevision: 'new-revision' }];
     durableEvents$.next({ aggregateType: 'Workspace', aggregateId: 'workspace', eventType: 'Forms.SurveyCatalogueInvalidated.v1' });
     harness.detectChanges();
@@ -281,6 +314,13 @@ describe('AqManagement workspace navigation', () => {
     expect(document.activeElement).toBe(details.querySelector('summary'));
     expect(control.querySelector('[role=status]')?.textContent).toContain('The Survey catalogue changed.');
     expect(details.textContent).toContain('Research form');
+
+    staleArchive.next({ items: [{ ...row, title: 'Obsolete catalogue title' }] });
+    staleArchive.complete();
+    harness.detectChanges();
+    expect(dialog.open).toBe(false);
+    expect(details.textContent).toContain('Research form');
+    expect(details.textContent).not.toContain('Obsolete catalogue title');
     expect(command).not.toHaveBeenCalled();
   });
 
@@ -2805,6 +2845,7 @@ describe('AqManagement workspace navigation', () => {
   });
   it.each(['png', 'svg'])('downloads the published program QR as %s through the Event route', async format => {
     download.mockReturnValue(of(new Blob(['PNG'], { type: 'image/png' })));
+    const objectUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:aq-download');
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
     try {
       const harness = await RouterTestingHarness.create('/manage/event');
@@ -2819,11 +2860,13 @@ describe('AqManagement workspace navigation', () => {
       expect(click).toHaveBeenCalledOnce();
     } finally {
       click.mockRestore();
+      objectUrl.mockRestore();
     }
   });
 
   it('downloads a published Event program PDF in the selected A4 layout', async () => {
     download.mockReturnValue(of(new Blob(['%PDF-1.4'], { type: 'application/pdf' })));
+    const objectUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:aq-download');
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
     try {
       const harness = await RouterTestingHarness.create('/manage/event');
@@ -2844,6 +2887,7 @@ describe('AqManagement workspace navigation', () => {
       expect(click).toHaveBeenCalledTimes(2);
     } finally {
       click.mockRestore();
+      objectUrl.mockRestore();
     }
   });
 
@@ -2906,6 +2950,7 @@ describe('AqManagement workspace navigation', () => {
 
   it('downloads a campaign PDF in the selected layout in either display language without filtering by the selected target', async () => {
     download.mockReturnValue(of(new Blob(['%PDF-1.4'], { type: 'application/pdf' })));
+    const objectUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:aq-download');
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
     const i18n = TestBed.inject(I18nService);
     const originalLocale = i18n.locale();
@@ -2938,6 +2983,7 @@ describe('AqManagement workspace navigation', () => {
     } finally {
       i18n.setLocale(originalLocale);
       click.mockRestore();
+      objectUrl.mockRestore();
     }
   });
 
@@ -2957,6 +3003,7 @@ describe('AqManagement workspace navigation', () => {
       return readDefault(path);
     });
     download.mockReturnValue(of(new Blob(['%PDF-1.4'], { type: 'application/pdf' })));
+    const objectUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:aq-download');
     const save = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
     try {
       const harness = await RouterTestingHarness.create('/manage/event');
@@ -2996,6 +3043,7 @@ describe('AqManagement workspace navigation', () => {
       expect(save).toHaveBeenCalledOnce();
     } finally {
       save.mockRestore();
+      objectUrl.mockRestore();
     }
   });
 

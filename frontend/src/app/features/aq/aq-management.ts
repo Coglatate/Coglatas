@@ -379,6 +379,11 @@ class ManagementList<T> {
     this.load(read, destroyRef, onError, false);
   }
 
+  refreshFirst(read: Observable<Page<T>>, destroyRef: DestroyRef, onError: () => void): void {
+    ++this.revision;
+    this.load(read, destroyRef, onError, false);
+  }
+
   private load(read: Observable<Page<T>>, destroyRef: DestroyRef, onError: () => void, append: boolean): void {
     const revision = this.revision;
     this.loading.set(true);
@@ -569,6 +574,7 @@ export class AqManagement {
   });
   protected readonly formCreateScope = signal<'project' | 'group'>('project');
   protected readonly formCreateOwners = signal<EventFormOwner[]>([]);
+  private formCatalogueGeneration = 0;
   protected readonly formOwnerCopy = computed(() => this.i18n.locale() === 'ja'
     ? { label: '所有範囲', project: 'プロジェクト', group: 'グループ' }
     : { label: 'Owning scope', project: 'Project', group: 'Group' });
@@ -947,6 +953,11 @@ export class AqManagement {
         this.resetRollout(true);
         ++this.eventScopeGeneration;
         this.eventScopeNeedsRefresh = reason === 'authorization';
+        if (reason === 'authorization') {
+          ++this.formCatalogueGeneration;
+          this.formCreateOwners.set([]);
+          this.forms.reset();
+        }
         this.eventScope.set(null);
         this.reviewingEventPublication.set(false);
         this.eventPublicationUncertain.set(false);
@@ -1060,12 +1071,14 @@ export class AqManagement {
       },
     });
     if (this.workspace === 'publication') return;
-    this.readFormCatalogue().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+    const catalogue = this.readFormCatalogue();
+    const catalogueGeneration = this.formCatalogueGeneration;
+    catalogue.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: page => {
-        if (generation === this.generation) this.forms.replace(page);
+        if (generation === this.generation && catalogueGeneration === this.formCatalogueGeneration) this.forms.replace(page);
       },
       error: () => {
-        if (generation === this.generation) {
+        if (generation === this.generation && catalogueGeneration === this.formCatalogueGeneration) {
           this.forms.reset();
           this.formCreateOwners.set([]);
         }
@@ -1094,11 +1107,15 @@ export class AqManagement {
   }
 
   private refreshSurveyCatalogue(): void {
-    if (!this.id || !this.catalogueWorkspace()) return;
+    if (!this.id || !this.eventScope() || !this.catalogueWorkspace()) return;
     this.surveyCatalogueRevision.update(revision => revision + 1);
     if (this.workspace === 'publication' || this.archivedLifecycle()) return;
-    this.formCreateOwners.set([]);
-    this.forms.loadFirst(this.readFormCatalogue(), this.destroyRef, () => {});
+    // Catalogue content can change independently of the current command scope.
+    // Keep the form mounted during a same-scope refresh and fail closed on error.
+    this.forms.refreshFirst(this.readFormCatalogue(), this.destroyRef, () => {
+      this.formCreateOwners.set([]);
+      this.forms.reset();
+    });
     void this.refreshOpenedQuestionDraft();
   }
 
@@ -1106,6 +1123,7 @@ export class AqManagement {
     const generation = this.generation;
     const eventId = this.id;
     const selectedFormId = this.formId();
+    const catalogueGeneration = ++this.formCatalogueGeneration;
     const catalogue = this.api.read<EventFormCatalogue>('forms', { eventId, ...(selectedFormId ? { selectedFormId } : {}) });
     return catalogue.pipe(map((page): EventFormCatalogue => {
       const selected = page.selectedForm;
@@ -1113,7 +1131,7 @@ export class AqManagement {
           !page.items.some(item => item.id === selected.id)
         ? { ...page, items: [...page.items, selected] } : page;
     }), tap<EventFormCatalogue>(page => {
-      if (generation !== this.generation || eventId !== this.id) return;
+      if (generation !== this.generation || eventId !== this.id || catalogueGeneration !== this.formCatalogueGeneration) return;
       if (selectedFormId && selectedFormId === this.formId() && !page.items.some(item => item.id === selectedFormId)) {
         this.selectForm('');
       }
@@ -1229,6 +1247,7 @@ export class AqManagement {
       if (this.workspace !== 'overview') this.data.set(result.settings);
       this.projectId.set(scope.projectId ?? '');
       this.eventScope.set(scope);
+      this.refreshSurveyCatalogue();
     } catch (error) {
       if (!current()) return;
       if (isAccessLost(error)) this.clearEventAccess();
