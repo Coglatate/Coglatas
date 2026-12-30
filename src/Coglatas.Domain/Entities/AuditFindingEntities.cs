@@ -25,6 +25,38 @@ public sealed class ArtifactFinding : AuditableEntity, ITenantEntity
     public ArtifactClaim? ArtifactClaim { get; set; }
     public ICollection<AuditFindingHistory> History { get; } = new List<AuditFindingHistory>();
     public ICollection<AuditFindingWorkflowHistory> WorkflowHistory { get; } = new List<AuditFindingWorkflowHistory>();
+
+    public static ArtifactFinding CreateForManifest(
+        ArtifactClaim claim,
+        AuditFindingSeverity severity,
+        int confidencePercent,
+        string detectorKey,
+        string policyVersion,
+        Guid actorUserId)
+    {
+        var finding = new ArtifactFinding
+        {
+            TenantId = claim.TenantId,
+            ArtifactClaimId = claim.Id,
+            Severity = severity,
+            ConfidencePercent = confidencePercent,
+            DetectorKey = detectorKey,
+            PolicyVersion = policyVersion,
+            Status = AuditFindingTriageStatus.Open,
+            ArtifactClaim = claim
+        };
+
+        finding.History.Add(new AuditFindingHistory
+        {
+            TenantId = finding.TenantId,
+            ArtifactFindingId = finding.Id,
+            ToStatus = finding.Status,
+            ChangedByUserId = actorUserId,
+            Finding = finding
+        });
+
+        return finding;
+    }
 }
 
 /// <summary>
