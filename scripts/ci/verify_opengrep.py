@@ -62,36 +62,51 @@ def validate(native, sarif, tracked, expected_rules=RULE_COUNT):
 
     # Construct a minimal publication copy. Raw messages and snippets can include source.
     results = []
+    seen_fingerprints = set()
     for finding in run["results"]:
         fingerprint = finding["fingerprints"]["matchBasedId/v1"]
+        require(re.fullmatch(r"[a-f0-9]{128}_[0-9]+", fingerprint) and fingerprint not in seen_fingerprints,
+                "invalid or duplicate SARIF identity")
+        seen_fingerprints.add(fingerprint)
+        rule_id = finding["ruleId"]
+        require(rule_id in rules, "unknown SARIF rule")
+        suppressions = finding.get("suppressions", [])
+        require(suppressions in ([], [{"kind": "inSource"}]), "invalid SARIF suppression")
+        suppressed = bool(suppressions)
         row = records.pop(fingerprint, None)
-        require(row and row["check_id"] == finding["ruleId"], "conflicting finding identity")
+        # OpenGrep 2.2.0 includes in-source suppressions in SARIF and omits them from JSON.
+        require(row is not None or suppressed, "missing native finding")
         location, = finding["locations"]
         physical = location["physicalLocation"]
-        require(physical["artifactLocation"]["uri"] == row["path"], "conflicting source")
+        path = physical["artifactLocation"]["uri"]
+        require(path in tracked and path in scanned, "unattributed SARIF finding")
+        if row is not None:
+            require(row["check_id"] == rule_id and row["path"] == path, "conflicting finding identity")
+            require(row["extra"]["is_ignored"] == suppressed, "conflicting suppression")
         region = {}
         for edge in ("start", "end"):
             for key, suffix in (("line", "Line"), ("col", "Column")):
-                value = row[edge][key]
-                require(type(value) is int and value > 0 and physical["region"][edge + suffix] == value,
-                        "conflicting location")
+                value = physical["region"][edge + suffix]
+                require(type(value) is int and value > 0, "invalid SARIF location")
+                if row is not None:
+                    native_value = row[edge][key]
+                    require(type(native_value) is int and native_value == value, "conflicting location")
                 region[edge + suffix] = value
         require((region["startLine"], region["startColumn"]) <= (region["endLine"], region["endColumn"]),
                 "reversed location")
-        default = rules[row["check_id"]].get("defaultConfiguration", {}).get("level", "warning")
+        default = rules[rule_id].get("defaultConfiguration", {}).get("level", "warning")
         level = finding.get("level", default)
         require(level in ("none", "note", "warning", "error"), "invalid SARIF level")
         result = {
-            "ruleId": row["check_id"],
+            "ruleId": rule_id,
             "level": level,
-            "message": {"text": "OpenGrep finding for " + row["check_id"]},
+            "message": {"text": "OpenGrep finding for " + rule_id},
             "fingerprints": {"matchBasedId/v1": fingerprint},
             "locations": [{"physicalLocation": {
-                "artifactLocation": {"uri": row["path"], "uriBaseId": "%SRCROOT%"},
+                "artifactLocation": {"uri": path, "uriBaseId": "%SRCROOT%"},
                 "region": region}}],
         }
-        require(bool(finding.get("suppressions")) == row["extra"]["is_ignored"], "conflicting suppression")
-        if row["extra"]["is_ignored"]:
+        if suppressed:
             result["suppressions"] = [{"kind": "inSource"}]
         results.append(result)
     require(not records, "missing SARIF findings")
@@ -136,9 +151,11 @@ def main():
     report = validate(json.loads(native), json.loads(sarif), tracked)
     publication = json.dumps(report).encode("utf-8")
     (directory / "results.sarif").write_bytes(publication)
+    results = report["runs"][0]["results"]
+    suppressed_count = sum("suppressions" in result for result in results)
     print(json.dumps({"revision": os.environ["GITHUB_SHA"], "engine": ENGINE, "rules": RULES,
                       "productTargets": len(product_files(tracked)), "effectiveRules": RULE_COUNT,
-                      "findings": len(report["runs"][0]["results"]),
+                      "findings": len(results), "suppressedFindings": suppressed_count,
                       "jsonSha256": hashlib.sha256(native).hexdigest(),
                       "publicationSha256": hashlib.sha256(publication).hexdigest(),
                       "sarifSha256": hashlib.sha256(sarif).hexdigest()}))

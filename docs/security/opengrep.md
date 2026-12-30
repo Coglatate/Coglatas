@@ -6,16 +6,20 @@ Pull requests scan the merge revision in full with read-only permissions. A sepa
 
 ## Local execution (Linux x86-64)
 
-From the repository root, with Git and curl installed:
+From the repository root, use Bash with Git, curl, sha256sum and Python 3.
 
 ```bash
-tmp=$(mktemp -d)
-curl -fSL https://github.com/opengrep/opengrep/releases/download/v2.2.0/opengrep_linux_x86 -o "$tmp/opengrep"
-echo "c5c4eaa125fb86348107e90faedee4fb8dfcd69b02eede3d035a7dd798e73a74  $tmp/opengrep" | sha256sum -c
-chmod +x "$tmp/opengrep"
-git clone https://github.com/opengrep/opengrep-rules.git "$tmp/rules"
-git -C "$tmp/rules" checkout --detach f1d2b562b414783763fd02a6ed2736eaed622efa
-"$tmp/opengrep" scan --strict --timeout 20 --config "$tmp/rules/csharp" --config "$tmp/rules/javascript" --config "$tmp/rules/typescript" --sarif --output "$tmp/results.sarif" .
+(
+  set -euo pipefail
+  tmp=$(mktemp -d)
+  curl -fSL https://github.com/opengrep/opengrep/releases/download/v2.2.0/opengrep_linux_x86 -o "$tmp/opengrep"
+  echo "c5c4eaa125fb86348107e90faedee4fb8dfcd69b02eede3d035a7dd798e73a74  $tmp/opengrep" | sha256sum -c
+  chmod +x "$tmp/opengrep"
+  git clone https://github.com/opengrep/opengrep-rules.git "$tmp/rules"
+  git -C "$tmp/rules" checkout --detach f1d2b562b414783763fd02a6ed2736eaed622efa
+  OPENGREP_BINARY="$tmp/opengrep" python3 -B scripts/ci/test-verify-opengrep.py -v
+  "$tmp/opengrep" scan --strict --timeout 20 --config "$tmp/rules/csharp" --config "$tmp/rules/javascript" --config "$tmp/rules/typescript" --sarif --output "$tmp/results.sarif" .
+)
 ```
 
 Stop if installation or checksum verification fails. Review findings and scanner errors before enabling a required check. Update engine, digest and rule revision through reviewed changes. Keep existing Trivy, Gitleaks, dependency and Qodana checks in place.
@@ -90,12 +94,16 @@ skipped rules, invocation success, unique native identities and exact locations
 before reporting counts. Both native outputs stay in a fresh runner temporary
 directory. Publication drops source snippets and interpolated messages while
 preserving rule descriptors, suppression, locations and match fingerprints.
+OpenGrep 2.2.0 omits in-source-suppressed findings from JSON while retaining
+them in SARIF. The validator checks their fingerprint, rule, tracked and
+scanned path, and source location before preserving the suppression. The
+evidence summary records the total and the suppressed subset separately.
 Raw diagnostics and logs must stay restricted. Only the existing trusted Main
 job can upload the filtered copy. No Actions artifact is created.
 
-Run `OPENGREP_BINARY="$tmp/opengrep" python3 -B scripts/ci/test-verify-opengrep.py -v`
-after checksum verification. The engine control distinguishes a known
-positive from a negative line and rejects invalid and missing configuration.
+The engine control distinguishes a known positive from a negative line,
+checks in-source suppression in both formats, and rejects invalid and missing
+configuration.
 Synthetic evidence tests cover timeout, skipped rules, unsupported-only
 targets, missing product input, wrong revision, duplicate findings, changed
 locations, failed invocation, clean execution and redaction. Timeouts at the
