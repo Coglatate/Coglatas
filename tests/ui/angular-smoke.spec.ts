@@ -1311,28 +1311,48 @@ test.describe('MVP-A P0 Angular frontend smoke', () => {
     await expect(confirmation).toContainText('NORMAL');
     await expect(confirmation).toContainText('Publish immediately');
     const dialogContent = dialog.getByRole('region', { name: 'Confirm publication' });
-    for (const width of [1536, 1366, 768, 390, 320]) {
-      await page.setViewportSize({ width, height: 800 });
-      await dialog.locator('.coglatas-dialog__close').focus();
-      await page.keyboard.press('Tab');
-      await expect(dialogContent).toBeFocused();
-      const scrollable = await dialogContent.evaluate(element => element.scrollHeight > element.clientHeight);
-      if (width === 320) expect(scrollable).toBe(true);
-      if (scrollable) {
-        // Reset synchronously so PageDown does not race a preceding native scroll animation.
-        await dialogContent.evaluate(element => element.scrollTo({ top: 0, behavior: 'instant' }));
-        await page.keyboard.press('PageDown');
-        await expect.poll(() => dialogContent.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
-        await page.keyboard.press('Home');
-        await expect.poll(() => dialogContent.evaluate(element => element.scrollTop)).toBe(0);
+    type ScrollSample = { elapsedMs: number; top: number; focused: boolean; documentTop: number };
+    const scrollObservations: Array<{ width: number; scrollable: boolean; pageDown: ScrollSample[]; home: ScrollSample[] }> = [];
+    const readScroll = async (samples: ScrollSample[]) => {
+      const sample = await dialogContent.evaluate(element => ({
+        elapsedMs: Math.round(performance.now()),
+        top: element.scrollTop,
+        focused: document.activeElement === element,
+        documentTop: document.scrollingElement?.scrollTop ?? 0,
+      }));
+      if (samples.length < 24) samples.push(sample);
+      return sample.top;
+    };
+    try {
+      for (const width of [1536, 1366, 768, 390, 320]) {
+        await page.setViewportSize({ width, height: 800 });
+        await dialog.locator('.coglatas-dialog__close').focus();
+        await page.keyboard.press('Tab');
+        await expect(dialogContent).toBeFocused();
+        const scrollable = await dialogContent.evaluate(element => element.scrollHeight > element.clientHeight);
+        if (width === 320) expect(scrollable).toBe(true);
+        const observation = { width, scrollable, pageDown: [] as ScrollSample[], home: [] as ScrollSample[] };
+        scrollObservations.push(observation);
+        if (scrollable) {
+          // Reset synchronously so PageDown does not race a preceding native scroll animation.
+          await dialogContent.evaluate(element => element.scrollTo({ top: 0, behavior: 'instant' }));
+          await page.keyboard.press('PageDown');
+          await expect.poll(() => readScroll(observation.pageDown)).toBeGreaterThan(0);
+          await page.keyboard.press('Home');
+          await expect.poll(() => readScroll(observation.home)).toBe(0);
+        }
+        const footer = await dialog.locator('.coglatas-dialog__actions').boundingBox();
+        expect(footer).not.toBeNull();
+        expect(footer!.y).toBeGreaterThanOrEqual(0);
+        expect(footer!.y + footer!.height).toBeLessThanOrEqual(800);
+        await expectNoDocumentHorizontalOverflow(page);
+        await expectNoAccessibilityViolations(page);
+        await page.screenshot();
       }
-      const footer = await dialog.locator('.coglatas-dialog__actions').boundingBox();
-      expect(footer).not.toBeNull();
-      expect(footer!.y).toBeGreaterThanOrEqual(0);
-      expect(footer!.y + footer!.height).toBeLessThanOrEqual(800);
-      await expectNoDocumentHorizontalOverflow(page);
-      await expectNoAccessibilityViolations(page);
-      await page.screenshot({ path: testInfo.outputPath(`announcement-confirmation-keyboard-${width}.png`) });
+    } finally {
+      await testInfo.attach('announcement-scroll-diagnostic', {
+        body: JSON.stringify(scrollObservations), contentType: 'application/json',
+      });
     }
 
     await page.keyboard.press('Escape');
