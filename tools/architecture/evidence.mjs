@@ -24,6 +24,7 @@ export function compilationMatches(rows, revision) {
 }
 
 export function validateBaseline(current, prior, isAncestor) {
+  assert.ok(prior && typeof prior==='object' && !Array.isArray(prior),'Expected a baseline report object');
   assert.equal(prior.version,1,'Regenerate the baseline with the current observer');
   assert.ok(current.complete===true && prior.complete===true,'Incomplete comparison');
   assert.equal(current.comparisonInputs,prior.comparisonInputs,'Analyzer or configuration changed');

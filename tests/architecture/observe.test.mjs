@@ -53,6 +53,8 @@ test('ratchet requires complete comparable observations in the candidate history
   const current={...baseline,revision:'b'.repeat(40)};
   const isAncestor=(from,to)=>from===baseline.revision && to===current.revision;
   assert.doesNotThrow(()=>validateBaseline(current,baseline,isAncestor));
+  for (const invalid of [null,false,0,'',[]])
+    assert.throws(()=>validateBaseline(current,invalid,isAncestor),/Expected a baseline report object/);
   assert.throws(()=>validateBaseline({...current,complete:false},baseline,isAncestor),/Incomplete comparison/);
   assert.throws(()=>validateBaseline(current,{...baseline,complete:false},isAncestor),/Incomplete comparison/);
   assert.throws(()=>validateBaseline(current,{...baseline,comparisonInputs:'changed'},isAncestor),/configuration changed/);

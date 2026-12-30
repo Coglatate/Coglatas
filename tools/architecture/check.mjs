@@ -55,7 +55,7 @@ const comparison={version:1,revision:report.revision,comparisonInputs:currentInp
   frontendCacheUsed:inputs.frontendCacheUsed,
   complete:inputs.frontendCacheUsed===false && api.length>0 && summary.gaps===0 &&
     summary.missing.length===0 && summary.diagnostics.length===0};
-if (prior) validateBaseline(comparison,prior,(from,to)=>
+if (baseline) validateBaseline(comparison,prior,(from,to)=>
   spawnSync('git',['merge-base','--is-ancestor',from,to]).status===0);
 const findings=evaluate({edges,packages:[...packages],declared:Object.keys(deps.dependencies),
   widths:widths.hits,bindings,expectedBindings:summary.missing.includes('backend')?[]:expectedBindings,api,previousApi:prior?.api??[],manifestErrors:[]},
@@ -63,9 +63,9 @@ const findings=evaluate({edges,packages:[...packages],declared:Object.keys(deps.
 const counts=Object.fromEntries([...new Set(findings.map(x=>x.id))].sort().map(id=>[id,findings.filter(x=>x.id===id).length]));
 writeFileSync(destination,JSON.stringify({...comparison,reportInputs:inputs.files,asOf:date,
   exceptionPolicy:reportInputs('architecture',['exceptions.json'])['exceptions.json'],
-  apiCompared:Boolean(prior),counts,api,findings},null,2));
+  apiCompared:Boolean(baseline),counts,api,findings},null,2));
 console.log({counts,unavailable});
-if (prior) {
+if (baseline) {
   const fresh=regression(findings,prior.findings);
   console.log({newFindings:fresh.length});
   if(fresh.length) process.exitCode=1;
