@@ -101,6 +101,13 @@ class ScanControls(unittest.TestCase):
         self.native["results"].append(row)
         self.assertRaises(ValueError, self.check)
         self.run["results"].append(finding)
+        driver = self.run["tool"]["driver"]
+        driver["informationUri"] = "PRIVATE"
+        driver["rules"][0]["help"] = {"text": "PRIVATE"}
+        for index in (True, False, -1, 1, None, "0"):
+            finding["ruleIndex"] = index
+            self.assertRaisesRegex(ValueError, "conflicting SARIF rule index", self.check)
+        finding["ruleIndex"] = 0
         self.assertNotIn("PRIVATE", json.dumps(self.check()))
         self.assertEqual("note", self.check()["runs"][0]["results"][0]["level"])
         finding["level"] = "error"
@@ -126,6 +133,16 @@ class ScanControls(unittest.TestCase):
         self.native["results"].pop()
         self.run["results"].append(finding)
         self.assertRaises(ValueError, self.check)
+
+    def test_rule_index_must_name_the_same_descriptor(self):
+        driver = self.run["tool"]["driver"]
+        driver["rules"].append({"id": "other", "defaultConfiguration": {"level": "warning"}})
+        finding = self.finding()
+        finding.update(ruleIndex=1, suppressions=[{"kind": "inSource"}])
+        self.run["results"].append(finding)
+        with self.assertRaisesRegex(ValueError, "conflicting SARIF rule index"):
+            validate(self.native, self.sarif, set(self.paths), expected_rules=2,
+                     expected_inventory=inventory_digest({"demo": "note", "other": "warning"}))
 
     def test_sarif_only_finding_requires_valid_in_source_suppression(self):
         finding = self.finding()

@@ -93,7 +93,7 @@ commit for pull requests), rule checkout, engine, product roster, errors,
 skipped rules, invocation success, unique native identities and exact locations
 before reporting counts. Both native outputs stay in a fresh runner temporary
 directory. Publication drops source snippets and interpolated messages while
-preserving rule descriptors, suppression, locations and match fingerprints.
+preserving descriptor IDs and levels, suppression, locations and match fingerprints.
 OpenGrep 2.2.0 omits in-source-suppressed findings from JSON while retaining
 them in SARIF. The validator checks their fingerprint, rule, tracked and
 scanned path, and source location before preserving the suppression. The
@@ -177,3 +177,13 @@ configuration, scripts and infrastructure outside the seven suffixes have no
 coverage claim. A scanned path is not proof every rule reached it. Preserve
 the independent scanners and the original trust boundaries. Revert this
 follow-up to remove the inventory and scope accounting together.
+
+The [first inventory-bound run](https://github.com/Coglatate/Coglatas/actions/runs/52686150474)
+on merge `dc1409fc8bbb559a7885c0302b763ac4387fcced` passed ten controls
+and confirmed 1,047 C#, 656 TS and one JS product paths. All 76 matching
+operational paths and 15 retired TS paths were scanned. None of 817 paths
+under the top-level test roots were scanned. Do not infer repository-wide
+coverage. Native wall time was 98.93 s, peak RSS 747,764 KiB, zero artifacts.
+Independent review then identified unvalidated descriptor metadata and
+conflicting SARIF indexes. The publication copy now rebuilds the driver from
+the verified producer, ID and level fields only and checks any supplied index.

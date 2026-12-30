@@ -112,6 +112,10 @@ def validate(native, sarif, tracked, expected_rules=RULE_COUNT, expected_invento
         seen_fingerprints.add(fingerprint)
         rule_id = finding["ruleId"]
         require(rule_id in rules, "unknown SARIF rule")
+        if "ruleIndex" in finding:
+            index = finding["ruleIndex"]
+            require(type(index) is int and 0 <= index < len(rules)
+                    and driver["rules"][index]["id"] == rule_id, "conflicting SARIF rule index")
         suppressions = finding.get("suppressions", [])
         require(suppressions in ([], [{"kind": "inSource"}]), "invalid SARIF suppression")
         suppressed = bool(suppressions)
@@ -154,7 +158,10 @@ def validate(native, sarif, tracked, expected_rules=RULE_COUNT, expected_invento
             result["suppressions"] = [{"kind": "inSource"}]
         results.append(result)
     require(not records, "missing SARIF findings")
-    # Driver descriptors come from the pinned external rules, independent of the target.
+    # Only forward descriptor fields bound to the reviewed inventory.
+    driver = {"name": "Opengrep", "semanticVersion": ENGINE,
+              "rules": [{"id": key, "defaultConfiguration": {"level": level}}
+                        for key, level in levels.items()]}
     return {"version": "2.1.0", "runs": [{
         "tool": {"driver": driver}, "results": results, "properties": {"ruleRevision": RULES},
         "invocations": [{"executionSuccessful": True, "toolExecutionNotifications": []}],
