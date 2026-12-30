@@ -58,14 +58,21 @@ process.exit(exitCode);
 function runPlaywright(phase = 'execution', environment = process.env) {
   return new Promise((resolve) => {
     const discoveryArgs = phase === 'discovery' ? ['--list', `--reporter=${evidenceReporter}`] : [];
+    console.log(`Frontend Playwright ${phase}: started`);
     const child = spawn(process.execPath, [playwrightCli, 'test', ...staticSuiteFiles, ...playwrightArgs, ...discoveryArgs], {
       cwd: process.cwd(),
       env: { ...environment, PLAYWRIGHT_BASE_URL: baseURL },
       stdio: 'inherit'
     });
 
-    child.on('error', () => resolve(1));
-    child.on('exit', (code) => resolve(code ?? 1));
+    child.on('error', () => {
+      console.error(`Frontend Playwright ${phase}: could not start`);
+      resolve(1);
+    });
+    child.on('exit', (code) => {
+      console.log(`Frontend Playwright ${phase}: exit ${code ?? 1}`);
+      resolve(code ?? 1);
+    });
   });
 }
 

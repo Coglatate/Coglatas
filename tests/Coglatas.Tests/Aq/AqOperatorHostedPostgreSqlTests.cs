@@ -794,6 +794,18 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
             using (var malformed = await SendAsync(host.Client, HttpMethod.Post, previewRoute,
                 request with { Layout = JsonSerializer.SerializeToElement(new { version = 1, questions = Array.Empty<string>() }) }))
                 Assert.Equal(HttpStatusCode.BadRequest, malformed.StatusCode);
+            var nullLayout = JsonSerializer.SerializeToElement<object?>(null);
+            var invalidLayout = JsonSerializer.SerializeToElement(Array.Empty<object>());
+            foreach (var invalidRequest in new[]
+            {
+                request with { Layout = nullLayout },
+                request with { Layout = invalidLayout },
+                request with { ExpectedCommonVersionId = Guid.NewGuid() }
+            })
+            {
+                using var invalid = await SendAsync(host.Client, HttpMethod.Post, previewRoute, invalidRequest);
+                Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+            }
             await AssertPathAsync(previewRoute, request with { Answers = [] }, [], "empty");
             await AssertPathAsync(previewRoute, request, ["continue"]);
             await AssertPathAsync(previewRoute, request with { Answers = [Answer("score", 0)] }, ["continue", "score"]);
@@ -835,6 +847,22 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
             var targetRequest = new AqBranchPreviewRequest(supplemental.GetProperty("revision").GetInt64(), TargetLayout("reflection-section"),
                 [Answer("score", 2), Answer("details", "Reached")], commonId);
             var targetPreview = targetDraft + "/branch-preview";
+            foreach (var invalidRequest in new[]
+            {
+                targetRequest with { Layout = default },
+                targetRequest with { Layout = nullLayout },
+                targetRequest with { ExpectedCommonVersionId = null }
+            })
+            {
+                using var invalid = await SendAsync(host.Client, HttpMethod.Post, targetPreview, invalidRequest);
+                Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+            }
+            using (var missingVersion = await SendAsync(host.Client, HttpMethod.Post, targetPreview, new
+            {
+                expectedDraftRevision = targetRequest.ExpectedDraftRevision,
+                layout = targetRequest.Layout
+            }))
+                Assert.Equal(HttpStatusCode.BadRequest, missingVersion.StatusCode);
             using (var wrongCommon = await SendAsync(host.Client, HttpMethod.Post, targetPreview,
                 targetRequest with { ExpectedCommonVersionId = Guid.NewGuid() }))
                 Assert.Equal(HttpStatusCode.Conflict, wrongCommon.StatusCode);
@@ -932,8 +960,19 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
 
             var savedPreview = new AqBranchPreviewRequest(reviewedRevision, default, Answers: [Answer("first", false)]);
-            var simulated = await WriteAsync(host.Client, HttpMethod.Post, draftRoute + "/branch-preview", savedPreview);
+            var simulated = await WriteAsync(host.Client, HttpMethod.Post, draftRoute + "/branch-preview", new
+            {
+                expectedDraftRevision = reviewedRevision,
+                answers = savedPreview.Answers
+            });
             Assert.Equal(["first"], simulated.GetProperty("reachedFields").EnumerateArray().Select(field => field.GetString()));
+            var simulatedWithExplicitNullVersion = await WriteAsync(host.Client, HttpMethod.Post, draftRoute + "/branch-preview", new
+            {
+                expectedDraftRevision = reviewedRevision.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                answers = savedPreview.Answers,
+                expectedCommonVersionId = (Guid?)null
+            });
+            Assert.Equal(["first"], simulatedWithExplicitNullVersion.GetProperty("reachedFields").EnumerateArray().Select(field => field.GetString()));
             using (var stale = await SendAsync(host.Client, HttpMethod.Post, draftRoute + "/branch-preview",
                 savedPreview with { ExpectedDraftRevision = oldRevision }))
                 Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
