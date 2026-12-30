@@ -57,7 +57,8 @@ public sealed class Wpc02DActivationTransactionPostgreSqlTests
             string? firstRead = null;
             string? secondRead = null;
 
-            var result = await unitOfWork.ExecuteActivationAsync(async token =>
+            var scope = new ProjectActivationScope(tenant.Id, Guid.NewGuid(), owner.Id, null);
+            var result = await unitOfWork.ExecuteActivationAsync(scope, async token =>
             {
                 var transaction = Assert.IsAssignableFrom<IDbContextTransaction>(db.Database.CurrentTransaction);
                 observedIsolation = transaction.GetDbTransaction().IsolationLevel;
