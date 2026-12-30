@@ -17,6 +17,31 @@ REVIEW_STATES = {
     'required', 'pending', 'in-progress', 'changes-requested', 're-review-required',
     'approved', 'completed', 'deferred', 'not-required',
 }
+TECHNICAL_PR_LABELS = frozenset({
+    'ci: pipeline',
+    'ci: workflow-maintenance',
+    'layer: api',
+    'layer: backend',
+    'layer: database',
+    'layer: frontend',
+    'layer: infrastructure',
+    'layer: runtime',
+    'layer: shared',
+    'tech: angular',
+    'tech: docker',
+    'tech: docker-compose',
+    'tech: dotnet',
+    'tech: github-actions',
+    'tech: javascript',
+    'tech: postgresql',
+    'tech: typescript',
+    'test: acceptance',
+    'test: architecture',
+    'test: e2e',
+    'test: integration',
+    'test: unit',
+    'test: visual',
+})
 PROTECTED_LEGACY_FOLDED = {name.casefold() for name in PROTECTED_LEGACY}
 
 
@@ -40,6 +65,34 @@ def validate(registry, dispositions, registry_schema, dispositions_schema, obser
         namespace = label['namespace']
         if namespace not in namespaces or not name.startswith(namespace + ': '):
             errors.append(f'namespace mismatch: {name}')
+        if label.get('automationOwner'):
+            allowed = {'review: required': 'initial-issue-triage',
+                       'review-type: triage': 'initial-issue-triage',
+                       'status: needs-triage': 'initial-issue-triage',
+                       'review-attention: outstanding-request': 'review-request-attention',
+                       'review-attention: unresolved-conversations': 'review-thread-attention',
+                       'type: bug': 'issue-type-classifier',
+                       'type: feature': 'issue-type-classifier',
+                       'component: export': 'pr-path-classifier',
+                       'component: realtime': 'pr-path-classifier'}
+            allowed.update(dict.fromkeys(TECHNICAL_PR_LABELS, 'pr-technical-classifier'))
+            if (allowed.get(label['name']) != label['automationOwner']
+                    or label['lifecycle'] != 'active' or registry['status'] != 'active'
+                    or namespaces.get(namespace, {}).get('protected') is not False
+                    or (label['automationOwner'] == 'pr-technical-classifier'
+                        and (namespaces[namespace]['autoAssignable'] is not True
+                             or namespaces[namespace]['cardinality'] != 'multiple'
+                             or 'pull-request' not in namespaces[namespace]['appliesTo']))
+                    or (label['automationOwner'] == 'issue-type-classifier'
+                        and namespaces.get(namespace, {}).get('autoAssignable') is not False)):
+                errors.append(f'invalid automated label ownership: {name}')
+        if 'automationOwners' in label:
+            if (name != 'review: required' or label.get('automationOwner') != 'initial-issue-triage'
+                    or set(label['automationOwners']) != {'initial-issue-triage', 'initial-pr-triage'}
+                    or label['lifecycle'] != 'active' or registry['status'] != 'active'
+                    or namespaces.get(namespace, {}).get('protected') is not False
+                    or not {'issue', 'pull-request'} <= set(namespaces.get(namespace, {}).get('appliesTo', []))):
+                errors.append(f'invalid shared automated label ownership: {name}')
         for alias in label['aliases']:
             normalized_alias = alias.casefold()
             if normalized_alias in aliases:

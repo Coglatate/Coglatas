@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
-"""Read-only report of current PR review requests and unresolved threads."""
+"""Read-only report of current PR review requests and unresolved threads.
+
+The affectedPullRequests collection reports requests, threads, or incomplete
+evidence. The separate reviewLabelProposals collection contains PR numbers
+and proposed labels from native observations, and stays empty for partial
+reports. Proposals grant no authority to write labels.
+"""
 import argparse
 import json
 import re
@@ -16,7 +22,17 @@ QUERY = '''query($owner:String!, $name:String!, $cursor:String) {
     pullRequests(first:25,states:OPEN,after:$cursor) {
       totalCount pageInfo { hasNextPage endCursor }
       nodes {
-        number isDraft
+        number isDraft reviewDecision headRefOid
+        author { login }
+        headRef {
+          target {
+            ... on Commit { oid tree { oid } parents(first:2) { totalCount nodes { oid } } }
+          }
+        }
+        latestOpinionatedReviews(first:50) {
+          totalCount pageInfo { hasNextPage }
+          nodes { state authorCanPushToRepository author { login } commit { oid tree { oid } } }
+        }
         reviewRequests(first:100) { totalCount pageInfo { hasNextPage } nodes { requestedReviewer { __typename } } }
         reviewThreads(first:100) { totalCount pageInfo { hasNextPage } nodes { isResolved } }
       }
@@ -46,6 +62,55 @@ def fetch_page(owner, name, cursor):
     raise RuntimeError('api-request-failed')
 
 
+def valid_oid(value):
+    return isinstance(value, str) and re.fullmatch(r'[0-9a-f]{40}', value) is not None
+
+
+def changed_review_evidence(pr):
+    """Project only when native latest reviews refer to the verified changed parent."""
+    try:
+        head = pr['headRef']['target']
+        parent_nodes = head['parents']['nodes']
+        tree = head['tree']['oid']
+        author = pr['author']['login']
+        if (not valid_oid(head['oid']) or head['oid'] != pr['headRefOid'] or not valid_oid(tree)
+                or head['parents']['totalCount'] != 1 or len(parent_nodes) != 1
+                or not isinstance(author, str) or not author):
+            return False, False
+        parent = parent_nodes[0]['oid']
+        if not valid_oid(parent) or parent == head['oid']:
+            return False, False
+        connection = pr['latestOpinionatedReviews']
+        reviews = connection['nodes']
+        if (not isinstance(reviews, list) or type(connection['totalCount']) is not int
+                or connection['totalCount'] != len(reviews)
+                or connection['pageInfo']['hasNextPage'] is not False):
+            return False, False
+        reviewers, changes = set(), []
+        stale = False
+        for review in reviews:
+            state = review['state']
+            if state not in ('APPROVED', 'CHANGES_REQUESTED', 'DISMISSED'):
+                return False, False
+            reviewer = review['author']['login']
+            if not isinstance(reviewer, str) or not reviewer or reviewer.casefold() in reviewers:
+                return False, False
+            reviewers.add(reviewer.casefold())
+            if state == 'DISMISSED':
+                continue
+            commit = review['commit']
+            changed = (reviewer.casefold() != author.casefold() and review['authorCanPushToRepository'] is True
+                       and isinstance(commit, dict) and commit['oid'] == parent
+                       and valid_oid(commit['tree']['oid']) and commit['tree']['oid'] != tree)
+            if state == 'CHANGES_REQUESTED':
+                changes.append(changed)
+            elif changed:
+                stale = True
+        return bool(changes) and all(changes), stale
+    except (KeyError, TypeError, IndexError):
+        return False, False
+
+
 def collect(repository, fetch=fetch_page, max_pages=50):
     if not isinstance(repository, str) or not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', repository):
         raise ValueError('invalid repository name')
@@ -53,7 +118,7 @@ def collect(repository, fetch=fetch_page, max_pages=50):
         raise ValueError('invalid page budget')
     owner, name = repository.split('/')
     cursor, seen_cursors, seen_numbers, totals = None, set(), set(), set()
-    pages, rows, problems = 0, [], []
+    pages, rows, problems, label_proposals = 0, [], [], []
     terminal = False
     while pages < max_pages:
         if cursor in seen_cursors:
@@ -92,8 +157,30 @@ def collect(repository, fetch=fetch_page, max_pages=50):
                 if any(not isinstance(node, dict) or type(node.get('isResolved')) is not bool for node in threads['nodes']):
                     raise ValueError('invalid review thread')
                 unresolved = sum(not node['isResolved'] for node in threads['nodes'])
+                decision = pr['reviewDecision']
+                if decision not in (None, 'APPROVED', 'CHANGES_REQUESTED', 'REVIEW_REQUIRED'):
+                    raise ValueError('invalid native review decision')
+                supported_requests = all(
+                    isinstance(node, dict)
+                    and isinstance(node.get('requestedReviewer'), dict)
+                    and node['requestedReviewer'].get('__typename') in ('Bot', 'EnterpriseTeam', 'Team', 'User')
+                    for node in request['nodes']
+                )
+                proposals = []
+                if not pr['isDraft'] and not nested_incomplete and supported_requests:
+                    rereview, stale = changed_review_evidence(pr)
+                    if decision == 'CHANGES_REQUESTED':
+                        proposals.append('review: re-review-required' if rereview else 'review-attention: awaiting-author')
+                    elif decision == 'REVIEW_REQUIRED':
+                        proposals.append('review-attention: required-review-missing')
+                        if request['totalCount']:
+                            proposals.extend(('review: pending', 'review-attention: awaiting-reviewer'))
+                    if stale:
+                        proposals.append('review-attention: stale-approval')
                 rows.append({'number': number, 'draft': pr['isDraft'], 'requests': request['totalCount'],
                              'unresolvedThreadsObserved': unresolved, 'nestedIncomplete': nested_incomplete})
+                if proposals:
+                    label_proposals.append({'number': number, 'labels': proposals})
                 if nested_incomplete:
                     problems.append('nested-pagination-incomplete')
             pages += 1
@@ -131,8 +218,10 @@ def collect(repository, fetch=fetch_page, max_pages=50):
         'pullRequestsWithUnresolvedThreadsObserved': sum(row['unresolvedThreadsObserved'] > 0 for row in rows),
         'unresolvedThreadsObserved': sum(row['unresolvedThreadsObserved'] for row in rows),
         'affectedPullRequests': sorted(affected, key=lambda row: row['number']),
+        'reviewLabelProposals': [] if problems else sorted(label_proposals, key=lambda row: row['number']),
         'limitations': ['Non-atomic read; concurrent activity may change results.',
                         'No reviewer eligibility, policy requirements, deadlines or approval validity are inferred.',
+                        'Label proposals reflect native observations only and do not establish write eligibility.',
                         'No labels, review requests, comments or repository settings are changed.'],
     }
 

@@ -80,6 +80,16 @@ class ReviewLifecycleTests(unittest.TestCase):
         self.assertIsNone(evaluate(replace(value, reviews_complete=False)).state)
         self.assertIsNone(evaluate(replace(value, requests_complete=False)).state)
 
+    def test_independent_complete_attention_survives_partial_review_evidence(self):
+        value = replace(BASE, reviews_complete=False, requested_teams=('team',), unresolved_threads=2)
+        result = evaluate(value)
+        self.assertIsNone(result.state)
+        self.assertEqual(set(result.attention), {'review-attention: outstanding-request',
+                                               'review-attention: unresolved-conversations',
+                                               'review-attention: reconciliation-required'})
+        result = evaluate(replace(value, requests_complete=False, threads_complete=False))
+        self.assertEqual(result.attention, ('review-attention: reconciliation-required',))
+
     def test_only_authorized_exemption(self):
         self.assertEqual(evaluate(replace(BASE, authorized_exemption=True)).state, 'review: not-required')
         self.assertNotEqual(evaluate(BASE).state, 'review: not-required')

@@ -1,0 +1,68 @@
+name: Nightly Forms verification
+
+on:
+  schedule:
+    - cron: '41 18 * * *' # 03:41 JST
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/nightly-forms-verification.yml'
+      - 'tests/Coglatas.Tests/Forms/qualify-fscheck-core.fsx'
+      - 'frontend/src/app/features/aq/aq-reorder.property.spec.ts'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-forms-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  model:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    uses: ./.github/workflows/forms-tlc-linux-trial.yml
+
+  visual-and-accessibility:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    uses: ./.github/workflows/forms-visual-linux-trial.yml
+    with:
+      accessibility_matrix: true
+
+  backend-properties:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6
+        with:
+          global-json-file: global.json
+      - name: Build the locked test assembly and run the extended aggregation property
+        run: |
+          set -euo pipefail
+          git rev-parse HEAD
+          dotnet build tests/Coglatas.Tests/Coglatas.Tests.csproj --configuration Debug
+          dotnet fsi tests/Coglatas.Tests/Forms/qualify-fscheck-core.fsx extended
+
+  browser-model-properties:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: '26'
+      - name: Replay extended editor model and reverse-move properties
+        env:
+          COGLATAS_EXTENDED_PROPERTIES: '1'
+        run: |
+          set -euo pipefail
+          git rev-parse HEAD
+          npm install --global npm@11.17.0 --ignore-scripts --no-audit --no-fund
+          bash scripts/ci/npm-ci-retry.sh frontend
+          npm --prefix frontend test -- --include src/app/features/aq/aq-reorder.property.spec.ts

@@ -98,6 +98,8 @@ const suiteCheckpoints = Object.freeze({
   'workspace-survey': [
     'authenticate', 'create-workspace', 'grant-operator', 'open-forms', 'create-survey',
     'save-metadata', 'workspace-metadata-settings-activate', 'workspace-metadata-settings-route',
+    'workspace-metadata-settings-route-expected-after-failure', 'workspace-metadata-settings-route-editor-default',
+    'workspace-metadata-settings-route-editor-other-view', 'workspace-metadata-settings-route-other-page',
     'workspace-metadata-editor-open', 'workspace-metadata-command', 'workspace-metadata-confirm',
     'author-questions', 'save-appearance', 'distribute', 'submit-public', 'view-results', 'view-date-filtered-results',
     'request-export', 'generate-export', 'issue-export-grant', 'receive-export-content', 'save-export-download', 'close-reception', 'archive-workspace-form', 'restore-workspace-form',
@@ -136,6 +138,7 @@ const crossTenantCheckpoints = Object.freeze([
   'group-survey-archive-focus-missing', 'group-survey-archive-focus-ambiguous',
   'group-survey-archive-focus-disabled', 'group-survey-archive-focus-focused',
   'group-survey-archive-focus-unfocused', 'group-survey-archive-focus-unavailable',
+  ...["missing","ambiguous","disabled","focused","archive-summary","dialog","document","other","unavailable"].map(state => 'group-survey-restore-focus-' + state),
 ]);
 
 const eventFirstUseCheckpoints = Object.freeze([
@@ -154,7 +157,8 @@ const eventBranchCheckpoints = Object.freeze([
   'event-branch-authenticate', 'event-branch-seed', 'event-branch-seed-common-version',
   'event-branch-seed-draft', 'event-branch-seed-review-snapshot', 'event-branch-seed-graph',
   'event-branch-seed-presentation', 'event-branch-seed-campaign', 'event-branch-seed-target',
-  'event-branch-seed-follow-up', 'event-branch-preview-command',
+  'event-branch-seed-follow-up', 'event-branch-seed-follow-up-response', 'event-branch-seed-campaign-publish',
+  'event-branch-seed-editor-reload', 'event-branch-seed-editor-setup', 'event-branch-preview-command',
   'event-branch-preview-dispatched', 'event-branch-preview-response', 'event-branch-publication', 'event-branch-header-draft',
   'event-branch-header-publication', 'event-branch-short-response', 'event-branch-long-response',
   'event-branch-prepare-replacement', 'event-branch-repin', 'event-branch-replacement-response',
@@ -263,12 +267,36 @@ export function browserFailureSummary(suite, report) {
       annotation?.type === statusType)?.description : undefined;
     const httpStatus = typeof observedStatus === 'string' && /^[2-5]\d{2}$/.test(observedStatus)
       ? Number(observedStatus) : null;
+    let activation;
+    if (suite === 'cross-tenant' && ['event-draft-create-request-without-response', 'event-draft-create-request-not-observed'].includes(checkpoint)) {
+      try {
+        const raw = annotations.findLast(annotation => annotation?.type === 'aq-event-create-observation')?.description;
+        const parsed = JSON.parse(raw);
+        if (validActivation(parsed)) activation = parsed;
+      } catch { /* Invalid private annotations provide no evidence. */ }
+    }
     failures.push({ title: item.title, project: item.project, status,
       ...(line === null ? {} : { line }),
       ...(isKnownCheckpoint(suite, item.title, checkpoint) ? { checkpoint } : {}),
-      ...(isDraftHttpStatus(suite, checkpoint, httpStatus) ? { httpStatus } : {}) });
+      ...(isDraftHttpStatus(suite, checkpoint, httpStatus) ? { httpStatus } : {}),
+      ...(activation === undefined ? {} : { activation }) });
   }
   return { suite, reason: report.errors?.length ? 'runner-error' : 'case-failure', failures };
+}
+
+function validActivation(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const keys = ['click', 'disabled', 'focused', 'keydown', 'request'];
+  const commandKeys = ['commandObserved', 'commandButtonReplaced', 'commandFormReplaced',
+    'submit', 'invalid', 'titlePresent', 'titleValid', 'descriptionValid'];
+  if (Object.hasOwn(value, 'connected')) keys.push('connected');
+  if (commandKeys.some(key => Object.hasOwn(value, key))) keys.push(...commandKeys);
+  if (Object.hasOwn(value, 'submitPrevented')) {
+    if (value.submit !== true) return false;
+    keys.push('submitPrevented');
+  }
+  return JSON.stringify(Object.keys(value).sort()) === JSON.stringify(keys.sort()) &&
+    keys.every(key => typeof value[key] === 'boolean');
 }
 
 // The host treats private result JSON as untrusted and reconstructs every
@@ -286,11 +314,14 @@ export function validatedBrowserFailureSummary(value, profile) {
         failures.some(row => row.title === match.title && row.project === match.project) ||
         (item.line !== undefined && boundedLine(item.line) === null) ||
         (item.checkpoint !== undefined && !isKnownCheckpoint(value.suite, match.title, item.checkpoint)) ||
-        (item.httpStatus !== undefined && !isDraftHttpStatus(value.suite, item.checkpoint, item.httpStatus))) return null;
+        (item.httpStatus !== undefined && !isDraftHttpStatus(value.suite, item.checkpoint, item.httpStatus)) ||
+        (item.activation !== undefined && (value.suite !== 'cross-tenant' ||
+          !['event-draft-create-request-without-response', 'event-draft-create-request-not-observed'].includes(item.checkpoint) || !validActivation(item.activation)))) return null;
     failures.push({ title: match.title, project: match.project, status: item.status,
       ...(item.line === undefined ? {} : { line: item.line }),
       ...(item.checkpoint === undefined ? {} : { checkpoint: item.checkpoint }),
-      ...(item.httpStatus === undefined ? {} : { httpStatus: item.httpStatus }) });
+      ...(item.httpStatus === undefined ? {} : { httpStatus: item.httpStatus }),
+      ...(item.activation === undefined ? {} : { activation: item.activation }) });
   }
   return { suite: value.suite, reason: value.reason, failures };
 }

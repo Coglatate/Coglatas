@@ -75,6 +75,7 @@
         "actions/upload-artifact",
         "aquasecurity/trivy-action",
         "azure/login",
+        "Coglatate/AutoLabel",
         "github/codeql-action",
         "google/osv-scanner-action"
       ],
@@ -146,6 +147,20 @@
       "postUpdateOptions": [
         "npmInstallTwice"
       ]
+    },
+    {
+      "description": "Hold Storybook checker override pending minimatch remediation",
+      "matchManagers": [
+        "npm"
+      ],
+      "matchPackageNames": [
+        "fork-ts-checker-webpack-plugin"
+      ],
+      "matchFileNames": [
+        "frontend/package.json",
+        "coglatas-frontend/package.json"
+      ],
+      "allowedVersions": "9.1.0"
     },
     {
       "description": "Keep Playwright npm updates tied to the reviewed browser image",
@@ -321,5 +336,9 @@
   },
   "statusCheckWhen": {
     "artifactError": "always"
+  },
+  "lockFileMaintenance": {
+    "enabled": true,
+    "automerge": false
   }
 }

@@ -1,7 +1,8 @@
 import copy
 import unittest
 
-from validate import LABEL_DIR, read_json, validate
+from validate import LABEL_DIR, TECHNICAL_PR_LABELS, read_json, validate
+from ownership import is_owner
 
 
 class RegistryValidationTests(unittest.TestCase):
@@ -19,7 +20,86 @@ class RegistryValidationTests(unittest.TestCase):
     def test_snapshot_is_valid_and_has_no_approved_mutations(self):
         self.assertEqual(self.check(), [])
         self.assertTrue(all(not item['mutationApproved'] for item in self.dispositions['entries']))
-        self.assertTrue(all(not value['autoAssignable'] for value in self.registry['namespacePolicies'].values()))
+        self.assertEqual(
+            {name for name, policy in self.registry['namespacePolicies'].items() if policy['autoAssignable']},
+            {'component', 'tech', 'layer', 'test', 'ci'},
+        )
+
+    def test_automation_owner_is_limited_to_explicit_active_labels(self):
+        owned = {item['name'] for item in self.registry['labels'] if item.get('automationOwner')}
+        self.assertEqual(owned, {'review: required', 'review-type: triage', 'status: needs-triage',
+                                 'review-attention: outstanding-request', 'review-attention: unresolved-conversations',
+                                 'component: export', 'component: realtime', 'type: bug', 'type: feature'} | TECHNICAL_PR_LABELS)
+        registry = copy.deepcopy(self.registry)
+        for name in ('type: bug', 'type: feature'):
+            entry = next(item for item in registry['labels'] if item['name'] == name)
+            entry['lifecycle'] = 'active'
+            entry['automationOwner'] = 'issue-type-classifier'
+        self.assertEqual(self.check(registry), [])
+        bad = copy.deepcopy(registry)
+        bad['namespacePolicies']['type']['autoAssignable'] = True
+        self.assertTrue(any('invalid automated label ownership' in error for error in self.check(bad)))
+        bad = copy.deepcopy(registry)
+        extra = next(item for item in bad['labels'] if item['name'] == 'type: dependency')
+        extra['lifecycle'] = 'active'
+        extra['automationOwner'] = 'issue-type-classifier'
+        self.assertTrue(any('invalid automated label ownership' in error for error in self.check(bad)))
+        registry = copy.deepcopy(self.registry)
+        next(item for item in registry['labels'] if item['name'] == 'review: required')['lifecycle'] = 'proposed'
+        self.assertTrue(any('invalid automated label ownership' in error for error in self.check(registry)))
+        registry = copy.deepcopy(self.registry)
+        next(item for item in registry['labels'] if item['name'] == 'control: do-not-merge')['automationOwner'] = 'initial-issue-triage'
+        self.assertTrue(any('invalid automated label ownership' in error for error in self.check(registry)))
+        registry = copy.deepcopy(self.registry)
+        next(item for item in registry['labels'] if item['name'] == 'review-attention: outstanding-request')['automationOwner'] = 'review-thread-attention'
+        self.assertTrue(any('invalid automated label ownership' in error for error in self.check(registry)))
+
+    def test_pr_path_classifier_ownership_is_limited_to_two_components(self):
+        self.assertEqual(
+            {item['name'] for item in self.registry['labels'] if item.get('automationOwner') == 'pr-path-classifier'},
+            {'component: export', 'component: realtime'},
+        )
+        registry = copy.deepcopy(self.registry)
+        other = next(item for item in registry['labels'] if item['name'] == 'component: authentication')
+        other['lifecycle'] = 'active'
+        other['automationOwner'] = 'pr-path-classifier'
+        self.assertIn('invalid automated label ownership: component: authentication', self.check(registry))
+
+    def test_technical_batch_ownership_cannot_cover_unreviewed_labels(self):
+        registry = copy.deepcopy(self.registry)
+        entry = next(item for item in registry['labels'] if item['name'] == 'test: security')
+        entry['automationOwner'] = 'pr-technical-classifier'
+        self.assertIn('invalid automated label ownership: test: security', self.check(registry))
+        registry = copy.deepcopy(self.registry)
+        registry['namespacePolicies']['tech']['autoAssignable'] = False
+        self.assertIn('invalid automated label ownership: tech: javascript', self.check(registry))
+
+    def test_shared_ownership_is_exact_and_keeps_issue_owner(self):
+        label = next(item for item in self.registry['labels'] if item['name'] == 'review: required')
+        self.assertEqual(label['automationOwner'], 'initial-issue-triage')
+        self.assertTrue(is_owner(label, 'initial-issue-triage'))
+        self.assertTrue(is_owner(label, 'initial-pr-triage'))
+        self.assertFalse(is_owner(label, 'review-thread-attention'))
+        for invalid in (['initial-pr-triage'], ['initial-issue-triage', 'initial-issue-triage'],
+                        ['initial-issue-triage', 'unknown'], []):
+            registry = copy.deepcopy(self.registry)
+            candidate = next(item for item in registry['labels'] if item['name'] == 'review: required')
+            candidate['automationOwners'] = invalid
+            self.assertTrue(self.check(registry))
+            self.assertFalse(is_owner(candidate, 'initial-pr-triage'))
+        registry = copy.deepcopy(self.registry)
+        candidate = next(item for item in registry['labels'] if item['name'] == 'review-type: triage')
+        candidate['automationOwners'] = ['initial-issue-triage', 'initial-pr-triage']
+        self.assertTrue(any('invalid shared automated label ownership' in error for error in self.check(registry)))
+        self.assertFalse(is_owner(candidate, 'initial-pr-triage'))
+        registry = copy.deepcopy(self.registry)
+        candidate = next(item for item in registry['labels'] if item['name'] == 'review: required')
+        candidate.pop('automationOwners')
+        self.assertFalse(is_owner(candidate, 'initial-pr-triage'))
+        self.assertFalse(is_owner({'name': 'control: do-not-merge', 'automationOwner': 'unknown'}, 'unknown'))
+        self.assertFalse(is_owner({'name': [], 'automationOwner': 'unknown'}, 'unknown'))
+        self.assertFalse(is_owner({'name': 'review: required', 'automationOwner': 'initial-issue-triage',
+                                   'automationOwners': ['initial-pr-triage', {}]}, 'initial-pr-triage'))
 
     def test_bad_schema_fields_and_duplicate_names_are_rejected(self):
         registry = copy.deepcopy(self.registry)
