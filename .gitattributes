@@ -13,3 +13,6 @@
 /scripts/performance/db-probe.py text eol=lf
 /scripts/performance/db_gate.py text eol=lf
 /src/Coglatas.Infrastructure/Persistence/PerformanceDbCapture.cs text eol=lf
+
+# The DHTMLX build verifies the exact notice distributed by the package.
+/frontend/src/third-party/dhtmlx-gantt.MIT.txt text eol=lf
