@@ -3,20 +3,6 @@ using Coglatas.Domain.Enums;
 
 namespace Coglatas.Domain.Entities;
 
-public sealed class ExportJob : AuditableEntity, ITenantEntity
-{
-    public Guid TenantId { get; set; }
-    public Guid RequestedByUserId { get; set; }
-    public ExportJobStatus Status { get; set; } = ExportJobStatus.Queued;
-    public TenantExportType ExportType { get; set; } = TenantExportType.Metadata;
-    public Guid? FileObjectId { get; set; }
-    public DateTimeOffset? CompletedAt { get; set; }
-    public string? ErrorMessage { get; set; }
-
-    public User? RequestedByUser { get; set; }
-    public FileObject? FileObject { get; set; }
-}
-
 public sealed class ExportPackageGrant : AuditableEntity, ITenantEntity
 {
     public Guid TenantId { get; set; }

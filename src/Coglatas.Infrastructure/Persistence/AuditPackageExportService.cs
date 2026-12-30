@@ -195,13 +195,7 @@ public sealed class AuditPackageExportService(
                 "Too many Audit package exports were requested recently. Try again later.");
         }
 
-        var job = new ExportJob
-        {
-            TenantId = version.TenantId,
-            RequestedByUserId = userId,
-            Status = ExportJobStatus.Queued,
-            ExportType = TenantExportType.AuditPackage
-        };
+        var job = ExportJob.QueueAuditPackage(version.TenantId, userId);
         var fileObject = new FileObject
         {
             TenantId = version.TenantId,
