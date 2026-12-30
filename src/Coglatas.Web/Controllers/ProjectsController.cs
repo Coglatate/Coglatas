@@ -90,9 +90,11 @@ public sealed class ProjectsController(IProjectService projects, ITaskCommandSer
     public async Task<IActionResult> CreateTask(Guid projectId, CreateTaskItemRequest request, CancellationToken cancellationToken) => ToActionResult(await projects.CreateTaskAsync(projectId, request, cancellationToken));
 
     [HttpGet("api/tasks/{taskItemId:guid}")]
+    [ProducesResponseType(typeof(CanonicalTaskDetailResponse), StatusCodes.Status200OK, "application/json", "text/json")]
     public async Task<IActionResult> GetTask(Guid taskItemId, CancellationToken cancellationToken) => ToTaskActionResult(await taskSubresources.GetDetailAsync(taskItemId, cancellationToken));
 
     [HttpGet("api/tasks/{taskItemId:guid}/activity")]
+    [ProducesResponseType(typeof(TaskActivityLogPage), StatusCodes.Status200OK, "application/json", "text/json")]
     public async Task<IActionResult> ListTaskActivity(Guid taskItemId, [FromQuery] int page = 1, [FromQuery] int pageSize = 20, CancellationToken cancellationToken = default) =>
         ToTaskActionResult(await taskSubresources.ListActivityAsync(taskItemId, page, pageSize, cancellationToken));
 
