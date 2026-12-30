@@ -4,6 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { compareCodeUnits, identityKey, readEvidenceJson, validateObservation } from '../../tests/ui/frontend-execution-evidence.mjs';
 
 const METADATA = ['sourceSha', 'frontendBuildSha', 'runId', 'runAttempt', 'jobKey'];
+const FRONTEND_JOB_KEYS = new Set(['frontend-test', 'frontend-execution']);
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const requireValue = (condition) => {
   if (!condition) throw new Error('Invalid or non-independent observation pair.');
@@ -14,7 +15,7 @@ function checked(value, expected) {
     && Object.keys(expected).length === METADATA.length
     && METADATA.every((key) => Object.hasOwn(expected, key)));
   const metadata = Object.fromEntries(METADATA.map((key) => [key, expected[key]]));
-  requireValue(metadata.jobKey === 'frontend-test');
+  requireValue(FRONTEND_JOB_KEYS.has(metadata.jobKey));
   return validateObservation(value, metadata);
 }
 

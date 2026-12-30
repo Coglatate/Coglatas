@@ -122,6 +122,7 @@ public sealed class WorkspacesController(
     }
 
     [HttpPatch("api/workspaces/{workspaceId:guid}")]
+    [ProducesResponseType(typeof(WorkspaceDetailResponse), StatusCodes.Status200OK, "application/json", "text/json")]
     public async Task<IActionResult> Update(Guid workspaceId, UpdateWorkspaceRequest request, CancellationToken cancellationToken)
     {
         var result = await workspaces.UpdateAsync(workspaceId, request, cancellationToken);

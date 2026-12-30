@@ -1,11 +1,11 @@
 import unittest
 from copy import deepcopy
 
-from issue_migration import execute, resume_cursor
+from issue_migration import TRUSTED_REVISION_PAUSE, execute, resume_cursor
 from preflight_item import prestate
 from pr_migration import ALLOWED, build_plan, matches, policy, pr_evidence, verify_plan
 from provision_minimum import fingerprint
-from test_issue_migration import DISPOSITIONS, REGISTRY, FakeGitHub, item
+from test_issue_migration import DISPOSITIONS, REGISTRY, FakeGitHub, item, receipt
 
 
 def pr(number):
@@ -47,8 +47,8 @@ class PullMigrationTests(unittest.TestCase):
         self.api = FakeGitHub(self.items)
         self.events = []
 
-    def run_batch(self):
-        return execute(self.plan, self.registry, DISPOSITIONS, self.api, self.plan['planSha256'], 0, 10,
+    def run_batch(self, after=0):
+        return execute(self.plan, self.registry, DISPOSITIONS, self.api, self.plan['planSha256'], after, 10,
                        self.events.append, verifier=verify_plan, allowed_labels=ALLOWED, kind='pull-request',
                        item_matches=matches, post_matches=pr_evidence)
 
@@ -85,6 +85,20 @@ class PullMigrationTests(unittest.TestCase):
                          item_matches=matches, post_matches=pr_evidence)
         self.assertEqual(result['status'], 'complete')
         self.assertEqual(self.api.writes, [1, 2])
+
+    def test_revision_pause_preserves_prior_write_and_rechecks_pending_pr_head(self):
+        revisions = iter(['a' * 40, 'a' * 40, 'b' * 40])
+        self.api.revision = lambda: next(revisions)
+        result = self.run_batch()
+        self.assertEqual(result['stopReason'], TRUSTED_REVISION_PAUSE)
+        cursor = resume_cursor(receipt(self.events), self.plan, self.plan['planSha256'])
+        self.assertEqual(cursor, 1)
+        self.api.revision = lambda: 'b' * 40
+        self.api.items[2]['_pr_migration_evidence']['head']['sha'] = 'c' * 40
+        self.events = []
+        self.assertEqual(self.run_batch(after=cursor)['status'], 'complete-with-skips')
+        self.assertEqual(self.api.writes, [1])
+        self.assertEqual(self.events[1], {'event': 'skipped-drift', 'number': 2})
 
     def test_bounded_addition_preserves_existing_labels(self):
         self.assertEqual(self.run_batch()['status'], 'complete')

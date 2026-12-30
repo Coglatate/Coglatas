@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { request } from '@playwright/test';
 import { verifySharedRegistrationBrowser } from './shared-registration-journey.mjs';
-import { validDismissEvidence, validSharePanelEvidence, validIssueAbortEvidence, validTemplateSaveAbortEvidence, validTransportFailure,
+import { validDismissEvidence, validShareAccessEvidence, validSharePanelEvidence, validIssueAbortEvidence, validTemplateSaveAbortEvidence, validTransportFailure,
   verifySharedRegistrationReceipt } from './shared-registration-browser-evidence.mjs';
 
 const source = process.env.TARGET_SHA;
@@ -54,9 +54,10 @@ try {
   verifySharedRegistrationReceipt(receipt, source);
 } catch {
   receipt = { schemaVersion: 1, qualification: 'INCOMPLETE', release: 'RELEASE_NO_GO', phase, profile };
-  const { dismissEvidence, sharePanelEvidence, issueAbortEvidence, templateSaveAbortEvidence } = diagnostics;
+  const { dismissEvidence, shareAccessEvidence, sharePanelEvidence, issueAbortEvidence, templateSaveAbortEvidence } = diagnostics;
   if (validTransportFailure(phase, transportFailure)) receipt.transportFailure = transportFailure;
   if (validDismissEvidence(phase, dismissEvidence)) receipt.dismissEvidence = dismissEvidence;
+  if (validShareAccessEvidence(phase, shareAccessEvidence)) receipt.shareAccessEvidence = shareAccessEvidence;
   if (validSharePanelEvidence(phase, sharePanelEvidence)) receipt.sharePanelEvidence = sharePanelEvidence;
   if (validIssueAbortEvidence(phase, transportFailure, issueAbortEvidence)) receipt.issueAbortEvidence = issueAbortEvidence;
   if (validTemplateSaveAbortEvidence(phase, transportFailure, templateSaveAbortEvidence))

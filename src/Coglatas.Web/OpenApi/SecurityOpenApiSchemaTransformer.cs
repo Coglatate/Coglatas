@@ -33,6 +33,8 @@ public sealed class SecurityOpenApiSchemaTransformer : IOpenApiSchemaTransformer
     [
         typeof(AqPublicProgram),
         typeof(AqPublicProgramEntry),
+        typeof(AqWorkspaceResponseCatalogue),
+        typeof(AqEventHeaderPublication),
         typeof(AqPublicField),
         typeof(AqEventSettings),
         typeof(AqResponseCapacitySettings),
