@@ -20,6 +20,7 @@ on:
         type: choice
         options:
           - p0
+          - wrapper-equivalence
           - fci04
           - mobile
           - mobile-mvp0
@@ -49,7 +50,52 @@ permissions:
   contents: read
 
 jobs:
+  wrapper-equivalence:
+    if: inputs.suite == 'wrapper-equivalence'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      BASE_SHA: 1fe1941a6617c1c17c4fd39b56a4fb7e997373ee
+      WRAPPER_HEAD: b8b674b27e268a86a8ce859384c4e5266a6d98b2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: "26"
+      - name: Build exact main and wrapper inputs on the same runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          candidate_tree="$(git merge-tree --write-tree "$BASE_SHA" "$WRAPPER_HEAD")"
+          root="$RUNNER_TEMP/wrapper-replay"
+          mkdir -p "$root/main" "$root/wrapper" "$root/evidence"
+          printf 'base=%s\nhead=%s\nmerge_tree=%s\nnode=%s\nnpm=%s\n' \
+            "$BASE_SHA" "$WRAPPER_HEAD" "$candidate_tree" "$(node -v)" "$(npm -v)" > "$root/evidence/revisions.txt"
+          git archive "$BASE_SHA" frontend | tar -x -C "$root/main"
+          git archive "$candidate_tree" frontend | tar -x -C "$root/wrapper"
+          for arm in main wrapper; do
+            bash scripts/ci/npm-ci-retry.sh "$root/$arm/frontend"
+            npm --prefix "$root/$arm/frontend" run build
+            npm --prefix "$root/$arm/frontend" run analyze:bundle
+            (cd "$root/$arm/frontend/dist/coglatas-web" && find . -type f -print0 | sort -z | xargs -0 sha256sum) \
+              > "$root/evidence/$arm.sha256"
+          done
+          diff -u "$root/evidence/main.sha256" "$root/evidence/wrapper.sha256"
+          printf 'Byte-identical production files: %s\n' "$(wc -l < "$root/evidence/main.sha256")"
+          npm --prefix "$root/wrapper/frontend" run build-storybook
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        if: always()
+        with:
+          name: wrapper-artifact-equivalence
+          path: ${{ runner.temp }}/wrapper-replay/evidence/
+          if-no-files-found: error
+
   licensed-real-backend:
+    if: inputs.suite != 'wrapper-equivalence'
     name: licensed-real-backend
     runs-on: ubuntu-24.04
     environment: syncfusion-licensed-build
