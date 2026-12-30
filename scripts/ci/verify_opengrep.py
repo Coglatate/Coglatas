@@ -5,6 +5,8 @@ import os
 import re
 import subprocess
 import sys
+import traceback
+from collections import Counter
 from pathlib import Path
 
 ENGINE = "2.2.0"
@@ -39,7 +41,10 @@ def validate(native, sarif, tracked, expected_rules=RULE_COUNT):
     driver = run["tool"]["driver"]
     require(sarif["version"] == "2.1.0" and driver["name"] == "Opengrep"
             and driver["semanticVersion"] == ENGINE, "wrong SARIF producer")
-    require(invocation["executionSuccessful"] is True and invocation["toolExecutionNotifications"] == [],
+    require(invocation["executionSuccessful"] is True and invocation["toolExecutionNotifications"] == []
+            and invocation.get("toolConfigurationNotifications", []) == []
+            and invocation.get("exitCode", 0) == 0 and "exitSignalName" not in invocation
+            and "exitSignalNumber" not in invocation and "processStartFailureMessage" not in invocation,
             "incomplete invocation")
     rules = {r["id"]: r for r in driver["rules"]}
     require(len(rules) == len(driver["rules"]) == expected_rules, "unexpected rule inventory")
@@ -71,8 +76,14 @@ def validate(native, sarif, tracked, expected_rules=RULE_COUNT):
                 require(type(value) is int and value > 0 and physical["region"][edge + suffix] == value,
                         "conflicting location")
                 region[edge + suffix] = value
+        require((region["startLine"], region["startColumn"]) <= (region["endLine"], region["endColumn"]),
+                "reversed location")
+        default = rules[row["check_id"]].get("defaultConfiguration", {}).get("level", "warning")
+        level = finding.get("level", default)
+        require(level in ("none", "note", "warning", "error"), "invalid SARIF level")
         result = {
             "ruleId": row["check_id"],
+            "level": level,
             "message": {"text": "OpenGrep finding for " + row["check_id"]},
             "fingerprints": {"matchBasedId/v1": fingerprint},
             "locations": [{"physicalLocation": {
@@ -100,19 +111,36 @@ def verify_revision(sha, actual, rules):
             "unexpected checkout or rules revision")
 
 
+def failure_counts(native):
+    # OpenGrep can provide free-form data. Only disclose fixed categories and totals.
+    categories = {"Timeout", "PartialParsing", "Syntax error", "Parse error", "Rule parse error"}
+    counts = Counter()
+    for error in native["errors"]:
+        kind = error["type"]
+        if isinstance(kind, list) and kind:
+            kind = kind[0]
+        counts[kind if isinstance(kind, str) and kind in categories else "other"] += 1
+    return dict(counts)
+
+
 def main():
+    directory = Path(os.environ["RUNNER_TEMP"]) / "opengrep-report"
+    if sys.argv[1:] == ["--failure-summary"]:
+        print(json.dumps(failure_counts(json.loads((directory / "scan.json").read_bytes()))))
+        sys.exit(1)
     verify_revision(os.environ["GITHUB_SHA"], git("rev-parse", "HEAD"),
                     git("-C", ".opengrep-upstream", "rev-parse", "HEAD"))
     tracked = set(git("ls-files", "-z").split("\0"))
-    directory = Path(os.environ["RUNNER_TEMP"]) / "opengrep-report"
     native = (directory / "scan.json").read_bytes()
     sarif = (directory / "native.sarif").read_bytes()
     report = validate(json.loads(native), json.loads(sarif), tracked)
-    (directory / "results.sarif").write_text(json.dumps(report), encoding="utf-8")
+    publication = json.dumps(report).encode("utf-8")
+    (directory / "results.sarif").write_bytes(publication)
     print(json.dumps({"revision": os.environ["GITHUB_SHA"], "engine": ENGINE, "rules": RULES,
                       "productTargets": len(product_files(tracked)), "effectiveRules": RULE_COUNT,
                       "findings": len(report["runs"][0]["results"]),
                       "jsonSha256": hashlib.sha256(native).hexdigest(),
+                      "publicationSha256": hashlib.sha256(publication).hexdigest(),
                       "sarifSha256": hashlib.sha256(sarif).hexdigest()}))
 
 
@@ -121,4 +149,5 @@ if __name__ == "__main__":
         main()
     except Exception as error:
         # Never print source data from an exception or an untrusted scanner output.
-        sys.exit(f"OpenGrep evidence rejected ({type(error).__name__})")
+        line = traceback.extract_tb(error.__traceback__)[-1].lineno
+        sys.exit(f"OpenGrep evidence rejected ({type(error).__name__}, line {line})")

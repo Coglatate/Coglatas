@@ -67,6 +67,8 @@ jobs:
             . >"$report/stdout" 2>"$report/stderr" || {
               status=$?
               echo "OpenGrep failed with exit $status"
+              cat "$report/resources"
+              python3 -B scripts/ci/verify_opengrep.py --failure-summary || exit "$status"
               exit "$status"
             }
           cat "$report/resources"

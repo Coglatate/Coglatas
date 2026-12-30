@@ -107,3 +107,13 @@ coverage, trusted ingestion and final admission remain **BLOCKED**. A scan
 count or a zero exit cannot settle them. Revert this evidence change to
 return to the previous draft. To withdraw the integration, revert the two
 workflows and their job-specific trust entry together. Keep retired services off.
+
+The [first postcondition trial](https://github.com/Coglatate/Coglatas/actions/runs/52650516247)
+tested merge `9347317f5ef04c00015436350d5ac69ec386efc9` (head `6df3d5d08`,
+base `287a4f1bf`). Five synthetic groups passed in 0.313 seconds. The full
+scanner exited 3. Job elapsed time was 79 seconds. A separate marker-only
+reproduction on a new Main file found four partial-parse spans. See #3935
+for the minimal repair. The original scanner failure cannot be attributed
+exclusively to this reproduction. Require a successful combined candidate.
+The follow-up preserves native exit on failure, prints only allowlisted
+error categories and counts, and records a separate publication digest.

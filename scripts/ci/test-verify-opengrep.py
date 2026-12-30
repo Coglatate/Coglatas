@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from verify_opengrep import ENGINE, RULES, validate, verify_revision
+from verify_opengrep import ENGINE, RULES, failure_counts, validate, verify_revision
 
 
 class ScanControls(unittest.TestCase):
@@ -25,6 +25,21 @@ class ScanControls(unittest.TestCase):
 
     def test_clean(self):
         self.assertEqual([], self.check()["runs"][0]["results"])
+
+    def test_invocation_contradictions(self):
+        invocation = self.run["invocations"][0]
+        for key, value in (("exitCode", 3), ("exitSignalName", "TERM"), ("exitSignalNumber", 9),
+                           ("toolConfigurationNotifications", [{"level": "error"}]),
+                           ("processStartFailureMessage", "failed")):
+            with self.subTest(key=key):
+                invocation[key] = value
+                self.assertRaises(ValueError, self.check)
+                del invocation[key]
+
+    def test_failures_are_redacted(self):
+        self.assertEqual({"PartialParsing": 1, "Timeout": 1, "other": 1}, failure_counts({
+            "errors": [{"type": ["PartialParsing", ["PRIVATE"]]}, {"type": "Timeout"},
+                       {"type": "PRIVATE"}]}))
 
     def test_failures_are_not_clean(self):
         for key, value in (("errors", [{"type": "Timeout"}]), ("skipped_rules", ["demo"]),
@@ -60,6 +75,16 @@ class ScanControls(unittest.TestCase):
         self.assertRaises(ValueError, self.check)
         self.run["results"].append(finding)
         self.assertNotIn("PRIVATE", json.dumps(self.check()))
+        self.run["tool"]["driver"]["rules"][0]["defaultConfiguration"] = {"level": "note"}
+        self.assertEqual("note", self.check()["runs"][0]["results"][0]["level"])
+        finding["level"] = "error"
+        self.assertEqual("error", self.check()["runs"][0]["results"][0]["level"])
+        finding["level"] = "private"
+        self.assertRaises(ValueError, self.check)
+        del finding["level"]
+        region["startColumn"] = row["start"]["col"] = 4
+        self.assertRaises(ValueError, self.check)
+        region["startColumn"] = row["start"]["col"] = 2
         row["extra"]["is_ignored"] = True
         self.assertRaises(ValueError, self.check)
         finding["suppressions"] = [{"kind": "inSource"}]
@@ -94,6 +119,12 @@ class ScanControls(unittest.TestCase):
             report = json.loads((root / "test.json").read_bytes())
             self.assertEqual([2], [row["start"]["line"] for row in report["results"]])
             self.assertEqual(ENGINE, report["version"])
+            self.assertEqual("INFO", report["results"][0]["extra"]["severity"])
+            self.assertIs(False, report["results"][0]["extra"]["is_ignored"])
+            run, = json.loads((root / "test.sarif").read_bytes())["runs"]
+            self.assertEqual("note", run["tool"]["driver"]["rules"][0]["defaultConfiguration"]["level"])
+            self.assertEqual(report["results"][0]["extra"]["fingerprint"],
+                             run["results"][0]["fingerprints"]["matchBasedId/v1"])
             config.write_text("rules: [", encoding="utf-8")
             self.assertNotEqual(0, execute())
             config.unlink()
