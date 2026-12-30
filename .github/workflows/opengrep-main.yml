@@ -43,21 +43,34 @@ jobs:
           chmod +x "$RUNNER_TEMP/opengrep"
           "$RUNNER_TEMP/opengrep" --version
 
+      - name: Run synthetic scanner controls
+        shell: bash
+        run: OPENGREP_BINARY="$RUNNER_TEMP/opengrep" python3 -B scripts/ci/test-verify-opengrep.py
+
       - name: Scan source
         id: scan
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/opengrep-report"
-          "$RUNNER_TEMP/opengrep" scan \
+          report="$RUNNER_TEMP/opengrep-report"
+          mkdir -m 700 "$report"
+          /usr/bin/time -f 'elapsed=%e cpu_user=%U cpu_system=%S max_rss_kib=%M exit=%x' \
+            -o "$report/resources" "$RUNNER_TEMP/opengrep" scan \
             --strict \
             --timeout 20 \
             --config .opengrep-upstream/csharp \
             --config .opengrep-upstream/javascript \
             --config .opengrep-upstream/typescript \
             --exclude .opengrep-upstream \
-            --sarif --output "$RUNNER_TEMP/opengrep-report/results.sarif" \
-            .
+            --json-output "$report/scan.json" \
+            --sarif --output "$report/native.sarif" \
+            . >"$report/stdout" 2>"$report/stderr" || {
+              status=$?
+              echo "OpenGrep failed with exit $status"
+              exit "$status"
+            }
+          cat "$report/resources"
+          python3 -B scripts/ci/verify_opengrep.py
 
       - name: Publish SARIF to GitHub Code Scanning
         if: steps.scan.outcome == 'success'

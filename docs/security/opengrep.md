@@ -40,3 +40,70 @@ The trusted SARIF upload uses the same reviewed Action pin as the existing
 Qodana publication lane. The Action pin, workflow trust upper-bound and
 publication-readiness validators passed locally. Trusted Main SARIF ingestion
 requires a successful full scan and approval to land the workflow.
+
+## Draft #3849 qualification record (#2633, #3230, #804)
+
+**BLOCKED** for adoption. Keep Do-Not-Merge, existing required contexts and
+release holds. The [previous Linux job](https://github.com/Coglatate/Coglatas/actions/runs/52418689612)
+at `1fdab26bf84eb16433f2a3c2d83ab8c63caee3f9` took 85 seconds including setup.
+The Windows diagnostic above counted 3,722 files and 261 effective rules,
+with seven oversized files and two ignored directories outside its measured
+set. These totals cannot establish the product roster. Windows diagnostic
+costs and hosted elapsed times are separate measurements.
+
+### Distribution and rule accounting
+
+- [Engine v2.2.0](https://github.com/opengrep/opengrep/releases/tag/v2.2.0),
+  [LGPL 2.1 text](https://github.com/opengrep/opengrep/blob/v2.2.0/LICENSE).
+  The release API reports the Linux SHA-256 checked above. Windows synthetic
+  controls used the executable from `opengrep_windows_x86.zip`, verified
+  against release SHA-256 `2e48572b683226f2ee4aa76dfc00e58118499e133a595c8bd2dd86c7aeac940c`.
+  Digest agreement does not establish an independent reproducible build.
+- [Rule tree and license](https://github.com/opengrep/opengrep-rules/blob/f1d2b562b414783763fd02a6ed2736eaed622efa/LICENSE)
+  specify LGPL 2.1 with Commons Clause v1.0, including restrictions on selling
+  products or services substantially deriving value from the rules. Preserve
+  the attribution and condition notice. A metadata inventory found 18 explicit
+  matching license fields (12 JS and six TS). Keep per-rule exceptions,
+  upstream attribution, bundled dependencies and final #804 clearance open.
+  Scope is internal CI evaluation of proprietary public source. No embedding,
+  paid analysis service, redistribution or mirror custody is approved.
+- The pinned directories contain 52 C#, 182 JavaScript and 30 TypeScript
+  rule declarations. The Windows engine emitted 49, 182 and 30 distinct
+  descriptors respectively. Four C# definitions share an ID. Ten interfile
+  rules reported single-file fallback. No cross-file equivalence is claimed.
+  Keep the checkout path stable because the CLI derives ID prefixes from it.
+  Recheck collisions, language parsers, metadata and identity drift before
+  any pin change. A descriptor count alone cannot prove every rule ran.
+
+### Evidence and control matrix
+
+| Capability | Evidence and boundary |
+| --- | --- |
+| OpenGrep | One strict native execution emits JSON and SARIF. Require the tracked C#, JS and TS roster under `src/`, `frontend/src/` and `frontend/public/` plus compatible JSX, TSX and JS modules. Counts include test and generated files in these paths. This is scanner scope, never a coverage denominator. |
+| Roslyn and architecture controls | Keep compiler and project-reference semantics. The rule pack does not establish either. |
+| ReSharper and Qodana | Preserve their inspections, baselines and ratchets. Compare on the same tree and normalize source location and rule intent before restricted human adjudication. |
+| Python, configuration and dependency checks | Outside the selected pack. Retain the existing independent tools. New rule families and scheduled or merge-group lanes require separate scope and cost review. |
+
+The advisory PR and Main workflows verify the tested Git revision (PR merge
+commit for pull requests), rule checkout, engine, product roster, errors,
+skipped rules, invocation success, unique native identities and exact locations
+before reporting counts. Both native outputs stay in a fresh runner temporary
+directory. Publication drops source snippets and interpolated messages while
+preserving rule descriptors, suppression, locations and match fingerprints.
+Raw diagnostics and logs must stay restricted. Only the existing trusted Main
+job can upload the filtered copy. No Actions artifact is created.
+
+Run `OPENGREP_BINARY="$tmp/opengrep" python3 -B scripts/ci/test-verify-opengrep.py -v`
+after checksum verification. The engine control distinguishes a known
+positive from a negative line and rejects invalid and missing configuration.
+Synthetic evidence tests cover timeout, skipped rules, unsupported-only
+targets, missing product input, wrong revision, duplicate findings, changed
+locations, failed invocation, clean execution and redaction. Timeouts at the
+process level also fail the job. Record native wall seconds, user/system CPU
+seconds and maximum RSS in KiB separately from job duration.
+
+Unique validated findings, cross-tool overlap, false positives, interfile
+coverage, trusted ingestion and final admission remain **BLOCKED**. A scan
+count or a zero exit cannot settle them. Revert this evidence change to
+return to the previous draft. To withdraw the integration, revert the two
+workflows and their job-specific trust entry together. Keep retired services off.
