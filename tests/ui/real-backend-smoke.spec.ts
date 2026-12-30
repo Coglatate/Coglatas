@@ -655,7 +655,9 @@ test.describe('MVP0 real backend browser smoke', () => {
       expect((await memberPage.request.get(`${auditPath}/${event!.id}`)).status()).toBe(403);
       await memberPage.getByTestId('audit-apply-filters').click();
       await expect(auditGrid).toHaveCount(0);
-      await expect(memberPage.getByText('Audit log access is unavailable.')).toBeVisible();
+      const denial = 'Audit log access is unavailable.';
+      await expect(memberPage.getByTestId('audit-log-status')).toHaveText(denial);
+      await expect(memberPage.getByRole('heading', { name: denial, exact: true })).toBeVisible();
       console.log('Grid actors verified anonymous denial, pending invite protection, authorized revoke, Audit field denial and revoked active-session refresh.');
     } finally {
       await member.close();
