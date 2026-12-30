@@ -98,6 +98,7 @@ public sealed class RestrictedExportAuditPostgreSqlTests
                 var failure = await Assert.ThrowsAsync<PostgresException>(() =>
                     f.Service(db).DownloadRestrictedExportAsync(id));
                 Assert.Equal(PostgresErrorCodes.RaiseException, failure.SqlState);
+                Assert.Empty(db.ChangeTracker.Entries());
             }
             await f.AssertStateAsync(id, built: true, downloads: 0);
             await using (var retry = f.Open())
@@ -295,7 +296,7 @@ public sealed class RestrictedExportAuditPostgreSqlTests
     {
         using var json = JsonDocument.Parse(package.Content);
         var fields = json.RootElement.GetProperty("studentRecord").GetProperty("restrictedFields");
-        Assert.Equal(1, fields.EnumerateObject().Count());
+        Assert.Single(fields.EnumerateObject().Select(field => field.Name));
         Assert.True(fields.GetProperty(StudentRecordDataPolicy.HealthNotes).GetString() == FieldMarker);
         Assert.False(Encoding.UTF8.GetString(package.Content).Contains(HiddenMarker, StringComparison.Ordinal));
     }

@@ -22,7 +22,8 @@ public sealed class TaskCommandService(
     ITaskWorkspaceTimeZoneResolver timeZones,
     IWorkspaceRepository? workspaceRepository = null,
     ITaskNotificationProducer? taskNotifications = null,
-    ITaskRelationshipTargetPolicy? relationshipTargets = null) : ITaskCommandService
+    ITaskRelationshipTargetPolicy? relationshipTargets = null,
+    ITaskDetailsTransaction? detailsTransaction = null) : ITaskCommandService
 {
     private const int MaximumGanttItems = 500;
     private const int MaximumGanttDependencies = 2_000;
@@ -35,7 +36,15 @@ public sealed class TaskCommandService(
         return Result<CanonicalTaskResponse>.Success(await ToResponseAsync(task, actor, cancellationToken, boundedRead: true));
     }
 
-    public async Task<Result<CanonicalTaskResponse>> UpdateDetailsAsync(Guid taskId, TaskUpdateDetailsRequest request, CancellationToken cancellationToken = default)
+    public Task<Result<CanonicalTaskResponse>> UpdateDetailsAsync(
+        Guid taskId, TaskUpdateDetailsRequest request, CancellationToken cancellationToken = default) =>
+        detailsTransaction is null
+            ? Task.FromResult(Fail<CanonicalTaskResponse>("TASK_CONFLICT", "Task persistence is unavailable."))
+            : detailsTransaction.ExecuteAsync(taskId, currentUser,
+                token => UpdateDetailsInsideAsync(taskId, request, token), cancellationToken);
+
+    private async Task<Result<CanonicalTaskResponse>> UpdateDetailsInsideAsync(
+        Guid taskId, TaskUpdateDetailsRequest request, CancellationToken cancellationToken)
     {
         var taskResult = await AuthorizedTaskAsync(taskId, true, cancellationToken: cancellationToken);
         if (taskResult.Error is not null) return Fail<CanonicalTaskResponse>(taskResult.Error.Value.Code, taskResult.Error.Value.Message);

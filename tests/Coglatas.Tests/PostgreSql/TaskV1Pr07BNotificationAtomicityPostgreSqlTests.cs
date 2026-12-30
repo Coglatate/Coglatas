@@ -644,6 +644,7 @@ public sealed class TaskV1Pr07BNotificationAtomicityPostgreSqlTests
             services.AddScoped<ITaskWorkspaceTimeZoneResolver, UtcTimeZoneResolver>();
             services.AddScoped<ITaskNotificationRecipientPolicy, TaskNotificationRecipientPolicy>();
             services.AddScoped<ITaskNotificationProducer, TaskNotificationProducer>();
+            services.AddScoped<ITaskDetailsTransaction, TaskDetailsTransaction>();
             services.AddScoped<ITaskCommandService, TaskCommandService>();
             services.AddScoped<IProjectService, ProjectService>();
 
