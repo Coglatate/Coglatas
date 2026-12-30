@@ -8,6 +8,23 @@ namespace Coglatas.Web.Testing;
 internal static class BrowserSmokeNotificationFixtureSeed
 {
     private const string RevocationGroupSlug = "browser-smoke-pr04-queue";
+    private const string ScheduleProjectSlug = "browser-smoke-pr06-gantt";
+
+    public static async Task EnsureScheduleProjectGeneralAsync(
+        AppDbContext dbContext,
+        Guid tenantId,
+        CancellationToken cancellationToken = default)
+    {
+        var project = await dbContext.Projects.SingleAsync(candidate =>
+            candidate.TenantId == tenantId &&
+            candidate.Slug == ScheduleProjectSlug &&
+            candidate.Status == ProjectStatus.Active &&
+            candidate.DeletedAt == null,
+            cancellationToken);
+
+        await EnsureCanonicalProjectGeneralAsync(dbContext, project, cancellationToken);
+        await dbContext.SaveChangesAsync(cancellationToken);
+    }
 
     public static async Task EnsureRevocableProjectAccessAsync(
         AppDbContext dbContext,
