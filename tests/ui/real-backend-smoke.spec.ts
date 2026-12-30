@@ -3049,9 +3049,9 @@ test.describe('MVP0 real backend browser smoke', () => {
       await page.evaluate((taskId) => {
         const state = { transitions: [] as string[], observer: null as MutationObserver | null };
         const record = () => {
-          const text = document.querySelector(`[data-gantt-item-id="${taskId}"]`)?.textContent ?? '';
-          const dates = /(\d{4}-\d{2}-\d{2}) to (\d{4}-\d{2}-\d{2})/.exec(text);
-          const value = dates ? `${dates[1]} to ${dates[2]}` : '';
+          const item = document.querySelector('[data-gantt-item-id="' + taskId + '"]');
+          const dateLabel = Array.from(item?.querySelectorAll('dt') ?? []).find((label) => label.textContent.trim() === 'Dates');
+          const value = dateLabel?.nextElementSibling?.textContent.trim() ?? '';
           if (value && state.transitions.at(-1) !== value) {state.transitions.push(value);}
         };
         record();
@@ -3096,11 +3096,11 @@ test.describe('MVP0 real backend browser smoke', () => {
         state?.observer?.disconnect();
         return state?.transitions ?? [];
       });
-      const optimisticIndex = optimisticDateTransitions.indexOf('2031-05-01 to 2031-05-02');
+      const optimisticIndex = optimisticDateTransitions.indexOf('May 1, 2031 to May 2, 2031');
       expect(optimisticIndex, 'the stale command renders the optimistic dates before the backend responds').toBeGreaterThan(-1);
       expect(optimisticDateTransitions.slice(optimisticIndex + 1),
         'the real 409 rolls the schedule back to the authoritative concurrent dates')
-        .toContain('2031-04-01 to 2031-04-02');
+        .toContain('Apr 1, 2031 to Apr 2, 2031');
       evidence.staleConflict = {
         taskId: conflictBefore.taskId,
         staleVersion: conflictBefore.version,
