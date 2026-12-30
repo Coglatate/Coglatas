@@ -548,6 +548,105 @@ test.describe('MVP0 real backend browser smoke', () => {
     }
   });
 
+  test('exercises administrative Grid actors and Invite mutation through PostgreSQL', async ({ page, browser }, testInfo) => {
+    const baseURL = String(testInfo.project.use.baseURL);
+    const auditPath = '/api/admin/audit-grid';
+    const invitePath = '/api/admin/invites';
+    const grantPath = '/api/tenant/capability-grants';
+    const member = await browser.newContext({ baseURL });
+    const memberPage = await member.newPage();
+    const actorEvidence = (email: string): SmokeEvidence =>
+      ({ baseURL, email, steps: [], pageErrors: [], consoleErrors: [], failedApiResponses: [] });
+
+    try {
+      for (const path of [auditPath, invitePath]) {
+        expect((await page.request.get(path)).status()).toBe(401);
+      }
+      const ordinary = actorEvidence(smokeEmail);
+      await loginAndVerifySession(memberPage, ordinary);
+      expect((await memberPage.request.get(auditPath)).status()).toBe(403);
+      expect((await memberPage.request.get(invitePath)).status()).toBe(403);
+
+      const adminEmail = 'grid-admin@example.test';
+      await loginAndVerifySession(page, actorEvidence(adminEmail), { email: adminEmail, password: smokePassword });
+      const workspaces = await page.request.get('/api/workspaces');
+      expect(workspaces.status()).toBe(200);
+      const workspaceList = await workspaces.json() as { id: string; name: string }[];
+      const workspace = workspaceList.find(item => item.name === smokeWorkspaceName);
+      expect(workspace).toBeDefined();
+      const email = 'grid-invite-actor@example.test';
+      for (const recipient of [email, 'grid-invite-paging@example.test']) {
+        const invite = await requestWithCsrf(page, 'POST', invitePath, {
+          workspaceId: workspace!.id, email: recipient, role: 3, expiresAt: null
+        });
+        expect(invite.csrfHeaderPresent).toBe(true);
+        expect(invite.status).toBe(200);
+      }
+
+      async function invitePage(number: number) {
+        const response = await page.request.get(`${invitePath}?page=${number}&pageSize=1`);
+        expect(response.status()).toBe(200);
+        const data = await response.json() as { items: { id: string; email: string; revokedAt: string | null }[] };
+        expect(data.items).toHaveLength(1);
+        return data.items[0];
+      }
+      const first = await invitePage(1);
+      const second = await invitePage(2);
+      expect([first.email, second.email]).toEqual(expect.arrayContaining([email, 'grid-invite-paging@example.test']));
+      const target = first.email === email ? first : second;
+      const revokePath = `${invitePath}/${target.id}/revoke`;
+      const denied = await requestWithCsrf(memberPage, 'POST', revokePath, {});
+      expect(denied.csrfHeaderPresent).toBe(true);
+      expect(denied.status).toBe(403);
+      const pending = first.email === email ? await invitePage(1) : await invitePage(2);
+      expect(pending.revokedAt).toBeNull();
+
+      await page.goto('/app/admin/invites');
+      const grid = page.getByTestId('app-data-grid');
+      const row = grid.getByRole('row').filter({ hasText: email });
+      const revoked = waitForApiResponse(page, 'POST', revokePath);
+      await row.getByRole('button', { name: 'Revoke', exact: true }).press('Enter');
+      await page.getByRole('dialog', { name: 'Revoke invite' }).getByRole('button', { name: 'Revoke invite' }).click();
+      expect((await revoked).status()).toBe(200);
+      await expect(row).toContainText('Revoked');
+
+      const currentTenant = await page.request.get('/api/tenants/current');
+      expect(currentTenant.status()).toBe(200);
+      const { tenantId } = await currentTenant.json() as { tenantId: string };
+      expect(tenantId).toMatch(/^[0-9a-f-]{36}$/iu);
+      const grant = await requestWithCsrf(page, 'POST', grantPath, {
+        subjectUserId: ordinary.userId, capabilityKey: 'audit.view', scopeType: 0, scopeId: tenantId, expiresAt: null
+      });
+      expect(grant.status).toBe(200);
+      const grantId = (parseJson(grant.text) as { data: { id: string } }).data.id;
+      const audit = await memberPage.request.get(auditPath + '?pageSize=1');
+      expect(audit.status()).toBe(200);
+      const auditBody = await audit.json() as { items: { id: string }[]; rows?: { id: string }[] };
+      const event = (auditBody.items ?? auditBody.rows)?.[0];
+      expect(event).toBeDefined();
+      expect((await memberPage.request.get(`${auditPath}/${event!.id}/sensitive-metadata`)).status()).toBe(403);
+      await memberPage.goto('/app/admin/audit');
+      const auditGrid = memberPage.getByTestId('app-data-grid');
+      await expect(auditGrid.getByRole('row').filter({ has: memberPage.locator('[data-grid-action="openAuditDetail"]') }).first()).toBeVisible();
+      const detail = auditGrid.locator('[data-grid-action="openAuditDetail"]').first();
+      await detail.press('Enter');
+      await expect(memberPage.locator('app-audit-detail-drawer')).toBeVisible();
+      await memberPage.keyboard.press('Escape');
+      await expect(detail).toBeFocused();
+
+      const revokeGrant = await requestWithCsrf(page, 'POST', `${grantPath}/${grantId}/revoke`, {});
+      expect(revokeGrant.status).toBe(200);
+      expect((await memberPage.request.get(auditPath)).status()).toBe(403);
+      expect((await memberPage.request.get(`${auditPath}/${event!.id}`)).status()).toBe(403);
+      await memberPage.getByTestId('audit-apply-filters').click();
+      await expect(auditGrid).toHaveCount(0);
+      await expect(memberPage.getByText('Audit log access is unavailable.')).toBeVisible();
+      console.log('Grid actors verified anonymous denial, pending invite protection, authorized revoke, Audit field denial and revoked active-session refresh.');
+    } finally {
+      await member.close();
+    }
+  });
+
   test('creates a Draft Project and explicitly activates it through the real backend', async ({ page }, testInfo) => {
     const evidence: SmokeEvidence = {
       baseURL: String(testInfo.project.use.baseURL ?? ''),
