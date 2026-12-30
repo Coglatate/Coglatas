@@ -70,7 +70,7 @@ class NativeCoverageTrialTests(unittest.TestCase):
 
     def test_sums_native_counts_for_identical_point_identities(self):
         report = self.artifact("control") / trial.REPORT
-        document = ET.parse(report)
+        document = defusedxml.etree.ElementTree.parse(report)
         document.find(".//SequencePoint").set("vc", "3")
         document.find(".//BranchPoint").set("vc", "2")
         document.write(report, encoding="utf-8")
