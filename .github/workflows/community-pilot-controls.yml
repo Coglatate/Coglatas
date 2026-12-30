@@ -1,0 +1,35 @@
+name: Offline Community Build pilot controls
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/community-pilot-controls.yml'
+      - 'docs/quality/community-pilot/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  configuration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: '24.22.1'
+      - name: Exercise offline controls and parse Compose without starting services
+        working-directory: docs/quality/community-pilot
+        run: |
+          node controls.mjs
+          export PILOT_ADMIN_SECRET_FILE="$RUNNER_TEMP/fixture"
+          export SONAR_JDBC_PASSWORD=synthetic
+          touch "$PILOT_ADMIN_SECRET_FILE"
+          docker compose -f compose.json config --quiet
+          if env -u SONAR_JDBC_PASSWORD docker compose -f compose.json config --quiet 2>/dev/null; then
+            echo 'Unexpected acceptance without database credentials'
+            exit 1
+          fi
