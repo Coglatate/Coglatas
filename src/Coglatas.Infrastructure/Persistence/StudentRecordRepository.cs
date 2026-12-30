@@ -8,7 +8,7 @@ public sealed class StudentRecordRepository(AppDbContext dbContext) : IStudentRe
 {
     public Task<StudentRecord?> GetByIdAsync(Guid studentRecordId, CancellationToken cancellationToken = default)
     {
-        return dbContext.StudentRecords
+        return dbContext.StudentRecords.AsNoTracking()
             .FirstOrDefaultAsync(record => record.Id == studentRecordId, cancellationToken);
     }
 

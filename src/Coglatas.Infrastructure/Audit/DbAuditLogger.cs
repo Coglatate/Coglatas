@@ -80,6 +80,7 @@ public sealed class DbAuditLogger(AppDbContext dbContext, IClock clock, ICurrent
         {
             if (entry.Action.Contains("Security", StringComparison.OrdinalIgnoreCase) ||
                 entry.EntityType.Equals("SecurityEvent", StringComparison.OrdinalIgnoreCase) ||
+                entry.EntityType.Equals("ExportPackageGrant", StringComparison.OrdinalIgnoreCase) ||
                 entry.Action is "aq.form.create" or
                     "aq.form.duplicate" or
                     "aq.form.template.instantiate" or
