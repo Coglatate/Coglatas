@@ -122,7 +122,7 @@ public sealed class StudentRecordService(
             return Result<StudentRecordExportGrantResponse>.Failure("A valid export reason is required.");
         }
 
-        var decision = await ReauthorizeExportAsync(userId, record, requestedFields, null, "issue", decisionAt, cancellationToken);
+        var decision = await ReauthorizeExportAsync(userId, record, requestedFields, null, decisionAt, cancellationToken);
         if (!decision.IsAllowed)
         {
             await AuditExportDenialAsync(userId, record, null, "issue", decision.DenialReason, requestedFields, decision.Access, cancellationToken);
@@ -343,7 +343,7 @@ public sealed class StudentRecordService(
             return ExportGrantValidation.Failure("Student record export not found.");
         }
 
-        var decision = await ReauthorizeExportAsync(userId, record, SplitFields(grant.RequestedFields), grant, stage, decisionAt, cancellationToken);
+        var decision = await ReauthorizeExportAsync(userId, record, SplitFields(grant.RequestedFields), grant, decisionAt, cancellationToken);
         if (!decision.IsAllowed)
         {
             await AuditExportDenialAsync(userId, record, grant, stage, decision.DenialReason, SplitFields(grant.RequestedFields), decision.Access, cancellationToken);
@@ -426,7 +426,6 @@ public sealed class StudentRecordService(
         StudentRecord record,
         IReadOnlyCollection<string> requestedFields,
         ExportPackageGrant? existingGrant,
-        string stage,
         DateTimeOffset? decisionAt,
         CancellationToken cancellationToken)
     {
@@ -444,7 +443,6 @@ public sealed class StudentRecordService(
                 "unknown_sensitive_classification",
                 requestedRestrictedFields,
                 [],
-                unknownFieldCount,
                 null,
                 string.Empty);
         }
@@ -455,7 +453,6 @@ public sealed class StudentRecordService(
                 "missing_classification",
                 requestedRestrictedFields,
                 [],
-                unknownFieldCount,
                 null,
                 string.Empty);
         }
@@ -463,7 +460,7 @@ public sealed class StudentRecordService(
         if (!decisionAt.HasValue)
         {
             return StudentRecordExportAuthorization.Deny(
-                "scope_mismatch", requestedRestrictedFields, [], unknownFieldCount, null, string.Empty);
+                "scope_mismatch", requestedRestrictedFields, [], null, string.Empty);
         }
 
         var access = await authorization.AuthorizeRestrictedStudentRecordAsync(userId, record, requestedRestrictedFields, cancellationToken);
@@ -473,7 +470,6 @@ public sealed class StudentRecordService(
                 MapExportAccessDenialReason(access),
                 requestedRestrictedFields,
                 [],
-                unknownFieldCount,
                 access,
                 string.Empty);
         }
@@ -485,16 +481,11 @@ public sealed class StudentRecordService(
             .ToArray();
         if (!requestedRestrictedFields.All(field => authorizedFields.Contains(field, StringComparer.OrdinalIgnoreCase)))
         {
-            var reason = existingGrant is not null
-                ? stage.Equals("download", StringComparison.OrdinalIgnoreCase)
-                    ? "policy_changed"
-                    : "policy_changed"
-                : "field_access_denied";
+            var reason = existingGrant is not null ? "policy_changed" : "field_access_denied";
             return StudentRecordExportAuthorization.Deny(
                 reason,
                 requestedRestrictedFields,
                 authorizedFields,
-                unknownFieldCount,
                 access,
                 ComputePolicyStamp(userId, record, access, authorizedFields));
         }
@@ -504,14 +495,10 @@ public sealed class StudentRecordService(
             (!string.Equals(existingGrant.PolicyStamp, policyStamp, StringComparison.Ordinal) ||
              !FieldsEqual(SplitFields(existingGrant.AuthorizedFields), authorizedFields)))
         {
-            var reason = stage.Equals("download", StringComparison.OrdinalIgnoreCase)
-                ? "policy_changed"
-                : "policy_changed";
             return StudentRecordExportAuthorization.Deny(
-                reason,
+                "policy_changed",
                 requestedRestrictedFields,
                 authorizedFields,
-                unknownFieldCount,
                 access,
                 policyStamp);
         }
@@ -519,7 +506,6 @@ public sealed class StudentRecordService(
         return StudentRecordExportAuthorization.Allow(
             requestedRestrictedFields,
             authorizedFields,
-            unknownFieldCount,
             access,
             policyStamp);
     }
@@ -891,29 +877,26 @@ public sealed class StudentRecordService(
         string DenialReason,
         IReadOnlyCollection<string> RequestedRestrictedFields,
         IReadOnlyCollection<string> AuthorizedFields,
-        int UnknownFieldCount,
         StudentRecordRestrictedAccess? Access,
         string PolicyStamp)
     {
         public static StudentRecordExportAuthorization Allow(
             IReadOnlyCollection<string> requestedRestrictedFields,
             IReadOnlyCollection<string> authorizedFields,
-            int unknownFieldCount,
             StudentRecordRestrictedAccess access,
             string policyStamp)
         {
-            return new StudentRecordExportAuthorization(true, string.Empty, requestedRestrictedFields, authorizedFields, unknownFieldCount, access, policyStamp);
+            return new StudentRecordExportAuthorization(true, string.Empty, requestedRestrictedFields, authorizedFields, access, policyStamp);
         }
 
         public static StudentRecordExportAuthorization Deny(
             string reason,
             IReadOnlyCollection<string> requestedRestrictedFields,
             IReadOnlyCollection<string> authorizedFields,
-            int unknownFieldCount,
             StudentRecordRestrictedAccess? access,
             string policyStamp)
         {
-            return new StudentRecordExportAuthorization(false, reason, requestedRestrictedFields, authorizedFields, unknownFieldCount, access, policyStamp);
+            return new StudentRecordExportAuthorization(false, reason, requestedRestrictedFields, authorizedFields, access, policyStamp);
         }
     }
 

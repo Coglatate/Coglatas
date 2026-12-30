@@ -72,11 +72,7 @@ public sealed class RestrictedExportAuditPostgreSqlTests
             using var cancellation = new CancellationTokenSource();
             await using (var db = f.Open())
             {
-                db.ChangeTracker.Tracked += (_, args) =>
-                {
-                    if (args.Entry.Entity is AuditLog { Action: "export_package.reauthorization_passed" })
-                        cancellation.Cancel();
-                };
+                CancelOnAuditStaging(db, cancellation);
                 await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
                     f.Service(db).BuildRestrictedExportAsync(id, cancellation.Token));
             }
@@ -251,6 +247,15 @@ public sealed class RestrictedExportAuditPostgreSqlTests
             Assert.False((await f.Service(denied).DownloadRestrictedExportAsync(id)).IsSuccess);
         });
 
+    private static void CancelOnAuditStaging(AppDbContext db, CancellationTokenSource cancellation)
+    {
+        db.ChangeTracker.Tracked += (_, args) =>
+        {
+            if (args.Entry.Entity is AuditLog { Action: "export_package.reauthorization_passed" })
+                cancellation.Cancel();
+        };
+    }
+
     private static async Task WaitForBlockAsync(Fixture f, AppDbContext holder, AppDbContext waiter, CancellationToken token)
     {
         var holdingPid = ((NpgsqlConnection)holder.Database.GetDbConnection()).ProcessID;
@@ -321,8 +326,8 @@ public sealed class RestrictedExportAuditPostgreSqlTests
 
     private sealed class Fixture(string database)
     {
-        private readonly Actor actor = new(Guid.NewGuid(), Guid.NewGuid());
-        private readonly CurrentTenantService tenant = new();
+        private readonly Actor _actor = new(Guid.NewGuid(), Guid.NewGuid());
+        private readonly CurrentTenantService _tenant = new();
         public CurrentTenantService OtherTenant { get; } = new();
         public StudentRecord Record { get; } = new() { HealthNotes = FieldMarker, GuardianContact = HiddenMarker };
 
@@ -331,29 +336,29 @@ public sealed class RestrictedExportAuditPostgreSqlTests
             await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
             var home = new Tenant { Name = "Home", Slug = "home", DisplayName = "Home" };
             var other = new Tenant { Name = "Other", Slug = "other", DisplayName = "Other" };
-            tenant.SetTenant(home.Id, home.Slug);
+            _tenant.SetTenant(home.Id, home.Slug);
             OtherTenant.SetTenant(other.Id, other.Slug);
             var user = new User
             {
-                Id = actor.Id, DisplayName = "Synthetic", Email = actor.Email,
-                NormalizedEmail = actor.Email.ToUpperInvariant(), SessionGeneration = Guid.NewGuid()
+                Id = _actor.Id, DisplayName = "Synthetic", Email = _actor.Email,
+                NormalizedEmail = _actor.Email.ToUpperInvariant(), SessionGeneration = Guid.NewGuid()
             };
-            var workspace = new Workspace { TenantId = home.Id, Name = "Test", Slug = "test", CreatedByUserId = actor.Id };
+            var workspace = new Workspace { TenantId = home.Id, Name = "Test", Slug = "test", CreatedByUserId = _actor.Id };
             Record.TenantId = home.Id;
             Record.WorkspaceId = workspace.Id;
             db.AddRange(home, other, user, workspace, Record,
                 new Session
                 {
-                    Id = actor.Session, UserId = actor.Id, AccountGeneration = user.SessionGeneration,
+                    Id = _actor.Session, UserId = _actor.Id, AccountGeneration = user.SessionGeneration,
                     ExpiresAt = DateTimeOffset.UtcNow.AddHours(1), SessionKeyHash = Guid.NewGuid().ToString("N")
                 },
                 new TenantUser
                 {
-                    TenantId = home.Id, UserId = actor.Id, Status = TenantUserStatus.Active, JoinedAt = DateTimeOffset.UtcNow
+                    TenantId = home.Id, UserId = _actor.Id, Status = TenantUserStatus.Active, JoinedAt = DateTimeOffset.UtcNow
                 },
                 new WorkspaceMember
                 {
-                    TenantId = home.Id, WorkspaceId = workspace.Id, UserId = actor.Id,
+                    TenantId = home.Id, WorkspaceId = workspace.Id, UserId = _actor.Id,
                     Role = WorkspaceRole.Admin, Status = MembershipStatus.Active
                 });
             await db.SaveChangesAsync();
@@ -363,7 +368,7 @@ public sealed class RestrictedExportAuditPostgreSqlTests
         {
             var options = new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(database);
             if (interceptor is not null) options.AddInterceptors(interceptor);
-            return new AppDbContext(options.Options, scope ?? tenant);
+            return new AppDbContext(options.Options, scope ?? _tenant);
         }
 
         public StudentRecordService Service(AppDbContext db, CurrentTenantService? scope = null)
@@ -372,7 +377,7 @@ public sealed class RestrictedExportAuditPostgreSqlTests
             var clock = new SystemClock();
             return new StudentRecordService(new StudentRecordRepository(db), new StudentRecordExportGrantRepository(db),
                 new StudentRecordAuthorizationService(workspaces, new WorkspaceSchoolAccessContextProvider(workspaces)),
-                actor, scope ?? tenant, clock, new EfUnitOfWork(db), new DbAuditLogger(db, clock, actor, scope ?? tenant));
+                _actor, scope ?? _tenant, clock, new EfUnitOfWork(db), new DbAuditLogger(db, clock, _actor, scope ?? _tenant));
         }
 
         public async Task<Guid> IssueAsync()
@@ -404,9 +409,9 @@ public sealed class RestrictedExportAuditPostgreSqlTests
             Assert.Equal(downloads, logs.Count(a => a.Action == "export_package.grant_used"));
             Assert.All(logs, a =>
             {
-                Assert.Equal(actor.Id, a.ActorUserId);
+                Assert.Equal(_actor.Id, a.ActorUserId);
                 Assert.Equal(id, a.EntityId);
-                Assert.Equal(tenant.TenantId, a.TenantId);
+                Assert.Equal(_tenant.TenantId, a.TenantId);
                 Assert.Equal(Record.WorkspaceId, a.WorkspaceId);
                 var text = a.Summary + a.MetadataJson;
                 Assert.False(text.Contains(FieldMarker, StringComparison.Ordinal));
