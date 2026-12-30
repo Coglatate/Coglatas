@@ -46,13 +46,7 @@ public sealed class TenantExportService(
                 "A tenant export is already in progress. Retry later.");
         }
 
-        var exportJob = new ExportJob
-        {
-            TenantId = tenantId,
-            RequestedByUserId = userId,
-            Status = ExportJobStatus.Running,
-            ExportType = TenantExportType.Metadata
-        };
+        var exportJob = ExportJob.StartMetadata(tenantId, userId);
 
         await exports.AddExportJobAsync(exportJob, cancellationToken);
         await unitOfWork.SaveChangesAsync(cancellationToken);
