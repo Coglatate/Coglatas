@@ -27,6 +27,7 @@ public sealed class AqManagementOpenApiTests
         builder.Services.AddOpenApi(options =>
         {
             options.AddOperationTransformer<SecurityOpenApiOperationTransformer>();
+            options.AddOperationTransformer<AqBranchPreviewOpenApiOperationTransformer>();
             options.AddSchemaTransformer<SecurityOpenApiSchemaTransformer>();
         });
         await using var host = builder.Build();
@@ -243,7 +244,15 @@ public sealed class AqManagementOpenApiTests
         Assert.True(EnvelopeData(root, historicalPublication, "200").TryGetProperty("fields", out _));
         var templates = paths.GetProperty("/api/v1/core/survey-templates");
         Assert.True(EnvelopeData(root, templates.GetProperty("get").GetProperty("responses"), "200").TryGetProperty("items", out _));
-        Assert.True(EnvelopeData(root, templates.GetProperty("post").GetProperty("responses"), "201").TryGetProperty("versionId", out _));
+        var publishTemplate = templates.GetProperty("post");
+        Assert.True(EnvelopeData(root, publishTemplate.GetProperty("responses"), "201").TryGetProperty("versionId", out _));
+        if (publishTemplate.TryGetProperty("parameters", out var publishParameters))
+            Assert.DoesNotContain(publishParameters.EnumerateArray(), parameter => parameter.GetProperty("in").GetString() == "path");
+        var publishVersion = paths.GetProperty("/api/v1/core/survey-templates/{templateId}/versions").GetProperty("post");
+        var templateIdParameter = Assert.Single(publishVersion.GetProperty("parameters").EnumerateArray(),
+            parameter => parameter.GetProperty("in").GetString() == "path");
+        Assert.Equal("templateId", templateIdParameter.GetProperty("name").GetString());
+        Assert.True(templateIdParameter.GetProperty("required").GetBoolean());
         var defaultTemplates = paths.GetProperty("/api/v1/core/forms/survey-template-defaults/{scopeType}/{scopeId}");
         var settings = EnvelopeData(root, defaultTemplates.GetProperty("get").GetProperty("responses"), "200");
         Assert.True(settings.TryGetProperty("effective", out _));
@@ -270,7 +279,33 @@ public sealed class AqManagementOpenApiTests
             var branchResponses = branchPreview.GetProperty("responses");
             Assert.True(branchResponses.TryGetProperty("409", out _));
             Assert.True(EnvelopeData(root, branchResponses, "200").TryGetProperty("reachedFields", out _));
-            Assert.True(JsonSchema(root, branchPreview.GetProperty("requestBody")).TryGetProperty("expectedDraftRevision", out _));
+            var target = owner == "/api/v1/core/survey-targets/{targetId}";
+            var previewBody = branchPreview.GetProperty("requestBody");
+            var previewContent = previewBody.GetProperty("content");
+            var schemaName = target ? "AqTargetBranchPreviewRequest" : "AqCommonBranchPreviewRequest";
+            Assert.True(previewBody.GetProperty("required").GetBoolean());
+            foreach (var mediaType in new[] { "application/json", "application/*+json" })
+            {
+                var schemaRef = previewContent.GetProperty(mediaType).GetProperty("schema").GetProperty("$ref");
+                Assert.Equal("#/components/schemas/" + schemaName, schemaRef.GetString());
+            }
+            var branchPreviewSchema = root.GetProperty("components").GetProperty("schemas").GetProperty(schemaName);
+            string[] required = target ? ["expectedCommonVersionId", "expectedDraftRevision", "layout"] : ["expectedDraftRevision"];
+            Assert.Equal(required, branchPreviewSchema.GetProperty("required").EnumerateArray().Select(property => property.GetString()).Order());
+            var previewProperties = branchPreviewSchema.GetProperty("properties");
+            Assert.Equal("object", previewProperties.GetProperty("layout").GetProperty("type").GetString());
+            var revision = Resolve(root, previewProperties.GetProperty("expectedDraftRevision"));
+            Assert.Equal("int64", revision.GetProperty("format").GetString());
+            Assert.Equal(["integer", "string"], revision.GetProperty("type").EnumerateArray().Select(type => type.GetString()).Order());
+            var commonVersion = Resolve(root, previewProperties.GetProperty("expectedCommonVersionId"));
+            Assert.Equal(target ? "string" : "null", commonVersion.GetProperty("type").GetString());
+            if (target)
+            {
+                Assert.Equal("uuid", commonVersion.GetProperty("format").GetString());
+            }
+            var answers = Resolve(root, previewProperties.GetProperty("answers"));
+            Assert.Equal(["array", "null"], answers.GetProperty("type").EnumerateArray().Select(type => type.GetString()).Order());
+            Assert.True(Resolve(root, answers.GetProperty("items")).GetProperty("properties").TryGetProperty("fieldKey", out _));
         }
         const string branchReviews = "/api/v1/core/forms/{formId}/branch-review-snapshots";
         var branchCollection = paths.GetProperty(branchReviews);
