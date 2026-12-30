@@ -1,3 +1,4 @@
+import {validateCompiler} from '../backend/replay.mjs';
 // Advisory projection. Run from the repository root with the observer's combined evidence.
 import {mkdirSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
@@ -35,6 +36,7 @@ const testPaths = tracked.filter(p =>
   /^(tests\/.*\.cs|frontend\/.*\.spec\.ts|tools\/projectide-preview\/test.*\.py)$/.test(p));
 await preload([...files, ...frontend, ...testPaths]);
 const compilations = load('compilations');
+validateCompiler(input);
 if (compilations.length !== 5 || !compilations.every(c => c.publicTypes.length && !c.errors.length) ||
     !stewardship.length) throw Error('Missing backend evidence');
 const declarations = backend(files, compilations, stewardship);

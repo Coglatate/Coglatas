@@ -22,8 +22,7 @@ Keep generated output outside Git.
 ~~~powershell
 npm --prefix frontend ci --ignore-scripts
 node --test tests/architecture/observe.test.mjs
-dotnet build src/Coglatas.Web --no-incremental "-p:CustomAfterMicrosoftCommonTargets=$((Resolve-Path tools/architecture/backend/Capture.targets).Path)" -p:RestoreLockedMode=true
-dotnet run --project tools/architecture/backend -- ../backend-evidence
+node tools/architecture/backend/replay.mjs ../backend-evidence
 node tools/architecture/backend/stewardship.mjs ../backend-evidence
 node tools/architecture/observe.mjs ../backend-evidence
 node tools/architecture/check.mjs ../backend-evidence 2026-12-30
@@ -31,7 +30,7 @@ node tools/architecture/identity.mjs
 node tools/architecture/lineage.mjs
 ~~~
 
-Start with an empty directory. Stop on errors. Observation exit 2 means
+Use a new output path. Stop on errors. Observation exit 2 means
 partial output with missing inputs, compiler errors or ownership gaps.
 A partial output can be inspected with check but cannot qualify a ratchet.
 Without backend evidence, frontend inspection alone is partial. Use full history.

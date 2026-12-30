@@ -1,3 +1,4 @@
+import {validateCompiler} from './backend/replay.mjs';
 import {join} from 'node:path';
 import {existsSync,statSync,writeFileSync} from 'node:fs';
 import {json,read} from './registry.mjs';
@@ -12,6 +13,7 @@ const report=json(join(dir,'inventory.json'));
 const summary=json(join(dir,'summary.json'));
 const inputs=json(join(dir,'observation-inputs.json'));
 const currentInputs=comparisonInputs();
+if (!summary.missing.includes('backend')) validateCompiler(dir);
 assert.equal(inputs.revision,report.revision,'Stale observation inputs');
 assert.equal(inputs.comparisonInputs,currentInputs,'Analyzer or configuration changed since observation');
 const reportFiles=['inventory.json','summary.json','edges.jsonl'];

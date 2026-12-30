@@ -23,3 +23,57 @@ jobs:
           package-manager-cache: false
       - name: Observe graph, policy and disposable Git fixtures
         run: node --test tests/architecture/observe.test.mjs
+
+  compiler-replay:
+    if: github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'ck/phase3-')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: "26"
+          package-manager-cache: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6
+        with:
+          global-json-file: global.json
+      - name: Exercise stale input and architecture controls
+        run: |
+          npm --prefix frontend ci --ignore-scripts --no-audit
+          node --test tests/architecture/*.test.mjs
+      - name: Compare clean and reused compiler evidence through all projections
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/architecture"
+          mkdir "$root"
+          for mode in full warm; do
+            out="$root/$mode"
+            prior=()
+            if [ "$mode" = warm ]; then prior=("$root/full"); fi
+            /usr/bin/time -v -o "$root/$mode.time" node tools/architecture/backend/replay.mjs "$out" "${prior[@]}"
+            node tools/architecture/backend/stewardship.mjs "$out"
+            node tools/architecture/observe.mjs "$out"
+            node tools/architecture/check.mjs "$out" "$(date -u +%F)"
+            node tools/architecture/phase3/contracts.mjs "$out" "$out/contracts"
+            node tools/architecture/phase3/qualify.mjs --current "$out" "$out/projections" "$out/contracts/contract-inventory.json"
+          done
+          node -e 'if (!require(process.argv[1]).reused) process.exit(1)' "$root/warm/replay.json"
+          diff -qr --exclude=replay.json "$root/full" "$root/warm"
+          echo "Clean and reused outputs match"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        if: always()
+        with:
+          name: architecture-replay
+          path: |
+            ${{ runner.temp }}/architecture/*.time
+            ${{ runner.temp }}/architecture/*/replay.json
+            ${{ runner.temp }}/architecture/full/*.json
+            ${{ runner.temp }}/architecture/full/contracts/*.json
+            ${{ runner.temp }}/architecture/full/projections/*.json
+            ${{ runner.temp }}/architecture/full/projections/canonical.jsonl
+          retention-days: 7

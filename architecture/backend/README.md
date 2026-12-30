@@ -1,11 +1,10 @@
 # CK-01 and CK-04 backend evidence
 
 Report only, #3901 and #3904. Reproduce from the root of a clean checkout using the pinned .NET SDK and Node 26.
-Use an empty local output directory. Keep generated evidence outside Git.
+Use a new local output path. Keep generated evidence outside Git.
 
 ~~~powershell
-dotnet build src/Coglatas.Web --no-incremental "-p:CustomAfterMicrosoftCommonTargets=$((Resolve-Path tools/architecture/backend/Capture.targets).Path)" -p:RestoreLockedMode=true
-dotnet run --project tools/architecture/backend -- ../backend-evidence
+node tools/architecture/backend/replay.mjs ../backend-evidence
 node tools/architecture/backend/stewardship.mjs ../backend-evidence
 ~~~
 
@@ -93,3 +92,20 @@ or race reproduction is claimed.
 
 Keep transactional effects in process. Do not use asynchronous compensation to resolve missing
 commit-order evidence. No schema, product authorization, provider configuration or runtime change.
+
+## Compiler replay
+
+Pass an optional second directory containing a trusted previous capture. The driver
+always repeats the locked Web build and evaluates all five projects. Only an exact
+match for the clean revision, SDK, analyzer, paths, targets, source including
+generator context, evaluated options, references and all five output files allows
+reuse. A miss discards the whole semantic observation. Project references share
+declaration indexes and EF export, so changing a single source or revision invalidates
+all five projects. There is no cross-revision, single-file or remote cache trust.
+Keep the evaluated checkout and build outputs intact for current projection checks.
+The old pinned historical projection remains a separate mode.
+
+The advisory compiler job on same-repository Phase III drafts compares cold and
+warm observations, inventories and projections byte for byte. Inspect its individual
+steps and replay.json. A skipped step or a successful workflow conclusion alone
+cannot establish equivalence. No product data or database connection is needed.
