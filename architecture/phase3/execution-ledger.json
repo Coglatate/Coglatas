@@ -1,0 +1,492 @@
+{
+  "version": 1,
+  "scope": "Phase III-A proposals, no enforcement or extraction",
+  "startMain": "bfb5a9897da16db04795b6c7b6684aa413d977d6",
+  "main": "57de40d78032d3bb7646c2d0df1c009acc69dd72",
+  "upstream": [
+    {
+      "number": 3914,
+      "head": "c6579dd4cd1a45f248320a8857bb9198dc409144",
+      "base": "bfb5a9897da16db04795b6c7b6684aa413d977d6",
+      "state": "open draft",
+      "review": "commented",
+      "success": 32,
+      "skipped": 12
+    },
+    {
+      "number": 3915,
+      "head": "11107b849502fbbac4c4f3519f390df5ecf5b78a",
+      "base": "bfb5a9897da16db04795b6c7b6684aa413d977d6",
+      "state": "open draft",
+      "review": "commented",
+      "success": 36,
+      "skipped": 12
+    },
+    {
+      "number": 3916,
+      "head": "7fd3ea3d2b2d94f629fe87a9f8bb373aa5bb4fa7",
+      "base": "bfb5a9897da16db04795b6c7b6684aa413d977d6",
+      "state": "open draft",
+      "review": "commented",
+      "success": 35,
+      "skipped": 12
+    }
+  ],
+  "worktrees": {
+    "primary": "Existing IDE, project, lockfile and experiment changes preserved. No writes.",
+    "integration": "ck/phase3-local, initially clean, overlay of graph scripts while analyzing 73ad4feaa, committed and integrated before final Main replay",
+    "streams": [
+      "data",
+      "contracts",
+      "review",
+      "semantic",
+      "interfaces",
+      "ownership",
+      "graphs",
+      "report"
+    ]
+  },
+  "integration": [
+    [
+      "#3916",
+      "aac29d0c19ef457e2d7f0742311166a14797c557"
+    ],
+    [
+      "#3915",
+      "38de5987144bcff59bac7d42eda9205eaa3732b3"
+    ],
+    [
+      "#3914",
+      "72c470035ae706e1e618b323934888c3e3af0878"
+    ],
+    [
+      "#3924",
+      "570c09f860f26469b005ab7d8daad36b882fcb44"
+    ],
+    [
+      "#3930",
+      "c2a9764281893c6c39f2baaad4305f49777d78f1"
+    ],
+    [
+      "#3929",
+      "73ad4feaa8b61829872c8c70c9fc561f5d603293"
+    ],
+    [
+      "local graph input snapshot",
+      "db6093e25"
+    ],
+    [
+      "#3931",
+      "47f49fcfac257a4f7b46c84c5d313e6bad048de9"
+    ],
+    [
+      "Main #3898",
+      "2ef7329dc22c4b175556e84b443af90f8a148378"
+    ]
+  ],
+  "conflicts": [],
+  "reconciliation": [
+    "Two added API type edges after #3898. Verify original digest after reversing reviewed locations in comparison copy.",
+    "Fresh PostgreSQL catalog differs from EF model. See independent review.",
+    "Retain #3926 scanner failure on field naming. Superseded by #3930 without rewriting history or relaxing the gate."
+  ],
+  "coordination": {
+    "3899": "Decision and later gates",
+    "3900": "A",
+    "3901": "B/C",
+    "3902": "F",
+    "3903": "F",
+    "3904": "D/E",
+    "3905": "G and QE",
+    "3906": "Compatibility evidence",
+    "3907": "Source provenance only",
+    "3908": "Existing integration manifest",
+    "3909": "A/F slice proposal",
+    "3910": "Physical pilot blocked",
+    "3911": "Migration blocked",
+    "3932": "Restricted audit verification"
+  },
+  "limits": [
+    "Runtime execution and owner consent unverified",
+    "No promotion or production modification",
+    "No independent contract lifecycle or package release proven",
+    "Workstation timing, no target waiver"
+  ],
+  "review": {
+    "correctedP1": 3,
+    "openP1": 0,
+    "openP0": 0,
+    "scope": "Independent graph checks on the first integrated product pin. Main update separately reconciled by coordinator."
+  },
+  "streams": {
+    "A": "CONDITIONAL_PASS",
+    "B": "PASS for static reconciliation",
+    "C": "PASS for deterministic views",
+    "D": "CONDITIONAL_PASS pending database drift review",
+    "E": "PARTIAL pending #3932 and III-B",
+    "F": "CONDITIONAL_PASS for design, runtime compatibility PARTIAL",
+    "G": "CONDITIONAL_PASS"
+  },
+  "tests": {
+    "node": 39,
+    "postgresql": 21,
+    "repeatedFiles": 48,
+    "skippedLocal": 0,
+    "providerScope": "Initial product revision, unrelated later schema transformer change excluded",
+    "packageControls": "Separate npm pack timeouts, see Epic for subsequent attempts"
+  },
+  "performanceUnit": "milliseconds except peakKiB. Windows elapsed runs include competing workloads.",
+  "drafts": [
+    {
+      "number": 3924,
+      "head": "99b7c4dab9857469e94a4da1ae54a146ec63c0c8",
+      "base": "ck/3901-symbols",
+      "checks": {
+        "SKIPPED": 9,
+        "SUCCESS": 25
+      },
+      "ci": "https://github.com/Coglatate/Coglatas/actions/runs/52638445802/job/162896531465"
+    },
+    {
+      "number": 3929,
+      "head": "6cbe1ea74302ea4f3d5e0d820d5c65994bc8eb74",
+      "base": "ck/3899-observe",
+      "checks": {
+        "SKIPPED": 10,
+        "SUCCESS": 27
+      },
+      "ci": "https://github.com/Coglatate/Coglatas/actions/runs/52639958344/job/162901963004"
+    },
+    {
+      "number": 3930,
+      "head": "c4674c0e8eb9cf25e15d158d97e034a481cffd47",
+      "base": "ck/3899-observe",
+      "checks": {
+        "SKIPPED": 10,
+        "SUCCESS": 27
+      },
+      "ci": "https://github.com/Coglatate/Coglatas/actions/runs/52640121853/job/162902708021"
+    },
+    {
+      "number": 3931,
+      "head": "eaf608fffad1a988ba67d333193912150d91ae40",
+      "base": "ck/3899-observe",
+      "checks": {
+        "SKIPPED": 10,
+        "SUCCESS": 27
+      },
+      "ci": "https://github.com/Coglatate/Coglatas/actions/runs/52641869984/job/162908770144"
+    }
+  ],
+  "primaryInputs": {
+    "originalRevision": "11107b849502fbbac4c4f3519f390df5ecf5b78a",
+    "originalDigest": "d8d0fa8282acaeecf71b2d0814100a729dbb022041734e9a4fe1e30cb7487c84",
+    "original": 732,
+    "classification": {
+      "DEPENDENCY_INJECTION": 156,
+      "DUPLICATE_OR_INVALID_EDGE": 301,
+      "REFLECTION": 13,
+      "GENERATED_CODE": 28,
+      "DYNAMIC_INVOCATION": 77,
+      "EXTERNAL_PACKAGE": 144,
+      "ANALYZER_LIMITATION": 13
+    },
+    "outcomes": {
+      "resolved": 339,
+      "invalid": 301,
+      "unresolved": 92
+    },
+    "endpoints": {
+      "ASSEMBLY_SCOPE": 15,
+      "UNREGISTERED_MODEL": 4
+    },
+    "unknown": {
+      "REFLECTION": 13,
+      "DYNAMIC_INVOCATION": 77,
+      "ANALYZER_LIMITATION": 2
+    },
+    "currentDigest": "cf7e572856268d910c832b2fbb2b52742a72371d866fb7f6969fbac7339d5772",
+    "raw": 41279,
+    "extended": 41396,
+    "shifted": 29
+  },
+  "evidence": {
+    "files": 48,
+    "sha256": {
+      "canonical.jsonl": "2a298bfef73e4f8c5701340c805b97347189eac8ecd7f980d9f7eddb01b875f1",
+      "overview.json": "1a31b746cc5517355cba392f35a167ff798ff24458fae651a5e9e72d8e8dc2e7",
+      "source-delta.json": "f9413d16ff6af1b298cc895bd3ed6654ec117b346cfea05561cfccbd4d417cc9",
+      "module-assessments.json": "f31bd70ec759f003dc287d804b882585c12d49925e5e01899dc8ebcb38ea7af6",
+      "unresolved-reconciliation.json": "5ec9f5f62a0f3e53242615b032b89583e8aa7737163936cfa28ff914c686378b",
+      "endpoint-resolution.json": "1ff05be9305d9ce8de490127432ad97dde5edfbf0d5bad5f3d28fdbe2c76b332",
+      "comparison.json": "9ab09e30a961df27b9b2fd55125bd84f385bbf09235e88133c307b66773935aa",
+      "ablations.json": "12deb240d4276b8b2bea817267f5a9bb9af48c9d0098b1722d40c882d6f27ca6"
+    },
+    "inventory": {
+      "relationships": "d2c2553533df8e257368a7411ee4eb6b10f10c15013a260b0dcaa3e01cbe4734",
+      "sites": "cf57c0c711fcb81f3137a5d97eec4769d0af0e2ef23e5520078524da63d5283c",
+      "migrations": "f95874818b89c6fa68fcb5048357e651478cf4bdc675f94478b54ebbada17ad9",
+      "resources": "d80a9371138ac2154efcf12e5afe3053c5e6bb395e511c1ef8c2bb86e2f7d8af"
+    }
+  },
+  "candidates": {
+    "original": {
+      "nodes": 31,
+      "changed": 0,
+      "cross": 20449,
+      "directions": 403,
+      "cyclic": 1,
+      "largest": 31,
+      "concentration": 0.08675240843073011,
+      "foreignKeys": 175,
+      "writes": 45
+    },
+    "A": {
+      "nodes": 31,
+      "changed": 337,
+      "cross": 20397,
+      "directions": 405,
+      "cyclic": 1,
+      "largest": 31,
+      "concentration": 0.08319850958474286,
+      "foreignKeys": 175,
+      "writes": 32
+    },
+    "B": {
+      "nodes": 23,
+      "changed": 12199,
+      "cross": 19258,
+      "directions": 248,
+      "cyclic": 1,
+      "largest": 23,
+      "concentration": 0.15972582822723025,
+      "foreignKeys": 150,
+      "writes": 13
+    },
+    "C": {
+      "nodes": 34,
+      "changed": 1502,
+      "cross": 20451,
+      "directions": 423,
+      "cyclic": 1,
+      "largest": 32,
+      "concentration": 0.08297882744120091,
+      "foreignKeys": 177,
+      "writes": 32
+    }
+  },
+  "catalog": {
+    "version": "18.7",
+    "migrations": 122,
+    "physical": 318,
+    "ef": 306,
+    "matches": 297,
+    "modelOnly": [
+      "form_answers(FormQuestionId) -> form_questions(Id)",
+      "form_answers(FormResponseId) -> form_responses(Id)",
+      "form_questions(FormId) -> internal_forms(Id)",
+      "form_responses(FormId) -> internal_forms(Id)",
+      "form_responses(RespondentUserId) -> users(Id)",
+      "internal_forms(CreatedByUserId) -> users(Id)",
+      "internal_forms(GroupId) -> groups(Id)",
+      "internal_forms(ProjectId) -> projects(Id)",
+      "internal_forms(WorkspaceId) -> workspaces(Id)"
+    ],
+    "catalogOnly": [
+      "announcement_engagement_events(AnnouncementId) -> announcements(Id)",
+      "coglatas_ui_canonical_change_journal(ScopeKey) -> coglatas_ui_canonical_revision_heads(ScopeKey)",
+      "file_versions(CreatedByUserId) -> users(Id)",
+      "file_versions(FileObjectId) -> file_objects(Id)",
+      "form_questions(FormId,TenantId) -> form_definitions(Id,TenantId)",
+      "pre_aq_form_answers(FormResponseId) -> pre_aq_form_responses(Id)",
+      "pre_aq_form_responses(FormId) -> pre_aq_internal_forms(Id)",
+      "presentations(EventId,TenantId,ProjectId) -> activity_events(Id,TenantId,ProjectId)",
+      "submission_idempotency(FormSubmissionId,TenantId,SurveyTargetId) -> form_submissions(Id,TenantId,SurveyTargetId)",
+      "task_execution_materialized_sources(AttachmentId) -> attachments(Id)",
+      "task_execution_materialized_sources(FileObjectId) -> file_objects(Id)",
+      "task_execution_materialized_sources(TaskExecutionRunId) -> task_execution_runs(Id)",
+      "task_execution_result_sources(MaterializedSourceId) -> task_execution_materialized_sources(Id)",
+      "task_execution_result_sources(TaskExecutionResultId) -> task_execution_results(Id)",
+      "task_execution_results(TaskExecutionRunId) -> task_execution_runs(Id)",
+      "task_workflow_template_stages(TenantId,TemplateId) -> task_workflow_templates(TenantId,Id)",
+      "task_workflow_templates(TenantId) -> tenants(Id)",
+      "tenant_task_workflow_defaults(TenantId) -> tenants(Id)",
+      "tenant_task_workflow_defaults(TenantId,TemplateId) -> task_workflow_templates(TenantId,Id)",
+      "workspace_task_workflow_defaults(TenantId,TemplateId) -> task_workflow_templates(TenantId,Id)",
+      "workspace_task_workflow_defaults(TenantId,WorkspaceId) -> workspaces(TenantId,Id)"
+    ],
+    "changes": 0
+  },
+  "performance": {
+    "build": {
+      "exit": 0,
+      "ms": 449212
+    },
+    "cold": {
+      "exit": 0,
+      "ms": 410049
+    },
+    "steward": {
+      "exit": 0,
+      "ms": 3285
+    },
+    "graph": {
+      "exit": 0,
+      "ms": 44101
+    },
+    "phaseTests": {
+      "exit": 0,
+      "ms": 4369
+    },
+    "observerTests": {
+      "exit": 0,
+      "ms": 20015
+    },
+    "releaseTests": {
+      "exit": 1,
+      "ms": 32162
+    },
+    "check": {
+      "exit": 0,
+      "ms": 222546
+    },
+    "warm": {
+      "exit": 0,
+      "ms": 218684
+    },
+    "warmSteward": {
+      "exit": 0,
+      "ms": 1058
+    },
+    "repairedData": {
+      "exit": 0,
+      "ms": 1759
+    },
+    "warmGraph": {
+      "exit": 0,
+      "ms": 30293
+    },
+    "graphTests": {
+      "exit": 0,
+      "ms": 2252
+    },
+    "enrichedBuild": {
+      "exit": 0,
+      "ms": 134283
+    },
+    "enriched": {
+      "exit": 0,
+      "ms": 87743
+    },
+    "enrichedSteward": {
+      "exit": 0,
+      "ms": 681
+    },
+    "enrichedGraph": {
+      "exit": 0,
+      "ms": 12628
+    },
+    "datarun": {
+      "exit": 0,
+      "ms": 1439
+    },
+    "contractrun": {
+      "exit": 0,
+      "ms": 7559
+    },
+    "projections": {
+      "exit": 0,
+      "ms": 4195
+    },
+    "pgbuild": {
+      "exit": 0,
+      "ms": 59278
+    },
+    "graphTestsFinal": {
+      "exit": 0,
+      "ms": 3801
+    },
+    "qualifyFinal": {
+      "exit": 0,
+      "ms": 18660
+    },
+    "qualifyRepeat": {
+      "exit": 0,
+      "ms": 12950
+    },
+    "allFixtures": {
+      "exit": 0,
+      "ms": 37463
+    },
+    "enrichedCheck": {
+      "exit": 0,
+      "ms": 105779
+    },
+    "finalData": {
+      "exit": 0,
+      "ms": 1360
+    },
+    "releaseRetry": {
+      "exit": 1,
+      "ms": 31081
+    },
+    "deltaTest": {
+      "exit": 0,
+      "ms": 2515
+    },
+    "updatedBuild": {
+      "exit": 0,
+      "ms": 108795
+    },
+    "updatedBackend": {
+      "exit": 0,
+      "ms": 97699
+    },
+    "updatedSteward": {
+      "exit": 0,
+      "ms": 613
+    },
+    "updatedObserver": {
+      "exit": 0,
+      "ms": 92274
+    },
+    "updatedContracts": {
+      "exit": 0,
+      "ms": 13745
+    },
+    "updatedProjection": {
+      "exit": 0,
+      "ms": 4189
+    },
+    "updatedData": {
+      "exit": 0,
+      "ms": 1762
+    },
+    "updatedRepeat": {
+      "exit": 0,
+      "ms": 85220
+    },
+    "updatedTests": {
+      "exit": 0,
+      "ms": 65856
+    },
+    "packageFinal": {
+      "exit": 1,
+      "ms": 51518
+    }
+  },
+  "graphTimings": [
+    {
+      "validationAndResolutionMs": 1646.0310999999997,
+      "projectionMs": 701.0037000000002,
+      "totalMs": 3250.5715999999998,
+      "peakKiB": 360964
+    },
+    {
+      "validationAndResolutionMs": 32622.771099999998,
+      "projectionMs": 34362.3038,
+      "totalMs": 83138.6667,
+      "peakKiB": 245976
+    }
+  ]
+}
