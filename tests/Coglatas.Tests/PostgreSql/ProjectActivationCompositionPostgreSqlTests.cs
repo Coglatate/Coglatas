@@ -44,6 +44,13 @@ public sealed class ProjectActivationCompositionPostgreSqlTests
                     var db = AssertScoped<AppDbContext, AppDbContext>(seedServices, otherServices);
                     Assert.True(db.Database.IsNpgsql());
                     AssertScoped<IProjectActivationService, ProjectActivationService>(seedServices, otherServices);
+                    AssertScoped<IProjectRepository, ProjectRepository>(seedServices, otherServices);
+                    AssertScoped<IWorkspaceRepository, WorkspaceRepository>(seedServices, otherServices);
+                    AssertScoped<ITenantRepository, TenantRepository>(seedServices, otherServices);
+                    AssertScoped<IProjectGeneralActivationProvisioner, ProjectGeneralActivationProvisioner>(seedServices, otherServices);
+                    AssertScoped<IProjectTaskWorkflowActivationProvisioner, ProjectTaskWorkflowActivationProvisioner>(seedServices, otherServices);
+                    AssertScoped<IProjectActivationWorkflowStore, ProjectActivationWorkflowStore>(seedServices, otherServices);
+                    AssertScoped<IBusinessInvalidationPublisher, BusinessInvalidationPublisher>(seedServices, otherServices);
                     AssertScoped<IProjectAuthorizationService, ProjectAuthorizationService>(seedServices, otherServices);
                     AssertScoped<IProjectActivationUnitOfWork, ProjectActivationUnitOfWork>(seedServices, otherServices);
                     AssertScoped<IAuditLogger, DbAuditLogger>(seedServices, otherServices);
