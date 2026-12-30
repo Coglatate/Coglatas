@@ -7,51 +7,69 @@ permissions:
   contents: read
 
 jobs:
-  native-frontend-lanes:
-    name: Verify native frontend lane evidence contracts
+  focused-source-controls:
+    name: Verify focused QE source controls
     if: github.event_name == 'workflow_dispatch' && github.repository == 'Coglatate/Coglatas' && github.ref == 'refs/heads/qualification/qe-native-frontend-lanes-20261230'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     env:
-      TESTED_SHA: 1b4f50fc287341771d9cf49012d691b474dc3680
-      TESTED_TREE: e8eb69253818366397df361887f7b3f45f9b36fa
+      ACCESSIBILITY_SHA: 6ecec2e16039fc499f3565ce89ad493976b1fdcb
+      ACCESSIBILITY_TREE: 6ad4d4f12347e808bd6004a006e2392e9749b783
+      IMPACT_SHA: dac23fe3692f1a86699a556989178f3b249c7ccc
+      IMPACT_TREE: df6389d8758320fb349449d5659627c0f0c592ed
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Checkout accessibility recovery
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ env.TESTED_SHA }}
+          ref: ${{ env.ACCESSIBILITY_SHA }}
+          path: accessibility
           persist-credentials: false
-      - name: Verify workflow and tested revision identity
+      - name: Checkout current-Main test impact projection
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ env.IMPACT_SHA }}
+          path: test-impact
+          persist-credentials: false
+      - name: Verify workflow and tested source identities
         shell: bash
         run: |
           set -euo pipefail
           test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD)" = "$TESTED_SHA"
-          test "$(git rev-parse 'HEAD^{tree}')" = "$TESTED_TREE"
-          printf 'workflowRef=%s\nworkflowRevision=%s\ntestedRevision=%s\ntestedTree=%s\nrunId=%s\nattempt=%s\n' \
-            "$GITHUB_WORKFLOW_REF" "$GITHUB_WORKFLOW_SHA" "$TESTED_SHA" "$TESTED_TREE" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+          printf 'workflowRef=%s\nworkflowRevision=%s\nrunId=%s\nattempt=%s\njob=%s\n' \
+            "$GITHUB_WORKFLOW_REF" "$GITHUB_WORKFLOW_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_JOB"
+          verify_source() {
+            local checkout="$1" revision="$2" tree="$3" status
+            test "$(git -C "$checkout" rev-parse HEAD)" = "$revision"
+            test "$(git -C "$checkout" rev-parse 'HEAD^{tree}')" = "$tree"
+            status="$(git -C "$checkout" status --porcelain)"
+            test -z "$status"
+            printf 'source=%s testedRevision=%s testedTree=%s\n' "$checkout" "$revision" "$tree"
+          }
+          verify_source accessibility "$ACCESSIBILITY_SHA" "$ACCESSIBILITY_TREE"
+          verify_source test-impact "$IMPACT_SHA" "$IMPACT_TREE"
           git --version
           python3 --version
-          ruby --version
-      - name: Execute the three native Linux suites
+      - name: Execute both focused Linux suites
         shell: bash
         run: |
           set -euo pipefail
 
           run_suite() {
-            local script="$1" expected="$2" output
-            if ! output="$(python3 -B "$script" -v 2>&1)"; then
-              printf '%s\n' "$output"
-              return 1
+            local checkout="$1" script="$2" expected="$3" output native=0
+            output="$(cd "$checkout" && python3 -B "$script" -v 2>&1)" || native=$?
+            printf 'source=%s suite=%s nativeExit=%s\n%s\n' "$checkout" "$script" "$native" "$output"
+            if (( native != 0 )); then
+              return "$native"
             fi
-            printf '%s\n' "$output"
-            if [[ "${output##*$'\n'}" != OK ]] || ! grep -Eqx "Ran $expected tests in [0-9]+([.][0-9]+)?s" <<<"$output"; then
+            if [[ "${output##*$'\n'}" != OK ]] ||
+                ! grep -Eqx "Ran $expected tests in [0-9]+([.][0-9]+)?s" <<<"$output" ||
+                [[ "$(grep -c ' \.\.\. ok$' <<<"$output")" != "$expected" ]]; then
               printf 'Unexpected unittest result for %s\n' "$script" >&2
               return 1
             fi
           }
 
           failed=0
-          run_suite scripts/ci/test-frontend-lane-evidence.py 24 || failed=1
-          run_suite scripts/ci/test-frontend-execution-workflow.py 7 || failed=1
-          run_suite scripts/ci/test-mvp-a-required-a11y-tests.py 7 || failed=1
+          run_suite accessibility scripts/ci/test-mvp-a-required-a11y-tests.py 7 || failed=1
+          run_suite test-impact scripts/ci/test-compare-test-impact.py 9 || failed=1
           exit "$failed"
