@@ -338,6 +338,22 @@ jobs:
           compression-level: 3
           retention-days: 1
 
+      - name: Upload same-run actor runtime and producer stamp
+        if: github.event_name == 'merge_group'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: pr-actor-runtime
+          path: |
+            ${{ runner.temp }}/pr-functional-runtime/source-sha
+            ${{ runner.temp }}/pr-functional-runtime/pr-head-sha
+            ${{ runner.temp }}/pr-functional-runtime/dotnet-build-sha
+            ${{ runner.temp }}/pr-functional-runtime/runtime-image-name
+            ${{ runner.temp }}/pr-functional-runtime/runtime-image-id
+            ${{ runner.temp }}/pr-functional-runtime/runtime-image.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
   functional-run:
     name: PR Fast Functional domains
     permissions:
@@ -393,7 +409,7 @@ jobs:
         timeout-minutes: 6
         continue-on-error: true
         with:
-          name: pr-functional-runtime
+          name: pr-actor-runtime
           path: ${{ runner.temp }}/actor-inputs
       - name: Retry same-run canonical PR runtime download
         id: actor-runtime-retry
@@ -401,7 +417,7 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         timeout-minutes: 6
         with:
-          name: pr-functional-runtime
+          name: pr-actor-runtime
           path: ${{ runner.temp }}/actor-retry-inputs
       - name: Select successful actor runtime download
         env:
@@ -416,7 +432,7 @@ jobs:
           name: frontend-build-artifacts
           path: ${{ env.ACTOR_ARTIFACT_ROOT }}
       - name: Restore exact producer runtime without rebuilding
-        run: bash scripts/ci/restore-main-build-artifacts.sh "$ACTOR_ARTIFACT_ROOT" "$GITHUB_SHA" "$GITHUB_WORKSPACE"
+        run: bash scripts/ci/restore-main-build-artifacts.sh "$ACTOR_ARTIFACT_ROOT" "$GITHUB_SHA" "$GITHUB_WORKSPACE" --actor-image-only
       - name: Prepare immutable browser image
         run: docker pull mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
       - name: Require the fixed real-browser actor journey
@@ -923,7 +939,7 @@ jobs:
           EXECUTION_RESULT: ${{ needs.backend-execution.result }}
           COMPLETED_SHA: ${{ needs.backend-execution.outputs.completed_sha }}
         run: |
-          if [[ "$EXECUTION_RESULT" != success || "$COMPLETED_SHA" != "$GITHUB_SHA" ]]; then
+          if [[ ! "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ || "$EXECUTION_RESULT" != success || "$COMPLETED_SHA" != "$GITHUB_SHA" ]]; then
             echo "::error::Backend validation did not complete successfully for this candidate."
             exit 1
           fi
@@ -1042,12 +1058,14 @@ jobs:
           retention-days: 1
           compression-level: 3
 
-  frontend-test:
-    name: frontend-test
-    if: ${{ always() }}
+  frontend-execution:
+    name: Frontend validation execution
+    if: ${{ !cancelled() }}
     needs: frontend-build
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    outputs:
+      completed_sha: ${{ steps.complete.outputs.sha }}
 
     steps:
       - name: Require successful frontend producer
@@ -1249,12 +1267,35 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  security-scan:
-    name: security-scan
+      - name: Record completed frontend validation
+        id: complete
+        run: printf 'sha=%s\n' "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+
+  frontend-test:
+    name: frontend-test
     if: ${{ always() }}
+    needs: frontend-execution
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Require completed frontend validation for this candidate
+        env:
+          EXECUTION_RESULT: ${{ needs.frontend-execution.result }}
+          COMPLETED_SHA: ${{ needs.frontend-execution.outputs.completed_sha }}
+        run: |
+          if [[ ! "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ || "$EXECUTION_RESULT" != success || "$COMPLETED_SHA" != "$GITHUB_SHA" ]]; then
+            echo "::error::Frontend validation did not complete successfully for this candidate."
+            exit 1
+          fi
+
+  security-execution:
+    name: Security validation execution
+    if: ${{ !cancelled() }}
     needs: dotnet-build
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    outputs:
+      completed_sha: ${{ steps.complete.outputs.sha }}
 
     env:
       POSTGRES_DB: coglatas
@@ -1535,3 +1576,24 @@ jobs:
             artifacts/security/zap/
           if-no-files-found: warn
           retention-days: 7
+
+      - name: Record completed security validation
+        id: complete
+        run: printf 'sha=%s\n' "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+
+  security-scan:
+    name: security-scan
+    if: ${{ always() }}
+    needs: security-execution
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Require completed security validation for this candidate
+        env:
+          EXECUTION_RESULT: ${{ needs.security-execution.result }}
+          COMPLETED_SHA: ${{ needs.security-execution.outputs.completed_sha }}
+        run: |
+          if [[ ! "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ || "$EXECUTION_RESULT" != success || "$COMPLETED_SHA" != "$GITHUB_SHA" ]]; then
+            echo "::error::Security validation did not complete successfully for this candidate."
+            exit 1
+          fi

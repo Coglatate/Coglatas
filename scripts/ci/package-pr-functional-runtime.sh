@@ -32,4 +32,7 @@ printf '%s\n' "${PR_HEAD_SHA:?PR head provenance is required}" > "$output/pr-hea
 printf '%s\n' "$image" > "$output/runtime-image-name"
 docker image inspect --format '{{.Id}}' "$image" > "$output/runtime-image-id"
 cp "$inputs/dotnet-release-build.tar" "$output/dotnet-release-build.tar"
+if [[ "${GITHUB_EVENT_NAME:-}" == merge_group ]]; then
+  cp artifacts/ci/dotnet-build-sha "$output/dotnet-build-sha"
+fi
 docker save "$image" | gzip -1 > "$output/runtime-image.tar.gz"

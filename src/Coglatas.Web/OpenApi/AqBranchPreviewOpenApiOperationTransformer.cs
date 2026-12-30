@@ -51,19 +51,19 @@ public sealed class AqBranchPreviewOpenApiOperationTransformer : IOpenApiOperati
                 ? NonNull(commonVersion, "Identifier of the pinned common version.")
                 : new OpenApiSchema { Type = JsonSchemaType.Null, Description = "Omit this member or send null." }
         };
-        var required = new HashSet<string>(source.Required ?? new HashSet<string>())
+        var requiredFields = new HashSet<string>(source.Required ?? new HashSet<string>())
         {
             "expectedDraftRevision"
         };
         if (target)
         {
-            required.Add("layout");
-            required.Add("expectedCommonVersionId");
+            requiredFields.Add("layout");
+            requiredFields.Add("expectedCommonVersionId");
         }
         else
         {
-            required.Remove("layout");
-            required.Remove("expectedCommonVersionId");
+            requiredFields.Remove("layout");
+            requiredFields.Remove("expectedCommonVersionId");
         }
 
         var document = context.Document ??
@@ -72,7 +72,7 @@ public sealed class AqBranchPreviewOpenApiOperationTransformer : IOpenApiOperati
         {
             Type = source.Type,
             Properties = properties,
-            Required = required,
+            Required = requiredFields,
             AdditionalPropertiesAllowed = source.AdditionalPropertiesAllowed
         });
 

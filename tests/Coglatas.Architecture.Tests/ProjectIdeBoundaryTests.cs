@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Text.RegularExpressions;
 using ArchUnitNET.Loader;
 using ArchUnitNET.xUnit;
 using Xunit;
@@ -43,7 +44,7 @@ public sealed class ProjectIdeBoundaryTests
                      "System.IO", "System.Net", "System.Data", "System.Environment" })
         {
             var pattern = prefix == "System.Environment" ? EnvironmentDependencyPattern :
-                "^" + System.Text.RegularExpressions.Regex.Escape(prefix) + "[.+]";
+                "^" + Regex.Escape(prefix) + "[.+]";
             Types().That().Are(engine).Should().NotDependOnAny(Types().That().HaveFullNameMatching(pattern))
                 .Because("Foundation evaluation must consume explicit immutable evidence without state, transport, or platform I/O.")
                 .Check(architecture);
@@ -80,25 +81,36 @@ public sealed class ProjectIdeBoundaryTests
     [Fact]
     public void BoundaryRuleDetectsAnIntentionallyForbiddenPlatformDependency()
     {
-        var fixtureType = typeof(ForbiddenPlatformFixture);
         Assert.Null(new ForbiddenPlatformFixture().Stream);
-        var architecture = new ArchLoader().LoadAssemblies(typeof(ProjectIdeBoundaryTests).Assembly, typeof(Stream).Assembly).Build();
-        var fixture = Types().That().HaveFullNameMatching(System.Text.RegularExpressions.Regex.Escape(fixtureType.FullName!));
-        var forbidden = Types().That().HaveFullNameMatching("^System\\.IO[.+]");
-        var rule = Types().That().Are(fixture).Should().NotDependOnAny(forbidden);
-        Assert.ThrowsAny<Exception>(() => rule.Check(architecture));
+        AssertBoundaryControl(typeof(ForbiddenPlatformFixture), typeof(ForbiddenEnvironmentFixture),
+            typeof(Stream), "^System\\.IO[.+]");
     }
 
     [Fact]
     public void BoundaryRuleDetectsAnIntentionallyForbiddenEnvironmentDependency()
     {
-        var fixtureType = typeof(ForbiddenEnvironmentFixture);
         _ = new ForbiddenEnvironmentFixture().Read();
-        var architecture = new ArchLoader().LoadAssemblies(typeof(ProjectIdeBoundaryTests).Assembly, typeof(Environment).Assembly).Build();
-        var fixture = Types().That().HaveFullNameMatching(System.Text.RegularExpressions.Regex.Escape(fixtureType.FullName!));
-        var forbidden = Types().That().HaveFullNameMatching(EnvironmentDependencyPattern);
-        var rule = Types().That().Are(fixture).Should().NotDependOnAny(forbidden);
-        Assert.ThrowsAny<Exception>(() => rule.Check(architecture));
+        AssertBoundaryControl(typeof(ForbiddenEnvironmentFixture), typeof(ForbiddenPlatformFixture),
+            typeof(Environment), EnvironmentDependencyPattern);
+    }
+
+    private static void AssertBoundaryControl(
+        System.Type invalidType, System.Type validType, System.Type forbiddenType, string pattern)
+    {
+        var architecture = new ArchLoader()
+            .LoadAssemblies(typeof(ProjectIdeBoundaryTests).Assembly, forbiddenType.Assembly).Build();
+        var invalid = Types().That().HaveFullNameMatching("^" + Regex.Escape(invalidType.FullName!) + "$");
+        var valid = Types().That().HaveFullNameMatching("^" + Regex.Escape(validType.FullName!) + "$");
+        var forbidden = Types().That().HaveFullNameMatching(pattern);
+        Assert.Single(invalid.GetObjects(architecture));
+        Assert.Single(valid.GetObjects(architecture));
+        Assert.Contains(forbidden.GetObjects(architecture), type => type.FullName == forbiddenType.FullName);
+
+        Types().That().Are(valid).Should().NotDependOnAny(forbidden).Check(architecture);
+        var error = Assert.Throws<FailedArchRuleException>(() =>
+            Types().That().Are(invalid).Should().NotDependOnAny(forbidden).Check(architecture));
+        Assert.Contains(invalidType.Name, error.Message, StringComparison.Ordinal);
+        Assert.Contains(forbiddenType.FullName!, error.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -115,7 +127,7 @@ public sealed class ProjectIdeBoundaryTests
                      "Coglatas.Infrastructure", "Coglatas.Web", "System.IO", "System.Net", "System.Environment" })
         {
             var pattern = prefix == "System.Environment" ? EnvironmentDependencyPattern :
-                "^" + System.Text.RegularExpressions.Regex.Escape(prefix) + "[.+]";
+                "^" + Regex.Escape(prefix) + "[.+]";
             Types().That().Are(core).Should().NotDependOnAny(Types().That().HaveFullNameMatching(pattern))
                 .Because("Source primitives must remain independent of UI, transport, persistence and platform I/O.")
                 .Check(architecture);

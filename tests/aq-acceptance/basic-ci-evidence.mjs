@@ -117,13 +117,17 @@ const suiteCheckpoints = Object.freeze({
   ],
 });
 
+const eventDraftTransportCheckpoints = Object.freeze([
+  'event-draft-create-request-not-observed', 'event-draft-create-request-failed',
+  'event-draft-create-request-without-response',
+]);
+
 const crossTenantCheckpoints = Object.freeze([
   'authenticate', 'workspace-draft', 'workspace-first-save', 'workspace-second-save', 'workspace-reorder-save',
   'workspace-editor-reset', 'workspace-reopen', 'workspace-sections', 'workspace-publish',
   'event-draft', 'event-draft-route-ready', 'event-draft-reception-configure', 'event-draft-reception-confirm',
   'event-draft-create-ready', 'event-draft-create-enabled', 'event-draft-create-focus',
-  'event-draft-create-command', 'event-draft-create-await-response',
-  'event-draft-create-request-without-response', 'event-draft-create-request-not-observed',
+  'event-draft-create-command', 'event-draft-create-await-response', ...eventDraftTransportCheckpoints,
   'event-draft-create-receipt', 'event-draft-edit-questions',
   'event-draft-save-command', 'event-draft-save-receipt', 'foreign-denials', 'event-publish', 'campaign-target',
   'campaign-create-command',
@@ -268,7 +272,7 @@ export function browserFailureSummary(suite, report) {
     const httpStatus = typeof observedStatus === 'string' && /^[2-5]\d{2}$/.test(observedStatus)
       ? Number(observedStatus) : null;
     let activation;
-    if (suite === 'cross-tenant' && ['event-draft-create-request-without-response', 'event-draft-create-request-not-observed'].includes(checkpoint)) {
+    if (suite === 'cross-tenant' && eventDraftTransportCheckpoints.includes(checkpoint)) {
       try {
         const raw = annotations.findLast(annotation => annotation?.type === 'aq-event-create-observation')?.description;
         const parsed = JSON.parse(raw);
@@ -316,7 +320,7 @@ export function validatedBrowserFailureSummary(value, profile) {
         (item.checkpoint !== undefined && !isKnownCheckpoint(value.suite, match.title, item.checkpoint)) ||
         (item.httpStatus !== undefined && !isDraftHttpStatus(value.suite, item.checkpoint, item.httpStatus)) ||
         (item.activation !== undefined && (value.suite !== 'cross-tenant' ||
-          !['event-draft-create-request-without-response', 'event-draft-create-request-not-observed'].includes(item.checkpoint) || !validActivation(item.activation)))) return null;
+          !eventDraftTransportCheckpoints.includes(item.checkpoint) || !validActivation(item.activation)))) return null;
     failures.push({ title: match.title, project: match.project, status: item.status,
       ...(item.line === undefined ? {} : { line: item.line }),
       ...(item.checkpoint === undefined ? {} : { checkpoint: item.checkpoint }),
