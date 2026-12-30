@@ -1,4 +1,5 @@
 using Coglatas.Application.Common.Interfaces;
+using Coglatas.Application.Workspaces;
 
 namespace Coglatas.Application.Announcements;
 
@@ -19,43 +20,9 @@ public sealed class AnnouncementScheduleTimeZoneResolver(
     IWorkspaceRepository workspaces,
     ITenantPlanRepository tenantPlans) : IAnnouncementScheduleTimeZoneResolver
 {
-    public async Task<TimeZoneInfo> ResolveAsync(
+    public Task<TimeZoneInfo> ResolveAsync(
         Guid tenantId,
         Guid? workspaceId,
-        CancellationToken cancellationToken = default)
-    {
-        if (workspaceId.HasValue)
-        {
-            var workspace = await workspaces.GetByIdAsync(workspaceId.Value, cancellationToken);
-            var workspaceZone = workspace?.TenantId == tenantId ? TryResolve(workspace.TimeZone) : null;
-            if (workspaceZone is not null)
-            {
-                return workspaceZone;
-            }
-        }
-
-        var settings = await tenantPlans.GetTenantSettingsAsync(tenantId, cancellationToken);
-        return TryResolve(settings?.TimeZone) ?? TimeZoneInfo.Utc;
-    }
-
-    private static TimeZoneInfo? TryResolve(string? zoneId)
-    {
-        if (string.IsNullOrWhiteSpace(zoneId))
-        {
-            return null;
-        }
-
-        try
-        {
-            return TimeZoneInfo.FindSystemTimeZoneById(zoneId.Trim());
-        }
-        catch (TimeZoneNotFoundException)
-        {
-            return null;
-        }
-        catch (InvalidTimeZoneException)
-        {
-            return null;
-        }
-    }
+        CancellationToken cancellationToken = default) =>
+        WorkspaceTimeZone.ResolveAsync(workspaces, tenantPlans, tenantId, workspaceId, cancellationToken);
 }

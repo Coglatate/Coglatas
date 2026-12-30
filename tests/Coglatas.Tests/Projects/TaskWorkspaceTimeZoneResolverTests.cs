@@ -1,3 +1,4 @@
+using Coglatas.Application.Announcements;
 using Coglatas.Application.Common.Interfaces;
 using Coglatas.Application.Projects;
 using Coglatas.Domain.Entities;
@@ -63,6 +64,37 @@ public sealed class TaskWorkspaceTimeZoneResolverTests
         await fixture.Resolver.ResolveAsync(fixture.TenantId, fixture.WorkspaceId, source.Token);
 
         Assert.Equal(source.Token, fixture.Workspaces.LastToken);
+        Assert.Equal(source.Token, fixture.Tenants.LastToken);
+    }
+
+    [Theory]
+    [InlineData(" Asia/Tokyo ", false, "Asia/Tokyo")]
+    [InlineData("Asia/Tokyo", true, "UTC")]
+    [InlineData("invalid/zone", false, "UTC")]
+    public async Task AnnouncementAndTaskResolveTheSameScopedZone(string candidate, bool foreign, string expected)
+    {
+        var fixture = Fixture.WithWorkspace(candidate, "UTC", foreign ? Guid.NewGuid() : null);
+        var schedule = new AnnouncementScheduleTimeZoneResolver(fixture.Workspaces, fixture.Tenants);
+        using var source = new CancellationTokenSource();
+
+        var announcement = await schedule.ResolveAsync(fixture.TenantId, fixture.WorkspaceId, source.Token);
+        Assert.Equal(expected, announcement.Id);
+        Assert.Equal(source.Token, fixture.Workspaces.LastToken);
+        Assert.Equal(expected == "UTC" ? source.Token : CancellationToken.None, fixture.Tenants.LastToken);
+        Assert.Equal(announcement.Id, (await fixture.Resolver.ResolveAsync(fixture.TenantId, fixture.WorkspaceId)).Id);
+    }
+
+    [Fact]
+    public async Task TenantOnlyAnnouncementSkipsWorkspaceLookup()
+    {
+        var fixture = Fixture.WithWorkspace("Asia/Tokyo", "America/New_York");
+        var schedule = new AnnouncementScheduleTimeZoneResolver(fixture.Workspaces, fixture.Tenants);
+        using var source = new CancellationTokenSource();
+
+        var zone = await schedule.ResolveAsync(fixture.TenantId, null, source.Token);
+
+        Assert.Equal("America/New_York", zone.Id);
+        Assert.Equal(CancellationToken.None, fixture.Workspaces.LastToken);
         Assert.Equal(source.Token, fixture.Tenants.LastToken);
     }
 

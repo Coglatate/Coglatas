@@ -79,16 +79,30 @@ public sealed class StudentRecordService(
             restrictedFields));
     }
 
-    public async Task<Result<StudentRecordExportGrantResponse>> RequestRestrictedExportAsync(
+    public Task<Result<StudentRecordExportGrantResponse>> RequestRestrictedExportAsync(
         Guid studentRecordId,
         StudentRecordExportRequest request,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        InExportTransactionAsync(token => RequestCoreAsync(studentRecordId, request, token), cancellationToken);
+
+    private Task<Result<T>> InExportTransactionAsync<T>(
+        Func<CancellationToken, Task<Result<T>>> operation, CancellationToken cancellationToken)
+    {
+        exportGrants.RequireIndependentRequest();
+        return unitOfWork.ExecuteInTransactionAsync(operation, cancellationToken);
+    }
+
+    private async Task<Result<StudentRecordExportGrantResponse>> RequestCoreAsync(
+        Guid studentRecordId,
+        StudentRecordExportRequest request,
+        CancellationToken cancellationToken)
     {
         if (!TryCurrentUser(out var userId) || !currentTenant.IsAvailable)
         {
             return Result<StudentRecordExportGrantResponse>.Failure("Student record export not found.");
         }
 
+        var decisionAt = await exportGrants.LockExportScopeAsync(studentRecordId, currentUser, cancellationToken);
         var record = await studentRecords.GetByIdAsync(studentRecordId, cancellationToken);
         if (record is null || record.TenantId != currentTenant.TenantId)
         {
@@ -102,14 +116,14 @@ public sealed class StudentRecordService(
             return Result<StudentRecordExportGrantResponse>.Failure("A valid export reason is required.");
         }
 
-        var decision = await ReauthorizeExportAsync(userId, record, requestedFields, null, "issue", cancellationToken);
+        var decision = await ReauthorizeExportAsync(userId, record, requestedFields, null, "issue", decisionAt, cancellationToken);
         if (!decision.IsAllowed)
         {
             await AuditExportDenialAsync(userId, record, null, "issue", decision.DenialReason, requestedFields, decision.Access, cancellationToken);
             return Result<StudentRecordExportGrantResponse>.Failure("You are not allowed to export this student record.");
         }
 
-        var now = clock.UtcNow;
+        var now = decisionAt!.Value;
         var grant = new ExportPackageGrant
         {
             TenantId = record.TenantId,
@@ -132,16 +146,20 @@ public sealed class StudentRecordService(
         };
 
         await exportGrants.AddAsync(grant, cancellationToken);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-
         await AuditExportAllowAsync(userId, record, grant, "issue", decision, cancellationToken);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
 
         return Result<StudentRecordExportGrantResponse>.Success(ToGrantResponse(grant));
     }
 
-    public async Task<Result<StudentRecordExportPackageResponse>> BuildRestrictedExportAsync(
+    public Task<Result<StudentRecordExportPackageResponse>> BuildRestrictedExportAsync(
         Guid exportPackageGrantId,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        InExportTransactionAsync(token => BuildCoreAsync(exportPackageGrantId, token), cancellationToken);
+
+    private async Task<Result<StudentRecordExportPackageResponse>> BuildCoreAsync(
+        Guid exportPackageGrantId,
+        CancellationToken cancellationToken)
     {
         var validation = await ValidateExportGrantAsync(exportPackageGrantId, "build", requireBuilt: false, cancellationToken);
         if (!validation.Result.IsSuccess)
@@ -153,15 +171,20 @@ public sealed class StudentRecordService(
         validation.Grant!.BuiltAt = now;
         validation.Grant.ReauthorizedAt = now;
         validation.Grant.BuildAuthorizationState = "authorized";
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-
+        var package = CreateExportPackage(validation.Record!, validation.Grant);
         await AuditExportAllowAsync(validation.UserId, validation.Record!, validation.Grant, "build", validation.Decision!, cancellationToken);
-        return Result<StudentRecordExportPackageResponse>.Success(CreateExportPackage(validation.Record!, validation.Grant));
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        return Result<StudentRecordExportPackageResponse>.Success(package);
     }
 
-    public async Task<Result<StudentRecordExportPackageResponse>> DownloadRestrictedExportAsync(
+    public Task<Result<StudentRecordExportPackageResponse>> DownloadRestrictedExportAsync(
         Guid exportPackageGrantId,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        InExportTransactionAsync(token => DownloadCoreAsync(exportPackageGrantId, token), cancellationToken);
+
+    private async Task<Result<StudentRecordExportPackageResponse>> DownloadCoreAsync(
+        Guid exportPackageGrantId,
+        CancellationToken cancellationToken)
     {
         var validation = await ValidateExportGrantAsync(exportPackageGrantId, "download", requireBuilt: true, cancellationToken);
         if (!validation.Result.IsSuccess)
@@ -173,10 +196,10 @@ public sealed class StudentRecordService(
         validation.Grant!.DownloadedAt = now;
         validation.Grant.ReauthorizedAt = now;
         validation.Grant.DownloadAuthorizationState = "authorized";
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-
+        var package = CreateExportPackage(validation.Record!, validation.Grant);
         await AuditExportAllowAsync(validation.UserId, validation.Record!, validation.Grant, "download", validation.Decision!, cancellationToken);
-        return Result<StudentRecordExportPackageResponse>.Success(CreateExportPackage(validation.Record!, validation.Grant));
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        return Result<StudentRecordExportPackageResponse>.Success(package);
     }
 
     private static IReadOnlyList<string> NormalizeRequestedFields(IReadOnlyCollection<string> fields)
@@ -285,6 +308,7 @@ public sealed class StudentRecordService(
             return ExportGrantValidation.Failure("Student record export not found.");
         }
 
+        var decisionAt = await exportGrants.LockExportScopeAsync(grant.StudentRecordId, currentUser, cancellationToken);
         var record = await studentRecords.GetByIdAsync(grant.StudentRecordId, cancellationToken);
         if (record is null ||
             record.TenantId != grant.TenantId ||
@@ -301,7 +325,7 @@ public sealed class StudentRecordService(
             return ExportGrantValidation.Failure("Student record export not found.");
         }
 
-        if (clock.UtcNow >= grant.ExpiresAt)
+        if ((decisionAt ?? clock.UtcNow) >= grant.ExpiresAt)
         {
             await AuditExportDenialAsync(userId, record, grant, stage, "grant_expired", SplitFields(grant.RequestedFields), null, cancellationToken);
             return ExportGrantValidation.Failure("Student record export not found.");
@@ -313,7 +337,7 @@ public sealed class StudentRecordService(
             return ExportGrantValidation.Failure("Student record export not found.");
         }
 
-        var decision = await ReauthorizeExportAsync(userId, record, SplitFields(grant.RequestedFields), grant, stage, cancellationToken);
+        var decision = await ReauthorizeExportAsync(userId, record, SplitFields(grant.RequestedFields), grant, stage, decisionAt, cancellationToken);
         if (!decision.IsAllowed)
         {
             await AuditExportDenialAsync(userId, record, grant, stage, decision.DenialReason, SplitFields(grant.RequestedFields), decision.Access, cancellationToken);
@@ -397,6 +421,7 @@ public sealed class StudentRecordService(
         IReadOnlyCollection<string> requestedFields,
         ExportPackageGrant? existingGrant,
         string stage,
+        DateTimeOffset? decisionAt,
         CancellationToken cancellationToken)
     {
         var requestedRestrictedFields = requestedFields
@@ -427,6 +452,12 @@ public sealed class StudentRecordService(
                 unknownFieldCount,
                 null,
                 string.Empty);
+        }
+
+        if (!decisionAt.HasValue)
+        {
+            return StudentRecordExportAuthorization.Deny(
+                "scope_mismatch", requestedRestrictedFields, [], unknownFieldCount, null, string.Empty);
         }
 
         var access = await authorization.AuthorizeRestrictedStudentRecordAsync(userId, record, requestedRestrictedFields, cancellationToken);

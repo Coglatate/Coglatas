@@ -1,3 +1,4 @@
+import {validateCompiler} from './backend/replay.mjs';
 import {existsSync,mkdirSync,writeFileSync} from 'node:fs';
 import {isAbsolute,join,relative,resolve,sep} from 'node:path';
 import {graph} from './graph.mjs';
@@ -29,6 +30,7 @@ const backend = join(dir,'backend.jsonl');
 const missing = [];
 const edges = frontend(production.filter(p=>p.startsWith('frontend/')),cachePath).map(e=>({...e,revision}));
 if (existsSync(backend)) {
+  validateCompiler(dir);
   for (const line of read(backend).trim().split('\n')) {
     const e = JSON.parse(line);
     if (e.revision!==revision) throw Error('Stale backend '+e.revision);

@@ -10,6 +10,13 @@ namespace Coglatas.Application.Projects;
 public interface IProjectActivationUnitOfWork
 {
     Task<Result> ExecuteActivationAsync(
+        ProjectActivationScope scope,
         Func<CancellationToken, Task<Result>> operation,
         CancellationToken cancellationToken = default);
 }
+
+public readonly record struct ProjectActivationScope(
+    Guid TenantId,
+    Guid ProjectId,
+    Guid ActorId,
+    Guid? SessionId);
