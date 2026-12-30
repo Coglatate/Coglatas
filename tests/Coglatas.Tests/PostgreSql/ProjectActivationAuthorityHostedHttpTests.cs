@@ -40,6 +40,8 @@ public sealed class ProjectActivationAuthorityHostedHttpTests
             {
                 await using var host = await AdmissionHost.CreateAsync(database);
                 var projectId = await SeedAsync(host);
+                var actorId = host.Actor.Id;
+                var workspaceId = host.Workspace.Id;
                 await host.LoginAsync();
                 var tenant = new CurrentTenantService();
                 tenant.SetTenant(host.Tenant.Id, host.Tenant.Slug);
@@ -64,12 +66,12 @@ public sealed class ProjectActivationAuthorityHostedHttpTests
                     writer = change switch
                     {
                         Change.DemoteManager => reader.ProjectMembers
-                            .Where(m => m.ProjectId == projectId && m.UserId == host.Actor.Id)
+                            .Where(m => m.ProjectId == projectId && m.UserId == actorId)
                             .ExecuteUpdateAsync(s => s.SetProperty(m => m.Role, ProjectRole.Viewer)),
                         Change.RemoveMembership => reader.WorkspaceMembers
-                            .Where(m => m.WorkspaceId == host.Workspace.Id && m.UserId == host.Actor.Id)
+                            .Where(m => m.WorkspaceId == workspaceId && m.UserId == actorId)
                             .ExecuteDeleteAsync(),
-                        Change.RevokeSession => reader.Sessions.Where(s => s.UserId == host.Actor.Id)
+                        Change.RevokeSession => reader.Sessions.Where(s => s.UserId == actorId)
                             .ExecuteUpdateAsync(s => s.SetProperty(row => row.RevokedAt, DateTimeOffset.UtcNow)),
                         _ => throw new ArgumentOutOfRangeException(nameof(change))
                     };
