@@ -1,16 +1,22 @@
 import {existsSync,mkdirSync,writeFileSync} from 'node:fs';
-import {join} from 'node:path';
+import {isAbsolute,join,relative,resolve,sep} from 'node:path';
 import {graph} from './graph.mjs';
 import {frontend} from './frontend.mjs';
 import {read,json,owners} from './registry.mjs';
 import {git,history} from './history.mjs';
+import {comparisonInputs,reportInputs} from './evidence.mjs';
 
 const start = performance.now();
-const dir = process.argv[2];
-if (!dir) throw Error('Supply output directory');
+const [dir,cachePath,...unexpected] = process.argv.slice(2);
+if (!dir || unexpected.length) throw Error('Supply output directory and optionally a frontend cache file');
+if (cachePath && ['.',dir].some(root=>{
+  const offset=relative(resolve(root),resolve(cachePath));
+  return !isAbsolute(offset) && offset!=='..' && !offset.startsWith('..'+sep);
+})) throw Error('Keep the frontend cache outside the checkout and report directory');
 mkdirSync(dir,{recursive:true});
 const save = (name,data)=>writeFileSync(join(dir,name+'.json'),JSON.stringify(data,null,2)+'\n');
 const revision = git('rev-parse','HEAD');
+const inputs = comparisonInputs();
 if (git('status','--porcelain','--','src','frontend/src','frontend/package.json','frontend/tsconfig.json','tools/projectide-preview'))
   throw Error('Dirty product inputs');
 const files = git('ls-files','-z').split('\0').filter(Boolean).sort();
@@ -21,7 +27,7 @@ const {ownership,gaps} = owners(registry,production);
 const ids = registry.modules.map(m=>m.id);
 const backend = join(dir,'backend.jsonl');
 const missing = [];
-const edges = frontend(production.filter(p=>p.startsWith('frontend/'))).map(e=>({...e,revision}));
+const edges = frontend(production.filter(p=>p.startsWith('frontend/')),cachePath).map(e=>({...e,revision}));
 if (existsSync(backend)) {
   for (const line of read(backend).trim().split('\n')) {
     const e = JSON.parse(line);
@@ -133,6 +139,9 @@ save('views',views);
 save('summary',summary);
 save('unresolved',{unresolved,unassigned});
 writeFileSync(join(dir,'edges.jsonl'),edges.map(e=>JSON.stringify(e)).join('\n')+'\n');
+const reportFiles=['inventory.json','summary.json','edges.jsonl'];
+if (!missing.includes('compilations')) reportFiles.push('compilations.json');
+save('observation-inputs',{revision,comparisonInputs:inputs,frontendCacheUsed:Boolean(cachePath),files:reportInputs(dir,reportFiles)});
 writeFileSync(join(dir,'modules.dot'),'digraph modules {\n'+Object.entries(matrix).flatMap(([a,r])=>Object.keys(r).map(b=>'  "'+a+'" -> "'+b+'";')).join('\n')+'\n}\n');
 console.log({...summary,elapsedMs:Math.round(performance.now()-start),peakKiB:process.resourceUsage().maxRSS});
 if (gaps.length || missing.length) process.exitCode=2;

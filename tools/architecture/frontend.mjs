@@ -1,8 +1,12 @@
 import {createRequire} from 'node:module';
 import {resolve,relative} from 'node:path';
-import {readFileSync} from 'node:fs';
+import {readFileSync,renameSync,unlinkSync,writeFileSync} from 'node:fs';
+import {createHash,randomUUID} from 'node:crypto';
 
-export function frontend(files) {
+const hash = bytes=>createHash('sha256').update(bytes).digest('hex');
+const cacheFormat='coglatas-frontend-emissions-v1';
+
+export function frontend(files,cachePath) {
   const require = createRequire(resolve('frontend/package.json'));
   const ts = require('typescript');
   if (require('./package-lock.json').packages['node_modules/typescript'].version !== ts.version)
@@ -10,15 +14,45 @@ export function frontend(files) {
   const config = ts.readConfigFile('frontend/tsconfig.json', ts.sys.readFile);
   const options = ts.convertCompilerOptionsFromJson(config.config.compilerOptions,resolve('frontend'));
   if (config.error || options.errors.length) throw Error('Unsupported tsconfig');
+  const previous=new Map(), next=[];
+  let cacheIdentity, writable=true, reused=0;
+  if (cachePath) {
+    cacheIdentity=hash(JSON.stringify([process.version,options.options,
+      hash(readFileSync(new URL(import.meta.url))),hash(readFileSync(require.resolve('typescript')))]));
+    try {
+      const cache=JSON.parse(readFileSync(cachePath,'utf8'));
+      writable=cache?.format===cacheFormat;
+      if (writable && cache.identity===cacheIdentity && Array.isArray(cache.files) && cache.digest===hash(JSON.stringify(cache.files))) {
+        for (const entry of cache.files) {
+          if (typeof entry?.path==='string' && typeof entry.digest==='string' &&
+              Array.isArray(entry.imports) && entry.imports.every(item=>typeof item==='string'))
+            previous.set(entry.path,entry);
+        }
+      }
+    } catch (error) {
+      if (error.code!=='ENOENT' && !(error instanceof SyntaxError)) throw error;
+      writable=error.code==='ENOENT';
+    }
+  }
   const entries = new Set(files);
   const edges = [];
   for (const source of files.filter(f=>f.endsWith('.ts'))) {
     const root = ts.createSourceFile(source,readFileSync(source,'utf8'),ts.ScriptTarget.Latest,true);
     if (root.parseDiagnostics.length) throw Error('Parse failure '+source);
-    const emitted = ts.transpileModule(root.text,{fileName:source,compilerOptions:options.options}).outputText;
-    const js = ts.createSourceFile('out.js',emitted,ts.ScriptTarget.Latest);
-    const runtime = new Set(js.statements.filter(n=>ts.isImportDeclaration(n)||ts.isExportDeclaration(n))
-      .map(n=>n.moduleSpecifier?.text));
+    const digest=cachePath?hash(root.text):undefined;
+    const cached=previous.get(source);
+    let imports;
+    if (cached && cached.digest===digest) {
+      imports=cached.imports;
+      reused++;
+    } else {
+      const emitted=ts.transpileModule(root.text,{fileName:source,compilerOptions:options.options}).outputText;
+      const js=ts.createSourceFile('out.js',emitted,ts.ScriptTarget.Latest);
+      imports=js.statements.filter(n=>ts.isImportDeclaration(n)||ts.isExportDeclaration(n))
+        .flatMap(n=>n.moduleSpecifier?[n.moduleSpecifier.text]:[]);
+    }
+    if (cachePath) next.push({path:source,digest,imports});
+    const runtime=new Set(imports);
     const bindings = new Map();
     function add(node,target,type,evidence,scope='runtime') {
       const line = root.getLineAndCharacterOfPosition(node.getStart()).line+1;
@@ -78,6 +112,20 @@ export function frontend(files) {
       ts.forEachChild(n,visit);
     }
     visit(root);
+  }
+  if (cachePath && writable) {
+    const content=JSON.stringify({format:cacheFormat,identity:cacheIdentity,digest:hash(JSON.stringify(next)),files:next});
+    const temporary=cachePath+'.'+randomUUID()+'.tmp';
+    writeFileSync(temporary,content,{flag:'wx'});
+    try {
+      renameSync(temporary,cachePath);
+    } catch (error) {
+      unlinkSync(temporary);
+      throw error;
+    }
+    console.error(JSON.stringify({frontendFiles:next.length,reusedEmissions:reused,cacheBytes:Buffer.byteLength(content)}));
+  } else if (cachePath) {
+    console.error('Frontend cache file is unrecognized. Completed a fresh scan and left the file untouched.');
   }
   return edges;
 }

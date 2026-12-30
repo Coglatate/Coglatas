@@ -11,9 +11,12 @@ Use a fresh worktree to avoid replacing any local files.
 
 ~~~powershell
 git restore --source=OBSERVER --worktree -- architecture/modules.json architecture/exceptions.json ':(glob)tools/architecture/*.mjs' tests/architecture/observe.test.mjs
+git add -- architecture/modules.json architecture/exceptions.json ':(glob)tools/architecture/*.mjs' tests/architecture/observe.test.mjs
+git commit -m "Pin observer code for local replay"
 ~~~
 
-Do not change product inputs. Record the tooling heads separately.
+Preserve product inputs. Record the source parent, observer revision and local
+replay commit separately. The reports use the replay commit as their revision.
 Keep generated output outside Git.
 
 ~~~powershell
@@ -35,6 +38,18 @@ Without backend evidence, frontend inspection alone is partial. Use full history
 The initial local experiment used Node 24.22.1 and installed just the locked typescript@6.0.3 outside the
 checkout via NODE_PATH. No npm dependency changes. See #3914 for the separate
 manifest CLI and offline consumer tests.
+
+For iterative inspection, pass an optional cache file outside the checkout as
+the second argument to `observe.mjs`. The cache reuses TypeScript's emitted
+import and export specifiers for unchanged source and compiler inputs. Each
+observation still parses current source, resolves modules, applies ownership,
+replaces edges and rebuilds every SCC. Deleted files leave the cache and graph.
+The ratchet requires an uncached observation. Run the differential cache
+fixture after installing the locked frontend TypeScript.
+
+~~~powershell
+node --test tests/architecture/frontend-cache.test.mjs
+~~~
 
 ## Evidence contract
 
@@ -114,8 +129,16 @@ symbols can collapse. Record exceptions in exceptions.json with rule, exact
 scope, fingerprint, reason, owner, positive issue number, created, expires
 (ISO date, exclusive) and evidence. No wildcard. RATCHET adds the path to a
 reviewed prior findings.json after the date argument. Exit 1 on new findings.
-Expired exceptions cannot baseline themselves. Use the same producer versions
-and scopes. Fixture CI is report-only. Inspect step outcomes even when jobs
+Expired exceptions cannot baseline themselves. Run the observer and check in a
+clean checkout. The check verifies digests of its observation inputs. It retains
+partial reports for inspection and requires complete captures for the ratchet.
+Compiler captures without revision-labelled rows leave ARCH-007 unavailable
+and are ineligible for the ratchet. This check verifies capture labels and file
+integrity. Rebuild compiler inputs in the recorded checkout before capture.
+A baseline must use the same analyzer and configuration,
+cover the same rules, and come from the candidate's Git history. Regenerate
+older baselines with the current observer before review. Keep baseline approval
+and retained output with the review evidence. Fixture CI is report-only. Inspect step outcomes even when jobs
 continue. ENFORCE is a future #828 proposal after negative controls, false
 positive review, missing-input guards, hosted timings and owner approval.
 Target local 1 minute, fast 5, standard 15, queue 30, nightly 6 hours and

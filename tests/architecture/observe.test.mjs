@@ -2,6 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {graph} from '../../tools/architecture/graph.mjs';
 import {evaluate,regression} from '../../tools/architecture/rules.mjs';
+import {compilationMatches,validateBaseline} from '../../tools/architecture/evidence.mjs';
 import {classify} from '../../tools/architecture/identity.mjs';
 import {validate,owners,json} from '../../tools/architecture/registry.mjs';
 import {rehearse} from '../../tools/architecture/lineage.mjs';
@@ -45,6 +46,25 @@ test('exact exception expires without laundering debt',()=>{
   assert.equal(regression(evaluate(input,day,[x]),prior).length,2);
   assert.throws(()=>evaluate(input,day,[{...x,scope:'*'}]));
   assert.throws(()=>evaluate({},day));
+});
+test('ratchet requires complete comparable observations in the candidate history',()=>{
+  const baseline={version:1,revision:'a'.repeat(40),comparisonInputs:'policy',complete:true,
+    unavailable:['ARCH-012'],api:['Example Export'],findings:[]};
+  const current={...baseline,revision:'b'.repeat(40)};
+  const isAncestor=(from,to)=>from===baseline.revision && to===current.revision;
+  assert.doesNotThrow(()=>validateBaseline(current,baseline,isAncestor));
+  assert.throws(()=>validateBaseline({...current,complete:false},baseline,isAncestor),/Incomplete comparison/);
+  assert.throws(()=>validateBaseline(current,{...baseline,complete:false},isAncestor),/Incomplete comparison/);
+  assert.throws(()=>validateBaseline(current,{...baseline,comparisonInputs:'changed'},isAncestor),/configuration changed/);
+  assert.throws(()=>validateBaseline(current,{...baseline,unavailable:[]},isAncestor),/coverage changed/);
+  assert.throws(()=>validateBaseline(current,{...baseline,revision:'c'.repeat(40)},isAncestor),/outside candidate history/);
+  assert.throws(()=>validateBaseline(current,{...baseline,version:undefined},isAncestor),/Regenerate the baseline/);
+});
+test('legacy and mixed-revision compilation sidecars cannot qualify API comparisons',()=>{
+  assert.equal(compilationMatches([{revision:'current'}],'current'),true);
+  assert.equal(compilationMatches([{revision:'current'},{revision:'old'}],'current'),false);
+  assert.equal(compilationMatches([{Assembly:'Example'}],'current'),false);
+  assert.equal(compilationMatches([],'current'),false);
 });
 test('registry rejects duplicate and dangling ids and reports ambiguous, stale and missing selectors',()=>{
   const r=json('architecture/modules.json');
