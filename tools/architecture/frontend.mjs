@@ -1,9 +1,10 @@
 import {createRequire} from 'node:module';
 import {resolve,relative} from 'node:path';
-import {readFileSync,writeFileSync} from 'node:fs';
-import {createHash} from 'node:crypto';
+import {readFileSync,renameSync,unlinkSync,writeFileSync} from 'node:fs';
+import {createHash,randomUUID} from 'node:crypto';
 
 const hash = bytes=>createHash('sha256').update(bytes).digest('hex');
+const cacheFormat='coglatas-frontend-emissions-v1';
 
 export function frontend(files,cachePath) {
   const require = createRequire(resolve('frontend/package.json'));
@@ -14,13 +15,14 @@ export function frontend(files,cachePath) {
   const options = ts.convertCompilerOptionsFromJson(config.config.compilerOptions,resolve('frontend'));
   if (config.error || options.errors.length) throw Error('Unsupported tsconfig');
   const previous=new Map(), next=[];
-  let cacheIdentity, reused=0;
+  let cacheIdentity, writable=true, reused=0;
   if (cachePath) {
     cacheIdentity=hash(JSON.stringify([process.version,options.options,
       hash(readFileSync(new URL(import.meta.url))),hash(readFileSync(require.resolve('typescript')))]));
     try {
       const cache=JSON.parse(readFileSync(cachePath,'utf8'));
-      if (cache?.identity===cacheIdentity && Array.isArray(cache.files) && cache.digest===hash(JSON.stringify(cache.files))) {
+      writable=cache?.format===cacheFormat;
+      if (writable && cache.identity===cacheIdentity && Array.isArray(cache.files) && cache.digest===hash(JSON.stringify(cache.files))) {
         for (const entry of cache.files) {
           if (typeof entry?.path==='string' && typeof entry.digest==='string' &&
               Array.isArray(entry.imports) && entry.imports.every(item=>typeof item==='string'))
@@ -29,6 +31,7 @@ export function frontend(files,cachePath) {
       }
     } catch (error) {
       if (error.code!=='ENOENT' && !(error instanceof SyntaxError)) throw error;
+      writable=error.code==='ENOENT';
     }
   }
   const entries = new Set(files);
@@ -110,10 +113,19 @@ export function frontend(files,cachePath) {
     }
     visit(root);
   }
-  if (cachePath) {
-    const content=JSON.stringify({identity:cacheIdentity,digest:hash(JSON.stringify(next)),files:next});
-    writeFileSync(cachePath,content);
+  if (cachePath && writable) {
+    const content=JSON.stringify({format:cacheFormat,identity:cacheIdentity,digest:hash(JSON.stringify(next)),files:next});
+    const temporary=cachePath+'.'+randomUUID()+'.tmp';
+    writeFileSync(temporary,content,{flag:'wx'});
+    try {
+      renameSync(temporary,cachePath);
+    } catch (error) {
+      unlinkSync(temporary);
+      throw error;
+    }
     console.error(JSON.stringify({frontendFiles:next.length,reusedEmissions:reused,cacheBytes:Buffer.byteLength(content)}));
+  } else if (cachePath) {
+    console.error('Frontend cache file is unrecognized. Completed a fresh scan and left the file untouched.');
   }
   return edges;
 }

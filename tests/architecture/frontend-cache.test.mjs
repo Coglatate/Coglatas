@@ -52,6 +52,7 @@ test('warm frontend observations match fresh graphs across source and resolver c
 
     writeFileSync(cache,'{ interrupted');
     assert.deepEqual(compare([a]),remaining);
+    assert.equal(readFileSync(cache,'utf8'),'{ interrupted');
   } finally {
     process.chdir(original);
     rmSync(fixture,{recursive:true,force:true});

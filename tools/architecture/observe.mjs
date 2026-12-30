@@ -1,5 +1,5 @@
 import {existsSync,mkdirSync,writeFileSync} from 'node:fs';
-import {join} from 'node:path';
+import {isAbsolute,join,relative,resolve,sep} from 'node:path';
 import {graph} from './graph.mjs';
 import {frontend} from './frontend.mjs';
 import {read,json,owners} from './registry.mjs';
@@ -9,6 +9,10 @@ import {comparisonInputs,reportInputs} from './evidence.mjs';
 const start = performance.now();
 const [dir,cachePath,...unexpected] = process.argv.slice(2);
 if (!dir || unexpected.length) throw Error('Supply output directory and optionally a frontend cache file');
+if (cachePath && ['.',dir].some(root=>{
+  const offset=relative(resolve(root),resolve(cachePath));
+  return !isAbsolute(offset) && offset!=='..' && !offset.startsWith('..'+sep);
+})) throw Error('Keep the frontend cache outside the checkout and report directory');
 mkdirSync(dir,{recursive:true});
 const save = (name,data)=>writeFileSync(join(dir,name+'.json'),JSON.stringify(data,null,2)+'\n');
 const revision = git('rev-parse','HEAD');
