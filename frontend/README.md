@@ -44,13 +44,7 @@ npm run build
 npm run test -- --watch=false
 ```
 
-For an artifact that includes approved Syncfusion components, first configure
-`SYNCFUSION_LICENSE` outside source control, then use `npm run build:licensed`.
-This invokes the Syncfusion License CLI before the normal production build and
-fails closed when the variable is missing. Do not add a key to Angular
-environments, browser bootstrap code, or JSON configuration. The repository
-runbook describes the supported local, CI, and Docker flows:
-[`docs/SYNCFUSION_LICENSE_RUNBOOK.md`](../docs/SYNCFUSION_LICENSE_RUNBOOK.md).
+Use `npm run analyze:bundle` to check the production output for retired vendor code and assets. The DHTMLX Schedule renderer and its stylesheet load on demand. Production and hosted builds require no renderer credential.
 
 `npm run build` writes browser artifacts to `frontend/dist/coglatas-web`.
 The build includes `angular-app.marker`, which ASP.NET Core requires before it

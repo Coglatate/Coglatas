@@ -150,7 +150,7 @@ jobs:
           password="$(python3 -c 'import secrets; print("PerfCi-" + secrets.token_urlsafe(24))')"
           echo "::add-mask::$password"
           echo "COGLATAS_PERFORMANCE_PASSWORD=$password" >> "$GITHUB_ENV"
-      - name: Recheck authoritative head immediately before licensed build
+      - name: Recheck authoritative head immediately before production build
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -158,11 +158,8 @@ jobs:
             --jq '[.number,.state,.merged,.base.ref,.base.repo.full_name,.head.repo.full_name,.head.repo.fork,.head.ref,.head.sha] | @tsv')"
           expected="$(printf '1046\topen\tfalse\tmain\t%s\t%s\tfalse\tci/issue-606-db-regression-gate\t%s' "$GITHUB_REPOSITORY" "$GITHUB_REPOSITORY" "$TARGET_SHA")"
           test "$current" = "$expected"
-      - name: Build licensed production candidate and collect real PostgreSQL evidence
-        env:
-          SYNCFUSION_LICENSE: ${{ secrets.SYNCFUSION_LICENSE }}
+      - name: Build production candidate and collect real PostgreSQL evidence
         run: |
-          test -n "${SYNCFUSION_LICENSE:-}"
           bash scripts/performance/with-environment.sh \
             python3 scripts/performance/db-probe.py \
             --profile "$COGLATAS_PERFORMANCE_PROFILE" \

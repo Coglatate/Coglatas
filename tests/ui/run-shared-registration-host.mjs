@@ -54,7 +54,6 @@ try {
     SHARED_REGISTRATION_CONTROL_DIR: control, TARGET_SHA: source,
     COGLATAS_BROWSER_SMOKE_EMAIL: 'e2e-user@example.test', COGLATAS_BROWSER_SMOKE_PASSWORD: password,
     COGLATAS_SEED_ADMIN_PASSWORD: adminPassword, SHARED_REGISTRATION_GUEST_PASSWORD: password,
-    SYNCFUSION_LICENSE: 'artifact-reuse-no-build',
     FUNCTIONAL_COMPOSE_PROJECT_NAME: 'coglatas-shared-registration-' + run + '-' + attempt,
     FUNCTIONAL_COMPOSE_FILES: 'infra/compose/test/real-backend-smoke.yml,infra/compose/test/shared-registration-browser.yml',
     COGLATAS_FUNCTIONAL_TOOL_SHA: source, FUNCTIONAL_DIAGNOSTIC_DIR: join(control, 'diagnostics'),

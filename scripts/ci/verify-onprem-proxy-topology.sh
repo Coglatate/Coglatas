@@ -12,8 +12,7 @@ sakura_config="$(mktemp)"
 trycloudflare_config="$(mktemp)"
 trycloudflare_caddy_config="$(mktemp)"
 deploy_env="$(mktemp)"
-deploy_license="$(mktemp)"
-trap 'rm -f "$onprem_config" "$sakura_config" "$trycloudflare_config" "$trycloudflare_caddy_config" "$deploy_env" "$deploy_license"' EXIT
+trap 'rm -f "$onprem_config" "$sakura_config" "$trycloudflare_config" "$trycloudflare_caddy_config" "$deploy_env"' EXIT
 
 docker compose -f deploy/onprem/compose.yml config --format json > "$onprem_config"
 docker compose -p deploy -f deploy/sakura/docker-compose.yml config --format json > "$sakura_config"
@@ -67,6 +66,15 @@ onprem = load(onprem_path)
 sakura = load(sakura_path)
 trycloudflare = load(trycloudflare_path)
 trycloudflare_caddy = load(trycloudflare_caddy_path)
+
+for config in (onprem, sakura, trycloudflare, trycloudflare_caddy):
+    assert "syncfusion_license" not in config.get("secrets", {})
+    for service in config["services"].values():
+        assert "SYNCFUSION_LICENSE" not in service.get("environment", {})
+        build = service.get("build")
+        if isinstance(build, dict):
+            secrets = [secret.get("source") if isinstance(secret, dict) else secret for secret in build.get("secrets", [])]
+            assert "syncfusion_license" not in secrets
 
 with open("global.json", encoding="utf-8") as handle:
     sdk_version = json.load(handle)["sdk"]["version"]
@@ -123,20 +131,18 @@ PY
 # positional argument, and finally checks that Caddy mode requires a hostname
 # for the tracked TLS configuration.
 bash -n deploy/sakura/deploy.sh
-unset COGLATAS_CADDYFILE COGLATAS_PUBLIC_HOST HTTPS_PORT
-chmod 600 "$deploy_env" "$deploy_license"
+unset COGLATAS_CADDYFILE COGLATAS_PUBLIC_HOST HTTPS_PORT SYNCFUSION_LICENSE_FILE SYNCFUSION_LICENSE
+chmod 600 "$deploy_env"
 cat > "$deploy_env" <<'EOF'
 DB_PASSWORD=ci_dummy_password
 LOCAL_ADMIN_PASSWORD=ci_dummy_local_admin_password
 EOF
-printf '%s\n' 'ci_dummy_syncfusion_license' > "$deploy_license"
 
 set +e
 missing_mode_output="$(
   COGLATAS_SOURCE_DIR="$PWD" \
   COGLATAS_DEPLOY_ENV="$deploy_env" \
   COGLATAS_CADDYFILE="$PWD/deploy/sakura/Caddyfile" \
-  SYNCFUSION_LICENSE_FILE="$deploy_license" \
   COGLATAS_DEPLOY_VALIDATE_ONLY=true \
     bash deploy/sakura/deploy.sh 2>&1
 )"
@@ -152,14 +158,12 @@ printf '%s\n' 'COGLATAS_EDGE_MODE=trycloudflare' >> "$deploy_env"
 
 COGLATAS_SOURCE_DIR="$PWD" \
 COGLATAS_DEPLOY_ENV="$deploy_env" \
-SYNCFUSION_LICENSE_FILE="$deploy_license" \
 COGLATAS_DEPLOY_VALIDATE_ONLY=true \
   bash deploy/sakura/deploy.sh
 
 if output="$(
   COGLATAS_SOURCE_DIR="$PWD" \
     COGLATAS_DEPLOY_ENV="$deploy_env" \
-    SYNCFUSION_LICENSE_FILE="$deploy_license" \
     COGLATAS_DEPLOY_VALIDATE_ONLY=true \
       bash deploy/sakura/deploy.sh caddy 2>&1
 )"; then
@@ -175,6 +179,5 @@ EOF
 
 COGLATAS_SOURCE_DIR="$PWD" \
 COGLATAS_DEPLOY_ENV="$deploy_env" \
-SYNCFUSION_LICENSE_FILE="$deploy_license" \
 COGLATAS_DEPLOY_VALIDATE_ONLY=true \
   bash deploy/sakura/deploy.sh caddy

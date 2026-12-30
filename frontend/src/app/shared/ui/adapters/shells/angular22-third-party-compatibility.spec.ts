@@ -7,8 +7,8 @@ import { firstValueFrom, map, of } from 'rxjs';
 import { SignalrRealtimeTransport } from '../../../../core/realtime/signalr-realtime.transport';
 import { AppDataGridComponent } from '../../../grid/app-data-grid/app-data-grid.component';
 import { CoglatasDialogComponent } from '../../coglatas-dialog/coglatas-dialog.component';
-import { CoglatasFileUploaderComponent } from './coglatas-file-uploader.component';
-import { SYNCFUSION_GANTT_THEME_ASSETS, SyncfusionGanttComponent } from './syncfusion-gantt.component';
+import { CoglatasFileUploaderComponent } from '../../file-uploader/coglatas-file-uploader.component';
+import { DhtmlxGanttComponent } from '../dhtmlx/dhtmlx-gantt.component';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
@@ -49,10 +49,9 @@ describe('Angular 22 third-party compatibility', () => {
     }
   });
 
-  it('loads the Syncfusion Gantt and AG Grid Angular integration classes', () => {
-    expect(SyncfusionGanttComponent).toBeDefined();
+  it('loads the production Gantt and Community Grid Angular classes', () => {
+    expect(DhtmlxGanttComponent).toBeDefined();
     expect(AppDataGridComponent).toBeDefined();
-    expect(SYNCFUSION_GANTT_THEME_ASSETS).toContain('assets/vendor/syncfusion/popups/material3.css');
   });
 
   it('loads the production SignalR transport and preserves RxJS execution in the jsdom test runtime', async () => {

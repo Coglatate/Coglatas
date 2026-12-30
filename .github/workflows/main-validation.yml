@@ -224,7 +224,7 @@ jobs:
         env:
           FRONTEND_BUILD: "false"
           # Full unit and architecture checks are required on the exact merge-group SHA.
-          # Main validates the separately licensed runtime rather than rerunning source-only suites.
+          # Main validates the redistributed runtime and preserves source-only suite routing.
           FRONTEND_UNIT: "false"
           FRONTEND_ARCHITECTURE: "false"
           FRONTEND_LICENSE_GUARD: "true"
@@ -343,8 +343,6 @@ jobs:
 
       - name: Validate security Compose and harness contracts
         shell: bash
-        env:
-          SYNCFUSION_LICENSE: compose-config-validation-placeholder
         run: |
           set -euo pipefail
           docker compose -f infra/compose/dev/db.yml config --quiet
@@ -388,8 +386,6 @@ jobs:
 
       - name: Run isolated security runtime lanes in parallel
         shell: bash
-        env:
-          SYNCFUSION_LICENSE: compose-config-validation-placeholder
         run: bash scripts/ci/run-security-runtime-parallel.sh
 
       - name: Upload security evidence

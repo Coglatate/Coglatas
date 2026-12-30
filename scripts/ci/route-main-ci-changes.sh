@@ -631,11 +631,13 @@ while IFS= read -r -d '' path; do
       frontend=true
       frontend_architecture=true
       ;;
-    frontend/scripts/require-syncfusion-license.mjs|frontend/scripts/require-syncfusion-license.node-test.mjs|frontend/scripts/sanitize-syncfusion-theme-css.mjs|frontend/scripts/sanitize-syncfusion-theme-css.node-test.mjs)
+    frontend/scripts/check-web-ui-bundle.mjs|frontend/scripts/check-web-ui-bundle.node-test.mjs|frontend/scripts/angular22-third-party-compatibility.node-test.mjs|frontend/scripts/prepare-dhtmlx-css.mjs|frontend/scripts/copy-dhtmlx-notice.mjs)
       frontend=true
       frontend_build=true
+      frontend_architecture=true
       frontend_license_guard=true
       frontend_storybook=true
+      frontend_playwright=true
       ;;
     frontend/scripts/*)
       frontend=true

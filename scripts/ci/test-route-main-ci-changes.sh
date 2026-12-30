@@ -641,6 +641,17 @@ for shared_input in .github/workflows/ci.yml governance/required-checks.json \
   esac
 done
 
+repo="$tmp_root/frontend-vendor-retirement-guard"
+init_repo "$repo"
+mkdir -p "$repo/frontend/scripts"
+printf 'original\n' > "$repo/frontend/scripts/check-web-ui-bundle.mjs"
+base="$(commit_all "$repo" base)"
+printf 'changed\n' > "$repo/frontend/scripts/check-web-ui-bundle.mjs"
+head="$(commit_all "$repo" vendor-retirement-guard)"
+output="$(route_repo "$repo" "$base" "$head")"
+assert_routes "$output" "frontend vendor retirement guard" frontend=true frontend_build=true \
+  frontend_architecture=true frontend_license_guard=true frontend_storybook=true frontend_playwright=true
+
 # Missing, zero and unresolved endpoints may not turn into a docs exemption.
 repo="$tmp_root/group-unavailable-endpoint"
 init_repo "$repo"

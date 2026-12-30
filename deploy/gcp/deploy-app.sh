@@ -71,14 +71,12 @@ LOCAL_ADMIN_SEED_ON_STARTUP=true
 LOCAL_ADMIN_EMAIL=admin@example.com
 LOCAL_ADMIN_PASSWORD=${LOCAL_ADMIN_PASSWORD_VALUE}
 LOCAL_ADMIN_DISPLAY_NAME=Local Admin
-SYNCFUSION_LICENSE=
 EOF_ENV
   chmod 600 .env
   echo "Generated LOCAL_ADMIN_EMAIL=admin@example.com"
   unset POSTGRES_PASSWORD_VALUE LOCAL_ADMIN_PASSWORD_VALUE
   echo "Generated LOCAL_ADMIN_PASSWORD was written to ${APP_DIR}/.env (mode 0600) and is intentionally not printed."
   echo "Read it on the VM over an authenticated session (for example, sudo grep '^LOCAL_ADMIN_PASSWORD=' ${APP_DIR}/.env) and avoid capturing it in logs."
-  echo "Set SYNCFUSION_LICENSE in ${APP_DIR}/.env before building the application."
 else
   echo ".env already exists; leaving secrets unchanged."
 fi
@@ -86,10 +84,15 @@ fi
 set -a
 . "${APP_DIR}/.env"
 set +a
-test -n "${SYNCFUSION_LICENSE:-}" || {
-  echo "SYNCFUSION_LICENSE is not configured." >&2
-  exit 1
-}
+# An explicitly selected historical checkout or archive may still require its build license.
+if grep -Eq '^  syncfusion_license:[[:space:]]*$' docker-compose.yml; then
+  test -n "${SYNCFUSION_LICENSE:-}" || {
+    echo "The selected historical source requires SYNCFUSION_LICENSE." >&2
+    exit 1
+  }
+else
+  unset SYNCFUSION_LICENSE
+fi
 
 run_compose config --format json | python3 "${SCRIPT_DIR}/verify-loopback.py"
 run_compose build app

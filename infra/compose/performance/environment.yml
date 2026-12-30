@@ -49,8 +49,6 @@ services:
     build:
       context: ../../..
       dockerfile: Dockerfile
-      secrets:
-        - syncfusion_license
     networks:
       default:
         aliases:
@@ -127,7 +125,3 @@ volumes:
   performance_nuget:
   performance_uploads:
   performance_data_protection:
-
-secrets:
-  syncfusion_license:
-    environment: SYNCFUSION_LICENSE

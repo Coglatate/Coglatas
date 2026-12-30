@@ -10,7 +10,7 @@ import { AppEmptyStateComponent } from '../../../shared/empty-state/app-empty-st
 import { AppErrorBannerComponent } from '../../../shared/error/app-error-banner/app-error-banner.component';
 import { AppInlineLoadingComponent } from '../../../shared/loading/app-inline-loading/app-inline-loading.component';
 import { AppPermissionDeniedComponent } from '../../../shared/permission/app-permission-denied/app-permission-denied.component';
-import { CoglatasGanttComponent, CoglatasKanbanComponent } from '../../../shared/ui/adapters/syncfusion/coglatas-adapter-shells.components';
+import { CoglatasGanttComponent, CoglatasKanbanComponent } from '../../../shared/ui/adapters/shells/coglatas-adapter-shells.components';
 import {
   CoglatasAdapterState,
   CoglatasGanttContract,

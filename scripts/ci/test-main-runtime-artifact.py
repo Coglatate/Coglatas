@@ -394,7 +394,6 @@ class AcceptanceImageReuseTests(unittest.TestCase):
             environment = synthetic_runtime_environment() | {
                 "PATH": str(commands) + os.pathsep + os.environ["PATH"],
                 "GITHUB_ACTIONS": "false", "COMPOSE_PROJECT_NAME": "acceptance-unit-fixture",
-                "SYNCFUSION_LICENSE": "artifact-reuse-no-build",
                 "TEST_PYTHON": Path(sys.executable).as_posix(), "TEST_TRACE": trace.as_posix(),
                 "TEST_IMAGE_STATE": image_state.as_posix(), "TEST_APP_GENERATION": generation.as_posix(),
                 "TEST_ORIGINAL_IMAGE_ID": IMAGE_ID, "TEST_SCENARIO": scenario,
@@ -459,6 +458,7 @@ class AcceptanceImageReuseTests(unittest.TestCase):
                 self.assertEqual(1, len(self.compose_commands(traces, "down")))
                 self.assertFalse(any("--build" in args or "build" == args[0] for args in traces))
                 self.assertFalse(any("artifact-reuse-no-build" in arg for args in traces for arg in args))
+                self.assertFalse(any("syncfusion_license" in arg.lower() for args in traces for arg in args))
                 self.assertEqual(IMAGE_ID, receipt["expectedProducerImageId"])
                 self.assertTrue(receipt["tagAndAppContainerMatched"])
 

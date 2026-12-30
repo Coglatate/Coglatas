@@ -184,7 +184,7 @@ describe('ProjectDetailPageComponent canonical Kanban states', () => {
     expect(text).toContain('Edit dates');
     expect(text).toContain('Edit progress');
     expect(text).toContain('Add FS predecessor');
-    expect(host.querySelector('ejs-gantt')).toBeNull();
+    expect(host.querySelector('[data-testid="dhtmlx-schedule-renderer"]')).toBeNull();
   });
 
   it('uses backend permissions for read-only controls and the feature flag only for the maintained projection', async () => {

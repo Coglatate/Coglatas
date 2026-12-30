@@ -166,7 +166,7 @@ async function run() {
       COGLATAS_BROWSER_SMOKE_PASSWORD: password, COGLATAS_SEED_ADMIN_PASSWORD: ownerPassword,
       FUNCTIONAL_COMPOSE_PROJECT_NAME: `coglatas-actor-${admission.runId}-${admission.attempt}`,
       FUNCTIONAL_COMPOSE_FILES: 'infra/compose/test/real-backend-smoke.yml,infra/compose/test/actor-replacement.yml',
-      COGLATAS_FUNCTIONAL_TOOL_SHA: source, FUNCTIONAL_DIAGNOSTIC_DIR: join(control, 'diagnostics'), SYNCFUSION_LICENSE: 'artifact-reuse-no-build' };
+      COGLATAS_FUNCTIONAL_TOOL_SHA: source, FUNCTIONAL_DIAGNOSTIC_DIR: join(control, 'diagnostics') };
     for (const key of ['COGLATAS_REAL_BACKEND_MOBILE', 'COGLATAS_FUNCTIONAL_DOMAIN', 'COGLATAS_REAL_BACKEND_P0_SETUP']) delete childEnv[key];
     const hashes = Object.fromEntries([['harnessSha256', 'functional-compose-harness.sh'], ['helperSha256', 'acceptance-image-reuse.sh'],
       ['verifierSha256', 'runtime_image_identity.py']].map(([key, file]) => [key, hash(readFileSync(`scripts/ci/${file}`))]));

@@ -85,12 +85,12 @@ RUN set -eu; \
     for library in /app/runtimes/linux-*/native/libSkiaSharp.so; do \
       test -s "$library"; test -r "$library"; test ! -w "$library"; \
     done
-# Qualify all six real theme files as the final non-root runtime user.
+# Qualify the lazy chart stylesheet and its notice as the final non-root user.
 RUN set -eu; \
-    for theme in base grids treegrid layouts popups gantt; do \
-      asset="/app/wwwroot/assets/vendor/syncfusion/$theme/material3.css"; \
-      test -f "$asset" && test -s "$asset" && test -r "$asset" || { echo "Missing or unreadable theme asset: $theme" >&2; exit 1; }; \
-    done
+    for asset in /app/wwwroot/dhtmlx-chart.css /app/wwwroot/licenses/dhtmlx-gantt.MIT.txt; do \
+      test -f "$asset" && test -s "$asset" && test -r "$asset" && test ! -w "$asset" || exit 1; \
+    done; \
+    test ! -e /app/wwwroot/assets/vendor/syncfusion
 ENV PORT=8080
 EXPOSE 8080
 ENTRYPOINT ["sh", "-c", "exec dotnet Coglatas.Web.dll --urls http://0.0.0.0:${PORT:-8080}"]

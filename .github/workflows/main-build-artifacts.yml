@@ -176,9 +176,6 @@ jobs:
     environment: syncfusion-licensed-build
     timeout-minutes: 60
 
-    env:
-      SYNCFUSION_LICENSE: ${{ secrets.SYNCFUSION_LICENSE }}
-
     steps:
       - name: Checkout trusted main revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -186,11 +183,11 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Verify protected build input
+      - name: Verify protected build revision
         shell: bash
         run: |
           set -euo pipefail
-          test -n "${SYNCFUSION_LICENSE:-}"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
 
       - name: Set up Node.js
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
@@ -203,24 +200,17 @@ jobs:
       - name: Install frontend dependencies
         run: bash scripts/ci/npm-ci-retry.sh frontend
 
-      - name: Build licensed frontend once
+      - name: Build production frontend once
         shell: bash
         run: |
           set -euo pipefail
-          npm --prefix frontend run build:licensed
+          npm --prefix frontend run build
+          npm --prefix frontend run analyze:bundle
           test -f frontend/dist/coglatas-web/index.html
           test -f frontend/dist/coglatas-web/angular-app.marker
-          for syncfusion_theme in base grids treegrid layouts popups gantt; do
-            theme_path="frontend/dist/coglatas-web/assets/vendor/syncfusion/${syncfusion_theme}/material3.css"
-            if [[ ! -s "$theme_path" ]]; then
-              echo "::error::Required Syncfusion theme asset is missing: $theme_path"
-              exit 1
-            fi
-          done
-          if grep -R -F -q -- "$SYNCFUSION_LICENSE" frontend/dist/coglatas-web; then
-            echo "::error::Syncfusion license material was found in frontend build output."
-            exit 1
-          fi
+          test -s frontend/dist/coglatas-web/dhtmlx-chart.css
+          test -s frontend/dist/coglatas-web/licenses/dhtmlx-gantt.MIT.txt
+          test ! -e frontend/dist/coglatas-web/assets/vendor/syncfusion
 
       - name: Build Storybook once
         env:
@@ -234,6 +224,9 @@ jobs:
           mkdir -p artifacts/ci
           git rev-parse HEAD > artifacts/ci/frontend-build-sha
           test -f frontend/storybook-static/index.html
+          test -s frontend/storybook-static/dhtmlx-chart.css
+          test -s frontend/storybook-static/licenses/dhtmlx-gantt.MIT.txt
+          test ! -e frontend/storybook-static/assets/vendor/syncfusion
           tar -cf "$RUNNER_TEMP/frontend-build-artifacts.tar" \
             artifacts/ci/frontend-build-sha \
             frontend/dist/coglatas-web \

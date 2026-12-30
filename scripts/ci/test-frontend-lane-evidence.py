@@ -88,15 +88,23 @@ class FrontendLaneEvidenceTests(unittest.TestCase):
         self.assertEqual(receipt["runAttempt"], 2)
         self.assertEqual(receipt["jobKey"], "frontend-test")
         self.assertEqual(sorted((self.root / "npm-commands.txt").read_text().splitlines()), sorted([
-            "--prefix frontend run build", "--prefix frontend test",
+            "--prefix frontend run build", "--prefix frontend run analyze:bundle", "--prefix frontend test",
             "--prefix frontend run check:architecture", "--prefix frontend run test:architecture",
-            "--prefix frontend run test:syncfusion-license", "--prefix frontend run build-storybook",
+            "--prefix frontend run build-storybook",
             "run test:ui:angular:docker",
         ]))
         checked = self.validate()
         self.assertEqual(checked.returncode, 0, checked.stderr)
         self.assertEqual(json.loads(checked.stdout), receipt)
         self.assertFalse(list((self.root / "temp").glob("coglatas-frontend-lanes.*")))
+
+    def test_license_guard_selection_runs_retirement_checks_under_the_existing_lane(self):
+        self.mock_npm()
+        self.environment["FRONTEND_LICENSE_GUARD"] = "true"
+        result = self.run_command(["bash", "scripts/ci/run-frontend-parallel.sh"])
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.receipt()["selectedLanes"], ["frontend-static"])
+        self.assertEqual((self.root / "npm-commands.txt").read_text(), "--prefix frontend run test:architecture\n")
 
     def test_explicit_all_false_selection_has_a_valid_empty_receipt(self):
         result = self.run_command(["bash", "scripts/ci/run-frontend-parallel.sh"])
