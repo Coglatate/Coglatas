@@ -21,7 +21,7 @@ function record(file, lines, category, coordinator, api, authorization, transact
   }
 }
 
-record('DbAuditLogger', '151:LogSecurityAsync', audit,
+record('DbAuditLogger', '152:LogSecurityAsync', audit,
   'DbAuditLogger.LogSecurityAsync and calling operation', null,
   'Trusted security event source, current tenant and actor if present. No business grant.',
   'Stage security event and audit, caller owns save. Check action-specific rethrow policy.',
