@@ -68,6 +68,25 @@ public sealed class SharedRegistrationLinkTests
     }
 
     [Fact]
+    public void ExpiryDistinguishesTheTwoInstantsInARepeatedLocalHour()
+    {
+        var issued = new DateTimeOffset(2026, 10, 31, 6, 0, 0, TimeSpan.Zero);
+        var expiry = new DateTimeOffset(2026, 11, 1, 6, 0, 0, TimeSpan.Zero);
+        var firstOccurrence = new DateTimeOffset(2026, 11, 1, 1, 30, 0, TimeSpan.FromHours(-4));
+        var secondOccurrence = new DateTimeOffset(2026, 11, 1, 1, 30, 0, TimeSpan.FromHours(-5));
+        var link = Assert.IsType<SharedRegistrationLink>(SharedRegistrationLink.Create(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), new string('A', 64), 2, 1, issued));
+
+        Assert.Equal(expiry, link.ExpiresAtUtc);
+        Assert.True(link.CanRegister(firstOccurrence));
+        Assert.True(link.TryConsume(firstOccurrence));
+        Assert.False(link.CanRegister(secondOccurrence));
+        Assert.False(link.TryConsume(secondOccurrence));
+        Assert.Equal(1, link.RegistrationCount);
+        Assert.Equal(2L, link.VersionNo);
+    }
+
+    [Fact]
     public void OwnSurveyPolicyIsOptInAndVersionedWithoutResettingCapacity()
     {
         var link = Create(5, 7);
