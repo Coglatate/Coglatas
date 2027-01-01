@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Inventory Linux OpenCover changed C# start-line hits; not a quality gate.
+"""Inventory Linux OpenCover changed C# start-line hits.
 
 A covered start line has at least one visited native sequence point. Lines
 with no native point are explicitly unclassified, not presumed nonexecutable.
-This does not combine Windows and Linux, claim branch coverage, or implement
-the proposed multi-language changed-code coverage threshold.
+An explicit policy can enforce limits for this measured C# scope.
 """
 from __future__ import annotations
 
@@ -197,16 +196,44 @@ def bind_report(root: Path, sha: str, tree: str, run: str, attempt: str) -> Path
     return report
 
 
+def evaluate_limits(result: dict, policy: dict) -> list[str]:
+    keys = {"minimumFullyVisitedBasisPoints", "maximumUnclassifiedBasisPoints"}
+    if not isinstance(policy, dict) or policy.keys() != keys or any(
+        type(value) is not int or not 0 <= value <= 10_000 for value in policy.values()
+    ):
+        raise ValueError("Supply both changed C# coverage limits as integer basis points")
+    if result["changedLines"] == 0:
+        return []
+    failures = []
+    if result["mappedStartLines"] == 0 or (
+        10_000 * result["fullyVisitedStartLines"]
+        < policy["minimumFullyVisitedBasisPoints"] * result["mappedStartLines"]
+    ):
+        failures.append("minimumFullyVisitedBasisPoints")
+    if 10_000 * result["unclassifiedChangedLines"] > (
+        policy["maximumUnclassifiedBasisPoints"] * result["changedLines"]
+    ):
+        failures.append("maximumUnclassifiedBasisPoints")
+    return failures
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base", required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--limits", type=Path)
     args = parser.parse_args()
     root = ROOT.resolve()
     sha, run, attempt = (os.environ[key] for key in ("GITHUB_SHA", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT"))
     tree = git(root, "rev-parse", "HEAD^{tree}").decode().strip()
     report = bind_report(root, sha, tree, run, attempt)
     result = measure(root, changed_lines(root, args.base, sha), report)
+    if args.limits is not None:
+        limits = json.loads(args.limits.read_text(encoding="utf-8"))
+        failures = evaluate_limits(result, limits)
+        result.update({"limits": limits, "violations": failures,
+                       "qualityStatus": "FAIL" if failures else (
+                           "NOT_APPLICABLE" if result["changedLines"] == 0 else "PASS")})
     result.update({"schemaVersion": 1, "metric": "LINUX_OPENCOVER_CHANGED_SEQUENCE_POINT_START_LINES",
                    "baseSha": args.base, "sourceSha": sha, "treeSha": tree,
                    "runId": run, "attempt": attempt, "reportSha256": digest(report),
@@ -218,8 +245,9 @@ def main() -> None:
     with output.open("x", encoding="utf-8") as stream:
         json.dump(result, stream, indent=2, sort_keys=True)
         stream.write("\n")
-    print("Changed C# start-line inventory:", result["status"],
-          "; quality NOT_EVALUATED")
+    print("Changed C# start-line inventory:", result["status"], "quality", result["qualityStatus"])
+    if result["qualityStatus"] == "FAIL":
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,115 @@
+name: Operational coverage qualification
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - '.gitattributes'
+      - '.github/workflows/operational-coverage.yml'
+      - 'scripts/ci/run-operational-coverage*.mjs'
+      - 'scripts/ci/operational-v8.mjs'
+      - 'scripts/ci/operational-statements.mjs'
+      - 'scripts/ci/sonar-operational-coverage-tools/c8.json'
+      - 'governance/coverage-source-scope.json'
+
+permissions:
+  contents: read
+
+jobs:
+  operational-coverage-windows:
+    name: Operational coverage (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: "26.13.1"
+
+      - name: Install pinned package manager
+        run: npm install --global npm@11.17.0 --ignore-scripts --no-audit --no-fund
+
+      - name: Restore locked dependencies
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund --engine-strict
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm --prefix frontend ci --ignore-scripts --no-audit --no-fund --engine-strict
+        shell: pwsh
+
+      - name: Run positive and rejection controls
+        run: node --test scripts/ci/run-operational-coverage.node-test.mjs
+
+      - name: Capture both operational worker configurations twice
+        shell: pwsh
+        run: |
+          $env:WAVE0_NPM_VERSION = npm --version
+          foreach ($workers in @(1, 4)) {
+            foreach ($repeat in @(1, 2)) {
+              $env:WAVE0_COVERAGE_WORKERS = $workers
+              $env:WAVE0_COVERAGE_REPEAT = $repeat
+              node scripts/ci/run-operational-coverage.mjs
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            }
+          }
+
+      - name: Retain original evidence
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: operational-coverage-windows-latest
+          path: artifacts/operational-coverage/
+          if-no-files-found: error
+          retention-days: 7
+
+  operational-coverage-ubuntu:
+    name: Operational coverage (ubuntu-24.04)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: "26.13.1"
+
+      - name: Install pinned package manager
+        run: npm install --global npm@11.17.0 --ignore-scripts --no-audit --no-fund
+
+      - name: Restore locked dependencies
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund --engine-strict
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm --prefix frontend ci --ignore-scripts --no-audit --no-fund --engine-strict
+        shell: pwsh
+
+      - name: Run positive and rejection controls
+        run: node --test scripts/ci/run-operational-coverage.node-test.mjs
+
+      - name: Capture both operational worker configurations twice
+        shell: pwsh
+        run: |
+          $env:WAVE0_NPM_VERSION = npm --version
+          foreach ($workers in @(1, 4)) {
+            foreach ($repeat in @(1, 2)) {
+              $env:WAVE0_COVERAGE_WORKERS = $workers
+              $env:WAVE0_COVERAGE_REPEAT = $repeat
+              node scripts/ci/run-operational-coverage.mjs
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            }
+          }
+
+      - name: Retain original evidence
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: operational-coverage-ubuntu-24.04
+          path: artifacts/operational-coverage/
+          if-no-files-found: error
+          retention-days: 7

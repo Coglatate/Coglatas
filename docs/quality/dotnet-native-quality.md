@@ -36,6 +36,38 @@ This stage does not fail the build on a percentage threshold. A threshold should
 only after a trustworthy baseline has been measured on main, so existing debt is not mistaken
 for a regression.
 
+## Wave 0 measurement and configurable checks
+
+Measure cyclomatic complexity with the pinned SDK's CA1502 analyzer. Run
+`dotnet build src/Coglatas.Domain/Coglatas.Domain.csproj -c Release -p:CustomAfterMicrosoftCommonTargets=<absolute-path-to-roslyn-complexity.targets>`.
+The analyzer's default limit is 25. Select an approved `CodeMetricsConfig.txt`
+with `-p:Wave0CodeMetricsConfig=<absolute-path>` and add `-warnaserror:CA1502` to
+enforce it. The measurement target lives under `scripts/quality`.
+
+The TypeScript source quality workflow measures the tracked active Angular
+TypeScript source, excluding test and declaration files. It records per-function
+cyclomatic complexity and a nesting score, and counts syntactic blocks with
+identical tokens across at least 100 tokens and 10 source lines. Matching ignores
+comments and whitespace. The nesting score measures common control-flow nesting
+and short-circuit operators. Partial-clone detection, literal normalization, and
+equivalence to Sonar's cognitive complexity remain open. Run
+`node scripts/quality/measure-typescript-quality.mjs [limits.json]` after a locked
+frontend restore. A policy supplies integer ceilings for `cyclomatic`, `cognitive`,
+and `duplicateBlocks`. The PR workflow reports measurements while thresholds
+await approval.
+
+The operational coverage workflow retains the original and normalized LCOV for
+each serial lane. Normalization sorts records and standardizes path separators and
+line endings while retaining line hits and native branch and function identifiers.
+Pass a policy to `node scripts/ci/run-operational-coverage.mjs [minimum.json]`
+to enforce the `line`, `branch`, and `function` minimums in basis points.
+
+The Linux OpenCover changed-code inventory accepts an optional `--limits` file
+with `minimumFullyVisitedBasisPoints` and `maximumUnclassifiedBasisPoints`.
+A changed C# start line counts as fully visited when every measured sequence
+point on that line was visited. The report retains unmapped lines and rejects
+a changed scope with zero mapped lines when limits are supplied.
+
 ## Follow-up stages
 
 After this foundation is stable:

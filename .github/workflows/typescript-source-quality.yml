@@ -1,0 +1,43 @@
+name: TypeScript source quality
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - 'frontend/src/**/*.ts'
+      - 'frontend/package-lock.json'
+      - 'scripts/quality/measure-typescript-quality.mjs'
+      - 'scripts/ci/measure-typescript-quality.node-test.mjs'
+      - 'scripts/ci/verify-sonar-node-coverage.mjs'
+      - '.github/workflows/typescript-source-quality.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  typescript-source-quality:
+    name: Measure TypeScript duplication and complexity
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: '26'
+      - name: Restore the locked frontend toolchain
+        run: |
+          npm install --global npm@11.17.0 --ignore-scripts --no-audit --no-fund
+          npm --prefix frontend ci --ignore-scripts --no-audit --no-fund --engine-strict
+      - name: Verify measurement and threshold controls
+        run: node --test scripts/ci/measure-typescript-quality.node-test.mjs
+      - name: Record metrics on the combined checkout
+        run: node scripts/quality/measure-typescript-quality.mjs > "$RUNNER_TEMP/typescript-source-quality.json"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: typescript-source-quality
+          path: ${{ runner.temp }}/typescript-source-quality.json
+          if-no-files-found: error
+          retention-days: 7

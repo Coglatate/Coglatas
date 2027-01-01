@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import ast
+import json
 import os
 import subprocess
 import unittest
@@ -11,6 +12,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = ROOT / ".github" / "workflows" / "coverage-quality.yml"
+SCOPE = ROOT / "governance" / "coverage-source-scope.json"
+
+
+def coverage_scope():
+    return json.loads(SCOPE.read_text(encoding="utf-8"))
 
 
 def python_unit_body(tree):
@@ -40,9 +46,11 @@ class NativeCoverageWorkflowTests(unittest.TestCase):
             with self.subTest(workflow=retired):
                 self.assertFalse((workflows / retired).exists())
 
+        self.assertFalse((ROOT / ".sonarcloud.properties").exists())
+        self.assertFalse((ROOT / "sonar-project.properties").exists())
         scanner_invocation = (
             r"(?i)github/codeql-action/(?:init|autobuild|analyze|start-proxy)@"
-            r"|sonarsource/sonarqube-scan-action@|dotnet-sonarscanner"
+            r"|sonarsource/(?:sonarqube|sonarcloud)-scan(?:-action)?@|dotnet-sonarscanner|\bSONAR_TOKEN\b"
         )
         config_paths = list(workflows.glob("*.yml")) + list(workflows.glob("*.yaml"))
         actions = ROOT / ".github" / "actions"
@@ -68,26 +76,15 @@ class NativeCoverageWorkflowTests(unittest.TestCase):
             self.assertIn("github.event.label.name == 'ci' && github.event.pull_request.head.repo.full_name == github.repository", block)
 
     def test_coverage_exclusions_are_limited_to_ci_test_code(self) -> None:
-        properties = (ROOT / ".sonarcloud.properties").read_text(encoding="utf-8")
-        settings = dict(
-            line.split("=", 1) for line in properties.splitlines()
-            if line and not line.startswith("#") and "=" in line
-        )
         self.assertEqual(
-            settings.get("sonar.coverage.exclusions"),
-            'scripts/ci/test-*.py,**/*.node-test.mjs,deploy/sakura/test_*.py,scripts/ci/qodana-packets/test_*.py,scripts/ci/test_audit_*.py,scripts/ci/test_av_mig_contract_boundary_*.py,scripts/ci/test_github_*.py,scripts/ci/test_nuget_*.py,scripts/ci/test_sec*.py,scripts/ci/test_specification_*.py,scripts/ci/test_verify_*.py,scripts/quality/test_*.py,tests/ci/test_*.py,scripts/security/test-schemathesis-input-attribution.py,tests/ci/test_restore_data_dependency_advisor.mjs,tests/ci/synthetic-trigger-catalog.postgres-test.mjs',
-            "Do not exempt production code from the Quality Gate coverage metric.",
-        )
-        self.assertNotIn(
-            "sonar.issue.ignore.multicriteria", settings,
-            "Keep the reviewed Docker rule exception in SonarCloud project settings.",
+            coverage_scope()["coverageTestBodies"],
+            'scripts/ci/test-*.py,**/*.node-test.mjs,deploy/sakura/test_*.py,scripts/ci/qodana-packets/test_*.py,scripts/ci/test_audit_*.py,scripts/ci/test_av_mig_contract_boundary_*.py,scripts/ci/test_github_*.py,scripts/ci/test_nuget_*.py,scripts/ci/test_sec*.py,scripts/ci/test_specification_*.py,scripts/ci/test_verify_*.py,scripts/quality/test_*.py,tests/ci/test_*.py,scripts/security/test-schemathesis-input-attribution.py,tests/ci/test_restore_data_dependency_advisor.mjs,tests/ci/synthetic-trigger-catalog.postgres-test.mjs'.split(","),
+            "Keep production code in the reviewed coverage scope.",
         )
 
     def test_recovery_native_test_body_classification_preserves_operational_sources(self) -> None:
         import fnmatch
-        settings = dict(line.split("=", 1) for line in (ROOT / ".sonarcloud.properties").read_text().splitlines()
-                        if line and not line.startswith("#") and "=" in line)
-        patterns = settings["sonar.coverage.exclusions"].split(",")
+        patterns = coverage_scope()["coverageTestBodies"]
         body = "tests/ci/synthetic-trigger-catalog.postgres-test.mjs"
         self.assertIn(body, patterns)
         self.assertIn("from 'node:test'", (ROOT / body).read_text())
@@ -305,13 +302,11 @@ class SonarSourceScopeTests(unittest.TestCase):
         operational = "scripts/ci/restore-data-dependency-advisor.mjs"
         self.assertIn("from '../../" + operational + "'", source)
         self.assertIn("'--synthetic-manifest', input", source)
-        settings = dict(line.split("=", 1) for line in
-                        (ROOT / ".sonarcloud.properties").read_text(encoding="utf-8").splitlines()
-                        if line and not line.startswith("#") and "=" in line)
-        coverage = settings["sonar.coverage.exclusions"].split(",")
+        settings = coverage_scope()
+        coverage = settings["coverageTestBodies"]
         self.assertEqual([pattern for pattern in coverage if fnmatch.fnmatchcase(relative, pattern)], [relative])
         self.assertFalse(any(fnmatch.fnmatchcase(operational, pattern) for pattern in coverage))
-        self.assertFalse(any(fnmatch.fnmatchcase(relative, pattern) for pattern in settings["sonar.exclusions"].split(",")))
+        self.assertFalse(any(fnmatch.fnmatchcase(relative, pattern) for pattern in settings["analysisExclusions"]))
         workflow = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("            tests/ci/test_restore_data_dependency_advisor.mjs \\", workflow)
         self.assertIn('node scripts/ci/verify-sonar-node-coverage.mjs artifacts/sonar-node/lcov.info', workflow)
@@ -350,13 +345,7 @@ class SonarSourceScopeTests(unittest.TestCase):
 
     def test_python_unit_patterns_preserve_operational_drivers_and_imports(self) -> None:
         import fnmatch
-        settings = {
-            key: value
-            for line in (ROOT / ".sonarcloud.properties").read_text(encoding="utf-8").splitlines()
-            if line and not line.startswith("#") and "=" in line
-            for key, value in [line.split("=", 1)]
-        }
-        patterns = settings["sonar.coverage.exclusions"].split(",")
+        patterns = coverage_scope()["coverageTestBodies"]
         executable = os.environ.get("COGLATAS_TEST_GIT_EXECUTABLE", "C:/Program Files/Git/cmd/git.exe" if os.name == "nt" else "/usr/bin/git")
         self.assertTrue(Path(executable).is_absolute() and (os.name != "nt" or Path(executable).drive))
         files = subprocess.check_output([executable, "ls-files", "-z"], cwd=ROOT).decode("utf-8").split("\0")
@@ -382,17 +371,12 @@ class SonarSourceScopeTests(unittest.TestCase):
             if not python_unit_body(tree) or file in protected:
                 self.assertFalse(stems & python_import_stems(tree), "Operational Python must not import an exempt unit body: " + file)
 
-    def test_sonar_output_patterns_do_not_shadow_application_artifacts(self) -> None:
-        settings = {}
-        for line in (ROOT / ".sonarcloud.properties").read_text(encoding="utf-8").splitlines():
-            if line and not line.startswith("#") and "=" in line:
-                key, value = line.split("=", 1)
-                settings[key] = value
-        for key in ("sonar.exclusions", "sonar.cpd.exclusions"):
-            patterns = settings[key].split(",")
-            self.assertIn("artifacts/**", patterns)
-            self.assertNotIn("**/artifacts/**", patterns)
-        self.assertNotIn("sonar.scm.exclusions.disabled", settings)
+    def test_output_patterns_do_not_shadow_application_artifacts(self) -> None:
+        settings = coverage_scope()
+        self.assertEqual(set(settings), {"analysisExclusions", "duplicationExclusions", "coverageTestBodies"})
+        for key in ("analysisExclusions", "duplicationExclusions"):
+            self.assertIn("artifacts/**", settings[key])
+            self.assertNotIn("**/artifacts/**", settings[key])
 
 
 if __name__ == "__main__":

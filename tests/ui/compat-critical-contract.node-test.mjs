@@ -164,9 +164,16 @@ test('source verifier rejects a symlink to a source outside the repository root'
     await mkdir(path.join(root, 'tests/ui'), { recursive: true });
     await writeFile(path.join(outside, 'outside.spec.ts'),
       "import { test } from '@playwright/test';\\ntest('Shell boot', async () => {});\\n");
-    await symlink(path.join(outside, 'outside.spec.ts'), path.join(root, 'tests/ui/alias.spec.ts'));
+    let alias = 'tests/ui/alias.spec.ts';
+    if (process.platform === 'win32') {
+      // A junction exercises the same canonical-path check without SeCreateSymbolicLinkPrivilege.
+      await symlink(outside, path.join(root, 'tests/ui/alias'), 'junction');
+      alias = 'tests/ui/alias/outside.spec.ts';
+    } else {
+      await symlink(path.join(outside, 'outside.spec.ts'), path.join(root, alias));
+    }
     const contract = validateCompatCriticalContract(baseContract());
-    contract.tests[0].file = 'tests/ui/alias.spec.ts';
+    contract.tests[0].file = alias;
     await assert.rejects(() => verifyCompatCriticalSources(contract, root), /Invalid file path/u);
   } finally {
     await rm(root, { recursive: true, force: true });
