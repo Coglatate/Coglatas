@@ -118,75 +118,24 @@
             "runnerConfig": "vitest.config.ts"
           }
         },
-        "storybook-browser": {
-          "builder": "@angular-devkit/build-angular:browser",
-          "options": {
-            "main": "src/main.ts",
-            "index": "src/index.html",
-            "tsConfig": "tsconfig.app.json",
-            "outputPath": "dist/storybook-browser",
-            "polyfills": [
-              "zone.js"
-            ],
-            "assets": [
-              {
-                "glob": "**/*",
-                "input": "public"
-              },
-              {
-                "glob": "material3.css",
-                "input": "node_modules/@syncfusion/ej2-base/styles",
-                "output": "assets/vendor/syncfusion/base"
-              },
-              {
-                "glob": "material3.css",
-                "input": "node_modules/@syncfusion/ej2-grids/styles",
-                "output": "assets/vendor/syncfusion/grids"
-              },
-              {
-                "glob": "material3.css",
-                "input": "node_modules/@syncfusion/ej2-treegrid/styles",
-                "output": "assets/vendor/syncfusion/treegrid"
-              },
-              {
-                "glob": "material3.css",
-                "input": "node_modules/@syncfusion/ej2-layouts/styles",
-                "output": "assets/vendor/syncfusion/layouts"
-              },
-              {
-                "glob": "material3.css",
-                "input": "node_modules/@syncfusion/ej2-popups/styles",
-                "output": "assets/vendor/syncfusion/popups"
-              },
-              {
-                "glob": "material3.css",
-                "input": "node_modules/@syncfusion/ej2-gantt/styles",
-                "output": "assets/vendor/syncfusion/gantt"
-              }
-            ],
-            "styles": [
-              "src/styles.scss"
-            ]
-          }
-        },
         "storybook": {
-          "builder": "@storybook/angular:start-storybook",
+          "builder": "@storybook/angular-vite:start-storybook",
           "options": {
-            "browserTarget": "frontend:storybook-browser",
+            "browserTarget": "frontend:build",
             "tsConfig": "tsconfig.storybook.json",
             "configDir": ".storybook",
             "port": 6006,
-            "compodoc": false
+            "zoneless": false
           }
         },
         "build-storybook": {
-          "builder": "@storybook/angular:build-storybook",
+          "builder": "@storybook/angular-vite:build-storybook",
           "options": {
-            "browserTarget": "frontend:storybook-browser",
+            "browserTarget": "frontend:build",
             "tsConfig": "tsconfig.storybook.json",
             "configDir": ".storybook",
             "outputDir": "storybook-static",
-            "compodoc": false
+            "zoneless": false
           }
         }
       }

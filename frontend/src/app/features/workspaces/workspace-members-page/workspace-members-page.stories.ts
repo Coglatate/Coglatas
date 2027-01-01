@@ -1,5 +1,5 @@
 import { ActivatedRoute, convertToParamMap } from '@angular/router';
-import { applicationConfig, type Meta, type StoryObj } from '@storybook/angular';
+import { applicationConfig, type Meta, type StoryObj } from '@storybook/angular-vite';
 import { of } from 'rxjs';
 
 import { COGLATAS_WORKSPACE_MEMBERS_MOCK } from '../members.facade';

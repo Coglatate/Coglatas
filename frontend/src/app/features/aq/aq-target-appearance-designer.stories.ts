@@ -1,5 +1,5 @@
 import { signal } from '@angular/core';
-import { applicationConfig, type Meta, type StoryObj } from '@storybook/angular';
+import { applicationConfig, type Meta, type StoryObj } from '@storybook/angular-vite';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { aqBuiltInThemes } from './aq-survey-theme';
 import { AqTargetAppearanceDesigner, type CustomDraftTheme } from './aq-target-appearance-designer';

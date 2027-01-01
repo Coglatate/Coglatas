@@ -1,4 +1,4 @@
-import { moduleMetadata, type Meta, type StoryObj } from '@storybook/angular';
+import { moduleMetadata, type Meta, type StoryObj } from '@storybook/angular-vite';
 
 import { FrontendApiError } from '../core/api/api-error.model';
 import { AppAuditReasonDialogComponent } from './dialog/app-audit-reason-dialog/app-audit-reason-dialog.component';

@@ -1,6 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { ActivatedRoute, convertToParamMap } from '@angular/router';
-import { applicationConfig, type Meta, type StoryObj } from '@storybook/angular';
+import { applicationConfig, type Meta, type StoryObj } from '@storybook/angular-vite';
 import { NEVER, of, throwError } from 'rxjs';
 import { AqApi, type PublicSurvey } from './aq-api';
 import { AqPublicSurvey } from './aq-public-survey';

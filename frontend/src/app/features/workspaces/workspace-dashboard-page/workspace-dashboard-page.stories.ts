@@ -1,4 +1,4 @@
-import { applicationConfig, type Meta, type StoryObj } from '@storybook/angular';
+import { applicationConfig, type Meta, type StoryObj } from '@storybook/angular-vite';
 import { provideRouter } from '@angular/router';
 
 import { COGLATAS_WORKSPACES_DASHBOARD_MOCK } from '../workspaces.facade';

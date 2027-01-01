@@ -173,11 +173,11 @@ def update_errors(config)
 
   ang22_candidates = find_rule.call('Separate ANG22 reviewed packages from routine npm updates')
   reviewed_names = %w[
-    @angular/animations @angular/build @angular/cdk @angular/cli @angular/common @angular/compiler
+    @analogjs/vite-plugin-angular @angular/animations @angular/build @angular/cdk @angular/cli @angular/common @angular/compiler
     @angular/compiler-cli @angular/core @angular/forms @angular/platform-browser
     @angular/platform-browser-dynamic @angular/router @angular-devkit/architect
     @angular-devkit/build-angular @angular-devkit/core @lucide/angular
-    @storybook/angular storybook @vitest/coverage-istanbul vitest
+    @storybook/angular-vite storybook @vitest/coverage-istanbul vitest
   ].sort
   errors << 'Contract-pinned Angular 22 dependencies need separate owner-reviewed qualification' unless
     ang22_candidates.is_a?(Hash) && ang22_candidates['matchManagers'] == ['npm'] &&
@@ -310,7 +310,7 @@ end
 def storybook_alignment_errors(sources = {})
   errors = []
   observed_versions = []
-  required = %w[storybook @storybook/angular]
+  required = %w[storybook @storybook/angular-vite]
   addons = %w[@storybook/addon-a11y @storybook/addon-docs @storybook/addon-onboarding]
   %w[frontend coglatas-frontend].each do |workspace|
     manifest_path = "#{workspace}/package.json"
@@ -515,7 +515,7 @@ mutations = {
   'unqualified sonar glob version' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Hold Sonar glob updates that cannot produce installable locks' }['allowedVersions'] = '14.0.4' },
   'unreviewed ANG22 package in routine group' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Separate ANG22 reviewed packages from routine npm updates' }['dependencyDashboardApproval'] = false },
   'unreviewed ANG22 package group crossover' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Separate ANG22 reviewed packages from routine npm updates' }['groupName'] = 'npm compatible (minor and patch)' },
-  'drop Storybook addon grouping' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Coordinate Storybook core Angular integration and addons behind owner approval' }['matchPackageNames'] = ['storybook', '@storybook/angular'] },
+  'drop Storybook addon grouping' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Coordinate Storybook core Angular integration and addons behind owner approval' }['matchPackageNames'] = ['storybook', '@storybook/angular-vite'] },
   'bypass Storybook owner approval' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Coordinate Storybook core Angular integration and addons behind owner approval' }['dependencyDashboardApproval'] = false },
   'mix Storybook majors into patch updates' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Coordinate Storybook core Angular integration and addons behind owner approval' }['matchUpdateTypes'] << 'major' },
   'skip Storybook lockfile installations' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Coordinate Storybook core Angular integration and addons behind owner approval' }['skipInstalls'] = true },
@@ -576,8 +576,8 @@ def assert_storybook_negative_mutations(sources = {})
 
     lock = JSON.parse(sources.fetch(lock_path, nil) || (ROOT / lock_path).read)
     changed_lock = JSON.parse(JSON.generate(lock))
-    current_lock = changed_lock.fetch('packages').fetch('').fetch('devDependencies').fetch('@storybook/angular')
-    changed_lock['packages']['']['devDependencies']['@storybook/angular'] = different_storybook_patch_version(current_lock)
+    current_lock = changed_lock.fetch('packages').fetch('').fetch('devDependencies').fetch('@storybook/angular-vite')
+    changed_lock['packages']['']['devDependencies']['@storybook/angular-vite'] = different_storybook_patch_version(current_lock)
     abort("Guard missed a mismatched Storybook lock root in #{workspace}") if
       storybook_alignment_errors(sources.merge(lock_path => JSON.generate(changed_lock))).empty?
   end
@@ -597,7 +597,7 @@ def assert_storybook_dependency_sections(sources = {})
   lock_path = 'frontend/package-lock.json'
   manifest = JSON.parse(sources.fetch(manifest_path, nil) || (ROOT / manifest_path).read)
   lock = JSON.parse(sources.fetch(lock_path, nil) || (ROOT / lock_path).read)
-  package = '@storybook/angular'
+  package = '@storybook/angular-vite'
   version = manifest.fetch('devDependencies').delete(package)
   lock_version = lock.fetch('packages').fetch('').fetch('devDependencies').delete(package)
   abort('Synthetic dependency section move lost the reviewed version') unless version == lock_version

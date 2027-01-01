@@ -20,10 +20,11 @@ const angularJson = JSON.parse(await readFile(new URL('../angular.json', import.
     'zone.js': '0.16.4',
   },
   qualifiedJsdomRanges = Object.freeze({ '30.1.3': '^30.1.3', '31.0.0': '^31.0.0', '31.0.1': '^31.0.0', '31.2.0': '^31.0.0', '31.3.0': '^31.0.0' }),
-  qualifiedStorybookVersions = ['11.0.7', '11.1.0'],
+  qualifiedStorybookVersions = ['11.1.0'],
   expectedDevDependencies = {
-    '@angular-devkit/build-angular': '22.3.2',
-    '@storybook/angular': qualifiedStorybookVersions[0],
+    '@analogjs/vite-plugin-angular': '2.7.3',
+    '@angular/build': '22.3.2',
+    '@storybook/angular-vite': qualifiedStorybookVersions[0],
     jsdom: '30.1.3',
     storybook: qualifiedStorybookVersions[0],
     vitest: '5.1.2',
@@ -33,7 +34,7 @@ const angularJson = JSON.parse(await readFile(new URL('../angular.json', import.
 
 // Node's test runner owns completion and reports callback failures.
 
-void test('keeps Angular 22.3 on chokidar 6 and webpack-dev-server on Watchpack', () => {
+void test('keeps Angular 22.3 on the reviewed chokidar 6 runtime', () => {
   assert.equal(packageJson.overrides['@angular-devkit/core'], '22.3.2');
   const rootDevKit = frontendPackageLock.packages['node_modules/@angular-devkit/core'];
   assert.equal(rootDevKit?.version, '22.3.2');
@@ -45,16 +46,6 @@ void test('keeps Angular 22.3 on chokidar 6 and webpack-dev-server on Watchpack'
   assert.match(rootWatcher?.integrity ?? '', /^sha512-/u);
   assert.equal(frontendPackageLock.packages['node_modules/readdirp']?.version, '5.1.1');
 
-  for (const lockfile of [frontendPackageLock, coglatasPackageLock]) {
-    const webpackServer = lockfile.packages['node_modules/webpack-dev-server'];
-    assert.equal(webpackServer?.dependencies?.watchpack, '^2.8.0');
-    assert.equal(webpackServer?.dependencies?.chokidar, undefined);
-
-    const watchpack = lockfile.packages['node_modules/watchpack'];
-    assert.match(watchpack?.version ?? '', /^2\.8\.\d+$/u);
-    assert.match(watchpack?.integrity ?? '', /^sha512-/u);
-    assert.equal(lockfile.packages['node_modules/webpack-dev-server/node_modules/chokidar'], undefined);
-  }
 });
 
 void test('keeps the reviewed Angular 22 third-party versions pinned in manifests and lockfile', () => {
@@ -69,7 +60,7 @@ void test('keeps the reviewed Angular 22 third-party versions pinned in manifest
       if (name === '@lucide/angular') permitted = qualifiedLucideVersions;
       if (name === '@syncfusion/ej2-angular-grids') permitted = ['36.1.28', '36.1.31'];
       if (name === 'jsdom') permitted = Object.keys(qualifiedJsdomRanges);
-      if (name === 'storybook' || name === '@storybook/angular') permitted = qualifiedStorybookVersions;
+      if (name === 'storybook' || name === '@storybook/angular-vite') permitted = qualifiedStorybookVersions;
       const manifestVersion = packageJson[dependencyType][name];
       assert.ok(permitted.includes(manifestVersion),
         `${name} drifted outside the explicitly reviewed version candidates`);
@@ -88,7 +79,7 @@ void test('keeps the reviewed Angular 22 third-party versions pinned in manifest
 test('keeps the coordinated Storybook dependency graph pinned in both workspaces', () => {
   const version = packageJson.devDependencies.storybook;
   assert.ok(qualifiedStorybookVersions.includes(version), 'Storybook version must be explicitly qualified');
-  const core = ['storybook', '@storybook/angular'];
+  const core = ['storybook', '@storybook/angular-vite'];
   const addons = ['@storybook/addon-a11y', '@storybook/addon-docs', '@storybook/addon-onboarding'];
   for (const [workspace, manifest, lockfile, direct] of [
     ['frontend', packageJson, frontendPackageLock, core],
@@ -99,16 +90,19 @@ test('keeps the coordinated Storybook dependency graph pinned in both workspaces
       assert.equal(lockfile.packages[''].devDependencies[name], version,
         `${workspace}: ${name} lockfile root version`);
     }
-    for (const name of [...direct, '@storybook/builder-webpack5', '@storybook/core-webpack']) {
+    for (const name of [...direct, '@storybook/builder-vite']) {
       const installed = lockfile.packages[`node_modules/${name}`];
       assert.equal(installed?.version, version, `${workspace}: ${name} installed version`);
       assert.match(installed?.integrity ?? '', /^sha512-/u,
         `${workspace}: ${name} registry integrity`);
     }
-    assert.equal(lockfile.packages['node_modules/@storybook/angular'].dependencies['@storybook/builder-webpack5'],
-      version, `${workspace}: Angular builder dependency`);
-    assert.equal(lockfile.packages['node_modules/@storybook/builder-webpack5'].dependencies['@storybook/core-webpack'],
-      version, `${workspace}: webpack core dependency`);
+    assert.equal(lockfile.packages['node_modules/@storybook/angular-vite'].dependencies['@storybook/builder-vite'],
+      version, `${workspace}: Angular Vite builder dependency`);
+    const angularPlugin = '@analogjs/vite-plugin-angular';
+    assert.equal(manifest.devDependencies[angularPlugin], '2.7.3', workspace);
+    assert.equal(lockfile.packages[''].devDependencies[angularPlugin], '2.7.3', workspace);
+    assert.equal(lockfile.packages[`node_modules/${angularPlugin}`].version, '2.7.3', workspace);
+    assert.match(lockfile.packages[`node_modules/${angularPlugin}`].integrity, /^sha512-/u, workspace);
   }
   // Storybook 11 Docs uses React and React DOM directly instead of the v10 shim.
   const docs = coglatasPackageLock.packages['node_modules/@storybook/addon-docs'];
@@ -190,7 +184,6 @@ void test('pins the qualified Angular 22 CDK and sibling CLI/DevKit package inte
   assert.match(frontendPackageLock.packages['node_modules/@angular/cdk'].integrity ?? '', /^sha512-/u);
   for (const [name, version] of Object.entries({
     '@angular-devkit/architect': '0.2203.2',
-    '@angular-devkit/build-angular': '22.3.2',
     '@angular-devkit/core': '22.3.2',
     '@angular/build': '22.3.2',
     '@angular/cli': '22.3.2',
@@ -212,34 +205,38 @@ void test('keeps retired Angular Inputs and Popups wrappers out of the lock', ()
   }
 });
 
-test('keeps the sibling Storybook documentation workspace on Compodoc 2.x', () => {
-  assert.equal(coglatasPackageJson.devDependencies['@compodoc/compodoc'], '^2.0.0');
-  assert.equal(coglatasPackageLock.packages['node_modules/@compodoc/compodoc'].version, '2.0.0');
-});
-
-test('retains the Angular Storybook browser builder and zone.js runtime', () => {
+test('uses the application styles and assets in both active Storybook builders and retains zone.js', () => {
   const { architect } = angularJson.projects.frontend;
-  const browserTarget = architect['storybook-browser'];
-  const storybookTarget = architect.storybook;
-  const buildStorybookTarget = architect['build-storybook'];
-
-  assert.equal(browserTarget.builder, '@angular-devkit/build-angular:browser');
-  assert.deepEqual(browserTarget.options.polyfills, ['zone.js']);
-  assert.equal(storybookTarget.options.browserTarget, 'frontend:storybook-browser');
-  assert.equal(buildStorybookTarget.options.browserTarget, 'frontend:storybook-browser');
-  assert.equal(storybookTarget.options.compodoc, false);
-  assert.equal(buildStorybookTarget.options.compodoc, false);
+  assert.equal(architect['storybook-browser'], undefined);
+  assert.equal(architect.storybook.builder, '@storybook/angular-vite:start-storybook');
+  assert.equal(architect['build-storybook'].builder, '@storybook/angular-vite:build-storybook');
+  for (const target of [architect.storybook, architect['build-storybook']]) {
+    assert.equal(target.options.browserTarget, 'frontend:build');
+    assert.equal(target.options.tsConfig, 'tsconfig.storybook.json');
+    assert.equal(target.options.zoneless, false);
+  }
+  assert.equal(architect['build-storybook'].options.outputDir, 'storybook-static');
+  assert.equal(storybookConfig.framework.name, '@storybook/angular-vite');
 });
 
-test('disables the vulnerable HTML minifier in Storybook', async () => {
-  const htmlPlugin = { constructor: { name: 'HtmlWebpackPlugin' }, options: { minify: true } };
-  const otherPlugin = { constructor: { name: 'OtherPlugin' }, options: { minify: true } };
-
-  const config = await storybookConfig.webpackFinal({ plugins: [htmlPlugin, otherPlugin] });
-
-  assert.equal(htmlPlugin.options.minify, false);
-  assert.equal(otherPlugin.options.minify, true);
-  assert.deepEqual(config.plugins, [htmlPlugin, otherPlugin]);
+test('keeps the retired Webpack and Compodoc dependency paths out of both workspaces', () => {
+  const retired = ['@angular-devkit/build-angular', '@storybook/angular', '@storybook/builder-webpack5',
+    'html-minifier-terser', 'html-webpack-plugin', 'webpack-dev-server', 'fork-ts-checker-webpack-plugin',
+    '@compodoc/compodoc', 'terser', 'i18next'];
+  for (const [workspace, lockfile] of [
+    ['frontend', frontendPackageLock],
+    ['coglatas-frontend', coglatasPackageLock],
+  ]) {
+    const entries = Object.entries(lockfile.packages);
+    for (const name of retired) {
+      assert.ok(entries.every(([path]) => path !== `node_modules/${name}` &&
+        !path.endsWith(`/node_modules/${name}`)), `${workspace}: ${name} must not return to the lock`);
+    }
+    assert.ok(entries.every(([path, entry]) =>
+      !path.endsWith('/css-what') || entry.version === '8.1.0'), `${workspace}: retired selector parsers`);
+    assert.ok(entries.every(([path, entry]) =>
+      !path.endsWith('/minimatch') || entry.version !== '9.0.9'), `${workspace}: vulnerable checker glob dependency`);
+  }
 });
 
 test('retains Syncfusion license and theme sanitation gates', async () => {
@@ -259,6 +256,8 @@ test('retains Syncfusion license and theme sanitation gates', async () => {
   for (const requiredInput of requiredInputs) {
     assert.equal(assetInputs.includes(requiredInput), true, `${requiredInput} is missing from the production asset contract`);
   }
+  assert.deepEqual(storybookConfig.staticDirs, assets.filter(({ input }) => requiredInputs.includes(input))
+    .map(({ input, glob, output }) => ({ from: `../${input}/${glob}`, to: `/${output}/${glob}` })));
   await Promise.all(requiredInputs.map((requiredInput) =>
     assert.doesNotReject(
       access(new URL(`../${requiredInput}/material3.css`, import.meta.url)),
@@ -272,28 +271,4 @@ test('keeps the Angular 22 Vitest runner contract on the reviewed jsdom toolchai
 
   assert.equal(testTarget.builder, '@angular/build:unit-test');
   assert.equal(testTarget.options.runnerConfig, 'vitest.config.ts');
-});
-
-test('retains the reviewed Storybook type-checker graph without introducing minimatch 9.0.9', () => {
-  for (const [workspace, manifest, lockfile] of [
-    ['frontend', packageJson, frontendPackageLock],
-    ['coglatas-frontend', coglatasPackageJson, coglatasPackageLock],
-  ]) {
-    assert.equal(manifest.overrides['@storybook/builder-webpack5']['fork-ts-checker-webpack-plugin'], '9.1.0', workspace);
-    const builder = 'node_modules/@storybook/builder-webpack5';
-    const checkerName = 'fork-ts-checker-webpack-plugin';
-    const checkerPath = Object.hasOwn(lockfile.packages, `${builder}/node_modules/${checkerName}`)
-      ? `${builder}/node_modules/${checkerName}`
-      : `node_modules/${checkerName}`;
-    const checker = lockfile.packages[checkerPath];
-    assert.equal(checker?.version, '9.1.0', workspace);
-    assert.match(checker?.integrity ?? '', /^sha512-/u, workspace);
-    const minimatch = lockfile.packages[`${checkerPath}/node_modules/minimatch`]
-      ?? (checkerPath.startsWith(`${builder}/`) ? lockfile.packages[`${builder}/node_modules/minimatch`] : undefined)
-      ?? lockfile.packages['node_modules/minimatch'];
-    assert.equal(minimatch?.version, '3.1.5', workspace);
-    assert.match(minimatch?.integrity ?? '', /^sha512-/u, workspace);
-    assert.equal(Object.entries(lockfile.packages).some(([name, entry]) =>
-      name.endsWith('/minimatch') && entry.version === '9.0.9'), false, workspace);
-  }
 });

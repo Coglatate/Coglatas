@@ -223,6 +223,7 @@
         "npm"
       ],
       "matchPackageNames": [
+        "@analogjs/vite-plugin-angular",
         "@angular/animations",
         "@angular/build",
         "@angular/cdk",
@@ -239,7 +240,7 @@
         "@angular-devkit/build-angular",
         "@angular-devkit/core",
         "@lucide/angular",
-        "@storybook/angular",
+        "@storybook/angular-vite",
         "storybook",
         "@vitest/coverage-istanbul",
         "vitest"

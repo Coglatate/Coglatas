@@ -3,7 +3,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ApplicationConfig } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import type { Decorator, StoryObj } from '@storybook/angular';
+import type { Decorator, StoryObj } from '@storybook/angular-vite';
 
 import { PROJECTS_UNAUTHORIZED_TASK_TITLE } from '../projects.mock';
 import { MyTasksPageComponent } from './my-tasks-page.component';
