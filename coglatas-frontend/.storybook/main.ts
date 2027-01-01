@@ -1,4 +1,4 @@
-import type { StorybookConfig } from '@storybook/angular';
+import type { StorybookConfig } from '@storybook/angular-vite';
 
 const config: StorybookConfig = {
   "stories": [
@@ -10,22 +10,7 @@ const config: StorybookConfig = {
     "@storybook/addon-docs",
     "@storybook/addon-onboarding"
   ],
-  "framework": "@storybook/angular",
-  // Temporary mitigation for GHSA-fqqw-8w82-9whr until html-minifier-terser is patched.
-  webpackFinal: async (config) => {
-    for (const plugin of config.plugins ?? []) {
-      if (plugin && typeof plugin === "object") {
-        const candidate = plugin as {
-          constructor?: { name?: string };
-          options?: { minify?: unknown };
-        };
-        if (candidate.constructor?.name === "HtmlWebpackPlugin" && candidate.options) {
-          candidate.options.minify = false;
-        }
-      }
-    }
-    return config;
-  },
+  "framework": "@storybook/angular-vite",
   "core": {
     "disableTelemetry": true
   }

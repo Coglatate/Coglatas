@@ -1,4 +1,4 @@
-import { applicationConfig, type Meta, type StoryObj } from '@storybook/angular';
+import { applicationConfig, type Meta, type StoryObj } from '@storybook/angular-vite';
 
 import { COGLATAS_EXPORT_DIAGNOSTICS_MOCK } from '../admin.facade';
 import { EXPORT_DIAGNOSTICS_SCENARIOS } from '../admin.mock';

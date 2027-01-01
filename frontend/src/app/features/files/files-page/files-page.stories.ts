@@ -1,4 +1,4 @@
-import { applicationConfig, type Meta, type StoryObj } from '@storybook/angular';
+import { applicationConfig, type Meta, type StoryObj } from '@storybook/angular-vite';
 
 import { COGLATAS_FILES_PAGE_MOCK } from '../files.facade';
 import { FILES_PAGE_SCENARIOS } from '../files.mock';

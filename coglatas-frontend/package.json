@@ -24,18 +24,17 @@
     "tslib": "^2.3.0"
   },
   "devDependencies": {
+    "@analogjs/vite-plugin-angular": "3.2.1",
     "@angular-devkit/architect": "0.2203.2",
-    "@angular-devkit/build-angular": "22.3.2",
     "@angular-devkit/core": "22.3.2",
     "@angular/build": "22.3.2",
     "@angular/cli": "22.3.2",
     "@angular/compiler-cli": "22.3.4",
     "@angular/platform-browser-dynamic": "22.3.4",
-    "@compodoc/compodoc": "^2.0.0",
     "@storybook/addon-a11y": "11.1.0",
     "@storybook/addon-docs": "11.1.0",
     "@storybook/addon-onboarding": "11.1.0",
-    "@storybook/angular": "11.1.0",
+    "@storybook/angular-vite": "11.1.0",
     "jsdom": "^31.0.0",
     "prettier": "3.10.3",
     "storybook": "11.1.0",
@@ -44,7 +43,7 @@
   },
   "overrides": {
     "@ts-morph/common": {
-      "minimatch": "11.0.8"
+      "minimatch": "11.0.25"
     },
     "undici": "8.14.1",
     "fast-uri": "4.2.4",
@@ -62,10 +61,6 @@
     "postcss": "8.5.35",
     "webpack-dev-server": "6.4.1",
     "less": "4.9.1",
-    "@storybook/builder-webpack5": {
-      "webpack-dev-middleware": "8.9.1",
-      "fork-ts-checker-webpack-plugin": "9.1.0"
-    },
     "vite@<8.3.5": "^8.3.5",
     "domutils": "4.1.2",
     "probe-image-size": "7.5.0",

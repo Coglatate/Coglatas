@@ -1,4 +1,4 @@
-import { applicationConfig, type Meta, type StoryObj } from '@storybook/angular';
+import { applicationConfig, type Meta, type StoryObj } from '@storybook/angular-vite';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 
 import { COGLATAS_PROJECTS_MOCK } from '../projects.facade';

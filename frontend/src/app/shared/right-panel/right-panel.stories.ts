@@ -1,4 +1,4 @@
-import { applicationConfig, type Meta, type StoryObj } from '@storybook/angular';
+import { applicationConfig, type Meta, type StoryObj } from '@storybook/angular-vite';
 
 import type { WorkspaceSummary } from '../../core/workspace/active-workspace.facade';
 import { RightPanelComponent } from './right-panel/right-panel.component';

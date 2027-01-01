@@ -1,4 +1,4 @@
-import { applicationConfig, type Meta, type StoryObj } from '@storybook/angular';
+import { applicationConfig, type Meta, type StoryObj } from '@storybook/angular-vite';
 import { provideRouter } from '@angular/router';
 
 import { COGLATAS_ANNOUNCEMENTS_PAGE_MOCK } from '../announcements.facade';

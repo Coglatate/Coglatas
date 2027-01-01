@@ -1,5 +1,5 @@
 import { ActivatedRoute, convertToParamMap } from '@angular/router';
-import { applicationConfig, type Meta, type StoryObj } from '@storybook/angular';
+import { applicationConfig, type Meta, type StoryObj } from '@storybook/angular-vite';
 
 import { COGLATAS_INVITE_REGISTRATION_SCENARIO } from '../invite-registration.facade';
 import { INVITE_REGISTRATION_SCENARIOS } from '../invite-registration.mock';
