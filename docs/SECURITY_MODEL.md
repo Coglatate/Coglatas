@@ -199,6 +199,24 @@ applying the field policy. An active member may retain access in a normally
 archived Workspace. Administrative archival that sets `DeletedAt` denies
 access even if membership and a previously issued grant remain in place.
 
+Restricted Student Record export requests, builds and downloads each own one
+PostgreSQL transaction. The API first admits the session through the existing
+cookie and Tenant checks. Within the export transaction, build and download
+lock and refresh the grant for update. All three stages retain shared locks on
+the account, session, Tenant, Tenant membership, Workspace, Workspace membership
+and record before reading current scope and applying field policy. The primary
+clock after lock waits determines session and grant expiry. A change committed
+before the corresponding lock is acquired can deny release. A later change to
+a locked row waits for transaction completion. This assumes a positive grant
+path with the current Workspace-based school policy.
+
+A successful stage persists its metadata-only audit entries together with the
+grant transition before returning the result. Staging, serialization or save
+failure cannot produce a successful result. An audit records release approval,
+not receipt of bytes by a client. A connection failure at acknowledgement can
+leave the caller uncertain. A repeated download reauthorizes and records a
+fresh use. No exactly-once delivery or recovery of disclosed bytes is implied.
+
 Form authorization reads the active, undeleted actor and the complete parent
 authority graph through a scoped untracked query boundary. Existing Forms also
 require a current persisted Form snapshot whose Tenant, parent scope, creator,

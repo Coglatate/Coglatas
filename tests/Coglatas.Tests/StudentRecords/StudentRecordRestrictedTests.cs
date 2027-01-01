@@ -733,8 +733,8 @@ public sealed class StudentRecordRestrictedTests
             StudentRecords = new FakeStudentRecordRepository(Record);
             Workspaces = new FakeWorkspaceRepository(WorkspaceId, TenantId, UserId, WorkspaceRole.Admin);
             SchoolAccess = new FakeStudentRecordSchoolAccessContextProvider(context);
-            ExportGrants = new FakeStudentRecordExportGrantRepository();
             Clock = new FakeClock();
+            ExportGrants = new FakeStudentRecordExportGrantRepository(Clock);
             UnitOfWork = new FakeUnitOfWork();
             Audit = new FakeAuditLogger();
             Service = new StudentRecordService(
@@ -869,8 +869,13 @@ public sealed class StudentRecordRestrictedTests
         public bool IsPlatformScope => false;
     }
 
-    private sealed class FakeStudentRecordExportGrantRepository : IStudentRecordExportGrantRepository
+    private sealed class FakeStudentRecordExportGrantRepository(IClock clock) : IStudentRecordExportGrantRepository
     {
+        public void RequireIndependentRequest() { }
+
+        public Task<DateTimeOffset?> LockExportScopeAsync(Guid studentRecordId, ICurrentUser actor, CancellationToken cancellationToken = default)
+            => Task.FromResult<DateTimeOffset?>(clock.UtcNow);
+
         public List<ExportPackageGrant> Grants { get; } = [];
 
         public Task<ExportPackageGrant?> GetAsync(Guid exportPackageGrantId, CancellationToken cancellationToken = default)

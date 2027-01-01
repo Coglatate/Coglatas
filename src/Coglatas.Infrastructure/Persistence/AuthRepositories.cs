@@ -413,16 +413,29 @@ public sealed class EfUnitOfWork(
         }
 
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        var commitStarted = false;
         try
         {
             var result = await operation(cancellationToken);
+            commitStarted = true;
             await transaction.CommitAsync(cancellationToken);
             return result;
         }
         catch
         {
-            await transaction.RollbackAsync(CancellationToken.None);
-            ClearTaskCommandTracking();
+            try
+            {
+                await transaction.RollbackAsync(CancellationToken.None);
+            }
+            catch (InvalidOperationException) when (commitStarted)
+            {
+                // PostgreSQL can finish a failed COMMIT before rollback runs. Preserve
+                // the original failure without inferring an outcome from cleanup.
+            }
+            finally
+            {
+                ClearTaskCommandTracking();
+            }
             throw;
         }
     }
