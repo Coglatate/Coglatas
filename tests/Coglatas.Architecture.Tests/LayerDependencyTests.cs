@@ -124,7 +124,7 @@ public sealed class LayerDependencyTests
         AssertNoDependency(validFixture, InfrastructureLayer, reason, architecture);
         var error = Assert.Throws<FailedArchRuleException>(() =>
             AssertNoDependency(invalidFixture, InfrastructureLayer, reason, architecture));
-        Assert.Contains(typeof(InfrastructureSignatureFixture).Name, error.Message, StringComparison.Ordinal);
+        Assert.Contains(nameof(InfrastructureSignatureFixture), error.Message, StringComparison.Ordinal);
         Assert.Contains(typeof(AppDbContext).FullName!, error.Message, StringComparison.Ordinal);
 
         static IObjectProvider<IType> ExactType(System.Type type) =>
