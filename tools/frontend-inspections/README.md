@@ -12,7 +12,7 @@ Coverage:
 
 The default invocation is inventory mode: all configured rules run and reports are uploaded, but existing findings do not fail the command. Fatal ESLint parser/configuration errors still fail.
 
-`--enforce` is the blocking regression mode used by the `Frontend Static Analysis` workflow. It compares current findings with the committed `baseline.json` and enforces a debt ceiling for each lint rule. A pull request fails when the repository-wide count for any ESLint or Stylelint rule increases above the accepted baseline. Existing findings remain visible without requiring unrelated PRs to eliminate the backlog wholesale, while each rule's total debt cannot grow.
+`--enforce` is the regression mode used by the manual `Qualify native frontend lint` job. It compares current findings with the committed `baseline.json` and fails when the repository-wide count for any ESLint or Stylelint rule exceeds its ceiling. The regular `frontend-static-analysis` PR and push job publishes a skip marker. The manual job records the actual lint result and retains the rule-debt evidence.
 
 Line and column positions are deliberately excluded. Fixing an existing finding can offset a new finding of the same rule elsewhere, so the gate is a rule-level debt ceiling rather than an exact per-line baseline.
 

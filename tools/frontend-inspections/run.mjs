@@ -1,3 +1,5 @@
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -98,6 +100,23 @@ function printRegressions(label, regressions) {
 }
 
 const baseline = enforce ? await loadBaseline() : null;
+const git = (...args) => execFileSync('git', args, { cwd: repoRoot, encoding: 'utf8' });
+const revision = git('rev-parse', 'HEAD').trim();
+if (process.env.GITHUB_ACTIONS === 'true' &&
+    (revision !== process.env.GITHUB_SHA || git('status', '--porcelain', '--untracked-files=no'))) {
+  throw new Error('Inspection must use an unmodified event checkout.');
+}
+const tracked = [...new Set(git('ls-files', '-z').split('\0').filter(Boolean))].sort();
+const repoPath = file => path.relative(repoRoot, file).split(path.sep).join('/');
+
+function requireRoster(tool, expected, actual) {
+  const sorted = [...actual].sort();
+  if (!expected.length || JSON.stringify(expected) !== JSON.stringify(sorted)) {
+    const missing = expected.filter(file => !sorted.includes(file));
+    const unexpected = sorted.filter((file, index) => !expected.includes(file) || sorted[index - 1] === file);
+    throw new Error(`${tool} returned an incomplete file roster. Missing: ${missing.join(', ')}. Unexpected or duplicate: ${unexpected.join(', ')}.`);
+  }
+}
 
 const eslint = new ESLint({
   cwd: repoRoot,
@@ -105,14 +124,25 @@ const eslint = new ESLint({
   errorOnUnmatchedPattern: false
 });
 
-const eslintTargets = [
-  '**/*.{js,mjs,cjs}',
-  'frontend/**/*.ts',
-  'tests/**/*.ts',
-  '*.ts',
-  'frontend/**/*.html'
-];
-const eslintResults = await eslint.lintFiles(eslintTargets);
+const eslintTargets = [];
+for (const file of tracked) {
+  const applicable = /\.[cm]?js$/.test(file) || /^([^/]+\.ts|(?:frontend|tests)\/.*\.ts|frontend\/.*\.html)$/.test(file);
+  if (applicable && !(await eslint.isPathIgnored(file))) eslintTargets.push(file);
+}
+const eslintStart = performance.now();
+const eslintResults = [];
+const batchSize = 64;
+for (let start = 0; start < eslintTargets.length; start += batchSize) {
+  const batch = eslintTargets.slice(start, start + batchSize);
+  const batchStart = performance.now();
+  console.log(`ESLint starting ${batch.length} files from ${batch[0]} through ${batch.at(-1)}.`);
+  const results = await eslint.lintFiles(batch.map(file => path.join(repoRoot, file)));
+  requireRoster('ESLint batch', batch, results.map(result => repoPath(result.filePath)));
+  eslintResults.push(...results);
+  console.log(`ESLint completed ${eslintResults.length}/${eslintTargets.length} files in ${Math.round(performance.now() - batchStart)} ms for this batch.`);
+}
+requireRoster('ESLint', eslintTargets, eslintResults.map(result => repoPath(result.filePath)));
+console.log(`ESLint analyzed ${eslintTargets.length} files in ${Math.round(performance.now() - eslintStart)} ms.`);
 // Preserve native ESLint messages as the authoritative ratchet denominator.
 await writeFile(
   path.join(artifactsRoot, 'eslint-native.json'),
@@ -123,7 +153,7 @@ await writeFile(
         ruleId: message.ruleId ?? null,
         severity: message.severity
       })),
-      path: path.relative(repoRoot, result.filePath).split(path.sep).join('/')
+      path: repoPath(result.filePath)
     })),
     schema: nativeSchemaVersion
   }),
@@ -164,20 +194,26 @@ const eslintFindingRules = eslintResults.flatMap((result) =>
 const eslintFatalCount = eslintFatalErrors.length;
 const eslintFindingCount = eslintFindingRules.length + eslintFatalCount;
 
+const styleStart = performance.now();
+const styleTargets = tracked.filter(file => /\.(?:css|scss)$/.test(file));
 const stylelintResult = await stylelint.lint({
   cwd: repoRoot,
-  files: ['**/*.{css,scss}'],
+  files: styleTargets.map(file => path.join(repoRoot, file)),
   configFile: path.join(toolRoot, 'stylelint.config.mjs'),
   formatter: 'verbose'
 });
+const styleAnalyzed = stylelintResult.results.filter(result => !result.ignored);
+requireRoster('Stylelint', styleTargets, stylelintResult.results.map(result => repoPath(result.source)));
+console.log(`Stylelint analyzed ${styleAnalyzed.length} files in ${Math.round(performance.now() - styleStart)} ms.`);
 if (verbose && stylelintResult.report) {
   console.log(stylelintResult.report);
 }
 if (stylelintResult.results.length === emptyCount || !stylelintResult.results.some((result) => !result.ignored)) {
   throw new Error('Stylelint returned no analyzed files; inspection cannot qualify.');
 }
-const serializableStylelintResults = stylelintResult.results.map((result) => ({
+const serializableStylelintResults = styleAnalyzed.map((result) => ({
     source: result.source,
+    path: repoPath(result.source),
     warnings: result.warnings,
     deprecations: result.deprecations,
     invalidOptionWarnings: result.invalidOptionWarnings,
@@ -250,3 +286,25 @@ if (eslintFatalCount > emptyCount || stylelintFatalCount > emptyCount) {
   printRegressions('Stylelint', stylelintRegressions);
   process.exitCode = 1;
 }
+
+const evidenceFiles = ['eslint-native.json', 'eslint.sarif', 'stylelint.json', 'fatal-errors.json', 'summary.json'];
+const digest = async file => createHash('sha256').update(await readFile(file)).digest('hex');
+const reports = Object.fromEntries(await Promise.all(evidenceFiles.map(async file =>
+  [file, await digest(path.join(artifactsRoot, file))])));
+const locks = Object.fromEntries(await Promise.all(
+  ['package-lock.json', 'frontend/package-lock.json', 'tools/frontend-inspections/package-lock.json']
+    .map(async file => [file, await digest(path.join(repoRoot, file))])));
+await writeFile(path.join(artifactsRoot, 'execution.json'), JSON.stringify({
+  schema: 1,
+  revision,
+  run: process.env.GITHUB_RUN_ID ?? null,
+  attempt: process.env.GITHUB_RUN_ATTEMPT ?? null,
+  node: process.version,
+  locks,
+  mode: enforce ? 'enforce' : 'inventory',
+  exit: process.exitCode ?? 0,
+  baseline: await digest(baselinePath),
+  eslint: eslintTargets,
+  stylelint: styleAnalyzed.map(result => repoPath(result.source)).sort(),
+  reports
+}, null, 2) + '\n', { flag: 'wx' });

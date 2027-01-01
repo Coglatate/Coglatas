@@ -1,5 +1,11 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { normalizeV8 } from './operational-v8.mjs';
 import { exceededCoverageLimits, normalizeOperationalLcov, validateCoverageTotals,
   validateTestResults } from './run-operational-coverage.mjs';
 
@@ -9,6 +15,108 @@ const lcov = [
   'FNF:2', 'FNH:1', 'BRDA:1,0,0,1', 'BRDA:2,1,0,-', 'BRF:2', 'BRH:1',
   'DA:1,1', 'DA:2,0', 'LF:2', 'LH:1', 'end_of_record',
 ].join('\n');
+
+test('semantic V8 coverage distinguishes omitted functions and opposite arms on the same line', () => {
+  const root = mkdtempSync(join(tmpdir(), 'operational-v8-'));
+  try {
+    const source = 'export const choose = value => value ? 1 : 2;\nexport const extra = () => 3;\n';
+    const subject = join(root, 'fixture.mjs');
+    writeFileSync(subject, source);
+    const script = {
+      url: pathToFileURL(subject).href,
+      functions: [
+        { functionName: '', isBlockCoverage: true, ranges: [{ startOffset: 0, endOffset: source.length, count: 1 }] },
+        { functionName: 'choose', isBlockCoverage: true, ranges: [
+          { startOffset: 22, endOffset: 44, count: 2 },
+          { startOffset: 37, endOffset: 40, count: 1 },
+          { startOffset: 41, endOffset: 44, count: 1 },
+        ] },
+        { functionName: 'extra', isBlockCoverage: true, ranges: [{ startOffset: 67, endOffset: 74, count: 1 }] },
+      ],
+    };
+    const normalize = (...scripts) => normalizeV8(root, ['fixture.mjs'], scripts.map(entry => ({ result: [entry] })));
+    assert.deepEqual(normalize(script, script), normalize(script));
+    const missingBranch = structuredClone(script);
+    missingBranch.functions[1].ranges[1].count = 0;
+    const oppositeBranch = structuredClone(script);
+    oppositeBranch.functions[1].ranges[2].count = 0;
+    assert.notDeepEqual(normalize(missingBranch), normalize(oppositeBranch));
+    const missingFunction = structuredClone(script);
+    missingFunction.functions[2].ranges[0].count = 0;
+    assert.notDeepEqual(normalize(missingFunction), normalize(script));
+    assert.deepEqual(normalize(missingBranch, missingFunction), normalize(script));
+    assert.deepEqual(normalize(missingFunction, missingBranch), normalize(script));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('native coverage changes when a branch or a function never executes', () => {
+  const root = mkdtempSync(join(tmpdir(), 'operational-v8-native-'));
+  try {
+    const subject = join(root, 'fixture.mjs');
+    writeFileSync(subject, [
+      'function choose(value) { return value ? 1 : 2; }',
+      'function extra() { return 3; }',
+      'choose(true);',
+      'if (process.argv[2] !== "branch") choose(false);',
+      'if (process.argv[2] !== "function") extra();',
+    ].join('\n'));
+    const run = mode => {
+      const raw = join(root, mode);
+      mkdirSync(raw);
+      const child = spawnSync(process.execPath, [subject, mode], {
+        env: { ...process.env, NODE_V8_COVERAGE: raw },
+      });
+      assert.equal(child.status, 0, child.stderr.toString());
+      const snapshots = readdirSync(raw).map(name => JSON.parse(readFileSync(join(raw, name))));
+      return normalizeV8(root, ['fixture.mjs'], snapshots)['fixture.mjs'].functions;
+    };
+    const full = run('complete');
+    const branch = run('branch');
+    const fn = run('function');
+    const named = (results, name) => results.find(result => result.identity[1] === name);
+    assert.equal(named(branch, 'choose').covered, true);
+    assert.ok(named(branch, 'choose').blocks.some(([, covered]) => !covered));
+    assert.ok(named(full, 'choose').blocks.every(([, covered]) => covered));
+    assert.equal(named(full, 'extra').covered, true);
+    assert.equal(named(fn, 'extra').covered, false);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('the portability command writes its summary only when given an output path', () => {
+  const root = fileURLToPath(new URL('../..', import.meta.url));
+  const fixture = mkdtempSync(join(tmpdir(), 'operational-summary-'));
+  try {
+    const trx = join(fixture, 'portable.trx');
+    const summary = join(fixture, 'cohort-step-summary.md');
+    const policy = JSON.parse(readFileSync(join(root, 'scripts/ci/os-portability.contract.json'), 'utf8'));
+    const minimum = policy.dotnet.minimumTests;
+    const zeroCounters = ['failed', 'error', 'timeout', 'aborted', 'inconclusive', 'notRunnable',
+      'notExecuted', 'disconnected', 'warning', 'completed', 'inProgress', 'pending', 'passedButRunAborted'];
+    const attributes = [`total="${minimum}"`, `executed="${minimum}"`, `passed="${minimum}"`,
+      ...zeroCounters.map(name => `${name}="0"`)];
+    writeFileSync(trx, `<TestRun><Counters ${attributes.join(' ')} /></TestRun>`);
+    const run = env => spawnSync(process.execPath, ['scripts/ci/verify-os-portability-results.mjs', '--trx', trx],
+      { cwd: root, env, encoding: 'utf8' });
+    const cleanEnv = { ...process.env };
+    delete cleanEnv.GITHUB_STEP_SUMMARY;
+    const without = run(cleanEnv);
+    assert.equal(without.status, 0, without.stderr);
+    assert.equal(existsSync(summary), false);
+    const withSummary = run({ ...cleanEnv, GITHUB_STEP_SUMMARY: summary });
+    assert.equal(withSummary.status, 0, withSummary.stderr);
+    assert.equal(without.stdout, withSummary.stdout);
+    assert.match(readFileSync(summary, 'utf8'), /Portable \.NET subset/);
+    const unreachable = run({ ...cleanEnv, GITHUB_STEP_SUMMARY: join(fixture, 'missing', 'summary.md') });
+    assert.equal(unreachable.status, 1);
+    assert.match(unreachable.stderr, /ENOENT/);
+  } finally {
+    rmSync(fixture, { recursive: true, force: true });
+  }
+});
 
 test('accepts the entire passing TAP cohort', () => {
   assert.equal(validateTestResults(tap.replaceAll('\n', '\r\n')).pass, 133);

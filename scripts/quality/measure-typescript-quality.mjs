@@ -36,7 +36,7 @@ function measureFunction(source, fn) {
   }
   visit(fn.body, 0);
   return { line: lineAt(source, fn.getStart(source)), name: fn.name?.getText(source) ?? '<anonymous>',
-    cyclomatic, cognitive };
+    fingerprint: sha256(fn.getText(source).replaceAll('\r\n', '\n')), cyclomatic, cognitive };
 }
 
 function collectBlock(source, block, occurrences) {
@@ -96,7 +96,33 @@ export function enforceTypescriptQuality(report, limits) {
   return metrics.filter(metric => report.totals[metric] > limits[metric]);
 }
 
-function main(limitsPath) {
+export function compareTypescriptDebt(baseline, candidate, limits) {
+  function debt(report) {
+    const entries = new Map();
+    for (const fn of report.functions) {
+      assert.match(fn.fingerprint, /^[0-9a-f]{64}$/);
+      for (const metric of ['cyclomatic', 'cognitive']) {
+        if (fn[metric] <= limits[metric]) continue;
+        const key = JSON.stringify([metric, fn.path, fn.fingerprint]);
+        entries.set(key, (entries.get(key) ?? 0) + 1);
+      }
+    }
+    for (const group of report.duplicateBlocks) {
+      entries.set(JSON.stringify(['duplicateBlocks', group.digest]), group.occurrences.length);
+    }
+    return entries;
+  }
+  enforceTypescriptQuality(baseline, limits);
+  enforceTypescriptQuality(candidate, limits);
+  assert.equal(limits.duplicateBlocks, 0, 'The debt comparison uses a zero-new-duplication target');
+  const existing = debt(baseline);
+  return [...debt(candidate)].flatMap(([key, present]) => {
+    const added = present - (existing.get(key) ?? 0);
+    return added > 0 ? [{ subject: JSON.parse(key), added }] : [];
+  });
+}
+
+function main(limitsPath, baselinePath) {
   const root = realpathSync(new URL('../..', import.meta.url));
   const git = (...args) => execFileSync(trustedGitExecutable(), args, { cwd: root, encoding: 'utf8' });
   git('diff', '--quiet', 'HEAD', '--', 'frontend/src', 'frontend/package-lock.json');
@@ -109,13 +135,24 @@ function main(limitsPath) {
   const report = measureTypescript(new Map(files.map(path => [path, readOwnedRepositoryText(root, path)])));
   const calculator = sha256(readFileSync(fileURLToPath(import.meta.url)));
   const limits = limitsPath ? JSON.parse(readFileSync(limitsPath, 'utf8')) : null;
-  const exceeded = limitsPath ? enforceTypescriptQuality(report, limits) : [];
+  let regressions = null;
+  if (baselinePath) {
+    const baseline = JSON.parse(readFileSync(baselinePath, 'utf8'));
+    assert.match(baseline.revision, /^[0-9a-f]{40}$/);
+    assert.equal(baseline.calculator, calculator, 'Baseline and candidate calculators differ');
+    assert.equal(baseline.typescript, ts.version, 'Baseline and candidate TypeScript versions differ');
+    regressions = compareTypescriptDebt(baseline, report, limits);
+  }
+  const exceeded = limitsPath && !baselinePath ? enforceTypescriptQuality(report, limits) : [];
+  const failed = exceeded.length > 0 || Boolean(regressions?.length);
   console.log(JSON.stringify({ revision, calculator, typescript: ts.version, platform: process.platform, limits,
-    disposition: limitsPath ? (exceeded.length ? 'FAIL' : 'PASS') : 'MEASURED', exceeded, ...report }, null, 2));
-  if (exceeded.length) process.exitCode = 1;
+    disposition: limitsPath ? (failed ? 'FAIL' : 'PASS') : 'MEASURED',
+    baselineCompared: Boolean(baselinePath), regressions, exceeded, ...report }, null, 2));
+  if (failed) process.exitCode = 1;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  assert.ok(process.argv.length <= 3, 'Usage: node scripts/quality/measure-typescript-quality.mjs [limits.json]');
-  main(process.argv[2]);
+  assert.ok(process.argv.length <= 4,
+    'Usage: node scripts/quality/measure-typescript-quality.mjs [limits.json [baseline.json]]');
+  main(process.argv[2], process.argv[3]);
 }

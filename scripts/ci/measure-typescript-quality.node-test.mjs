@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { enforceTypescriptQuality, measureTypescript } from '../quality/measure-typescript-quality.mjs';
+import { compareTypescriptDebt, enforceTypescriptQuality, measureTypescript } from '../quality/measure-typescript-quality.mjs';
 
 test('counts branches, nesting and separately scoped callbacks', () => {
   const sources = new Map([['a.ts', `function collect(values: number[]) {
@@ -34,4 +34,27 @@ test('rejects missing sources, parser failures and incomplete or invalid limits'
   assert.deepEqual(enforceTypescriptQuality(report, { cyclomatic: 2, cognitive: 1, duplicateBlocks: 0 }), []);
   assert.deepEqual(enforceTypescriptQuality(report, { cyclomatic: 1, cognitive: 0, duplicateBlocks: 0 }),
     ['cyclomatic', 'cognitive']);
+});
+
+test('grandfathers existing debt and rejects a new over-limit function below the existing maximum', () => {
+  const oldFunction = 'function existing(x: number) { if (x) { if (x > 1) return x; } }';
+  const fresh = 'function fresh(x: number) { if (x) return x; }';
+  const measure = text => measureTypescript(new Map([['a.ts', text]]));
+  const limits = { cyclomatic: 1, cognitive: 1, duplicateBlocks: 0 };
+  const baseline = measure(oldFunction);
+  assert.deepEqual(compareTypescriptDebt(baseline, measure('\n' + oldFunction), limits), []);
+  assert.deepEqual(compareTypescriptDebt(baseline, measure(fresh + '\n' + oldFunction), limits)
+    .map(row => row.subject[0]), ['cyclomatic']);
+  assert.deepEqual(compareTypescriptDebt(baseline, measure('function existing(x: number) { return x; }'), limits), []);
+});
+
+test('rejects an additional duplicate occurrence while preserving existing occurrences', () => {
+  const body = Array.from({ length: 16 }, (_, index) => `sum += item.value + ${index};`).join('\n');
+  const block = name => `function ${name}(item: Item) {\nlet sum = 0;\n${body}\nreturn sum;\n}`;
+  const original = new Map([['a.ts', block('a')], ['b.ts', block('b')]]);
+  const baseline = measureTypescript(original);
+  const limits = { cyclomatic: 25, cognitive: 15, duplicateBlocks: 0 };
+  assert.deepEqual(compareTypescriptDebt(baseline, baseline, limits), []);
+  assert.deepEqual(compareTypescriptDebt(baseline, measureTypescript(new Map([...original, ['c.ts', block('c')]])), limits)
+    .map(row => [row.subject[0], row.added]), [['duplicateBlocks', 1]]);
 });

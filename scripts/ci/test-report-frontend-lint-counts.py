@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Deterministic tests for the native lint debt evidence parser."""
 import importlib.util
+from hashlib import sha256
 import json
 from pathlib import Path
 import tempfile
@@ -66,6 +67,40 @@ class ReportTests(unittest.TestCase):
         self.summary["mode"] = "inventory"
         with self.assertRaisesRegex(ValueError, "enforcement-mode"):
             self.analyze()
+
+    def execution(self):
+        self.summary["stylelintFiles"] = 1
+        self.style[0]["path"] = "x.scss"
+        self.analyze()
+        (self.root / "eslint.sarif").write_text("{}", encoding="utf-8")
+        (self.root / "fatal-errors.json").write_text("[]", encoding="utf-8")
+        self.receipt = {"schema": 1, "revision": "a" * 40, "run": "123", "attempt": "2",
+                        "mode": "enforce", "exit": 0, "eslint": ["x.ts"], "stylelint": ["x.scss"],
+                        "baseline": sha256((self.root / "baseline.json").read_bytes()).hexdigest(),
+                        "reports": {name: sha256((self.root / name).read_bytes()).hexdigest()
+                                    for name in ("eslint-native.json", "stylelint.json", "summary.json",
+                                                 "fatal-errors.json", "eslint.sarif")}}
+
+    def verify(self):
+        (self.root / "execution.json").write_text(json.dumps(self.receipt), encoding="utf-8")
+        module.verify_execution(self.root, self.root / "baseline.json", "a" * 40, "123", "2")
+
+    def test_execution_binding_and_negative_controls(self):
+        self.execution()
+        self.verify()
+        for key, value in [("revision", "b" * 40), ("run", "122"), ("attempt", "1"),
+                           ("mode", "inventory"), ("exit", 1), ("eslint", ["x.ts", "y.ts"])]:
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                self.execution()
+                self.receipt[key] = value
+                self.verify()
+        self.execution()
+        (self.root / "eslint-native.json").write_text("{}", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "digest mismatch"):
+            self.verify()
+        (self.root / "eslint-native.json").unlink()
+        with self.assertRaises(FileNotFoundError):
+            self.verify()
 
 
 if __name__ == "__main__":

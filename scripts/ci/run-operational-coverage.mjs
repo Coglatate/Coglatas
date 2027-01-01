@@ -5,6 +5,7 @@ import { closeSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync
 import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readOwnedRepositoryText, trustedGitExecutable, validateNodeCoverage } from './verify-sonar-node-coverage.mjs';
+import { normalizeV8 } from './operational-v8.mjs';
 
 const testFiles = [
   'frontend/scripts/av-mig-source.node-test.mjs',
@@ -116,26 +117,42 @@ function run(limitsFile) {
   const root = realpathSync(new URL('../..', import.meta.url));
   const git = trustedGitExecutable();
   const revision = execFileSync(git, ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
+  const workers = Number(process.env.WAVE0_COVERAGE_WORKERS ?? 1);
+  assert.ok([1, 4].includes(workers), 'Use either 1 or 4 operational coverage workers');
+  const repeat = Number(process.env.WAVE0_COVERAGE_REPEAT ?? 1);
+  assert.ok([1, 2].includes(repeat), 'Use repeat 1 or 2');
+  const npm = process.env.WAVE0_NPM_VERSION ?? null;
+  assert.equal(process.version, 'v26.13.1');
+  assert.equal(npm, '11.17.0');
   if (process.env.GITHUB_ACTIONS === 'true') assert.equal(revision, process.env.GITHUB_SHA);
   const config = JSON.parse(readOwnedRepositoryText(root, 'scripts/ci/sonar-operational-coverage-tools/c8.json'));
-  const report = output + '/lcov.info';
-  const folder = resolve(root, output);
-  mkdirSync(resolve(root, 'artifacts'), { recursive: true });
+  const report = `${output}/workers-${workers}-repeat-${repeat}/lcov.info`;
+  const folder = resolve(root, report, '..');
+  mkdirSync(resolve(root, output), { recursive: true });
   mkdirSync(folder);
   const raw = join(folder, 'raw');
   mkdirSync(raw);
   const tapFile = join(folder, 'tests.tap');
   const stderrFile = join(folder, 'tests.stderr');
+  // Exercise the same summary-writing path on hosted and disposable local runs.
+  // Keep synthetic test summaries out of the real Actions job summary.
+  const summaryFile = join(folder, 'cohort-step-summary.md');
   const stdout = openSync(tapFile, 'wx');
   const stderr = openSync(stderrFile, 'wx');
+  const cohortEnv = { ...process.env };
+  for (const name of ['NODE_OPTIONS', 'NODE_PATH', 'NODE_V8_COVERAGE', 'FORCE_COLOR', 'NODE_DEBUG', 'NODE_DEBUG_NATIVE']) {
+    delete cohortEnv[name];
+  }
+  Object.assign(cohortEnv, { NODE_V8_COVERAGE: raw, GITHUB_STEP_SUMMARY: summaryFile,
+    CI: 'true', GITHUB_ACTIONS: 'true', TZ: 'UTC', LC_ALL: 'C', LANG: 'C', NO_COLOR: '1' });
   try {
     const child = spawnSync(process.execPath, [
-      '--enable-source-maps', '--test', '--experimental-test-coverage', '--test-concurrency=1',
+      '--enable-source-maps', '--test', '--experimental-test-coverage', `--test-concurrency=${workers}`,
       ...config.include.map(path => '--test-coverage-include=' + path),
       '--test-reporter=tap', '--test-reporter-destination=stdout',
       '--test-reporter=lcov', '--test-reporter-destination=' + report, ...testFiles,
     ], {
-      cwd: root, env: { ...process.env, NODE_V8_COVERAGE: raw },
+      cwd: root, env: cohortEnv,
       stdio: ['ignore', stdout, stderr], windowsHide: true,
     });
     writeFileSync(join(folder, 'test-exit.json'), JSON.stringify({ exit: child.status, signal: child.signal }) + '\n', { flag: 'wx' });
@@ -159,15 +176,23 @@ function run(limitsFile) {
   const minimum = limitsFile ? JSON.parse(readFileSync(limitsFile, 'utf8')) : null;
   const belowMinimum = limitsFile ? exceededCoverageLimits(coverage, minimum) : [];
   writeFileSync(join(folder, 'lcov.normalized.info'), normalized, { flag: 'wx' });
-  const rawFiles = readdirSync(raw).filter(name => /^coverage-.*\.json$/.test(name));
+  const rawFiles = readdirSync(raw).filter(name => /^coverage-.*\.json$/.test(name)).sort();
   assert.ok(rawFiles.length > 0, 'Original V8 ranges missing');
+  const originals = rawFiles.map(name => readFileSync(join(raw, name)));
+  const semantic = JSON.stringify(normalizeV8(root, sources, originals.map(bytes => JSON.parse(bytes))), null, 2) + '\n';
+  writeFileSync(join(folder, 'v8.semantic.json'), semantic, { flag: 'wx' });
+  const locks = Object.fromEntries(['package-lock.json', 'frontend/package-lock.json'].map(file =>
+    [file, digest(readFileSync(resolve(root, file)))]));
   const receipt = {
-    revision, node: process.version, platform: process.platform, workers: 1,
+    revision, node: process.version, npm, v8: process.versions.v8, locks,
+    runner: 'node:test', provider: 'native-v8', platform: process.platform, workers, repeat,
     run: process.env.GITHUB_RUN_ID ?? null, attempt: process.env.GITHUB_RUN_ATTEMPT ?? null,
     tests, testFiles, sourceMapping, coverage, sources, minimum, belowMinimum,
     qualityStatus: limitsFile ? (belowMinimum.length ? 'FAIL' : 'PASS') : 'NOT_EVALUATED',
+    summarySha256: digest(readFileSync(summaryFile)),
     tapSha256: digest(tap), lcovSha256: digest(lcov), normalizedLcovSha256: digest(normalized),
-    raw: Object.fromEntries(rawFiles.sort().map(name => [name, digest(readFileSync(join(raw, name)))])),
+    semanticSha256: digest(semantic),
+    raw: Object.fromEntries(rawFiles.map((name, index) => [name, digest(originals[index])])),
   };
   writeFileSync(join(folder, 'receipt.json'), JSON.stringify(receipt, null, 2) + '\n', { flag: 'wx' });
   console.log(JSON.stringify({ revision, platform: process.platform, tests, coverage, lcovSha256: receipt.lcovSha256 }));

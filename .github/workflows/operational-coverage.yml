@@ -7,6 +7,7 @@ on:
       - '.gitattributes'
       - '.github/workflows/operational-coverage.yml'
       - 'scripts/ci/run-operational-coverage*.mjs'
+      - 'scripts/ci/operational-v8.mjs'
       - 'scripts/ci/sonar-operational-coverage-tools/c8.json'
       - 'governance/coverage-source-scope.json'
 
@@ -26,7 +27,7 @@ jobs:
 
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
         with:
-          node-version: "26"
+          node-version: "26.13.1"
 
       - name: Install pinned package manager
         run: npm install --global npm@11.17.0 --ignore-scripts --no-audit --no-fund
@@ -41,8 +42,18 @@ jobs:
       - name: Run positive and rejection controls
         run: node --test scripts/ci/run-operational-coverage.node-test.mjs
 
-      - name: Capture and verify the serial operational cohort
-        run: node scripts/ci/run-operational-coverage.mjs
+      - name: Capture both operational worker configurations twice
+        shell: pwsh
+        run: |
+          $env:WAVE0_NPM_VERSION = npm --version
+          foreach ($workers in @(1, 4)) {
+            foreach ($repeat in @(1, 2)) {
+              $env:WAVE0_COVERAGE_WORKERS = $workers
+              $env:WAVE0_COVERAGE_REPEAT = $repeat
+              node scripts/ci/run-operational-coverage.mjs
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            }
+          }
 
       - name: Retain original evidence
         if: always()
@@ -65,7 +76,7 @@ jobs:
 
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
         with:
-          node-version: "26"
+          node-version: "26.13.1"
 
       - name: Install pinned package manager
         run: npm install --global npm@11.17.0 --ignore-scripts --no-audit --no-fund
@@ -80,8 +91,18 @@ jobs:
       - name: Run positive and rejection controls
         run: node --test scripts/ci/run-operational-coverage.node-test.mjs
 
-      - name: Capture and verify the serial operational cohort
-        run: node scripts/ci/run-operational-coverage.mjs
+      - name: Capture both operational worker configurations twice
+        shell: pwsh
+        run: |
+          $env:WAVE0_NPM_VERSION = npm --version
+          foreach ($workers in @(1, 4)) {
+            foreach ($repeat in @(1, 2)) {
+              $env:WAVE0_COVERAGE_WORKERS = $workers
+              $env:WAVE0_COVERAGE_REPEAT = $repeat
+              node scripts/ci/run-operational-coverage.mjs
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            }
+          }
 
       - name: Retain original evidence
         if: always()
