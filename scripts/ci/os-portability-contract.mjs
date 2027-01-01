@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import { readOwnedRepositoryText } from './verify-sonar-node-coverage.mjs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
@@ -568,9 +569,10 @@ function hasOwn(value, key) {
 
 async function readUtf8(root, relativePath) {
   try {
-    return await readFile(path.resolve(root, relativePath), 'utf8');
+    const name = readRepositoryPath(relativePath, 'repository input');
+    return readOwnedRepositoryText(root, name);
   } catch (error) {
-    throw new Error(`Unable to read ${relativePath}: ${errorMessage(error)}`);
+    throw new Error('Unable to read ' + relativePath + ': ' + errorMessage(error));
   }
 }
 
@@ -599,7 +601,9 @@ function readUniqueStrings(value, label) {
 
 function readRepositoryPath(value, label) {
   const result = readNonEmptyString(value, label);
-  if (path.isAbsolute(result) || result.includes('..') || result.includes('\\')) {
+  if (result !== value || path.isAbsolute(result) || result.includes('..') ||
+      result.includes('\\') || result.includes(':') || result.includes('\0') ||
+      result.split('/').some(part => !part || part === '.')) {
     throw new Error(`${label} must be a normalized repository-relative path: ${result}.`);
   }
   return result;
