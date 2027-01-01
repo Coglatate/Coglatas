@@ -44,7 +44,7 @@
   },
   "overrides": {
     "@ts-morph/common": {
-      "minimatch": "11.0.8"
+      "minimatch": "11.0.25"
     },
     "undici": "8.14.1",
     "fast-uri": "4.2.4",
