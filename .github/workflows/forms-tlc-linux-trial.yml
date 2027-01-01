@@ -6,6 +6,8 @@ on:
     types: [labeled]
     paths:
       - '.github/workflows/forms-tlc-linux-trial.yml'
+      - 'scripts/ci/verify-forms-tlc-jar.mjs'
+      - 'tests/ci/forms-tlc-artifact.node-test.mjs'
       - 'scripts/ci/qualify-forms-multiple-choice-tlc.mjs'
       - 'tests/ci/FormsMultipleChoiceTally*'
       - 'tests/ci/FormsSingleChoiceTally*'
@@ -29,6 +31,8 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
         with:
           node-version: '26'
+      - name: Test TLC artifact rejection
+        run: node --test tests/ci/forms-tlc-artifact.node-test.mjs
       - name: Check bounds and replay the dropped-choice control
         run: |
           set -euo pipefail
