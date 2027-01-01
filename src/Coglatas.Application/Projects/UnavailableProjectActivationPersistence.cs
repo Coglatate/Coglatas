@@ -32,6 +32,7 @@ public sealed class UnavailableProjectActivationWorkflowStore : IProjectActivati
 public sealed class UnavailableProjectActivationUnitOfWork : IProjectActivationUnitOfWork
 {
     public Task<Result> ExecuteActivationAsync(
+        ProjectActivationScope scope,
         Func<CancellationToken, Task<Result>> operation,
         CancellationToken cancellationToken = default) =>
         Task.FromResult(Result.Failure(new ApplicationErrorDetail(

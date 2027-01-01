@@ -57,6 +57,7 @@ public sealed class ProjectActivationService(
 
         var tenantId = currentTenant.TenantId;
         return await unitOfWork.ExecuteActivationAsync(
+            new ProjectActivationScope(tenantId, projectId, userId, currentUser.SessionId),
             token => ActivateInsideTransactionAsync(
                 projectId,
                 expectedVersion,
@@ -87,6 +88,11 @@ public sealed class ProjectActivationService(
             user is not { Status: UserStatus.Active, DeletedAt: null })
         {
             return Failure("TenantMembershipRequired", "An active Tenant membership is required.");
+        }
+
+        if (currentUser.SessionId.HasValue && currentUser.SystemRole != user.SystemRole)
+        {
+            return Failure("AuthenticationRequired", "Authentication is required.");
         }
 
         var project = await projects.GetProjectAsync(projectId, cancellationToken);
