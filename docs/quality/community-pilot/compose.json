@@ -1,0 +1,94 @@
+{
+  "name": "coglatas-qe-pilot",
+  "services": {
+    "db": {
+      "image": "postgres:17.12@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57",
+      "pull_policy": "never",
+      "networks": [
+        "pilot"
+      ],
+      "environment": {
+        "POSTGRES_DB": "sonar",
+        "POSTGRES_PASSWORD_FILE": "/run/secrets/admin",
+        "SONAR_JDBC_PASSWORD": "${SONAR_JDBC_PASSWORD:?set the dedicated pilot database password}"
+      },
+      "secrets": [
+        "admin"
+      ],
+      "volumes": [
+        "database:/var/lib/postgresql/data",
+        "./bootstrap.sql:/docker-entrypoint-initdb.d/10-sonar.sql:ro"
+      ],
+      "healthcheck": {
+        "test": [
+          "CMD-SHELL",
+          "pg_isready -h 127.0.0.1 -U postgres -d sonar"
+        ],
+        "interval": "10s",
+        "timeout": "5s",
+        "retries": 12
+      }
+    },
+    "community": {
+      "image": "sonarqube:26.12.0.136340-community@sha256:823d10b1fb7b1524c9abd339f13caefbe52a5d1e26f5b3d436099b0aa7e941dc",
+      "pull_policy": "never",
+      "networks": [
+        "pilot"
+      ],
+      "ports": [
+        "127.0.0.1:19000:9000"
+      ],
+      "depends_on": {
+        "db": {
+          "condition": "service_healthy"
+        }
+      },
+      "environment": {
+        "SONAR_JDBC_URL": "jdbc:postgresql://db:5432/sonar",
+        "SONAR_JDBC_USERNAME": "sonar",
+        "SONAR_JDBC_PASSWORD": "${SONAR_JDBC_PASSWORD:?set the dedicated pilot database password}",
+        "SONAR_FORCEAUTHENTICATION": "true",
+        "SONAR_TELEMETRY_ENABLE": "false",
+        "SONAR_UPDATECENTER_ACTIVATE": "false"
+      },
+      "volumes": [
+        "data:/opt/sonarqube/data",
+        "logs:/opt/sonarqube/logs",
+        "extensions:/opt/sonarqube/extensions"
+      ],
+      "ulimits": {
+        "nofile": {
+          "soft": 131072,
+          "hard": 131072
+        },
+        "nproc": 8192
+      },
+      "healthcheck": {
+        "test": [
+          "CMD-SHELL",
+          "curl -fsS http://localhost:9000/api/system/status | grep -Eq '\"status\"[[:space:]]*:[[:space:]]*\"UP\"'"
+        ],
+        "interval": "15s",
+        "timeout": "5s",
+        "retries": 20,
+        "start_period": "60s"
+      }
+    }
+  },
+  "networks": {
+    "pilot": {
+      "internal": true
+    }
+  },
+  "volumes": {
+    "database": {},
+    "data": {},
+    "logs": {},
+    "extensions": {}
+  },
+  "secrets": {
+    "admin": {
+      "file": "${PILOT_ADMIN_SECRET_FILE:?provide a private absolute path outside Git}"
+    }
+  }
+}
