@@ -1,0 +1,31 @@
+name: Product coverage evidence controls
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/product-coverage-controls.yml'
+      - '.github/workflows/coverage-quality.yml'
+      - 'scripts/ci/*product*coverage*.py'
+      - 'scripts/ci/verify-sonar-dotnet-coverage.py'
+      - 'scripts/ci/verify_angular_coverage_scope.py'
+  merge_group:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  controls:
+    name: Offline product coverage controls
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Exercise synthetic Git and native report controls
+        run: |
+          python3 -B scripts/ci/test-product-coverage.py
+          python3 -B scripts/ci/test_angular_coverage_scope.py
+          python3 -B scripts/ci/test-sonar-dotnet-coverage.py
+          python3 -B scripts/ci/test-sonarcloud-routing.py
