@@ -72,7 +72,7 @@ public sealed class WorkspaceAdmissionMembershipStager(AppDbContext db, ICurrent
         var applicantIds = selections.Select(item => item.ApplicantUserId).ToArray();
         var requiredTenantUsers = applicantIds.Append(actorId).ToArray();
         var admittedCount = await db.TenantUsers.AsNoTracking().CountAsync(member =>
-            member.TenantId == tenantId && requiredTenantUsers.Contains(member.UserId) &&
+            member.TenantId == tenantId && Enumerable.Contains(requiredTenantUsers, member.UserId) &&
             member.Status == TenantUserStatus.Active && member.User != null &&
             member.User.Status == UserStatus.Active && member.User.DeletedAt == null &&
             member.Tenant != null && member.Tenant.Status == TenantStatus.Active &&
@@ -83,7 +83,7 @@ public sealed class WorkspaceAdmissionMembershipStager(AppDbContext db, ICurrent
         // Never reactivate or elevate an existing Workspace relationship.
         var existingWorkspace = await db.WorkspaceMembers.AsNoTracking().AnyAsync(member =>
             member.TenantId == tenantId && member.WorkspaceId == workspaceId &&
-            applicantIds.Contains(member.UserId), cancellationToken);
+            Enumerable.Contains(applicantIds, member.UserId), cancellationToken);
         var trackedWorkspace = db.ChangeTracker.Entries<WorkspaceMember>().Any(entry =>
             entry.Entity.TenantId == tenantId && entry.Entity.WorkspaceId == workspaceId &&
             applicantIds.Contains(entry.Entity.UserId));
@@ -101,7 +101,7 @@ public sealed class WorkspaceAdmissionMembershipStager(AppDbContext db, ICurrent
         // roles. Admission must not implicitly restore such an old relationship.
         var existingGeneral = await db.ConversationMembers.AsNoTracking().AnyAsync(member =>
             member.TenantId == tenantId && member.ConversationId == canonical.Id &&
-            applicantIds.Contains(member.UserId), cancellationToken);
+            Enumerable.Contains(applicantIds, member.UserId), cancellationToken);
         var trackedGeneral = db.ChangeTracker.Entries<ConversationMember>().Any(entry =>
             entry.Entity.TenantId == tenantId && entry.Entity.ConversationId == canonical.Id &&
             applicantIds.Contains(entry.Entity.UserId));

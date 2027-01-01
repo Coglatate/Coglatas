@@ -157,7 +157,7 @@ public sealed class WorkspaceChannelTransportPostgreSqlTests
                 Assert.Equal("Private", json.RootElement.GetProperty("visibility").GetString());
                 Assert.True(json.RootElement.GetProperty("isMember").GetBoolean());
             }
-            var privateScope = new ChannelScope(workspaceScope.Tenant, workspaceScope.Workspace, privateId);
+            var privateScope = workspaceScope with { Conversation = privateId };
             using (var invited = await ownerClient.PostAsJsonAsync(
                 $"{channelRoute}/{privateId:D}/members",
                 new { userId = SecurityCiFixtureSeed.TenantAMemberUserId }))
