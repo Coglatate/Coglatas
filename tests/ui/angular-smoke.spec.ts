@@ -522,11 +522,17 @@ test.describe('MVP-A P0 Angular frontend smoke', () => {
     await expect(page.getByTestId('audit-log-title')).toBeFocused();
   });
 
-  test('keeps the audit detail action keyboard-accessible through the flagged Syncfusion adapter', async ({ page }, testInfo) => {
+  test('keeps the audit detail action keyboard-accessible in Community Grid with the legacy flag enabled', async ({ page }, testInfo) => {
     test.skip(testInfo.project.name !== 'chromium-desktop', 'The mobile Audit route uses the audited card list.');
     await page.addInitScript(() => {
-      window.__COGLATAS_FEATURE_FLAGS__ = { 'frontend.syncfusionGrid': true };
+      let runtimeFlags = window.__COGLATAS_FEATURE_FLAGS__;
+      Object.defineProperty(window, '__COGLATAS_FEATURE_FLAGS__', {
+        configurable: true,
+        get: () => ({ ...runtimeFlags, 'frontend.syncfusionGrid': true }),
+        set: (value: typeof runtimeFlags) => { runtimeFlags = value; },
+      });
     });
+    await page.setViewportSize({ width: 1100, height: 800 });
     const rows = auditGridFixtures(8);
     await installAuditGridApi(page, rows);
     let detailRequests = 0;
@@ -538,17 +544,17 @@ test.describe('MVP-A P0 Angular frontend smoke', () => {
     });
     await page.goto('/app/admin/audit');
 
-    const grid = page.locator('[data-grid-implementation="syncfusion"]');
-    const content = grid.locator('.e-gridcontent .e-content');
-    const horizontalViewport = grid.locator('xpath=ancestor::section[contains(@class, "app-data-grid")]');
+    const grid = page.getByTestId('app-data-grid').locator('ag-grid-angular');
+    const horizontalViewport = grid.locator('.ag-body-horizontal-scroll-viewport');
     await expect(grid).toBeVisible();
+    expect(await page.evaluate(() => Reflect.get(window.__COGLATAS_FEATURE_FLAGS__ ?? {}, 'frontend.syncfusionGrid'))).toBe(true);
     for (const name of ['Created', 'Action', 'Actor', 'Target', 'Severity', 'Result', 'Summary']) {
       await expect(grid.getByRole('columnheader', { name })).toBeVisible();
     }
     await horizontalViewport.evaluate((element) => { element.scrollLeft = element.scrollWidth; });
     await expect.poll(() => horizontalViewport.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
 
-    const action = content.locator(`button[data-grid-action="openAuditDetail"][data-grid-row-id="${rows[0].id}"]`);
+    const action = grid.locator(`button[data-grid-action="openAuditDetail"][data-grid-row-id="${rows[0].id}"]`);
     await expect(action).toBeVisible();
     await action.focus();
     await expect(action).toBeFocused();

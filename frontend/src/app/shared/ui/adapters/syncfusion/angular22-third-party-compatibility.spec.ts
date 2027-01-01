@@ -8,7 +8,6 @@ import { SignalrRealtimeTransport } from '../../../../core/realtime/signalr-real
 import { AppDataGridComponent } from '../../../grid/app-data-grid/app-data-grid.component';
 import { CoglatasDialogComponent } from '../../coglatas-dialog/coglatas-dialog.component';
 import { CoglatasFileUploaderComponent } from './coglatas-file-uploader.component';
-import { SyncfusionDataGridComponent } from './syncfusion-data-grid.component';
 import { SYNCFUSION_GANTT_THEME_ASSETS, SyncfusionGanttComponent } from './syncfusion-gantt.component';
 
 @Component({
@@ -50,9 +49,8 @@ describe('Angular 22 third-party compatibility', () => {
     }
   });
 
-  it('loads the production Gantt, Syncfusion Grid, and AG Grid Angular integration classes', () => {
+  it('loads the Syncfusion Gantt and AG Grid Angular integration classes', () => {
     expect(SyncfusionGanttComponent).toBeDefined();
-    expect(SyncfusionDataGridComponent).toBeDefined();
     expect(AppDataGridComponent).toBeDefined();
     expect(SYNCFUSION_GANTT_THEME_ASSETS).toContain('assets/vendor/syncfusion/popups/material3.css');
   });

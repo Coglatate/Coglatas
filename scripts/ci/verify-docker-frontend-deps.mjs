@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { accessSync, constants } from 'node:fs';
+import { accessSync, constants, existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 
@@ -11,6 +11,12 @@ const bin = name => path.join(root, 'node_modules', '.bin', name);
 
 for (const name of ['ng', 'esbuild', 'syncfusion-license']) {
   accessSync(bin(name), constants.X_OK);
+}
+
+assert.equal(existsSync(path.join(root, 'node_modules/@syncfusion/ej2-angular-grids')), false,
+  'the standalone Angular Grid must not be installed');
+for (const name of ['ej2-angular-gantt', 'ej2-grids', 'ej2-treegrid']) {
+  accessSync(path.join(root, 'node_modules/@syncfusion', name, 'package.json'), constants.R_OK);
 }
 
 const esbuild = require('esbuild');

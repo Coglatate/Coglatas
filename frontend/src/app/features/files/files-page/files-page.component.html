@@ -345,7 +345,6 @@
         <div class="files-page__desktop-grid" [class.files-page__desktop-grid--compact]="density() === 'compact'">
           <app-data-grid
             [ariaLabel]="i18n.translate('files.title')"
-            migrationTarget="files"
             rowIdField="id"
             selectionMode="multiple"
             [rowHeight]="density() === 'compact' ? 36 : 48"
