@@ -7,7 +7,7 @@ import tempfile
 import unittest
 
 from inventory_changed_csharp_coverage import (
-    changed_lines, measure, bind_report, digest, REPORT, NATIVE_RECEIPT, MANIFEST,
+    changed_lines, measure, bind_report, digest, evaluate_limits, REPORT, NATIVE_RECEIPT, MANIFEST,
 )
 
 XML = b"""<CoverageSession><Modules><Module><Files>
@@ -49,6 +49,17 @@ class ChangedCoverageTests(unittest.TestCase):
         result = self.measure({"src/B.cs": {2}})
         self.assertEqual(result["status"], "NO_MEASURABLE_CHANGED_START_LINES")
         self.assertIsNone(result["visitedStartLineRatio"])
+
+    def test_configured_limits_keep_partial_start_lines_and_gaps_visible(self):
+        policy = {"minimumFullyVisitedBasisPoints": 5000, "maximumUnclassifiedBasisPoints": 2500}
+        partial = self.measure({"src/A.cs": {1, 2, 3}, "src/B.cs": {1}})
+        self.assertEqual(evaluate_limits(partial, policy), ["minimumFullyVisitedBasisPoints"])
+        self.assertEqual(evaluate_limits(self.measure({"src/B.cs": {1}}), policy), [])
+        self.assertEqual(evaluate_limits(self.measure({}), policy), [])
+        self.assertEqual(evaluate_limits(self.measure({"src/C.cs": {1}}), policy),
+                         ["minimumFullyVisitedBasisPoints", "maximumUnclassifiedBasisPoints"])
+        with self.assertRaisesRegex(ValueError, "integer basis points"):
+            evaluate_limits(partial, {**policy, "minimumFullyVisitedBasisPoints": True})
 
     def test_no_changes_never_claims_100_percent(self):
         result = self.measure({})

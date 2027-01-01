@@ -30,7 +30,7 @@ export function validateTestResults(tap) {
 
 export function validateCoverageTotals(text) {
   const metrics = { line: [0, 0], branch: [0, 0], function: [0, 0] };
-  for (const block of text.trimEnd().split('end_of_record').slice(0, -1)) {
+  for (const block of text.trimEnd().split(/^end_of_record\r?$/m).slice(0, -1)) {
     const rows = block.trim().split(/\r?\n/);
     const counts = prefix => rows.filter(row => row.startsWith(prefix)).map(row => row.slice(prefix.length));
     const functions = counts('FN:').map(row => row.slice(row.indexOf(',') + 1));
@@ -54,7 +54,65 @@ export function validateCoverageTotals(text) {
   return metrics;
 }
 
-function run() {
+export function normalizeOperationalLcov(text) {
+  const lines = text.replaceAll('\r\n', '\n').replace(/\n$/, '').split('\n');
+  const records = new Map();
+  let source;
+  let rows = [];
+  let identities = new Set();
+  for (const row of lines) {
+    if (row === 'TN:' && !source) continue;
+    if (row.startsWith('SF:')) {
+      assert.equal(source, undefined, 'Nested LCOV source record');
+      source = row.slice(3).replaceAll('\\', '/');
+      assert.ok(/^[\w.-]+(?:\/[\w.-]+)*$/.test(source) &&
+        !source.split('/').some(part => part === '.' || part === '..'), 'Invalid repository-relative LCOV path');
+      assert.ok(!records.has(source), 'Duplicate LCOV source: ' + source);
+      continue;
+    }
+    assert.ok(source, 'LCOV row outside a source record');
+    if (row === 'end_of_record') {
+      records.set(source, rows.sort());
+      source = undefined;
+      rows = [];
+      identities = new Set();
+      continue;
+    }
+    const line = /^DA:([1-9]\d*),\d+(?:,[\da-fA-F]+)?$/.exec(row);
+    const branch = /^BRDA:([1-9]\d*,\d+,\d+),(?:\d+|-)$/.exec(row);
+    const functionDefinition = /^FN:([1-9]\d*),(.+)$/.exec(row);
+    const functionCount = /^FNDA:\d+,(.+)$/.exec(row);
+    const summary = /^(LF|LH|BRF|BRH|FNF|FNH):\d+$/.exec(row);
+    assert.ok(line || branch || functionDefinition || functionCount || summary, 'Malformed LCOV row');
+    // Keep all function entries. A generated or repeated name alone is not a unique function identity.
+    const identity = line ? 'DA:' + line[1] : branch ? 'BRDA:' + branch[1] : summary?.[1];
+    if (identity) {
+      assert.ok(!identities.has(identity), 'Duplicate LCOV row: ' + identity);
+      identities.add(identity);
+    }
+    rows.push(row);
+  }
+  assert.ok(!source && records.size > 0, 'Missing or incomplete LCOV source records');
+  validateCoverageTotals(text);
+  return ['TN:', ...[...records.keys()].sort().flatMap(path =>
+    ['SF:' + path, ...records.get(path), 'end_of_record']), ''].join('\n');
+}
+
+export function exceededCoverageLimits(coverage, minimum) {
+  const names = ['branch', 'function', 'line'];
+  assert.ok(minimum && typeof minimum === 'object' && !Array.isArray(minimum), 'Invalid minimum coverage');
+  assert.deepEqual(Object.keys(minimum).sort(), names, 'Supply a minimum for each metric');
+  for (const name of names) {
+    assert.ok(Number.isSafeInteger(minimum[name]) && minimum[name] >= 0 && minimum[name] <= 10_000,
+      'Invalid basis-point minimum: ' + name);
+    const [hit, total] = coverage[name];
+    assert.ok(Number.isSafeInteger(hit) && Number.isSafeInteger(total) && hit >= 0 && hit <= total && total > 0,
+      'Missing or invalid coverage: ' + name);
+  }
+  return names.filter(name => coverage[name][0] * 10_000 < minimum[name] * coverage[name][1]);
+}
+
+function run(limitsFile) {
   const root = realpathSync(new URL('../..', import.meta.url));
   const git = trustedGitExecutable();
   const revision = execFileSync(git, ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
@@ -96,18 +154,27 @@ function run() {
   const sources = lcov.split(/\r?\n/).filter(row => row.startsWith('SF:'))
     .map(row => relative(root, resolve(root, row.slice(3))).replaceAll('\\', '/'));
   assert.deepEqual(sources.sort(), [...config.include].sort(), 'Operational source roster differs');
-  const coverage = validateCoverageTotals(lcov);
+  const normalized = normalizeOperationalLcov(lcov);
+  const coverage = validateCoverageTotals(normalized);
+  const minimum = limitsFile ? JSON.parse(readFileSync(limitsFile, 'utf8')) : null;
+  const belowMinimum = limitsFile ? exceededCoverageLimits(coverage, minimum) : [];
+  writeFileSync(join(folder, 'lcov.normalized.info'), normalized, { flag: 'wx' });
   const rawFiles = readdirSync(raw).filter(name => /^coverage-.*\.json$/.test(name));
   assert.ok(rawFiles.length > 0, 'Original V8 ranges missing');
   const receipt = {
     revision, node: process.version, platform: process.platform, workers: 1,
     run: process.env.GITHUB_RUN_ID ?? null, attempt: process.env.GITHUB_RUN_ATTEMPT ?? null,
-    tests, testFiles, sourceMapping, coverage, sources,
-    tapSha256: digest(tap), lcovSha256: digest(lcov),
+    tests, testFiles, sourceMapping, coverage, sources, minimum, belowMinimum,
+    qualityStatus: limitsFile ? (belowMinimum.length ? 'FAIL' : 'PASS') : 'NOT_EVALUATED',
+    tapSha256: digest(tap), lcovSha256: digest(lcov), normalizedLcovSha256: digest(normalized),
     raw: Object.fromEntries(rawFiles.sort().map(name => [name, digest(readFileSync(join(raw, name)))])),
   };
   writeFileSync(join(folder, 'receipt.json'), JSON.stringify(receipt, null, 2) + '\n', { flag: 'wx' });
   console.log(JSON.stringify({ revision, platform: process.platform, tests, coverage, lcovSha256: receipt.lcovSha256 }));
+  assert.deepEqual(belowMinimum, [], 'Coverage is below the configured minimum');
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) run();
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  assert.ok(process.argv.length <= 3, 'Usage: node scripts/ci/run-operational-coverage.mjs [minimum.json]');
+  run(process.argv[2]);
+}

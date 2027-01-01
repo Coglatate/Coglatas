@@ -1,0 +1,13 @@
+<Project>
+  <ItemGroup>
+    <EditorConfigFiles Include="$(MSBuildThisFileDirectory)roslyn-complexity.globalconfig" />
+    <AdditionalFiles Include="$(Wave0CodeMetricsConfig)" Condition="'$(Wave0CodeMetricsConfig)' != ''" />
+  </ItemGroup>
+
+  <Target Name="ValidateWave0CodeMetricsConfig" BeforeTargets="CoreCompile">
+    <Error Condition="'$(Wave0CodeMetricsConfig)' != '' And !Exists('$(Wave0CodeMetricsConfig)')"
+           Text="The selected Wave 0 CodeMetricsConfig.txt is missing." />
+    <Error Condition="'$(RunAnalyzers)' == 'false' Or '$(EnableNETAnalyzers)' == 'false' Or '$(RunAnalyzersDuringBuild)' == 'false'"
+           Text="Wave 0 complexity measurement requires the SDK analyzers." />
+  </Target>
+</Project>

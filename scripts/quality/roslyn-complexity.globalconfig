@@ -1,0 +1,4 @@
+is_global = true
+global_level = 100
+dotnet_diagnostic.CA1502.severity = warning
+dotnet_diagnostic.CA1509.severity = error

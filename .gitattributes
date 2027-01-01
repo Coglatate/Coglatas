@@ -13,3 +13,15 @@
 /scripts/performance/db-probe.py text eol=lf
 /scripts/performance/db_gate.py text eol=lf
 /src/Coglatas.Infrastructure/Persistence/PerformanceDbCapture.cs text eol=lf
+
+# Keep V8 character offsets comparable for the operational coverage cohort.
+/frontend/scripts/check-av-mig-source.mjs text eol=lf
+/scripts/ci/check-npm-audit-baseline.mjs text eol=lf
+/scripts/ci/os-portability-contract.mjs text eol=lf
+/scripts/ci/verify-os-portability-results.mjs text eol=lf
+/scripts/ci/compat-critical-contract.mjs text eol=lf
+/tests/ui/fixed-sha-evidence.mjs text eol=lf
+/tests/ui/real-backend-authorization-frame.mjs text eol=lf
+/scripts/security/sec-arch-runtime-options.mjs text eol=lf
+/scripts/security/sec-arch-runtime-assemblies.mjs text eol=lf
+/scripts/security/sec-arch-kafka-acls.mjs text eol=lf

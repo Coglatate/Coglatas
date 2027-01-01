@@ -4,8 +4,10 @@ on:
   pull_request:
     types: [opened, synchronize, reopened]
     paths:
+      - '.gitattributes'
       - '.github/workflows/operational-coverage.yml'
       - 'scripts/ci/run-operational-coverage*.mjs'
+      - 'scripts/ci/sonar-operational-coverage-tools/c8.json'
       - 'governance/coverage-source-scope.json'
 
 permissions:
