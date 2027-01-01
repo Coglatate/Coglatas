@@ -135,7 +135,7 @@ const crossTenantCheckpoints = Object.freeze([
   'presentation-participants-save', 'presentation-participants-reopen', 'presentation-participants-remove',
   'presentation-participants-verify-removal', 'presentation-draft',
   'managed-survey-archive', 'managed-survey-restore', 'group-survey-create-from-event', 'group-survey-archive', 'group-survey-restore',
-  'group-survey-archive-dialog-open', 'group-survey-archive-cancel-focus',
+  'group-survey-archive-dialog-open', 'group-survey-restore-dialog-open', 'group-survey-archive-cancel-focus',
   'group-survey-archive-confirm-focus', 'group-survey-archive-confirm-focus-closed',
   'group-survey-archive-confirm-focus-inside', 'group-survey-archive-confirm-focus-outside',
   'group-survey-archive-confirm-focus-unavailable', 'group-survey-archive-receipt',
@@ -279,11 +279,23 @@ export function browserFailureSummary(suite, report) {
         if (validActivation(parsed)) activation = parsed;
       } catch { /* Invalid private annotations provide no evidence. */ }
     }
+    const dialogAction = groupDialogFailureAction(suite, checkpoint, status);
+    let dialogActivation;
+    if (result?.retry === 0 && dialogAction) {
+      try {
+        const raw = annotations.findLast(annotation => annotation?.type === `aq-group-${dialogAction}-observation`)?.description;
+        if (typeof raw === 'string' && raw.length <= 160) {
+          const parsed = JSON.parse(raw);
+          if (validDialogActivation(parsed)) dialogActivation = parsed;
+        }
+      } catch { /* Invalid private annotations provide no evidence. */ }
+    }
     failures.push({ title: item.title, project: item.project, status,
       ...(line === null ? {} : { line }),
       ...(isKnownCheckpoint(suite, item.title, checkpoint) ? { checkpoint } : {}),
       ...(isDraftHttpStatus(suite, checkpoint, httpStatus) ? { httpStatus } : {}),
-      ...(activation === undefined ? {} : { activation }) });
+      ...(activation === undefined ? {} : { activation }),
+      ...(dialogActivation === undefined ? {} : { [dialogAction + 'Activation']: dialogActivation }) });
   }
   return { suite, reason: report.errors?.length ? 'runner-error' : 'case-failure', failures };
 }
@@ -303,6 +315,22 @@ function validActivation(value) {
     keys.every(key => typeof value[key] === 'boolean');
 }
 
+function groupDialogFailureAction(suite, checkpoint, status) {
+  if (suite !== 'cross-tenant' || (status !== 'failed' && status !== 'timedOut')) return null;
+  if (checkpoint === 'group-survey-archive-dialog-open') return 'archive';
+  if (checkpoint === 'group-survey-restore-dialog-open') return 'restore';
+  return null;
+}
+
+function validDialogActivation(value) {
+  const keys = ['clickReceived', 'dialogAppeared', 'dialogClosed', 'dialogDetached'];
+  return value && typeof value === 'object' && !Array.isArray(value) &&
+    Object.keys(value).length === keys.length &&
+    keys.every(key => Object.hasOwn(value, key) && typeof value[key] === 'boolean') &&
+    (!value.dialogAppeared || value.clickReceived) &&
+    (!(value.dialogClosed || value.dialogDetached) || value.dialogAppeared);
+}
+
 // The host treats private result JSON as untrusted and reconstructs every
 // field before it emits diagnostic output. This does not qualify a run.
 export function validatedBrowserFailureSummary(value, profile) {
@@ -314,18 +342,25 @@ export function validatedBrowserFailureSummary(value, profile) {
   const failures = [];
   for (const item of value.failures) {
     const match = expected.find(row => row.title === item?.title && row.project === item?.project);
+    const dialogAction = groupDialogFailureAction(value.suite, item?.checkpoint, item?.status);
     if (!match || !failureStatuses.includes(item.status) ||
         failures.some(row => row.title === match.title && row.project === match.project) ||
         (item.line !== undefined && boundedLine(item.line) === null) ||
         (item.checkpoint !== undefined && !isKnownCheckpoint(value.suite, match.title, item.checkpoint)) ||
         (item.httpStatus !== undefined && !isDraftHttpStatus(value.suite, item.checkpoint, item.httpStatus)) ||
         (item.activation !== undefined && (value.suite !== 'cross-tenant' ||
-          !eventDraftTransportCheckpoints.includes(item.checkpoint) || !validActivation(item.activation)))) return null;
+          !eventDraftTransportCheckpoints.includes(item.checkpoint) || !validActivation(item.activation))) ||
+        (item.archiveActivation !== undefined && (dialogAction !== 'archive' ||
+          !validDialogActivation(item.archiveActivation))) ||
+        (item.restoreActivation !== undefined && (dialogAction !== 'restore' ||
+          !validDialogActivation(item.restoreActivation)))) return null;
     failures.push({ title: match.title, project: match.project, status: item.status,
       ...(item.line === undefined ? {} : { line: item.line }),
       ...(item.checkpoint === undefined ? {} : { checkpoint: item.checkpoint }),
       ...(item.httpStatus === undefined ? {} : { httpStatus: item.httpStatus }),
-      ...(item.activation === undefined ? {} : { activation: item.activation }) });
+      ...(item.activation === undefined ? {} : { activation: item.activation }),
+      ...(item.archiveActivation === undefined ? {} : { archiveActivation: item.archiveActivation }),
+      ...(item.restoreActivation === undefined ? {} : { restoreActivation: item.restoreActivation }) });
   }
   return { suite: value.suite, reason: value.reason, failures };
 }
