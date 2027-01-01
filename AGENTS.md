@@ -41,7 +41,19 @@ The external specification repository linked from `README.md` defines product re
 
 Keep the product a modular monolith and preserve project-reference direction. Put business logic in Application use cases, not controllers or infrastructure adapters.
 
+## API contract workflow
+
+For API work use [the contract ADR](docs/decisions/contract-engineering.md). Identify the operation,
+extract its subset and inspect any existing semantic diff. Follow implementation and tests to verify
+behavior before editing. Regenerate, compare, check IDs and audit against the reviewed ledger.
+Run targeted runtime tests and report wire, generated-source, authorization and behavior impact.
+Treat missing metadata as a question. Keep explicit mutation intent outside generated DTOs.
+
 ## Implementation Rules
+
+For API-facing changes, use the targeted extraction and semantic review commands in
+[Contract Engineering](docs/decisions/contract-engineering.md). Inspect implementation and
+tests when the extracted contract leaves behavior ambiguous or incomplete.
 
 - Prefer small, explicit changes matching nearby patterns. Avoid broad abstractions and unrelated refactors.
 - Keep controllers thin. Validate requests, call application use cases, and return DTOs rather than EF entities.

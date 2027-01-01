@@ -20,6 +20,7 @@ public sealed class WorkspacesController(
     IWorkspaceMemberManagementProjectionService? memberManagement = null) : ControllerBase
 {
     [HttpGet("api/workspaces")]
+    [ProducesResponseType(typeof(IReadOnlyList<WorkspaceDashboardListItemResponse>), StatusCodes.Status200OK, "application/json", "text/json")]
     public async Task<IActionResult> List(CancellationToken cancellationToken)
     {
         var result = await workspaces.ListAsync(cancellationToken);
@@ -29,6 +30,7 @@ public sealed class WorkspacesController(
     }
 
     [HttpGet("api/workspaces/archived")]
+    [ProducesResponseType(typeof(IReadOnlyList<WorkspaceListItemResponse>), StatusCodes.Status200OK, "application/json", "text/json")]
     public async Task<IActionResult> ListArchived(CancellationToken cancellationToken)
     {
         var result = await workspaces.ListArchivedAsync(cancellationToken);
@@ -120,6 +122,7 @@ public sealed class WorkspacesController(
     }
 
     [HttpPatch("api/workspaces/{workspaceId:guid}")]
+    [ProducesResponseType(typeof(WorkspaceDetailResponse), StatusCodes.Status200OK, "application/json", "text/json")]
     public async Task<IActionResult> Update(Guid workspaceId, UpdateWorkspaceRequest request, CancellationToken cancellationToken)
     {
         var result = await workspaces.UpdateAsync(workspaceId, request, cancellationToken);
@@ -137,6 +140,8 @@ public sealed class WorkspacesController(
         await ArchiveResult(workspaceId, cancellationToken);
 
     [HttpPost("api/workspaces/{workspaceId:guid}/restore")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiErrorEnvelope), StatusCodes.Status409Conflict, "application/json", "text/json")]
     public async Task<IActionResult> Restore(Guid workspaceId, CancellationToken cancellationToken)
     {
         var result = await workspaces.RestoreAsync(workspaceId, cancellationToken);

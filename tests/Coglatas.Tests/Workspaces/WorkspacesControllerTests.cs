@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Coglatas.Application.Common;
 using Coglatas.Application.Common.Interfaces;
 using Coglatas.Application.Common.Tenancy;
@@ -227,7 +228,7 @@ public sealed class WorkspacesControllerTests
 
         var action = await controller.Update(
             Guid.NewGuid(),
-            new UpdateWorkspaceRequest(null, null, null, null),
+            new UpdateWorkspaceRequest(),
             CancellationToken.None);
 
         var conflict = Assert.IsType<ConflictObjectResult>(action);
@@ -238,6 +239,68 @@ public sealed class WorkspacesControllerTests
         Assert.Null(envelope.Error.Target);
         Assert.Empty(envelope.Error.Details);
         Assert.True(envelope.Error.RedactionApplied);
+    }
+
+    [Fact]
+    public void PartialUpdateBindsOmittedAndNullFieldsToTheSameValues()
+    {
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web)
+        {
+            RespectRequiredConstructorParameters = true
+        };
+        var omitted = JsonSerializer.Deserialize<UpdateWorkspaceRequest>("""{"name":"Updated"}""", options);
+        var explicitNull = JsonSerializer.Deserialize<UpdateWorkspaceRequest>(
+            """{"name":"Updated","description":null,"icon":null,"status":null}""", options);
+
+        Assert.Equal(new UpdateWorkspaceRequest(Name: "Updated"), omitted);
+        Assert.Equal(omitted, explicitNull);
+    }
+
+    [Fact]
+    public async Task UpdateSuccessUsesDocumentedWorkspaceDetailResponse()
+    {
+        var value = new WorkspaceDetailResponse(
+            Guid.NewGuid(), "Workspace", null, null, WorkspaceStatus.Active,
+            Guid.NewGuid(), DateTimeOffset.UtcNow, null);
+        var service = new StubWorkspaceService
+        {
+            UpdateResult = Result<WorkspaceDetailResponse>.Success(value)
+        };
+        var controller = Controller(service);
+
+        var result = Assert.IsType<OkObjectResult>(await controller.Update(
+            value.Id, new UpdateWorkspaceRequest(), CancellationToken.None));
+        var response = Assert.Single(
+            typeof(WorkspacesController).GetMethod(nameof(WorkspacesController.Update))!
+                .GetCustomAttributes(typeof(ProducesResponseTypeAttribute), inherit: false)
+                .Cast<ProducesResponseTypeAttribute>(),
+            attribute => attribute.StatusCode == StatusCodes.Status200OK);
+        Assert.Equal(response.StatusCode, result.StatusCode);
+        Assert.Equal(response.Type, Assert.IsType<WorkspaceDetailResponse>(result.Value).GetType());
+        Assert.Equal(value, result.Value);
+    }
+
+    [Fact]
+    public async Task RestoreInvalidStateUsesDocumentedConflictEnvelope()
+    {
+        var service = new StubWorkspaceService
+        {
+            RestoreResult = Result.Failure(new ApplicationErrorDetail(
+                "InvalidStateTransition",
+                "Workspace is already active."))
+        };
+        var controller = Controller(service);
+
+        var action = await controller.Restore(Guid.NewGuid(), CancellationToken.None);
+
+        var conflict = Assert.IsType<ConflictObjectResult>(action);
+        var response = Assert.Single(
+            typeof(WorkspacesController).GetMethod(nameof(WorkspacesController.Restore))!
+                .GetCustomAttributes(typeof(ProducesResponseTypeAttribute), inherit: false)
+                .Cast<ProducesResponseTypeAttribute>(),
+            attribute => attribute.StatusCode == StatusCodes.Status409Conflict);
+        Assert.Equal(response.StatusCode, conflict.StatusCode);
+        Assert.Equal(response.Type, Assert.IsType<ApiErrorEnvelope>(conflict.Value).GetType());
     }
 
     [Fact]

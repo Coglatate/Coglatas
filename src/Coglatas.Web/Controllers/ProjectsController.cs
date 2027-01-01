@@ -97,6 +97,8 @@ public sealed class ProjectsController(IProjectService projects, ITaskCommandSer
         ToTaskActionResult(await taskSubresources.ListActivityAsync(taskItemId, page, pageSize, cancellationToken));
 
     [HttpPatch("api/tasks/{taskItemId:guid}")]
+    [ProducesResponseType(typeof(CanonicalTaskResponse), StatusCodes.Status200OK, "application/json", "text/json")]
+    [ProducesResponseType(typeof(TaskCommandErrorResponse), StatusCodes.Status409Conflict, "application/json", "text/json")]
     public async Task<IActionResult> UpdateTask(Guid taskItemId, TaskUpdateDetailsRequest request, CancellationToken cancellationToken) => ToTaskActionResult(await taskCommands.UpdateDetailsAsync(taskItemId, request, cancellationToken));
 
     [AllowAnonymous]
@@ -542,3 +544,5 @@ public sealed class ProjectsController(IProjectService projects, ITaskCommandSer
     private ErrorResponse ToErrorResponse(string? message) => new("BadRequest", message ?? "The request could not be completed.", HttpContext.TraceIdentifier);
     private static CommentResponse ToLegacyComment(TaskCommentResponse comment) => new(comment.Id, CommentTargetType.TaskItem, comment.TaskId, comment.Author?.UserId ?? Guid.Empty, comment.BodyPlainText ?? string.Empty, comment.CreatedAt, comment.UpdatedAt);
 }
+
+public sealed record TaskCommandErrorResponse(string RequestId, ApiErrorBody Error);

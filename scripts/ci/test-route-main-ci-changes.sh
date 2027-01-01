@@ -668,20 +668,29 @@ rm -- "$repo/.git/objects/${missing_object:0:2}/${missing_object:2}"
 output="$(route_repo "$repo" "$base" "$head" merge_group)"
 assert_all_validation "$output" "failed name diff"
 
-# Git's quoted name-only format is not a line-based filename protocol. A
-# newline-bearing source path must still activate its backend validation owner.
-repo="$tmp_root/group-unusual-path"
-init_repo "$repo" Projects
-mkdir -p "$repo/src/Coglatas.Application/Projects"
-unusual_path=$'src/Coglatas.Application/Projects/Service\nName.cs'
-printf 'public class Example {}\n' > "$repo/$unusual_path"
-base="$(commit_all "$repo" base)"
-printf 'public class Example { /* TaskComment */ }\n' > "$repo/$unusual_path"
-head="$(commit_all "$repo" head)"
-output="$(route_repo "$repo" "$base" "$head" merge_group)"
-assert_routes "$output" "newline source path" backend_tests=true backend_test_scope=scoped \
-  backend_pr07b=true security_compose=true functional=true
-assert_contains "$(cat "$output.summary")" "$(printf '%q' "$unusual_path")" "escaped summary path"
+# Git's quoted name-only format is not a line-based filename protocol.
+assert_unusual_source_path() {
+  local fixture="$1" unusual_path="$2"
+  local repo="$tmp_root/group-$fixture" base head output
+  init_repo "$repo" Projects
+  mkdir -p "$repo/src/Coglatas.Application/Projects"
+  printf 'public class Example {}\n' > "$repo/$unusual_path"
+  base="$(commit_all "$repo" base)"
+  printf 'public class Example { /* TaskComment */ }\n' > "$repo/$unusual_path"
+  head="$(commit_all "$repo" head)"
+  output="$(route_repo "$repo" "$base" "$head" merge_group)"
+  assert_routes "$output" "$fixture source path" backend_tests=true backend_test_scope=scoped \
+    backend_pr07b=true security_compose=true functional=true
+  assert_contains "$(cat "$output.summary")" "$(printf '%q' "$unusual_path")" "$fixture escaped summary path"
+}
+
+assert_unusual_source_path quoted $'src/Coglatas.Application/Projects/Service \303\251.cs'
+case "$(uname -s)" in
+  MSYS*|MINGW*|CYGWIN*)
+    printf '%s\n' 'SKIP: literal-newline filename fixture requires a POSIX filesystem and Git path handling.' ;;
+  *)
+    assert_unusual_source_path newline $'src/Coglatas.Application/Projects/Service\nName.cs' ;;
+esac
 
 repo="$tmp_root/architecture-test-source"
 init_repo "$repo"
@@ -948,3 +957,17 @@ echo change > "$repo/frontend/src/app/features/aq/aq-api.ts"
 api_head="$(commit_all "$repo" api)"
 output="$(route_repo "$repo" "$workspace_head" "$api_head")"
 assert_eq '["basic","cross-tenant","workspace-survey"]' "$(value_of "$output" aq_pr_profiles)" "AQ API all profiles"
+
+repo="$tmp_root/contract-review"
+init_repo "$repo" OpenApi
+base="$(commit_all "$repo" base)"
+for input in scripts/contracts/review.mjs src/Coglatas.Domain/Enums/WorkspaceRole.cs \
+  scripts/ci/generate-security-openapi-from-prebuilt.sh scripts/ci/verify-openapi.py \
+  Directory.Packages.props docs/decisions/contract-engineering.md; do
+  mkdir -p "$repo/$(dirname "$input")"
+  echo change > "$repo/$input"
+  head="$(commit_all "$repo" contract)"
+  output="$(route_repo "$repo" "$base" "$head")"
+  assert_routes "$output" "$input" avmig_contract=true security=true
+  base="$head"
+done
