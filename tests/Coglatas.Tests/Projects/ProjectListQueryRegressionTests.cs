@@ -224,7 +224,8 @@ public sealed partial class ProjectListQueryRegressionTests
             if (postgresConnectionString is not null) options.UseNpgsql(postgresConnectionString);
             else options.UseInMemoryDatabase(suffix);
             var context = new AppDbContext(options.Options, tenantScope);
-            if (postgresConnectionString is not null) await context.Database.BeginTransactionAsync();
+            if (postgresConnectionString is not null)
+                await context.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead);
             var tenant = new Tenant { Name = "Regression", DisplayName = "Regression", Slug = suffix };
             var user = new User { DisplayName = "Reader", Email = $"{suffix}@example.test", NormalizedEmail = $"{suffix.ToUpperInvariant()}@EXAMPLE.TEST", PasswordHash = "hash", Status = UserStatus.Active };
             context.AddRange(tenant, user);

@@ -298,6 +298,7 @@ public sealed class ProjectsController(IProjectService projects, ITaskCommandSer
     {
         var status = result.ErrorDetail?.Code switch
         {
+            "AuthenticationRequired" => StatusCodes.Status401Unauthorized,
             "PROJECT_CONFLICT" or "InvalidStateTransition" or
             "MILESTONE_STALE_VERSION" or "MILESTONE_CONFLICT" =>
                 StatusCodes.Status409Conflict,
