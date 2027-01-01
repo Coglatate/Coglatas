@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { enforceTypescriptQuality, measureTypescript } from './measure-typescript-quality.mjs';
+import { enforceTypescriptQuality, measureTypescript } from '../quality/measure-typescript-quality.mjs';
 
 test('counts branches, nesting and separately scoped callbacks', () => {
   const sources = new Map([['a.ts', `function collect(values: number[]) {
