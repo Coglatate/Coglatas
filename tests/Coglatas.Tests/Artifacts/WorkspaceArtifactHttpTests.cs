@@ -52,8 +52,12 @@ public sealed class WorkspaceArtifactHttpTests
         Assert.True(json.RootElement.GetProperty("hasMore").GetBoolean());
         var item = Assert.Single(json.RootElement.GetProperty("items").EnumerateArray());
         Assert.Equal(host.Fixture.Repository.Rows[0].Id, item.GetProperty("id").GetGuid());
-        Assert.Equal(new[] { "artifactType", "createdAt", "createdByUserId", "currentVersionId", "description", "id", "projectId", "status", "title", "updatedAt" },
-            item.EnumerateObject().Select(property => property.Name).Order());
+        string[] expectedProperties =
+        [
+            "artifactType", "createdAt", "createdByUserId", "currentVersionId", "description",
+            "id", "projectId", "status", "title", "updatedAt"
+        ];
+        Assert.Equal(expectedProperties, item.EnumerateObject().Select(property => property.Name).Order());
         Assert.Equal(host.Fixture.Tenant.TenantId, host.Fixture.Repository.LastQuery!.TenantId);
         Assert.Equal(host.ActorId, host.Fixture.Repository.LastQuery.ActorUserId);
         Assert.True(host.Fixture.Codec.TryDecode(json.RootElement.GetProperty("nextCursor").GetString()!, out var cursor));
