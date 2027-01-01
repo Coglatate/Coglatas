@@ -1,0 +1,56 @@
+name: Operational coverage qualification
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - '.github/workflows/operational-coverage.yml'
+      - 'scripts/ci/run-operational-coverage*.mjs'
+      - 'governance/coverage-source-scope.json'
+
+permissions:
+  contents: read
+
+jobs:
+  operational-coverage:
+    name: Operational coverage (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, ubuntu-24.04]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: '24.22.1'
+
+      - name: Install pinned package manager
+        run: npm install --global npm@11.17.0 --ignore-scripts --no-audit --no-fund
+
+      - name: Restore locked dependencies
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund --engine-strict
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm --prefix frontend ci --ignore-scripts --no-audit --no-fund --engine-strict
+        shell: pwsh
+
+      - name: Run positive and rejection controls
+        run: node --test scripts/ci/run-operational-coverage.node-test.mjs
+
+      - name: Capture and verify the serial operational cohort
+        run: node scripts/ci/run-operational-coverage.mjs
+
+      - name: Retain original evidence
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: operational-coverage-${{ matrix.os }}
+          path: artifacts/operational-coverage/
+          if-no-files-found: error
+          retention-days: 7

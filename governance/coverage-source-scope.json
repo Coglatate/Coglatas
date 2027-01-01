@@ -1,0 +1,46 @@
+{
+    "analysisExclusions":  [
+                               "**/bin/**",
+                               "**/obj/**",
+                               "**/node_modules/**",
+                               "**/dist/**",
+                               "**/.angular/**",
+                               "**/coverage/**",
+                               "**/TestResults/**",
+                               "**/test-results/**",
+                               "**/playwright-report/**",
+                               "**/.playwright/**",
+                               "**/storybook-static/**",
+                               "artifacts/**",
+                               "src/Coglatas.Web/wwwroot/**",
+                               "src/Coglatas.Web/data/**",
+                               "coglatas-frontend/**"
+                           ],
+    "duplicationExclusions":  [
+                                  "**/bin/**",
+                                  "**/obj/**",
+                                  "**/node_modules/**",
+                                  "**/dist/**",
+                                  "artifacts/**",
+                                  "src/Coglatas.Web/wwwroot/**",
+                                  "coglatas-frontend/**"
+                              ],
+    "coverageTestBodies":  [
+                               "scripts/ci/test-*.py",
+                               "**/*.node-test.mjs",
+                               "deploy/sakura/test_*.py",
+                               "scripts/ci/qodana-packets/test_*.py",
+                               "scripts/ci/test_audit_*.py",
+                               "scripts/ci/test_av_mig_contract_boundary_*.py",
+                               "scripts/ci/test_github_*.py",
+                               "scripts/ci/test_nuget_*.py",
+                               "scripts/ci/test_sec*.py",
+                               "scripts/ci/test_specification_*.py",
+                               "scripts/ci/test_verify_*.py",
+                               "scripts/quality/test_*.py",
+                               "tests/ci/test_*.py",
+                               "scripts/security/test-schemathesis-input-attribution.py",
+                               "tests/ci/test_restore_data_dependency_advisor.mjs",
+                               "tests/ci/synthetic-trigger-catalog.postgres-test.mjs"
+                           ]
+}
