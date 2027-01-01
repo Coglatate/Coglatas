@@ -3,11 +3,11 @@ import { existsSync } from 'node:fs';
 import { extname, resolve, sep } from 'node:path';
 import test from 'node:test';
 
-// Fixture v1. The browser and emulated viewport are coupled by the existing
-// Playwright projects. This corpus covers the editor canvas, including an empty
-// draft. Preview and branch editing require separate lifecycle fixtures.
+// Fixture v2. Each browser runs the same desktop and narrow viewports.
+// This corpus covers the editor canvas, including an empty draft.
+// Preview and branch editing require separate lifecycle fixtures.
 const factors = {
-  profile: ['chromium-desktop', 'chromium-mobile'],
+  viewport: ['desktop', 'narrow'],
   locale: ['en', 'ja'],
   theme: ['light', 'dark'],
   draft: ['empty', 'populated'],
@@ -17,7 +17,7 @@ const rows = Object.entries(factors).reduce((partial, [factor, values]) =>
   partial.flatMap(row => values.map(value => ({ ...row, [factor]: value }))), [{}]);
 const columns = Object.keys(factors);
 const pairs = columns.flatMap((left, position) => columns.slice(position + 1).map(right => [left, right]));
-const targeted = [...pairs, ['profile', 'locale', 'theme']];
+const targeted = [...pairs, ['viewport', 'locale', 'theme']];
 const triples = columns.map(omitted => columns.filter(column => column !== omitted));
 
 // With four binary factors, every triple determines the omitted value
@@ -56,7 +56,7 @@ function verifyCoverage(selected, groups) {
   }
 }
 
-test('editor matrix retains all valid pairs and the selected profile-locale-theme triples', () => {
+test('editor matrix retains all valid pairs and the selected viewport-locale-theme triples', () => {
   const pairwise = selectRows(pairs);
   const expanded = selectRows(targeted);
   verifyCoverage(pairwise, pairs);
@@ -64,9 +64,9 @@ test('editor matrix retains all valid pairs and the selected profile-locale-them
   assert.ok(pairwise.length < expanded.length);
   assert.equal(expanded.length, 8);
   assert.equal(rows.length, 16);
-  const requiredTriples = expanded.map(row => JSON.stringify([row.profile, row.locale, row.theme]));
+  const requiredTriples = expanded.map(row => JSON.stringify([row.viewport, row.locale, row.theme]));
   assert.equal(new Set(requiredTriples).size, 8);
-  console.log(JSON.stringify({ fixtureVersion: 1, full: rows.length, pairwise: pairwise.length, expanded }));
+  console.log(JSON.stringify({ fixtureVersion: 2, full: rows.length, pairwise: pairwise.length, expanded }));
 });
 
 test('removing any expanded row leaves an uncovered feasible triple', () => {
@@ -87,11 +87,14 @@ test('eight editor rows cover every feasible three-factor interaction', () => {
 });
 
 const storybook = process.env.COGLATAS_FORMS_MATRIX_STORYBOOK;
-test('executes the full and reduced editor matrices in Chromium', { skip: !storybook }, async () => {
-  const { chromium, expect } = await import('@playwright/test');
+const browserName = process.env.COGLATAS_FORMS_MATRIX_BROWSER ?? 'chromium';
+test('executes the full and reduced editor matrices in ' + browserName, { skip: !storybook }, async () => {
+  const { chromium, firefox, webkit, expect } = await import('@playwright/test');
+  const engines = new Map(Object.entries({ chromium, firefox, webkit }));
+  assert.ok(engines.has(browserName), 'Expected chromium, firefox, or webkit.');
   const root = resolve(storybook);
   const origin = 'http://storybook.fixture.test';
-  const browser = await chromium.launch();
+  const browser = await engines.get(browserName).launch();
   try {
     const selections = [
       ['full', rows],
@@ -102,7 +105,7 @@ test('executes the full and reduced editor matrices in Chromium', { skip: !story
     for (const [selection, cases] of selections) {
       const started = performance.now();
       for (const row of cases) {
-        const mobile = row.profile === 'chromium-mobile';
+        const mobile = row.viewport === 'narrow';
         const context = await browser.newContext({
           viewport: mobile ? { width: 360, height: 800 } : { width: 1280, height: 900 },
           locale: row.locale === 'ja' ? 'ja-JP' : 'en-US',
@@ -134,7 +137,7 @@ test('executes the full and reduced editor matrices in Chromium', { skip: !story
           await context.close();
         }
       }
-      console.log(JSON.stringify({ selection, rows: cases.length, elapsedMs: Math.round(performance.now() - started) }));
+      console.log(JSON.stringify({ browser: browserName, selection, rows: cases.length, elapsedMs: Math.round(performance.now() - started) }));
     }
   } finally {
     await browser.close();
