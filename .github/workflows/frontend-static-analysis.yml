@@ -42,6 +42,7 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           npm run lint:frontend:enforce
       - name: Reconcile native rule debt evidence
+        if: '!cancelled() && (steps.lint.outcome == ''success'' || steps.lint.outcome == ''failure'')'
         run: |
           python3 -B scripts/ci/report-frontend-lint-counts.py artifacts/frontend-inspections tools/frontend-inspections/baseline.json --verify-execution
       - name: Retain native evidence and original ratchet result

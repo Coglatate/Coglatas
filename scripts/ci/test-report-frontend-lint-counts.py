@@ -75,7 +75,7 @@ class ReportTests(unittest.TestCase):
         (self.root / "eslint.sarif").write_text("{}", encoding="utf-8")
         (self.root / "fatal-errors.json").write_text("[]", encoding="utf-8")
         self.receipt = {"schema": 1, "revision": "a" * 40, "run": "123", "attempt": "2",
-                        "mode": "enforce", "exit": 0, "eslint": ["x.ts"], "stylelint": ["x.scss"],
+                        "mode": "enforce", "exit": 1, "eslint": ["x.ts"], "stylelint": ["x.scss"],
                         "baseline": sha256((self.root / "baseline.json").read_bytes()).hexdigest(),
                         "reports": {name: sha256((self.root / name).read_bytes()).hexdigest()
                                     for name in ("eslint-native.json", "stylelint.json", "summary.json",
@@ -89,7 +89,7 @@ class ReportTests(unittest.TestCase):
         self.execution()
         self.verify()
         for key, value in [("revision", "b" * 40), ("run", "122"), ("attempt", "1"),
-                           ("mode", "inventory"), ("exit", 1), ("eslint", ["x.ts", "y.ts"])]:
+                           ("mode", "inventory"), ("exit", 0), ("eslint", ["x.ts", "y.ts"])]:
             with self.subTest(key=key), self.assertRaises(ValueError):
                 self.execution()
                 self.receipt[key] = value

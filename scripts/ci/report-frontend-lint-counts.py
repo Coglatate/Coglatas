@@ -19,7 +19,7 @@ def verify_execution(folder: Path, baseline_path: Path, revision: str, run: str,
         raise ValueError("An exact checkout, workflow run and attempt are required")
     receipt = read_json(folder / "execution.json")
     for key, expected in [("schema", 1), ("revision", revision), ("run", run),
-                          ("attempt", attempt), ("mode", "enforce"), ("exit", 0)]:
+                          ("attempt", attempt), ("mode", "enforce")]:
         if receipt[key] != expected:
             raise ValueError(f"Unexpected inspection {key}: {receipt[key]!r}")
     digest = lambda path: hashlib.sha256(path.read_bytes()).hexdigest()
@@ -42,6 +42,9 @@ def verify_execution(folder: Path, baseline_path: Path, revision: str, run: str,
             raise ValueError(f"Incorrect {tool} file count")
     if read_json(folder / "fatal-errors.json"):
         raise ValueError("The fatal error report is not empty")
+    expected_exit = int(summary["baselineRegressionRules"] > 0)
+    if type(receipt["exit"]) is not int or receipt["exit"] != expected_exit:
+        raise ValueError("Execution exit does not agree with the claimed ratchet result")
 
 
 def analyze(folder: Path, baseline_path: Path):

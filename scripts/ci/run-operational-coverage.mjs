@@ -3,7 +3,7 @@ import { spawnSync, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { closeSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { readOwnedRepositoryText, trustedGitExecutable, validateNodeCoverage } from './verify-sonar-node-coverage.mjs';
 import { normalizeV8 } from './operational-v8.mjs';
 
@@ -113,6 +113,62 @@ export function exceededCoverageLimits(coverage, minimum) {
   return names.filter(name => coverage[name][0] * 10_000 < minimum[name] * coverage[name][1]);
 }
 
+function captureStatements(root, folder, sources, workers, env) {
+  const original = join(folder, 'statements');
+  mkdirSync(original);
+  const module = pathToFileURL(resolve(root, 'scripts/ci/operational-statements.mjs')).href;
+  const stdout = openSync(join(folder, 'statements.tap'), 'wx');
+  const stderr = openSync(join(folder, 'statements.stderr'), 'wx');
+  const summaryFile = join(folder, 'statements-step-summary.md');
+  try {
+    const childEnv = { ...env, NODE_OPTIONS: `--import=${module}`, GITHUB_STEP_SUMMARY: summaryFile,
+      WAVE0_STATEMENT_DIR: original, WAVE0_STATEMENT_SCOPE: JSON.stringify(sources) };
+    delete childEnv.NODE_V8_COVERAGE;
+    const child = spawnSync(process.execPath, [
+      '--enable-source-maps', '--test', `--test-concurrency=${workers}`, '--test-reporter=tap', ...testFiles,
+    ], { cwd: root, env: childEnv, stdio: ['ignore', stdout, stderr], windowsHide: true, timeout: 12 * 60_000 });
+    if (child.error) throw child.error;
+    assert.equal(child.status, 0, 'Statement coverage cohort failed. See statements.tap and statements.stderr.');
+  } finally {
+    closeSync(stdout);
+    closeSync(stderr);
+  }
+  validateTestResults(readFileSync(join(folder, 'statements.tap'), 'utf8'));
+  const counters = Object.fromEntries(sources.map(source => [source, null]));
+  const raw = {};
+  for (const name of readdirSync(original).sort()) {
+    const bytes = readFileSync(join(original, name));
+    raw[name] = digest(bytes);
+    for (const [source, file] of Object.entries(JSON.parse(bytes))) {
+      assert.ok(Object.hasOwn(counters, source), 'Unexpected instrumented coverage file');
+      const previous = counters[source];
+      if (!previous) counters[source] = { statementMap: file.statementMap, s: { ...file.s } };
+      else {
+        assert.deepEqual(previous.statementMap, file.statementMap, 'Statement locations changed between processes');
+        assert.deepEqual(Object.keys(previous.s), Object.keys(file.s), 'Statement counter sets changed between processes');
+        for (const [id, count] of Object.entries(file.s)) previous.s[id] += count;
+      }
+    }
+  }
+  const totals = [0, 0];
+  for (const [source, file] of Object.entries(counters)) {
+    assert.ok(file && Object.keys(file.s).length, 'Missing statement counters for ' + source);
+    const statements = Object.entries(file.statementMap).map(([id, location]) => {
+      const count = file.s[id];
+      assert.ok(Number.isSafeInteger(count) && count >= 0, 'Invalid statement count');
+      totals[0] += Number(count > 0);
+      totals[1] += 1;
+      return { location, covered: count > 0 };
+    });
+    counters[source] = statements;
+  }
+  const semantic = JSON.stringify(counters, null, 2) + '\n';
+  writeFileSync(join(folder, 'statements.semantic.json'), semantic, { flag: 'wx' });
+  return { totals, raw, semanticSha256: digest(semantic),
+    provider: 'istanbul', version: JSON.parse(readFileSync(resolve(root,
+      'frontend/node_modules/@vitest/istanbul-lib-instrument/package.json'))).version };
+}
+
 function run(limitsFile) {
   const root = realpathSync(new URL('../..', import.meta.url));
   const git = trustedGitExecutable();
@@ -153,7 +209,7 @@ function run(limitsFile) {
       '--test-reporter=lcov', '--test-reporter-destination=' + report, ...testFiles,
     ], {
       cwd: root, env: cohortEnv,
-      stdio: ['ignore', stdout, stderr], windowsHide: true,
+      stdio: ['ignore', stdout, stderr], windowsHide: true, timeout: 12 * 60_000,
     });
     writeFileSync(join(folder, 'test-exit.json'), JSON.stringify({ exit: child.status, signal: child.signal }) + '\n', { flag: 'wx' });
     if (child.error) throw child.error;
@@ -182,12 +238,14 @@ function run(limitsFile) {
   const semantic = JSON.stringify(normalizeV8(root, sources, originals.map(bytes => JSON.parse(bytes))), null, 2) + '\n';
   writeFileSync(join(folder, 'v8.semantic.json'), semantic, { flag: 'wx' });
   const locks = Object.fromEntries(['package-lock.json', 'frontend/package-lock.json'].map(file =>
-    [file, digest(readFileSync(resolve(root, file)))]));
+    [file, digest(readFileSync(resolve(root, file), 'utf8').replaceAll('\r\n', '\n'))]));
+  const statements = captureStatements(root, folder, sources, workers, cohortEnv);
+  assert.equal(statements.version, '2.1.1', 'Unexpected statement coverage instrumenter');
   const receipt = {
     revision, node: process.version, npm, v8: process.versions.v8, locks,
     runner: 'node:test', provider: 'native-v8', platform: process.platform, workers, repeat,
     run: process.env.GITHUB_RUN_ID ?? null, attempt: process.env.GITHUB_RUN_ATTEMPT ?? null,
-    tests, testFiles, sourceMapping, coverage, sources, minimum, belowMinimum,
+    tests, testFiles, sourceMapping, coverage, statements, sources, minimum, belowMinimum,
     qualityStatus: limitsFile ? (belowMinimum.length ? 'FAIL' : 'PASS') : 'NOT_EVALUATED',
     summarySha256: digest(readFileSync(summaryFile)),
     tapSha256: digest(tap), lcovSha256: digest(lcov), normalizedLcovSha256: digest(normalized),
