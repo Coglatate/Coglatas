@@ -64,7 +64,7 @@ public sealed class SecurityOpenApiSchemaTransformer : IOpenApiSchemaTransformer
     private static void ConfigureAqResponseOmission(
         OpenApiSchema schema, OpenApiSchemaTransformerContext context)
     {
-        if (schema.Required is not { Count: > 0 } required ||
+        if (schema.Required is not { Count: > 0 } requiredProperties ||
             !AqResponsesWithOmittedNulls.Contains(context.JsonTypeInfo.Type))
         {
             return;
@@ -78,7 +78,7 @@ public sealed class SecurityOpenApiSchemaTransformer : IOpenApiSchemaTransformer
                     typeof(JsonIgnoreAttribute), inherit: true) is
                 [JsonIgnoreAttribute { Condition: JsonIgnoreCondition.WhenWritingNull }])
             {
-                required.Remove(property.Name);
+                requiredProperties.Remove(property.Name);
             }
         }
     }
